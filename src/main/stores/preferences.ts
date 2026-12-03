@@ -22,7 +22,11 @@ interface PreferencesDoc {
   updates: UpdatePreferences;
 }
 
-const DEFAULTS: AppearanceSettings = { themeMode: "system", fontSize: 13 };
+const DEFAULTS: AppearanceSettings = {
+  themeMode: "system",
+  fontSize: 13,
+  markdownPreviewDark: false,
+};
 const MARKDOWN_DEFAULTS: MarkdownSettings = { themeId: DEFAULT_MARKDOWN_THEME_ID };
 const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true };
 
@@ -97,6 +101,10 @@ export class PreferencesStore {
         appearance: normalizeAppearance({
           themeMode: appearance.themeMode as ThemeMode | undefined,
           fontSize: typeof appearance.fontSize === "number" ? appearance.fontSize : undefined,
+          markdownPreviewDark:
+            typeof appearance.markdownPreviewDark === "boolean"
+              ? appearance.markdownPreviewDark
+              : undefined,
         }),
         markdown: normalizeMarkdown({
           themeId: typeof markdown.themeId === "string" ? markdown.themeId : undefined,
@@ -125,6 +133,10 @@ function normalizeAppearance(input: Partial<AppearanceSettings>): AppearanceSett
       typeof size === "number" && Number.isFinite(size)
         ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(size)))
         : DEFAULTS.fontSize,
+    markdownPreviewDark:
+      typeof input.markdownPreviewDark === "boolean"
+        ? input.markdownPreviewDark
+        : DEFAULTS.markdownPreviewDark,
   };
 }
 

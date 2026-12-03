@@ -70,7 +70,9 @@ export function MarkdownSettings({ settings, onChange }: MarkdownSettingsProps) 
 
       <div className="mt-6">
         <p className="text-sm font-medium">预览</p>
-        <p className="mt-1 text-xs text-muted-foreground">示例文档，切换主题后立即生效。</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          示例文档，切换主题后立即生效；深色纸面由「外观」里的预览开关控制。
+        </p>
         {/* 高度随内容走：示例完整展示，不在预览框里再套一层滚动。 */}
         <div className="mt-3 overflow-hidden rounded-xl border">
           <DocumentPreview

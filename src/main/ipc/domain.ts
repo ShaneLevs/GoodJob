@@ -27,8 +27,10 @@ export function registerDomainIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.jobsList, () => jobs.list());
   ipcMain.handle(IPC.jobsCreate, (_event, patch: JobPatch) => jobs.create(patch));
   ipcMain.handle(IPC.jobsUpdate, (_event, id: string, patch: JobPatch) => jobs.update(id, patch));
-  ipcMain.handle(IPC.jobsAdvance, (_event, id: string, stage: string, note?: string) =>
-    jobs.advance(id, stage, note ?? ""),
+  ipcMain.handle(
+    IPC.jobsAdvance,
+    (_event, id: string, stage: string, note?: string, at?: string) =>
+      jobs.advance(id, stage, note ?? "", at),
   );
   ipcMain.handle(IPC.jobsDelete, (_event, id: string) => {
     jobs.remove(id);

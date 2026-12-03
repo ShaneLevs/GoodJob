@@ -61,7 +61,7 @@ export function skillTools(deps: AgentDeps): ToolSet {
     script_read: tool({
       description: "读取一个岗位的话术当前版（jobId 用 job_list 查）。",
       inputSchema: z.object({ jobId: z.string() }),
-      execute: ({ jobId }) => {
+      execute: async ({ jobId }) => {
         const script = resumes.readScript(jobId);
         if (script === null) throw new Error(`还没有「${jobId}」的话术，先用 script_write 生成一版。`);
         return script;
@@ -80,7 +80,7 @@ export function skillTools(deps: AgentDeps): ToolSet {
       description:
         "话术定稿：锁定供面试 / 投递引用的版本（当前内容进 scripts/history/）。定稿后仍可编辑，改过会提示重新定稿。",
       inputSchema: z.object({ jobId: z.string() }),
-      execute: ({ jobId }) => {
+      execute: async ({ jobId }) => {
         const doc = resumes.finalizeScript(jobId);
         return `已定稿「${doc.jobId}」的话术（${doc.finalizedAt ?? ""}）。`;
       },
@@ -94,10 +94,10 @@ export function skillTools(deps: AgentDeps): ToolSet {
       description:
         "发起简历评估后台任务（JD 匹配度评分）：结果写进该岗位的匹配度报告，完成后岗位表的分数会刷新（点分数看评分卡）。",
       inputSchema: z.object({ jobId: z.string() }),
-      execute: ({ jobId }) => {
+      execute: async ({ jobId }) => {
         if (jobs.get(jobId) === null) throw new Error(`岗位不存在：${jobId}（可用 job_list 查 id）`);
         const previous = tasks.latest("job-match", jobId);
-        const task = tasks.run("job-match", jobId);
+        const task = await tasks.run("job-match", jobId);
         const lastLine =
           previous !== null && previous.status === "done" && previous.result !== null
             ? `上次结果：${previous.result}\n`
@@ -109,10 +109,10 @@ export function skillTools(deps: AgentDeps): ToolSet {
       description:
         "发起主简历完整性评分后台任务：按 Resume Review 的评分细则生成 HTML 报告，存进这份简历的 reports/ 目录，完成后简历页的「完整性」按钮可看。",
       inputSchema: z.object({}),
-      execute: () => {
+      execute: async () => {
         const currentId = resumes.list().currentId;
         if (currentId === null) throw new Error("还没有简历。");
-        const task = tasks.run("resume-integrity", currentId);
+        const task = await tasks.run("resume-integrity", currentId);
         return `任务已发起（${task.id}），报告会写进 resumes/${currentId}/reports/。`;
       },
     }),

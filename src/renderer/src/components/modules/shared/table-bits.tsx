@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 
 import { ChevronDown, ChevronUp } from "lucide-react";
 
-import { TableHead } from "@/components/ui/table";
+import { TableHead, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 /**
@@ -79,6 +79,37 @@ export function SortableHead<K extends string>({
         )}
       </button>
     </TableHead>
+  );
+}
+
+/**
+ * 整行可点：点击 / 回车 / 空格打开详情。
+ * 行内还有勾选框、徽标按钮时，它们自己 stopPropagation，键盘事件按 target 判定。
+ */
+export function ClickableRow({
+  onOpen,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof TableRow> & { onOpen: () => void }) {
+  return (
+    <TableRow
+      {...props}
+      tabIndex={0}
+      className={cn(
+        "cursor-pointer outline-none focus-visible:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/30 focus-visible:ring-inset",
+        className,
+      )}
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        onOpen();
+      }}
+    >
+      {children}
+    </TableRow>
   );
 }
 

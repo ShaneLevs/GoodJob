@@ -1,8 +1,8 @@
 # 浏览器控制方案：agent-browser
 
-> 状态：**已接入（P4，2026-10-25）；多标签改造（2026-10-26）**。定稿 2026-10-19，实现
-> 2026-10-25（agent-browser 0.39.2，锁精确版本；`--cdp` / `--pin-tab` / `batch --json` /
-> `tab list --json` 均实测可用）。
+> 状态：**已接入（P4，2026-10-25）；多标签改造（2026-10-26）；依赖升级复核 2026-12-02**。
+> 定稿 2026-10-19，实现 2026-10-25；当前锁 agent-browser 0.45.0（2026-12-02 实测
+> `--cdp` / `--pin-tab` / `batch --json` / `tab list --json` 可用）。
 > 实现落点 `src/main/browser/`：`panel.ts`（多标签 WebContentsView 池）与
 > `automation/`（cli.ts / actions.ts / target.ts / runner.ts / settings-store.ts）；
 > 偏差与未做项见 `docs/plan/P4-browser-agent.md` 头部实施记录。
@@ -182,7 +182,7 @@ spctl -a -vvv -t install "GoodJob.app"
 
 ### 版本
 
-固定 `agent-browser@0.39.x`（定稿时本机装的是 0.27，缺 `tab --url` 与 `--pin-tab`）。启动时执行 `agent-browser --version` 记进日志，避免"用了新命令但二进制没升级"。
+固定 `agent-browser@0.45.x`（定稿时本机装的是 0.27，缺 `tab --url` 与 `--pin-tab`）。启动时执行 `agent-browser --version` 记进日志，避免"用了新命令但二进制没升级"。
 
 ## 5. 已知行为坑
 

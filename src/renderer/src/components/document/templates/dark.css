@@ -1,0 +1,44 @@
+/*
+ * 深色文档预览（外观设置「Markdown 预览跟随深色」开启时注入）。
+ *
+ * 只换模板的 CSS 变量与纸面底色，版式、字号、间距仍由 templates/*.css 决定；
+ * 所有选择器都挂在 .doc-paper-dark 下，不影响界面其他部分。
+ * PDF 导出的 #export 路由不挂 App、不会加这个 class，所以导出始终是按
+ * 简历主题排版的浅色文档。
+ */
+
+.doc-paper-dark {
+  --tpl-fg: #d8dbe2;
+  --tpl-strong: #f2f4f8;
+  --tpl-muted: #9aa2ae;
+  --tpl-rule: rgba(255, 255, 255, 0.14);
+  --tpl-soft: rgba(255, 255, 255, 0.1);
+  --tpl-quote-bg: rgba(255, 255, 255, 0.045);
+  --tpl-inline-bg: rgba(255, 255, 255, 0.08);
+  --tpl-inline-fg: #e6e9ef;
+  --tpl-code-bg: #0b0d12;
+
+  background: #191b21;
+  color: var(--tpl-fg);
+}
+
+/* 三套模板在深色下各自保留点缀色，只把明度提上来。 */
+.doc-paper-dark.tpl-mint {
+  --tpl-accent: #64d2a4;
+  --tpl-soft: rgba(100, 210, 164, 0.35);
+  --tpl-mark-bg: rgba(100, 210, 164, 0.2);
+  --tpl-mark-fg: #d7f6e8;
+}
+
+.doc-paper-dark.tpl-graphite {
+  --tpl-accent: #8bb5dd;
+  --tpl-soft: rgba(139, 181, 221, 0.2);
+  --tpl-mark-fg: #dbe8f6;
+}
+
+.doc-paper-dark.tpl-navy {
+  --tpl-accent: #8baeff;
+  --tpl-navy: #aec4ff;
+  --tpl-soft: rgba(139, 174, 255, 0.22);
+  --tpl-mark-fg: #dde7ff;
+}

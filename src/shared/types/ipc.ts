@@ -282,8 +282,11 @@ export interface GoodjobApi {
     list: () => Promise<Job[]>;
     create: (patch: JobPatch) => Promise<Job>;
     update: (id: string, patch: JobPatch) => Promise<Job>;
-    /** 顺流推进投递状态：追加一条时间线（阶段必须在流水线里）。 */
-    advance: (id: string, stage: string, note?: string) => Promise<Job>;
+    /**
+     * 顺流推进投递状态：追加一条时间线（阶段必须在流水线里）。
+     * `at` 是实际发生时间（ISO）；不传时由 main 取当前时刻。
+     */
+    advance: (id: string, stage: string, note?: string, at?: string) => Promise<Job>;
     remove: (id: string) => Promise<void>;
   };
   /** 投递状态流水线（工作区级）；设置区 UI 维护，读取方渲染下拉与校验。 */

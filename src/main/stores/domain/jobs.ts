@@ -87,17 +87,24 @@ export class JobsStore {
     return next;
   }
 
-  /** 顺流推进：追加一条时间线（阶段必须来自 pipeline，时间取当前时刻）。 */
-  advance(id: string, stage: string, note = ""): Job {
+  /** 顺流推进：追加一条时间线（阶段必须来自 pipeline；未指定时间时取当前时刻）。 */
+  advance(id: string, stage: string, note = "", at?: string): Job {
     const current = this.mustGet(id);
     const name = stage.trim();
     if (!this.pipeline.stageNames().includes(name)) {
       throw new Error(`阶段「${name}」不在流水线里（可用 pipeline_list 查全部阶段）。`);
     }
     const now = nowIso();
+    const requestedAt = at?.trim() ?? "";
+    let occurredAt = now;
+    if (requestedAt !== "") {
+      const parsed = new Date(requestedAt);
+      if (Number.isNaN(parsed.getTime())) throw new Error("发生时间格式不正确。");
+      occurredAt = parsed.toISOString();
+    }
     const next: Job = {
       ...current,
-      timeline: [...current.timeline, { stage: name, at: now, note }],
+      timeline: [...current.timeline, { stage: name, at: occurredAt, note }],
       updatedAt: now,
     };
     this.store.put(next);

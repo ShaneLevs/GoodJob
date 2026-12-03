@@ -107,7 +107,7 @@ export class AgentRuntime {
       return;
     }
 
-    const target = this.deps.models.resolveActive();
+    const target = await this.deps.models.resolveActive();
     if (target === null) {
       fail("还没有可用的模型（llm_not_configured）。请在设置里添加一个启用的供应商和模型。");
       return;
@@ -337,7 +337,7 @@ export class AgentRuntime {
    */
   async runDigest(kind: DigestKind): Promise<{ ok: boolean; message: string }> {
     const label = kind === "daily" ? "日报" : "周报";
-    const target = this.deps.models.resolveActive();
+    const target = await this.deps.models.resolveActive();
     if (target === null) {
       return { ok: false, message: `还没有可用的模型（llm_not_configured），无法生成${label}。` };
     }
@@ -456,8 +456,8 @@ export class AgentRuntime {
    * 上下文用量（渲染层的「上下文」气泡）：同一套估算器算出来的，
    * 和自动压缩用的阈值完全一致，不会出现「界面说 88%，实际上已经不压了」。
    */
-  context(key: ConversationKey): ContextUsage {
-    const target = this.deps.models.resolveActive();
+  async context(key: ConversationKey): Promise<ContextUsage> {
+    const target = await this.deps.models.resolveActive();
     const doc = this.deps.conversations.get(key);
     if (target === null) {
       return {
@@ -496,11 +496,11 @@ export class AgentRuntime {
    */
   async compact(key: ConversationKey): Promise<ContextUsage> {
     this.lastActivityAt = Date.now();
-    const target = this.deps.models.resolveActive();
+    const target = await this.deps.models.resolveActive();
     if (target !== null && !this.running.has(key)) {
       await this.maybeCompact(key, target, undefined, true);
     }
-    return this.context(key);
+    return await this.context(key);
   }
 
 }

@@ -76,7 +76,7 @@ export class TaskManager {
    * 解析模型（未配置 → 抛 llm_not_configured 引导去设置，不伪造），然后立刻返回，
    * 执行在后台继续。
    */
-  run(type: TaskType, target: string): TaskState {
+  async run(type: TaskType, target: string): Promise<TaskState> {
     const trimmed = target.trim();
     if (trimmed === "") throw new Error("任务目标不能为空。");
     this.validateTarget(type, trimmed);
@@ -88,7 +88,7 @@ export class TaskManager {
     }
 
     // 模型检查放在发起前：未配置就把错误直接带回调用方（按钮 / 工具），不去伪造结果。
-    const resolved = requireActiveModel(this.deps.models);
+    const resolved = await requireActiveModel(this.deps.models);
 
     const now = new Date().toISOString();
     const task: TaskState = {
@@ -113,7 +113,7 @@ export class TaskManager {
   }
 
   /** 重跑一个已结束的任务：新建一条（新 id），旧记录留在注册表里。 */
-  rerun(taskId: string): TaskState {
+  async rerun(taskId: string): Promise<TaskState> {
     const previous = this.registry.get(taskId);
     if (previous === undefined) throw new Error(`任务不存在：${taskId}`);
     if (previous.status === "running") throw new Error("这个任务还在运行中，等它完成后再重跑。");

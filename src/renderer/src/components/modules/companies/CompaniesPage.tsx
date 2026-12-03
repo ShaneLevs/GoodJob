@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import {
-  BookOpenText,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { Plus } from "lucide-react";
 
 import type { Company } from "@shared/types";
 
@@ -22,13 +16,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,17 +24,17 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
+import { CompanyDetailDialog } from "./CompanyDetailDialog";
 import { DeleteDialog } from "../shared/DeleteDialog";
 import type { ModulePageProps } from "../shared/module-page";
 import { useDomainChange } from "../shared/use-domain-change";
 import { ResumeMarkdownEditor } from "../shared/ResumeMarkdownEditor";
-import { cmpText, cmpTime, SortableHead, useTableSort } from "../shared/table-bits";
+import { ClickableRow, cmpText, cmpTime, SortableHead, useTableSort } from "../shared/table-bits";
 import { formatTime } from "@/lib/format";
 
 const CHAT_MIN_WIDTH = 380;
@@ -58,7 +45,7 @@ type CompanyField = "name" | "industry" | "city" | "updatedAt";
 /**
  * 「公司」模块页：左边是公司会话（Agent 有 CRUD 工具），右边是公司表。
  * 表格列：名称 / 行业 / 城市 / 更新时间（列头点击排序，内存 asc/desc）。
- * 调研快照单独开一个弹窗（DocumentPreview 预览 + 源码编辑），不塞进表格。
+ * 整行点开详情弹层：资料、调研快照与编辑 / 删除都在那里，不再挤占表格宽度。
  */
 export function CompaniesPage({
   models,
@@ -69,6 +56,8 @@ export function CompaniesPage({
 }: ModulePageProps) {
   const [companies, setCompanies] = useState<Company[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 点开的公司详情（存 id：Agent 改数据后弹层跟着刷新）。 */
+  const [detailId, setDetailId] = useState<string | null>(null);
   /** 编辑中的公司；draft 为空 id 表示新建。 */
   const [editing, setEditing] = useState<Company | "new" | null>(null);
   const [deleting, setDeleting] = useState<Company | null>(null);
@@ -110,6 +99,20 @@ export function CompaniesPage({
     });
     return rows;
   }, [companies, sort.sortKey, sort.direction]);
+
+  const detailCompany = useMemo(
+    () =>
+      detailId === null
+        ? null
+        : ((companies ?? []).find((company) => company.id === detailId) ?? null),
+    [companies, detailId],
+  );
+
+  /** 详情里的动作：先关掉详情、再交给原有弹层，同一时刻只留一个弹层。 */
+  const fromDetail = (action: () => void): void => {
+    setDetailId(null);
+    action();
+  };
 
   return (
     <ResizablePanelGroup orientation="horizontal">
@@ -189,12 +192,11 @@ export function CompaniesPage({
                     <SortableHead label="行业" sortKey="industry" table={sort} />
                     <SortableHead label="城市" sortKey="city" table={sort} />
                     <SortableHead label="更新时间" sortKey="updatedAt" table={sort} />
-                    <TableHead className="w-10 pr-3" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {sorted.map((company) => (
-                    <TableRow key={company.id}>
+                    <ClickableRow key={company.id} onOpen={() => setDetailId(company.id)}>
                       <TableCell className="pl-4 font-medium">{company.name}</TableCell>
                       <TableCell className="text-muted-foreground">
                         {company.industry === "" ? "—" : company.industry}
@@ -205,16 +207,7 @@ export function CompaniesPage({
                       <TableCell className="text-xs text-muted-foreground tabular-nums">
                         {formatTime(company.updatedAt)}
                       </TableCell>
-                      <TableCell className="pr-3 text-right">
-                        <RowMenu
-                          company={company}
-                          onEdit={() => setEditing(company)}
-                          onResearch={() => setResearchOf(company)}
-                          onDelete={() => setDeleting(company)}
-                          onOverlayChange={onOverlayChange}
-                        />
-                      </TableCell>
-                    </TableRow>
+                    </ClickableRow>
                   ))}
                 </TableBody>
               </Table>
@@ -223,6 +216,14 @@ export function CompaniesPage({
         </div>
       </ResizablePanel>
 
+      <CompanyDetailDialog
+        company={detailCompany}
+        onClose={() => setDetailId(null)}
+        onEdit={() => detailCompany !== null && fromDetail(() => setEditing(detailCompany))}
+        onResearch={() => detailCompany !== null && fromDetail(() => setResearchOf(detailCompany))}
+        onDelete={() => detailCompany !== null && fromDetail(() => setDeleting(detailCompany))}
+        onOverlayChange={onOverlayChange}
+      />
       <CompanyEditDialog
         target={editing}
         onClose={() => setEditing(null)}
@@ -237,7 +238,7 @@ export function CompaniesPage({
       />
       <DeleteDialog
         open={deleting !== null}
-        title={`删除「{deleting?.name}」？`}
+        title={`删除「${deleting?.name ?? ""}」？`}
         description="删除不做级联：引用它的岗位会显示为「公司已删除」，但不会被删。"
         onClose={() => setDeleting(null)}
         onConfirm={async () => {
@@ -248,51 +249,6 @@ export function CompaniesPage({
         onOverlayChange={onOverlayChange}
       />
     </ResizablePanelGroup>
-  );
-}
-
-/** 行尾「⋯」菜单：编辑 / 调研快照 / 删除。 */
-function RowMenu({
-  company,
-  onEdit,
-  onResearch,
-  onDelete,
-  onOverlayChange,
-}: {
-  company: Company;
-  onEdit: () => void;
-  onResearch: () => void;
-  onDelete: () => void;
-  onOverlayChange: (open: boolean) => void;
-}) {
-  return (
-    <DropdownMenu onOpenChange={onOverlayChange}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground"
-          aria-label={`「${company.name}」的操作`}
-        >
-          <MoreHorizontal />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem onSelect={onEdit}>
-          <Pencil />
-          编辑资料
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onResearch}>
-          <BookOpenText />
-          调研快照
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-          <Trash2 />
-          删除
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 
@@ -379,7 +335,7 @@ function CompanyEditDialog({
         <DialogHeader>
           <DialogTitle>{isNew ? "新建公司" : "编辑公司"}</DialogTitle>
           <DialogDescription>
-            调研结论不在这里：用行菜单里的「调研快照」单独维护（Markdown）。
+            调研结论不在这里：回详情点「调研快照」单独维护（Markdown）。
           </DialogDescription>
         </DialogHeader>
 

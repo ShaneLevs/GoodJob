@@ -40,7 +40,7 @@ const PROTOCOLS: ProviderProtocol[] = [
 
 /** A provider plus its key ciphertext — exactly what `models.json` holds. */
 interface StoredProvider extends ProviderConfig {
-  /** base64 of `safeStorage.encryptString(...)`, never the plaintext key. */
+  /** base64 of `safeStorage.encryptStringAsync(...)`, never the plaintext key. */
   apiKeyEncrypted: string | null;
 }
 
@@ -86,17 +86,33 @@ export interface ResolvedProvider {
 export class ModelsStore {
   private readonly root: RootPaths;
   private doc: StoredModels;
+  /**
+   * 只在真正保存 / 解密密钥时探测。启动时 `toPublic()` 不碰 safeStorage：
+   * 这个探测会让 macOS 立即请求钥匙串权限，哪怕只是渲染配置里有没有 Key。
+   * `null` 表示尚未探测，设置页先按可用处理，保存失败时会明确报错。
+   */
+  private keyStorageAvailable: boolean | null = null;
 
   constructor(root: RootPaths) {
     this.root = root;
     this.doc = this.read();
   }
 
-  get canStoreKey(): boolean {
-    return safeStorage.isEncryptionAvailable();
+  /** 连续写入串行化：并发解密遇到密钥轮换时只写一次盘。 */
+  private writeChain: Promise<void> = Promise.resolve();
+  private persist(): Promise<void> {
+    this.writeChain = this.writeChain.then(() => {
+      writeJsonFile(this.root.models, this.doc);
+    });
+    return this.writeChain;
   }
 
-  toPublic(): ModelsConfig {
+  private async checkKeyStorage(): Promise<boolean> {
+    this.keyStorageAvailable = await safeStorage.isAsyncEncryptionAvailable();
+    return this.keyStorageAvailable;
+  }
+
+  async toPublic(): Promise<ModelsConfig> {
     const active = this.pickActive();
     return {
       version: this.doc.version,
@@ -106,14 +122,14 @@ export class ModelsStore {
         hasApiKey: provider.apiKeyEncrypted !== null,
       })),
       activeModel: active === null ? null : this.toActiveModel(active),
-      canStoreKey: this.canStoreKey,
+      canStoreKey: this.keyStorageAvailable !== false,
     };
   }
 
-  save(draft: ModelsDraft): ModelsConfig {
+  async save(draft: ModelsDraft): Promise<ModelsConfig> {
     const existing = new Map(this.doc.providers.map((provider) => [provider.id, provider]));
 
-    const providers = draft.providers.map((provider): StoredProvider => {
+    const providers = await Promise.all(draft.providers.map(async (provider): Promise<StoredProvider> => {
       const previous = existing.get(provider.id);
       return {
         id: provider.id.trim() === "" ? randomUUID() : provider.id,
@@ -122,9 +138,9 @@ export class ModelsStore {
         baseURL: normalizeBaseURL(provider.baseURL),
         enabled: provider.enabled,
         models: normalizeModels(provider.models),
-        apiKeyEncrypted: this.nextKey(provider, previous ?? null),
+        apiKeyEncrypted: await this.nextKey(provider, previous ?? null),
       };
-    });
+    }));
 
     const ids = new Set(providers.map((provider) => provider.id));
     // 设置页不再写 defaultModel：省略即沿用旧值，只在指向已删除的供应商时清空。
@@ -140,7 +156,7 @@ export class ModelsStore {
       defaultModel,
       providers,
     };
-    writeJsonFile(this.root.models, this.doc);
+    await this.persist();
     return this.toPublic();
   }
 
@@ -148,7 +164,7 @@ export class ModelsStore {
    * 对话侧模型选择器写入默认模型：只改 `defaultModel`，供应商清单和 Key 原样保留。
    * 指向不存在的供应商 / 未启用的模型时不做任何修改，避免把配置写坏。
    */
-  selectDefault(selection: ModelSelection | null): ModelsConfig {
+  async selectDefault(selection: ModelSelection | null): Promise<ModelsConfig> {
     if (selection !== null) {
       const provider = this.doc.providers.find(
         (item) => item.id === selection.providerId && item.enabled,
@@ -166,12 +182,12 @@ export class ModelsStore {
           ? null
           : { providerId: selection.providerId, modelId: selection.modelId },
     };
-    writeJsonFile(this.root.models, this.doc);
+    await this.persist();
     return this.toPublic();
   }
 
   /** Resolves the model a chat message should go to, or `null` when unconfigured. */
-  resolveActive(): ResolvedModel | null {
+  async resolveActive(): Promise<ResolvedModel | null> {
     const active = this.pickActive();
     if (active === null) return null;
     return this.toResolved(active.provider, active.model);
@@ -181,7 +197,7 @@ export class ModelsStore {
    * 指定供应商 + 模型（设置页「测试连接」用）。**不看 enabled**：
    * 停用只是不让对话选它，用户照样可以试探它通不通。
    */
-  resolveModel(providerId: string, modelId: string): ResolvedModel | null {
+  async resolveModel(providerId: string, modelId: string): Promise<ResolvedModel | null> {
     const provider = this.doc.providers.find((item) => item.id === providerId);
     const model = provider?.models.find((item) => item.id === modelId);
     if (provider === undefined || model === undefined) return null;
@@ -189,7 +205,7 @@ export class ModelsStore {
   }
 
   /** 供应商级凭证（设置页「获取模型列表」用；Key 只在 main 解密，不回流渲染层）。 */
-  resolveProvider(providerId: string): ResolvedProvider | null {
+  async resolveProvider(providerId: string): Promise<ResolvedProvider | null> {
     const provider = this.doc.providers.find((item) => item.id === providerId);
     if (provider === undefined) return null;
     return {
@@ -197,12 +213,12 @@ export class ModelsStore {
       providerName: provider.name,
       protocol: provider.protocol,
       baseURL: provider.baseURL,
-      apiKey: this.decrypt(provider) ?? KEYLESS_PLACEHOLDER,
+      apiKey: (await this.decrypt(provider)) ?? KEYLESS_PLACEHOLDER,
     };
   }
 
-  private toResolved(provider: StoredProvider, model: ModelEntry): ResolvedModel {
-    const apiKey = this.decrypt(provider);
+  private async toResolved(provider: StoredProvider, model: ModelEntry): Promise<ResolvedModel> {
+    const apiKey = await this.decrypt(provider);
     const missingApiKey = apiKey === null && requiresApiKey(provider.baseURL);
 
     return {
@@ -263,24 +279,36 @@ export class ModelsStore {
     };
   }
 
-  private nextKey(draft: ProviderDraft, previous: StoredProvider | null): string | null {
+  private async nextKey(
+    draft: ProviderDraft,
+    previous: StoredProvider | null,
+  ): Promise<string | null> {
     const patch = draft.apiKey;
     if (patch === undefined) return previous?.apiKeyEncrypted ?? null;
     if (patch === null || patch.trim() === "") return null;
-    return this.encrypt(patch.trim());
+    return await this.encrypt(patch.trim());
   }
 
-  private encrypt(value: string): string {
-    if (!this.canStoreKey) {
+  private async encrypt(value: string): Promise<string> {
+    if (!(await this.checkKeyStorage())) {
       throw new Error("当前系统无法访问钥匙串，API Key 不会被保存。");
     }
-    return safeStorage.encryptString(value).toString("base64");
+    return (await safeStorage.encryptStringAsync(value)).toString("base64");
   }
 
-  private decrypt(provider: StoredProvider): string | null {
+  private async decrypt(provider: StoredProvider): Promise<string | null> {
     if (provider.apiKeyEncrypted === null) return null;
     try {
-      return safeStorage.decryptString(Buffer.from(provider.apiKeyEncrypted, "base64"));
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
+        Buffer.from(provider.apiKeyEncrypted, "base64"),
+      );
+      if (shouldReEncrypt) {
+        provider.apiKeyEncrypted = (
+          await safeStorage.encryptStringAsync(result)
+        ).toString("base64");
+        await this.persist();
+      }
+      return result;
     } catch {
       // Keychain was reset / another machine: treat as "no key" instead of crashing.
       return null;

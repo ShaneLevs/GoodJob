@@ -326,7 +326,7 @@ export class WorkflowService {
     this.validateRole(role, targetId);
     if (instruction.trim() === "") throw new Error("子任务说明不能为空。");
 
-    const target = requireActiveModel(this.deps.models);
+    const target = await requireActiveModel(this.deps.models);
     const key = subagentConversationKey(role, targetId);
     const instructions = buildSubagentInstructions(this.deps, key);
     const agent = new ToolLoopAgent({

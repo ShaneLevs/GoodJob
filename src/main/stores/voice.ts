@@ -64,6 +64,8 @@ export class VoiceSettingsStore {
   private readonly sdkStatus: () => SdkStatus;
   private readonly micAccess: () => VoiceMicrophoneAccess;
   private doc: StoredVoice;
+  /** 延迟到保存 Key 时才探测，避免打开设置或启动时无谓访问 macOS 钥匙串。 */
+  private keyStorageAvailable: boolean | null = null;
 
   constructor(
     root: RootPaths,
@@ -76,11 +78,21 @@ export class VoiceSettingsStore {
     this.doc = this.read();
   }
 
-  get canStoreKey(): boolean {
-    return safeStorage.isEncryptionAvailable();
+  /** 连续写入串行化：并发解密遇到密钥轮换时只写一次盘。 */
+  private writeChain: Promise<void> = Promise.resolve();
+  private persist(): Promise<void> {
+    this.writeChain = this.writeChain.then(() => {
+      writeJsonFile(this.root.voice, this.doc);
+    });
+    return this.writeChain;
   }
 
-  toPublic(): VoiceSettings {
+  private async checkKeyStorage(): Promise<boolean> {
+    this.keyStorageAvailable = await safeStorage.isAsyncEncryptionAvailable();
+    return this.keyStorageAvailable;
+  }
+
+  async toPublic(): Promise<VoiceSettings> {
     const sdk = this.sdkStatus();
     const tts = toTtsPublic(this.doc.tts);
     const asr = toAsrPublic(this.doc.asr);
@@ -90,7 +102,7 @@ export class VoiceSettingsStore {
       version: this.doc.version,
       tts,
       asr,
-      canStoreKey: this.canStoreKey,
+      canStoreKey: this.keyStorageAvailable !== false,
       ready: { tts: ttsReady, asr: asrReady, interview: ttsReady && asrReady },
       microphone: this.micAccess(),
       sdkVersion: sdk.version,
@@ -98,30 +110,30 @@ export class VoiceSettingsStore {
     };
   }
 
-  save(draft: VoiceSettingsDraft): VoiceSettings {
+  async save(draft: VoiceSettingsDraft): Promise<VoiceSettings> {
     this.doc = {
       version: VERSION,
-      tts: this.nextModel(this.doc.tts, draft.tts),
-      asr: this.nextModel(this.doc.asr, draft.asr),
+      tts: await this.nextModel(this.doc.tts, draft.tts),
+      asr: await this.nextModel(this.doc.asr, draft.asr),
     };
-    writeJsonFile(this.root.voice, this.doc);
+    await this.persist();
     return this.toPublic();
   }
 
   /** 解析出可用的 TTS 配置；没配 Key 时返回 null（调用方给「未配置语音模型」）。 */
-  resolveTts(): ResolvedVoiceModel | null {
-    return this.resolve(this.doc.tts);
+  async resolveTts(): Promise<ResolvedVoiceModel | null> {
+    return await this.resolve(this.doc.tts);
   }
 
-  resolveAsr(): ResolvedVoiceModel | null {
-    return this.resolve(this.doc.asr);
+  async resolveAsr(): Promise<ResolvedVoiceModel | null> {
+    return await this.resolve(this.doc.asr);
   }
 
-  private resolve(model: StoredVoiceModel): ResolvedVoiceModel | null {
+  private async resolve(model: StoredVoiceModel): Promise<ResolvedVoiceModel | null> {
     if (model.endpoint === "" || model.model === "" || model.apiKeyEncrypted === null) {
       return null;
     }
-    const apiKey = this.decrypt(model.apiKeyEncrypted);
+    const apiKey = await this.decrypt(model.apiKeyEncrypted);
     if (apiKey === null) return null;
     return {
       provider: model.provider,
@@ -132,10 +144,10 @@ export class VoiceSettingsStore {
     };
   }
 
-  private nextModel(
+  private async nextModel(
     current: StoredVoiceModel,
     draft: VoiceModelDraft | undefined,
-  ): StoredVoiceModel {
+  ): Promise<StoredVoiceModel> {
     if (draft === undefined) return current;
     const voice = draft.voice?.trim();
     return {
@@ -144,26 +156,42 @@ export class VoiceSettingsStore {
         draft.endpoint === undefined ? current.endpoint : normalizeEndpoint(draft.endpoint),
       model: draft.model === undefined ? current.model : normalizeText(draft.model),
       voice: voice === undefined || voice === "" ? current.voice : voice,
-      apiKeyEncrypted: this.nextKey(draft.apiKey, current.apiKeyEncrypted),
+      apiKeyEncrypted: await this.nextKey(draft.apiKey, current.apiKeyEncrypted),
     };
   }
 
-  private nextKey(patch: string | null | undefined, previous: string | null): string | null {
+  private async nextKey(
+    patch: string | null | undefined,
+    previous: string | null,
+  ): Promise<string | null> {
     if (patch === undefined) return previous;
     if (patch === null || patch.trim() === "") return null;
-    return this.encrypt(patch.trim());
+    return await this.encrypt(patch.trim());
   }
 
-  private encrypt(value: string): string {
-    if (!this.canStoreKey) {
+  private async encrypt(value: string): Promise<string> {
+    if (!(await this.checkKeyStorage())) {
       throw new Error("当前系统无法访问钥匙串，语音 API Key 不会被保存。");
     }
-    return safeStorage.encryptString(value).toString("base64");
+    return (await safeStorage.encryptStringAsync(value)).toString("base64");
   }
 
-  private decrypt(encrypted: string): string | null {
+  private async decrypt(encrypted: string): Promise<string | null> {
     try {
-      return safeStorage.decryptString(Buffer.from(encrypted, "base64"));
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
+        Buffer.from(encrypted, "base64"),
+      );
+      if (shouldReEncrypt) {
+        const refreshed = (await safeStorage.encryptStringAsync(result)).toString("base64");
+        if (this.doc.tts.apiKeyEncrypted === encrypted) {
+          this.doc.tts.apiKeyEncrypted = refreshed;
+          await this.persist();
+        } else if (this.doc.asr.apiKeyEncrypted === encrypted) {
+          this.doc.asr.apiKeyEncrypted = refreshed;
+          await this.persist();
+        }
+      }
+      return result;
     } catch {
       // 钥匙串被重置 / 换了机器：按「没有 Key」处理，让用户重新填。
       return null;

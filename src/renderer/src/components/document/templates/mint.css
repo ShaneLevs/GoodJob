@@ -27,11 +27,17 @@
   --tpl-muted: #777777;
   --tpl-rule: #e7e7e7;
   --tpl-code-bg: #0f111a;
+  /* 中性色与代码色都走变量：深色预览只换变量，不改版式（见 dark.css）。 */
+  --tpl-fg: #303133;
+  --tpl-mark-bg: #c7ffe8;
+  --tpl-mark-fg: #111111;
+  --tpl-inline-bg: #f1f1f1;
+  --tpl-inline-fg: #0f111a;
 
   position: relative;
   max-width: 760px;
   padding: 36px 46px 28px;
-  color: #303133;
+  color: var(--tpl-fg);
   font-family: "GoodJob Lexend", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   font-size: 14px;
   line-height: 1.6;
@@ -64,8 +70,8 @@
 
 /* ==高亮==：章节标题的底色就是它 */
 .tpl-mint mark {
-  background: #c7ffe8;
-  color: #111111;
+  background: var(--tpl-mark-bg);
+  color: var(--tpl-mark-fg);
   border-radius: 2px;
   padding: 0 6px;
   margin: 0 2px;
@@ -187,8 +193,8 @@
 .tpl-mint tt {
   padding: 1px 5px;
   border-radius: 3px;
-  background: #f1f1f1;
-  color: var(--tpl-code-bg);
+  background: var(--tpl-inline-bg);
+  color: var(--tpl-inline-fg);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 0.9em;
 }

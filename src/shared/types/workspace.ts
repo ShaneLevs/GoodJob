@@ -24,6 +24,11 @@ export interface AppearanceSettings {
   themeMode: ThemeMode;
   /** 界面字号（px），10–18。 */
   fontSize: number;
+  /**
+   * Markdown 预览跟随深色界面：只在深色模式下把文档纸面也切到深色。
+   * PDF 导出不受影响——导出路由不挂 App，始终按简历主题的浅色样式排版。
+   */
+  markdownPreviewDark: boolean;
 }
 
 export interface AppInfo {

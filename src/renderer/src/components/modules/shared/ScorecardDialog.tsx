@@ -60,7 +60,7 @@ export function ScorecardDialog({
       if (job.matchReport === null) {
         setReport({
           kind: "missing",
-          message: `「${job.title}」还没有匹配度报告：在岗位表点「简历评估」。`,
+          message: `「${job.title}」还没有匹配度报告：在岗位详情里点「简历评估」。`,
         });
         return;
       }

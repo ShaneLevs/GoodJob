@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-/** 标记 / 推进投递状态：只能顺流（选当前阶段之后的阶段），时间自动取当前时刻。 */
+/** 标记 / 推进投递状态：默认记录当前分钟，也可选择实际发生的日期和时间。 */
 export function AdvanceDialog({
   job,
   pipeline,
@@ -50,6 +50,7 @@ export function AdvanceDialog({
           : stages.slice(current.index + 1);
   const [stage, setStage] = useState("");
   const [note, setNote] = useState("");
+  const [occurredAt, setOccurredAt] = useState(toDateTimeLocal(new Date()));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -57,16 +58,18 @@ export function AdvanceDialog({
     if (job === null) return;
     setError(null);
     setNote("");
+    setOccurredAt(toDateTimeLocal(new Date()));
     setStage(nextStages[0]?.name ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在换目标行时重置。
   }, [job]);
 
   const submit = (): void => {
-    if (job === null || stage === "") return;
+    const at = fromDateTimeLocal(occurredAt);
+    if (job === null || stage === "" || at === null) return;
     setSaving(true);
     setError(null);
     void window.goodjob.jobs
-      .advance(job.id, stage, note.trim())
+      .advance(job.id, stage, note.trim(), at)
       .then(() => {
         onClose();
         onSaved();
@@ -128,6 +131,20 @@ export function AdvanceDialog({
               </Select>
             </div>
             <div className="grid gap-1.5">
+              <Label htmlFor="advance-occurred-at">发生时间</Label>
+              <Input
+                id="advance-occurred-at"
+                type="datetime-local"
+                step={60}
+                value={occurredAt}
+                aria-invalid={fromDateTimeLocal(occurredAt) === null}
+                onChange={(event) => setOccurredAt(event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                默认当前时间，可改为实际发生的日期和时间。
+              </p>
+            </div>
+            <div className="grid gap-1.5">
               <Label htmlFor="advance-note">备注</Label>
               <Input
                 id="advance-note"
@@ -145,11 +162,27 @@ export function AdvanceDialog({
           <Button variant="ghost" onClick={onClose}>
             取消
           </Button>
-          <Button disabled={saving || stage === ""} onClick={submit}>
+          <Button
+            disabled={saving || stage === "" || fromDateTimeLocal(occurredAt) === null}
+            onClick={submit}
+          >
             {isNew ? "标记" : "推进"}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
+}
+
+/** `<input type="datetime-local">` 使用本地时间字符串，不能直接放 ISO。 */
+function toDateTimeLocal(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** 浏览器按本地时区解释输入值；存库时统一转成 ISO。 */
+function fromDateTimeLocal(value: string): string | null {
+  if (value === "") return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }

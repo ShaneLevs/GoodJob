@@ -1,5 +1,6 @@
 import { DEFAULT_MARKDOWN_THEME_ID } from "@shared/types";
 
+import darkCss from "./dark.css?inline";
 import graphiteCss from "./graphite.css?inline";
 import mintCss from "./mint.css?inline";
 import navyCss from "./navy.css?inline";
@@ -26,6 +27,12 @@ export const DOCUMENT_TEMPLATES: readonly DocumentTemplate[] = [
 ];
 
 export const DEFAULT_TEMPLATE_ID = DEFAULT_MARKDOWN_THEME_ID;
+
+/**
+ * 深色预览的变量覆盖（模板之后的第二段 <style>）。
+ * 只给预览用；PDF 导出路由不会注入它。
+ */
+export const DARK_PREVIEW_CSS = darkCss;
 
 /** 已下线主题的 id → 替代主题：旧偏好继续落到合适的外观，不突然回到默认。 */
 const TEMPLATE_ALIASES: Record<string, string> = {

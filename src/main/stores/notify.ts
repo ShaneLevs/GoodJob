@@ -28,7 +28,7 @@ interface StoredMailAccount {
   port: number;
   secure: boolean;
   user: string;
-  /** base64 of `safeStorage.encryptString(...)`；没有为 null。 */
+  /** base64 of `safeStorage.encryptStringAsync(...)`；没有为 null。 */
   passwordEncrypted: string | null;
 }
 
@@ -66,17 +66,29 @@ const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 export class NotifyStore {
   private readonly root: RootPaths;
   private doc: StoredNotifications;
+  /** 延迟到保存密码时才探测，避免仅查看通知设置就请求钥匙串权限。 */
+  private passwordStorageAvailable: boolean | null = null;
 
   constructor(root: RootPaths) {
     this.root = root;
     this.doc = this.read();
   }
 
-  get canStorePassword(): boolean {
-    return safeStorage.isEncryptionAvailable();
+  /** 连续写入串行化：并发解密遇到密钥轮换时只写一次盘。 */
+  private writeChain: Promise<void> = Promise.resolve();
+  private persist(): Promise<void> {
+    this.writeChain = this.writeChain.then(() => {
+      writeJsonFile(this.root.notifications, this.doc);
+    });
+    return this.writeChain;
   }
 
-  toPublic(): NotificationSettings {
+  private async checkPasswordStorage(): Promise<boolean> {
+    this.passwordStorageAvailable = await safeStorage.isAsyncEncryptionAvailable();
+    return this.passwordStorageAvailable;
+  }
+
+  async toPublic(): Promise<NotificationSettings> {
     return {
       recipient: this.doc.recipient,
       fromAddress: this.doc.fromAddress,
@@ -86,11 +98,11 @@ export class NotifyStore {
         daily: { ...this.doc.digest.daily },
         weekly: { ...this.doc.digest.weekly },
       },
-      canStorePassword: this.canStorePassword,
+      canStorePassword: this.passwordStorageAvailable !== false,
     };
   }
 
-  save(draft: NotificationDraft): NotificationSettings {
+  async save(draft: NotificationDraft): Promise<NotificationSettings> {
     if (draft.recipient !== undefined) {
       this.doc.recipient = draft.recipient.trim();
     }
@@ -99,11 +111,11 @@ export class NotifyStore {
     }
     if (draft.smtp !== undefined) {
       this.doc.smtp = mergeAccount(this.doc.smtp, draft.smtp, "SMTP");
-      this.encryptPassword(this.doc.smtp, draft.smtp.password);
+      await this.encryptPassword(this.doc.smtp, draft.smtp.password);
     }
     if (draft.imap !== undefined) {
       this.doc.imap = mergeAccount(this.doc.imap, draft.imap, "IMAP");
-      this.encryptPassword(this.doc.imap, draft.imap.password);
+      await this.encryptPassword(this.doc.imap, draft.imap.password);
     }
     if (draft.digest?.daily !== undefined) {
       this.doc.digest.daily = mergeSchedule(this.doc.digest.daily, draft.digest.daily);
@@ -111,18 +123,18 @@ export class NotifyStore {
     if (draft.digest?.weekly !== undefined) {
       this.doc.digest.weekly = mergeSchedule(this.doc.digest.weekly, draft.digest.weekly);
     }
-    writeJsonFile(this.root.notifications, this.doc);
+    await this.persist();
     return this.toPublic();
   }
 
   /** 已解密的 SMTP 配置；没配 host 时返回 null（对工具报「未配置」）。 */
-  resolveSmtp(): ResolvedMailAccount | null {
-    return resolveAccount(this.doc.smtp);
+  async resolveSmtp(): Promise<ResolvedMailAccount | null> {
+    return await this.resolveAccount(this.doc.smtp);
   }
 
   /** 已解密的 IMAP 配置；没配 host 时返回 null。 */
-  resolveImap(): ResolvedMailAccount | null {
-    return resolveAccount(this.doc.imap);
+  async resolveImap(): Promise<ResolvedMailAccount | null> {
+    return await this.resolveAccount(this.doc.imap);
   }
 
   /** 用户填的接收邮箱；没填时为空串。 */
@@ -136,11 +148,15 @@ export class NotifyStore {
   }
 
   /** 「测试连接」用：表单账户 + 已存密码（password 省略时）合成一份待测配置。 */
-  resolveTestAccount(which: "smtp" | "imap", draft: NotifyMailAccountDraft): ResolvedMailAccount | null {
+  async resolveTestAccount(
+    which: "smtp" | "imap",
+    draft: NotifyMailAccountDraft,
+  ): Promise<ResolvedMailAccount | null> {
     const stored = which === "smtp" ? this.doc.smtp : this.doc.imap;
     let password: string | null;
     if (draft.password === undefined) {
-      password = this.decrypt(stored.passwordEncrypted);
+      password =
+        stored.passwordEncrypted === null ? null : await this.decrypt(stored.passwordEncrypted);
     } else {
       password = draft.password === null || draft.password.trim() === "" ? null : draft.password.trim();
     }
@@ -155,31 +171,66 @@ export class NotifyStore {
     };
   }
 
-  markDigestRun(kind: DigestKind, date: string): void {
+  private async resolveAccount(account: StoredMailAccount): Promise<ResolvedMailAccount | null> {
+    let password: string | null;
+    if (account.passwordEncrypted !== null) {
+      password = await this.decrypt(account.passwordEncrypted);
+    } else {
+      password = null;
+    }
+    const host = account.host.trim();
+    if (host === "") return null;
+    return {
+      host,
+      port: account.port,
+      secure: account.secure,
+      user: account.user,
+      password,
+    };
+  }
+
+  async markDigestRun(kind: DigestKind, date: string): Promise<void> {
     this.doc.digest.lastDigest[kind] = date;
-    writeJsonFile(this.root.notifications, this.doc);
+    await this.persist();
   }
 
   digestLastRun(kind: DigestKind): string | null {
     return this.doc.digest.lastDigest[kind];
   }
 
-  private encryptPassword(account: StoredMailAccount, pending: string | null | undefined): void {
+  private async encryptPassword(
+    account: StoredMailAccount,
+    pending: string | null | undefined,
+  ): Promise<void> {
     if (pending === undefined) return; // 省略 = 保持已存密码
     if (pending === null || pending.trim() === "") {
       account.passwordEncrypted = null;
       return;
     }
-    if (!this.canStorePassword) {
+    if (!(await this.checkPasswordStorage())) {
       throw new Error("当前系统无法访问钥匙串，邮箱密码不会被保存。");
     }
-    account.passwordEncrypted = safeStorage.encryptString(pending.trim()).toString("base64");
+    account.passwordEncrypted = (
+      await safeStorage.encryptStringAsync(pending.trim())
+    ).toString("base64");
   }
 
-  private decrypt(ciphertext: string | null): string | null {
-    if (ciphertext === null) return null;
+  private async decrypt(ciphertext: string): Promise<string | null> {
     try {
-      return safeStorage.decryptString(Buffer.from(ciphertext, "base64"));
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
+        Buffer.from(ciphertext, "base64"),
+      );
+      if (shouldReEncrypt) {
+        const encrypted = (await safeStorage.encryptStringAsync(result)).toString("base64");
+        if (this.doc.smtp.passwordEncrypted === ciphertext) {
+          this.doc.smtp.passwordEncrypted = encrypted;
+          await this.persist();
+        } else if (this.doc.imap.passwordEncrypted === ciphertext) {
+          this.doc.imap.passwordEncrypted = encrypted;
+          await this.persist();
+        }
+      }
+      return result;
     } catch {
       // 钥匙串被重置 / 换了机器：当作没存密码，由连接测试暴露问题。
       return null;
@@ -222,25 +273,6 @@ function toPublicAccount(account: StoredMailAccount) {
     secure: account.secure,
     user: account.user,
     hasPassword: account.passwordEncrypted !== null,
-  };
-}
-
-function resolveAccount(account: StoredMailAccount): ResolvedMailAccount | null {
-  if (account.host.trim() === "") return null;
-  let password: string | null = null;
-  if (account.passwordEncrypted !== null) {
-    try {
-      password = safeStorage.decryptString(Buffer.from(account.passwordEncrypted, "base64"));
-    } catch {
-      password = null;
-    }
-  }
-  return {
-    host: account.host.trim(),
-    port: account.port,
-    secure: account.secure,
-    user: account.user.trim(),
-    password,
   };
 }
 

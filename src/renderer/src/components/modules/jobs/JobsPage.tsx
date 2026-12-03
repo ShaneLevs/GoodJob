@@ -40,8 +40,8 @@ import { cn } from "@/lib/utils";
 
 import { AdvanceDialog } from "./AdvanceDialog";
 import { InterviewStartDialog } from "./InterviewStartDialog";
+import { JobDetailDialog } from "./JobDetailDialog";
 import { JobEditDialog } from "./JobEditDialog";
-import { JobRowMenu } from "./JobRowMenu";
 import { OfferCompareDialog } from "./OfferCompareDialog";
 import { PipelineDialog } from "./PipelineDialog";
 import { ModelGateDialog } from "../shared/ModelGateDialog";
@@ -50,7 +50,15 @@ import type { ModulePageProps } from "../shared/module-page";
 import { useDomainChange } from "../shared/use-domain-change";
 import { ScorecardDialog } from "../shared/ScorecardDialog";
 import { ScriptDialog, ScriptStatusBadge } from "./ScriptDialog";
-import { cmpNumber, cmpText, cmpTime, SortableHead, stageDotClass, useTableSort } from "../shared/table-bits";
+import {
+  cmpNumber,
+  cmpText,
+  cmpTime,
+  ClickableRow,
+  SortableHead,
+  stageDotClass,
+  useTableSort,
+} from "../shared/table-bits";
 import { formatTime } from "@/lib/format";
 
 const CHAT_MIN_WIDTH = 380;
@@ -84,10 +92,8 @@ export interface JobsPageProps extends ModulePageProps {
 
 /**
  * 「岗位」模块页（操作枢纽）：左边岗位会话，右边岗位表（岗位 + 投递同一条记录）。
- * 列：标题 / 公司 / 薪资带 / 匹配度 / 话术 / 投递状态 / 更新时间。行操作：
- * 生成简历（二级页）、简历评估（后台任务，行内 评估中→分数）、
- * 话术管理（定稿 sidecar）、模拟面试（选轮次发起，进面试模块）、
- * 标记投递 / 推进状态、编辑（含 Offer / 备注）/ 删除。
+ * 列：标题 / 公司 / 薪资带 / 匹配度 / 话术 / 投递状态 / 更新时间。整行点开详情弹层，
+ * 行菜单里的动作（生成简历、简历评估、话术、模拟面试、推进 / 编辑 / 删除）都在弹层底部。
  */
 export function JobsPage({
   models,
@@ -106,6 +112,8 @@ export function JobsPage({
   const [scripts, setScripts] = useState<ScriptDoc[]>([]);
   const [tasks, setTasks] = useState<TaskState[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** 点开的岗位详情（存 id：Agent 改数据后弹层跟着刷新）。 */
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Job | "new" | null>(null);
   const [deleting, setDeleting] = useState<Job | null>(null);
   const [scriptJob, setScriptJob] = useState<Job | null>(null);
@@ -123,7 +131,7 @@ export function JobsPage({
 
   const modelReady = models?.activeModel?.ready === true;
 
-  /** 定制稿与话术：行菜单的简历状态、表格的话术状态都看这一份。 */
+  /** 定制稿与话术：详情弹层的简历状态、表格的话术状态都看这一份。 */
   const reloadResumeState = useCallback((): void => {
     void window.goodjob.resume
       .listTailored()
@@ -250,6 +258,17 @@ export function JobsPage({
     [jobs, selected],
   );
 
+  const detailJob = useMemo(
+    () => (detailId === null ? null : ((jobs ?? []).find((job) => job.id === detailId) ?? null)),
+    [jobs, detailId],
+  );
+
+  /** 详情里的动作：先关掉详情、再交给原有弹层 / 二级页，同一时刻只留一个弹层。 */
+  const fromDetail = (action: () => void): void => {
+    setDetailId(null);
+    action();
+  };
+
   const toggleSelected = (id: string): void => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -306,7 +325,7 @@ export function JobsPage({
                 errorText={chat.errorText}
                 models={models}
                 emptyTitle="整理你的岗位库"
-                emptyDescription="粘贴 JD 让 Agent 归档岗位；推进投递状态、评估匹配度去右边岗位表。"
+                emptyDescription="粘贴 JD 让 Agent 归档岗位；点开右边任一行看详情、评估匹配度、推进投递。"
                 placeholder="例如：帮我记录一个岗位，JD 如下：…"
                 onSelectModel={onSelectModel}
                 onOpenModelSettings={onOpenModelSettings}
@@ -384,7 +403,6 @@ export function JobsPage({
                     <SortableHead label="匹配度" sortKey="match" table={sort} />
                     <SortableHead label="话术" sortKey="script" table={sort} />
                     <SortableHead label="投递" sortKey="stage" table={sort} />
-                    <TableHead className="w-10 pr-3" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -394,8 +412,15 @@ export function JobsPage({
                     const script = scriptOf(job.id);
                     const stage = stageOf(job);
                     return (
-                      <TableRow key={job.id} data-selected={selected.has(job.id) || undefined}>
-                        <TableCell className="pl-4">
+                      <ClickableRow
+                        key={job.id}
+                        data-selected={selected.has(job.id) || undefined}
+                        onOpen={() => setDetailId(job.id)}
+                      >
+                        <TableCell
+                          className="pl-4"
+                          onClick={(event) => event.stopPropagation()}
+                        >
                           {job.offer !== null && (
                             <Checkbox
                               aria-label={`对比「${job.title}」的 Offer`}
@@ -431,7 +456,10 @@ export function JobsPage({
                               type="button"
                               className="rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
                               aria-label={`查看「${job.title}」的评分卡`}
-                              onClick={() => setScorecard({ kind: "job", jobId: job.id })}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setScorecard({ kind: "job", jobId: job.id });
+                              }}
                             >
                               <MatchBadge score={job.matchReport.score} />
                             </button>
@@ -445,7 +473,10 @@ export function JobsPage({
                               type="button"
                               className="rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
                               aria-label={`管理「${job.title}」的话术`}
-                              onClick={() => setScriptJob(job)}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setScriptJob(job);
+                              }}
                             >
                               <ScriptStatusBadge doc={script} />
                             </button>
@@ -490,22 +521,7 @@ export function JobsPage({
                             </div>
                           )}
                         </TableCell>
-                        <TableCell className="pr-3 text-right">
-                          <JobRowMenu
-                            job={job}
-                            hasTailored={tailoredKeys.has(job.id)}
-                            evaluating={task !== null}
-                            onGenerateResume={() => generateResume(job)}
-                            onEvaluate={() => evaluate(job)}
-                            onScript={() => setScriptJob(job)}
-                            onInterview={() => setInterviewJob(job)}
-                            onAdvance={() => setAdvancing(job)}
-                            onEdit={() => setEditing(job)}
-                            onDelete={() => setDeleting(job)}
-                            onOverlayChange={onOverlayChange}
-                          />
-                        </TableCell>
-                      </TableRow>
+                      </ClickableRow>
                     );
                   })}
                 </TableBody>
@@ -515,6 +531,27 @@ export function JobsPage({
         </div>
       </ResizablePanel>
 
+      <JobDetailDialog
+        job={detailJob}
+        company={detailJob === null ? null : companyName(detailJob.companyId)}
+        stage={detailJob === null ? null : stageOf(detailJob)}
+        pipeline={pipeline}
+        script={detailJob === null ? null : scriptOf(detailJob.id)}
+        hasTailored={detailJob !== null && tailoredKeys.has(detailJob.id)}
+        evaluating={detailJob !== null && evaluating(detailJob.id) !== null}
+        onClose={() => setDetailId(null)}
+        onGenerateResume={() => detailJob !== null && fromDetail(() => generateResume(detailJob))}
+        onEvaluate={() => detailJob !== null && fromDetail(() => evaluate(detailJob))}
+        onScript={() => detailJob !== null && fromDetail(() => setScriptJob(detailJob))}
+        onInterview={() => detailJob !== null && fromDetail(() => setInterviewJob(detailJob))}
+        onAdvance={() => detailJob !== null && fromDetail(() => setAdvancing(detailJob))}
+        onEdit={() => detailJob !== null && fromDetail(() => setEditing(detailJob))}
+        onDelete={() => detailJob !== null && fromDetail(() => setDeleting(detailJob))}
+        onOpenScorecard={() =>
+          detailJob !== null && fromDetail(() => setScorecard({ kind: "job", jobId: detailJob.id }))
+        }
+        onOverlayChange={onOverlayChange}
+      />
       <JobEditDialog
         target={editing}
         companies={companies}
@@ -575,7 +612,7 @@ export function JobsPage({
       />
       <DeleteDialog
         open={deleting !== null}
-        title={`删除「{deleting?.title}」？`}
+        title={`删除「${deleting?.title ?? ""}」？`}
         description="只删这个岗位及其投递记录；定制简历、话术和模拟面试都会保留，显示为悬空引用。"
         onClose={() => setDeleting(null)}
         onConfirm={async () => {

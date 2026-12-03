@@ -168,7 +168,7 @@ export class VoiceService {
     if (isVoiceActive(this.state)) {
       throw new VoiceError("voice_busy", "语音通道还在用：等这一轮结束，或先点停止。");
     }
-    const target = this.deps.settings.resolveTts();
+    const target = await this.deps.settings.resolveTts();
     if (target === null) throw notConfigured("语音合成（TTS）");
 
     const token = ++this.token;
@@ -208,7 +208,7 @@ export class VoiceService {
     if (isVoiceActive(this.state) || this.state.phase === "connecting") {
       throw new VoiceError("voice_busy", "语音通道还在用：等这一轮结束，或先点停止。");
     }
-    const target = this.deps.settings.resolveAsr();
+    const target = await this.deps.settings.resolveAsr();
     if (target === null) throw notConfigured("语音识别（ASR）");
 
     const token = ++this.token;

@@ -42,8 +42,8 @@ export function createLanguageModel(target: ResolvedModel): LanguageModel {
 }
 
 /** 解析当前要用的模型；未配置 / 缺 Key 时抛出的错误信息直接面向用户。 */
-export function requireActiveModel(models: ModelsStore): ResolvedModel {
-  const target = models.resolveActive();
+export async function requireActiveModel(models: ModelsStore): Promise<ResolvedModel> {
+  const target = await models.resolveActive();
   if (target === null) {
     throw new Error("还没有可用的模型（llm_not_configured）。请先在设置里添加并启用一个供应商和模型。");
   }

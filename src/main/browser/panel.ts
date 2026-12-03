@@ -85,9 +85,7 @@ export class BrowserPanel {
       callback(false);
     });
     this.browserSession.setPermissionCheckHandler(() => false);
-    // 站点的弹窗（alert / confirm / beforeunload）不阻塞自动化：自动接受，
-    // 否则一个 confirm 就能把 Agent 的 snapshot 卡死到超时。
-    this.browserSession.setPreloads([]);
+    // 这个分区只跑网页，不注册任何 preload；Electron 45 起旧接口已弃用。
   }
 
   // ———————————————————— 标签生命周期 ————————————————————

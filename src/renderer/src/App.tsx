@@ -38,6 +38,7 @@ export function App() {
   const [appearance, setAppearance] = useState<AppearanceSettings>({
     themeMode: "system",
     fontSize: 13,
+    markdownPreviewDark: false,
   });
   const [markdown, setMarkdown] = useState<MarkdownSettings>({
     themeId: DEFAULT_MARKDOWN_THEME_ID,
@@ -157,6 +158,8 @@ export function App() {
   };
 
   const dark = resolveDark(appearance.themeMode, systemDark);
+  /** 文档预览只在深色界面下才换深色纸面；开关关着时保持模板的浅色排版。 */
+  const previewDark = dark && appearance.markdownPreviewDark;
 
   /*
    * 顶栏一条 48px：左边让出 macOS 交通灯（实测窗口 x 16–75 / y 19–30.5，中心 y≈24.5，
@@ -305,7 +308,7 @@ export function App() {
     !(activeModule === "jobs" && jobWorkbench !== null);
 
   return (
-    <MarkdownThemeProvider themeId={markdown.themeId}>
+    <MarkdownThemeProvider themeId={markdown.themeId} previewDark={previewDark}>
       <TooltipProvider delayDuration={300}>
         <ThemeApplier dark={dark} fontSize={appearance.fontSize} />
         {/*
@@ -344,8 +347,10 @@ export function App() {
                   key={`${workspaceVersion}:${key}`}
                   // 非活动模块只隐身不卸载：visibility 会保留布局，滚动位置与
                   // 消息滚动锚定都还在；invisible 同时也是不可聚焦的。
+                  // isolate：模块内部的 z-10（对话区左上角的历史 / 新建）、z-20（滚动条）
+                  // 都关在这一层里，不能逃出来盖住浏览器浮层。
                   className={cn(
-                    "absolute inset-0",
+                    "absolute inset-0 isolate",
                     key === activeModule ? "visible" : "invisible pointer-events-none",
                   )}
                   aria-hidden={key !== activeModule}
@@ -358,9 +363,12 @@ export function App() {
               {/*
                * 浏览器铺满整个内容块（原生 WebContentsView 停在其中留出的矩形上）。
                * 模块页留在下层不卸载：它的会话与「让 Agent 接管」监听都要继续活着。
+               * z-20 显式压在模块层之上：原生视图是窗口级子视图，本来就盖住整个
+               * web 内容，DOM 里再冒出一层按钮就会「穿」到浏览器上。z-50 的弹层
+               * （Dialog / Popover / Tooltip）是 portal 到 body 的，仍在其上不受影响。
                */}
               {browserOpen && (
-                <div className="absolute inset-0 overflow-hidden rounded-2xl bg-card shadow-sm">
+                <div className="absolute inset-0 z-20 overflow-hidden rounded-2xl bg-card shadow-sm">
                   <BrowserPanel
                     active
                     suspended={settingsOpen || overlayOpen}

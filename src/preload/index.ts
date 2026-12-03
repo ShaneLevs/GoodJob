@@ -176,8 +176,8 @@ const api: GoodjobApi = {
     create: (patch: JobPatch) => ipcRenderer.invoke(IPC.jobsCreate, patch) as Promise<Job>,
     update: (id: string, patch: JobPatch) =>
       ipcRenderer.invoke(IPC.jobsUpdate, id, patch) as Promise<Job>,
-    advance: (id: string, stage: string, note?: string) =>
-      ipcRenderer.invoke(IPC.jobsAdvance, id, stage, note) as Promise<Job>,
+    advance: (id: string, stage: string, note?: string, at?: string) =>
+      ipcRenderer.invoke(IPC.jobsAdvance, id, stage, note, at) as Promise<Job>,
     remove: (id: string) => ipcRenderer.invoke(IPC.jobsDelete, id) as Promise<void>,
   },
   pipeline: {

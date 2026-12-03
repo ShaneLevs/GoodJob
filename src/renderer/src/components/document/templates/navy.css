@@ -12,11 +12,17 @@
   --tpl-rule: #dbe4f0;
   --tpl-muted: #5b6b82;
   --tpl-code-bg: #0f1f3d;
+  /* 中性色与代码色都走变量：深色预览只换变量，不改版式（见 dark.css）。 */
+  --tpl-fg: #1e293b;
+  --tpl-mark-fg: #1e3a8a;
+  --tpl-quote-bg: #f5f9ff;
+  --tpl-inline-bg: #eff6ff;
+  --tpl-inline-fg: #1e3a8a;
 
   position: relative;
   max-width: 760px;
   padding: 38px 46px 30px;
-  color: #1e293b;
+  color: var(--tpl-fg);
   font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
     sans-serif;
@@ -70,7 +76,7 @@
   padding: 0 5px;
   border-radius: 2px;
   background: var(--tpl-soft);
-  color: var(--tpl-navy);
+  color: var(--tpl-mark-fg);
 }
 
 /* —— 两端对齐：普通行（左:::右）与条目标题（A | B | C）共用 —— */
@@ -164,7 +170,7 @@
   padding: 8px 12px;
   border-left: 3px solid #93c5fd;
   border-radius: 0 4px 4px 0;
-  background: #f5f9ff;
+  background: var(--tpl-quote-bg);
   color: var(--tpl-muted);
   font-size: 0.95em;
 }
@@ -196,8 +202,8 @@
 .tpl-navy tt {
   padding: 1px 5px;
   border-radius: 3px;
-  background: #eff6ff;
-  color: var(--tpl-navy);
+  background: var(--tpl-inline-bg);
+  color: var(--tpl-inline-fg);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 0.9em;
 }

@@ -28,7 +28,9 @@ export function registerVoiceIpc(deps: IpcDeps): void {
       throw new VoiceError("voice_task_failed", "未知的语音模型类型。");
     }
     const resolved =
-      target === "tts" ? deps.voiceSettings.resolveTts() : deps.voiceSettings.resolveAsr();
+      target === "tts"
+        ? await deps.voiceSettings.resolveTts()
+        : await deps.voiceSettings.resolveAsr();
     if (resolved === null) {
       throw new VoiceError(
         "voice_not_configured",

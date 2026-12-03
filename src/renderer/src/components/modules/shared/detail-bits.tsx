@@ -1,0 +1,63 @@
+import type { ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
+
+/**
+ * 详情弹层的小件：分组标题 + 字段网格 + 外链。
+ * 岗位 / 公司两张表的行都点开同一个样式的详情框，操作按钮统一放在框底。
+ */
+
+export function DetailSection({
+  title,
+  className,
+  children,
+}: {
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={cn("grid gap-1.5", className)}>
+      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+export function DetailGrid({ className, children }: { className?: string; children: ReactNode }) {
+  return <dl className={cn("grid grid-cols-2 gap-x-4 gap-y-3", className)}>{children}</dl>;
+}
+
+export function DetailItem({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-0.5 min-w-0 text-sm", className)}>{children}</dd>
+    </div>
+  );
+}
+
+/** 官网 / JD 链接：交给系统浏览器（主进程只放行 https，其余按纯文本显示）。 */
+export function ExternalLink({ href }: { href: string }) {
+  if (!/^https:\/\//i.test(href)) {
+    return <span className="block truncate text-muted-foreground">{href}</span>;
+  }
+  return (
+    <button
+      type="button"
+      className="block max-w-full truncate rounded-md text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
+      title={href}
+      onClick={() => void window.goodjob.app.openExternal(href).catch(() => {})}
+    >
+      {href}
+    </button>
+  );
+}

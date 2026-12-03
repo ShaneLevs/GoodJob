@@ -1,14 +1,14 @@
 # 技术栈定案
 
-> 最后核对：2026-10-27（目录重构后的路径与模块落点）。改动这里之前先确认是否仍与代码一致。
+> 最后核对：2026-12-02（依赖升级后的版本与运行环境）。改动这里之前先确认是否仍与代码一致。
 
 ## 定案
 
 | 层 | 选型 | 版本 | 说明 |
 | --- | --- | --- | --- |
-| 桌面外壳 | Electron | 44.x | 必须有内嵌浏览器能力 |
+| 桌面外壳 | Electron | 45.x | 必须有内嵌浏览器能力 |
 | 构建 | electron-vite + electron-builder | 6.x / 26.x | dev、build、打包 |
-| 语言 | TypeScript | 5.9 | 三个进程统一 |
+| 语言 | TypeScript | 7.0 | 三个进程统一 |
 | UI 框架 | React | 19.x | |
 | UI 组件库 | shadcn/ui（Radix 原语，源码入库） | radix-rhea 风格 | 组件在 `src/renderer/src/components/ui/` |
 | 样式 | Tailwind CSS | 4.x | 只挂 renderer；token 全在 `globals.css` |
@@ -18,12 +18,12 @@
 | 简历预览 | marked + DOMPurify + 模板 CSS | 18.x / 3.x | 预览模式：通用文档预览组件 `DocumentPreview`（`src/renderer/src/components/document/`），扩展语法 `==高亮==`、`#### A \| B \| C`、`左:::右`、`icon:name`；照片用 Markdown / HTML `<img src="upload/...">` 排版；外观由模板决定，一个 CSS 文件一套主题（`templates/*.css`，内置薄荷 / 石墨 / 藏蓝） |
 | 文档图标 | lucide-react + simple-icons | 1.x / 16.x | 通用图标走 lucide（已装）；品牌图标走 simple-icons（CC0），`icon:name` 注册表在 `components/document/icons.ts`，按需导入、单图标渲染缓存 |
 | React AI 钩子 | @ai-sdk/react | 4.x | `useChat` + 自定义 `ChatTransport`（IPC 桥），与 `ai@7` 成对 |
-| 文档抽取 | unpdf / mammoth | 1.x / 1.x | 上传旧简历抽正文（PDF / DOCX），只跑在 main |
+| 文档抽取 | unpdf / mammoth | 2.x / 1.x | 上传旧简历抽正文（PDF / DOCX），只跑在 main |
 | 分栏 | react-resizable-panels | 4.x | 经 `components/ui/resizable` |
 | 模型调用 | Vercel AI SDK（`ai` + `@ai-sdk/anthropic` / `@ai-sdk/google` / `@ai-sdk/openai`） | 7.x / 4.x | 跑在 main 进程 |
 | 邮件通知 | nodemailer + imapflow | 10.x / 2.x | SMTP 发送 + IMAP 收信监控（连接空闲自动进 IDLE）；纯 JS、无构建脚本，不占 `allowBuilds`；只跑在 main |
 | 包管理 | pnpm | 11.x | 构建脚本白名单已写入 `pnpm-workspace.yaml` |
-| 浏览器控制 | agent-browser（Rust CLI 二进制） | 锁 0.39.x | **已接入（P4）**；通过 `--cdp` 附着内嵌面板，详见 `docs/BROWSER-AGENT.md` |
+| 浏览器控制 | agent-browser（Rust CLI 二进制） | 锁 0.45.x | **已接入（P4）**；通过 `--cdp` 附着内嵌面板，详见 `docs/BROWSER-AGENT.md` |
 
 ## 为什么是 Electron 而不是 Tauri
 
@@ -151,6 +151,12 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（当前为未签名本地构建�
 
 ## 已知坑
 
+### Electron 45 迁移注意
+
+- `safeStorage` 的同步 `isEncryptionAvailable` / `encryptString` / `decryptString` 已弃用。
+  凭据存储统一走 `isAsyncEncryptionAvailable` + `encryptStringAsync` / `decryptStringAsync`；
+  解密结果 `shouldReEncrypt` 为 true 时重新加密并串行写盘。旧版密文可直接由异步 API 读取。
+- `session.setPreloads([])` 已弃用；分区根本不需要 preload 时不要再调用，直接省略。
 - 退出时不要在 `BrowserPanel.dispose()` 里调 `webContents.close()`：窗口的 `closed` 事件是在
   销毁之后触发的，此时访问 `win.contentView` 会抛 `Object has been destroyed`；而在
   `before-quit` 里调 `contents.close()` 会让 `app.quit()` 挂住不退出（实测）。窗口销毁时

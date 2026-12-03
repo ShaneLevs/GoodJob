@@ -153,8 +153,8 @@ export class NotifyService {
     kind: NotificationKind = "notice",
   ): Promise<string> {
     if (signal?.aborted) throw new Error("已取消。");
-    const smtp = this.mustSmtp();
-    const to = this.recipient();
+    const smtp = await this.mustSmtp();
+    const to = await this.recipient();
     const mailer = await this.mailerFor(smtp);
     const rendered = renderNotificationEmail({
       markdown: summary,
@@ -163,7 +163,7 @@ export class NotifyService {
     });
     const info = await mailer.sendMail({
       to,
-      from: this.senderHeader(),
+      from: await this.senderHeader(),
       subject: rendered.subject,
       text: rendered.text,
       html: rendered.html,
@@ -181,14 +181,14 @@ export class NotifyService {
     signal?: AbortSignal,
   ): Promise<ConfirmationOutcome> {
     if (signal?.aborted) throw new Error("已取消。");
-    const smtp = this.mustSmtp();
-    const imap = this.store.resolveImap();
+    const smtp = await this.mustSmtp();
+    const imap = await this.store.resolveImap();
     if (imap === null || imap.host === "") {
       throw new Error(
         "邮箱确认门还需要 IMAP 收信配置（要靠它收回信）。请到设置 → 通知里补上 IMAP。",
       );
     }
-    const to = this.recipient();
+    const to = await this.recipient();
     const token = randomBytes(6).toString("hex").toUpperCase();
     const messageId = `<gj-confirm-${token.toLowerCase()}@goodjob.local>`;
     const subjectWithToken = `${subject.trim()}【确认码 ${token}】`;
@@ -204,7 +204,7 @@ export class NotifyService {
     const mailer = await this.mailerFor(smtp);
     await mailer.sendMail({
       to,
-      from: this.senderHeader(),
+      from: await this.senderHeader(),
       // 显示地址可以和发信账户不同；回信必须回到 IMAP 监控的那个邮箱。
       replyTo: smtp.user === "" ? undefined : smtp.user,
       subject: subjectWithToken,
@@ -295,12 +295,12 @@ export class NotifyService {
 
   private async sendReminder(gate: PendingGate): Promise<void> {
     try {
-      const smtp = this.mustSmtp();
+      const smtp = await this.mustSmtp();
       const mailer = await this.mailerFor(smtp);
       const reminderId = `<gj-confirm-${gate.token.toLowerCase()}-r2@goodjob.local>`;
       await mailer.sendMail({
         to: gate.to,
-        from: this.senderHeader(),
+        from: await this.senderHeader(),
         replyTo: smtp.user === "" ? undefined : smtp.user,
         subject: `【提醒】${gate.subject}`,
         text: [gate.body.trim(), "", "——", "刚才的确认还没有收到回复：直接回复本邮件（内容随意）即代表同意。", `确认码：${gate.token}`].join("\n"),
@@ -320,7 +320,7 @@ export class NotifyService {
   // ———————————————————— 日报 / 周报调度 ————————————————————
 
   private async digestTick(): Promise<void> {
-    const { digest } = this.store.toPublic();
+    const { digest } = await this.store.toPublic();
     const nowMs = this.now();
     const today = localDate(nowMs);
     for (const kind of ["daily", "weekly"] as const) {
@@ -329,7 +329,7 @@ export class NotifyService {
       if (this.store.digestLastRun(kind) === today) continue;
       if (!isDigestDue(schedule, kind, nowMs)) continue;
       // 到点即记账：自动调度一天最多一次，失败用设置里的手动触发补发。
-      this.store.markDigestRun(kind, today);
+      await this.store.markDigestRun(kind, today);
       if (this.runDigest === null) continue;
       try {
         await this.runDigest(kind);
@@ -348,7 +348,7 @@ export class NotifyService {
    */
   private async ensureImap(): Promise<ImapFlow> {
     if (this.imapClient !== null) return this.imapClient;
-    const imap = this.store.resolveImap();
+    const imap = await this.store.resolveImap();
     if (imap === null || imap.host === "") {
       throw new Error("还没有配置 IMAP 收信邮箱。请到设置 → 通知里补上。");
     }
@@ -445,7 +445,7 @@ export class NotifyService {
   // ———————————————————— 连接测试（设置页） ————————————————————
 
   async testConnection(request: NotifyTestRequest): Promise<NotifyTestResult> {
-    const account = this.store.resolveTestAccount(request.kind, request.account);
+    const account = await this.store.resolveTestAccount(request.kind, request.account);
     if (account === null) {
       return { ok: false, message: "还没有填服务器地址。" };
     }
@@ -480,8 +480,8 @@ export class NotifyService {
 
   // ———————————————————— 内部 ————————————————————
 
-  private mustSmtp(): ResolvedMailAccount {
-    const smtp = this.store.resolveSmtp();
+  private async mustSmtp(): Promise<ResolvedMailAccount> {
+    const smtp = await this.store.resolveSmtp();
     if (smtp === null) {
       throw new Error("还没有配置发信邮箱（SMTP）。请到设置 → 通知里填写。");
     }
@@ -492,12 +492,12 @@ export class NotifyService {
    * 收件人 = 设置里的接收邮箱（用户自己日常收信、回信的地址）。
    * 没填时回退到已配置账户：优先 IMAP（回信落在那里），再退 SMTP。
    */
-  private recipient(): string {
+  private async recipient(): Promise<string> {
     const configured = this.store.configuredRecipient();
     if (configured !== "") return configured;
-    const imap = this.store.resolveImap();
+    const imap = await this.store.resolveImap();
     if (imap !== null && imap.user !== "") return imap.user;
-    const smtp = this.store.resolveSmtp();
+    const smtp = await this.store.resolveSmtp();
     if (smtp !== null && smtp.user !== "") return smtp.user;
     throw new Error("还没有配置邮箱账户，不知道该发给谁。请到设置 → 通知里填写。");
   }
@@ -506,11 +506,11 @@ export class NotifyService {
    * 发件人：留空时不给，由 SMTP 服务器用认证账户补。
    * 只填了显示名（没有 @）时拼成 `"名字" <发信账户>`；完整地址原样使用。
    */
-  private senderHeader(): string | undefined {
+  private async senderHeader(): Promise<string | undefined> {
     const from = this.store.configuredFrom().trim();
     if (from === "") return undefined;
     if (from.includes("@")) return from;
-    const user = this.store.resolveSmtp()?.user ?? "";
+    const user = (await this.store.resolveSmtp())?.user ?? "";
     if (user === "") return undefined;
     return `"${from.replace(/["\\]/g, "")}" <${user}>`;
   }

@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 
 interface AppearanceSettingsProps {
   appearance: AppearanceSettingsValue;
@@ -58,6 +59,21 @@ export function AppearanceSettings({ appearance, onChange }: AppearanceSettingsP
               ))}
             </SelectContent>
           </Select>
+        </div>
+
+        <div className="flex items-center justify-between gap-6 p-4">
+          <div className="min-w-0">
+            <Label className="text-sm font-medium">Markdown 预览跟随深色</Label>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              界面处于深色模式时，简历、JD、话术、调研快照等预览改用深色纸面；
+              PDF 导出仍按简历主题的浅色样式排版。
+            </p>
+          </div>
+          <Switch
+            checked={appearance.markdownPreviewDark}
+            aria-label="Markdown 预览跟随深色"
+            onCheckedChange={(checked) => onChange({ markdownPreviewDark: checked })}
+          />
         </div>
 
         <div className="flex items-center justify-between gap-6 p-4">

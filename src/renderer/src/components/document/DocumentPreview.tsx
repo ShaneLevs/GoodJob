@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 
 import { cn } from "@/lib/utils";
-import { useMarkdownTheme } from "@/components/document/MarkdownTheme";
+import { useMarkdownPreviewDark, useMarkdownTheme } from "@/components/document/MarkdownTheme";
 import { extractPhotoDirective, renderMarkdownHtml } from "@/components/document/render";
-import { getDocumentTemplate } from "@/components/document/templates";
+import { DARK_PREVIEW_CSS, getDocumentTemplate } from "@/components/document/templates";
 
 interface DocumentPreviewProps {
   markdown: string;
@@ -20,7 +20,9 @@ interface DocumentPreviewProps {
 
 /**
  * 通用的文档预览：Markdown（含我们的特有语法）→ HTML → 模板 CSS 排版的白纸。
- * 纸面永远是白底——它是「文档」，不跟随界面深浅色；四周的衬托色随主题。
+ * 纸面默认白底；外观设置打开「Markdown 预览跟随深色」后，深色界面下由
+ * dark.css 换一套变量（版式不变，只是深色纸面）。PDF 导出始终用模板的
+ * 浅色样式——导出路由不挂 App，不会注入深色覆盖。
  * 模板样式用 <style> 注入且全部 scoped 在纸面 class 下，不进 globals.css；
  * 简历、定制稿、JD 之类的展示都复用这个组件，换外观 = 换模板。
  */
@@ -31,6 +33,7 @@ export function DocumentPreview({
   emptyText,
 }: DocumentPreviewProps) {
   const themeId = useMarkdownTheme();
+  const previewDark = useMarkdownPreviewDark();
   const template = getDocumentTemplate(templateId ?? themeId);
   // 旧版 `photo:` 指令只从正文里去掉，不再生成照片节点：位置由 Markdown 决定。
   const { markdown: body } = useMemo(() => extractPhotoDirective(markdown), [markdown]);
@@ -45,11 +48,19 @@ export function DocumentPreview({
   }
 
   return (
-    <div className="h-full overflow-auto bg-muted/40 print:h-auto print:bg-transparent">
+    <div
+      className={cn(
+        "h-full overflow-auto print:h-auto print:bg-transparent",
+        previewDark ? "bg-muted/25" : "bg-muted/40",
+      )}
+    >
+      {/* 模板 CSS 先注入；深色覆盖在后，靠选择器顺序压过模板里的同名规则。 */}
       <style>{template.css}</style>
+      {previewDark && <style>{DARK_PREVIEW_CSS}</style>}
       <div
         className={cn(
-          "doc-paper mx-auto min-h-full bg-white shadow-sm ring-1 ring-black/5 print:min-h-0 print:shadow-none print:ring-0",
+          "doc-paper mx-auto min-h-full shadow-sm ring-1 print:min-h-0 print:shadow-none print:ring-0",
+          previewDark ? "doc-paper-dark ring-white/10" : "bg-white ring-black/5",
           template.paperClass,
         )}
       >
