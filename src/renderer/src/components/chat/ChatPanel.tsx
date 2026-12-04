@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
-import { Check, CircleAlert, Copy, MessageCircleDashed } from "lucide-react";
+import { BellRing, Check, CircleAlert, Copy, MessageCircleDashed } from "lucide-react";
 
 import type { ChatStatus, UIMessage } from "ai";
 import type {
@@ -82,6 +82,22 @@ interface UploadPartView {
   data: UploadedFileMeta;
 }
 
+/**
+ * `data-inbox` part：一条子任务回执。它是「自动续跑」那一轮的起手消息，
+ * 正文已经作为文本发给模型了；界面只画一张回执卡，不重复正文。
+ * `headline` 是给人看的一行摘要（界面生成），`text` 是给模型看的全文。
+ */
+interface InboxPartView {
+  type: "data-inbox";
+  data: { text: string; headline?: string; ids?: string[] };
+}
+
+function inboxParts(message: UIMessage): InboxPartView[] {
+  return message.parts.filter(
+    (part) => (part as { type?: string } | undefined)?.type === "data-inbox",
+  ) as unknown as InboxPartView[];
+}
+
 function messageText(message: UIMessage): string {
   return message.parts
     .filter((part): part is { type: "text"; text: string } => part.type === "text")
@@ -111,6 +127,40 @@ function CompactNoticeRow() {
       <span className="h-px w-10 bg-border" />
       <span>上下文已压缩</span>
       <span className="h-px w-10 bg-border" />
+    </div>
+  );
+}
+
+/**
+ * 一条子任务回执：居中、比消息窄、可折叠。回执是系统通知，不是用户发言，
+ * 所以不给气泡样式，也不冒充任何一方。标题用界面生成的一行摘要（headline），
+ * 展开后是完整正文（给模型的那份），两条路径共用同一份事实。
+ */
+function InboxReceipt({ headline, text }: { headline?: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const body = text.trim();
+  const title = headline?.trim() !== undefined && headline.trim() !== "" ? headline : "子任务回执";
+  return (
+    <div className="mx-auto w-full max-w-xl rounded-xl border border-border/70 bg-muted/25 px-3 py-2 text-xs">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 text-left text-muted-foreground"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+      >
+        <BellRing className="size-3.5 shrink-0" />
+        <span className="line-clamp-1 flex-1">{title}</span>
+        {body !== "" && (
+          <span className="shrink-0 text-[11px] text-muted-foreground/70">
+            {open ? "收起" : "展开"}
+          </span>
+        )}
+      </button>
+      {open && body !== "" && (
+        <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-sans text-[11px] leading-relaxed text-muted-foreground">
+          {body}
+        </pre>
+      )}
     </div>
   );
 }
@@ -230,27 +280,38 @@ export function ChatPanel({
 
                   if (message.role === "user") {
                     const uploads = uploadParts(message);
+                    const receipts = inboxParts(message);
                     const text = messageText(message);
                     return (
                       <Fragment key={message.id}>
-                        <MessageScrollerItem scrollAnchor>
-                          <Message align="end">
-                            <MessageContent>
-                              {text !== "" && (
-                                <Bubble align="end" variant="muted">
-                                  <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
-                                </Bubble>
-                              )}
-                              {uploads.map((file, partIndex) => (
-                                <UploadAttachment
-                                  key={`${file.fileName}-${partIndex}`}
-                                  file={file}
-                                  conversationKey={conversationKey}
-                                />
-                              ))}
-                            </MessageContent>
-                          </Message>
-                        </MessageScrollerItem>
+                        {receipts.map((receipt, partIndex) => (
+                          <MessageScrollerItem key={`${message.id}-inbox-${partIndex}`}>
+                            <InboxReceipt
+                              headline={receipt.data.headline}
+                              text={receipt.data.text}
+                            />
+                          </MessageScrollerItem>
+                        ))}
+                        {(text !== "" || uploads.length > 0) && (
+                          <MessageScrollerItem scrollAnchor>
+                            <Message align="end">
+                              <MessageContent>
+                                {text !== "" && (
+                                  <Bubble align="end" variant="muted">
+                                    <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
+                                  </Bubble>
+                                )}
+                                {uploads.map((file, partIndex) => (
+                                  <UploadAttachment
+                                    key={`${file.fileName}-${partIndex}`}
+                                    file={file}
+                                    conversationKey={conversationKey}
+                                  />
+                                ))}
+                              </MessageContent>
+                            </Message>
+                          </MessageScrollerItem>
+                        )}
                         {renderNotices(index + 1)}
                       </Fragment>
                     );

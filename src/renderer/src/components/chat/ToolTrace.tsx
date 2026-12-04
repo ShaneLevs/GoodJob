@@ -40,13 +40,28 @@ export interface ToolPartView {
 /**
  * 把一条消息的 parts 切成两种块：正文块，和「思考 + 工具调用」块。
  *
- * reasoning / tool-* 连续出现就合并成一个 Trace（AI Elements 的 chain-of-thought 结构：
- * 一串可展开的步骤行），中间夹着正文时切开——保持流式的真实顺序。
- * 其他 part（step-start / file / data-*）不进渲染。
+ * reasoning / tool-* / steering-message 连续出现就合并成一个 Trace（AI Elements 的
+ * chain-of-thought 结构：一串可展开的步骤行），中间夹着正文时切开——保持流式的真实顺序。
+ * steering-message 是 run 期间插进来的子任务回执（AI SDK 的 steering），它出现在
+ * step 边界，和思考 / 工具调用同属「工作过程」。其他 part（step-start / file / data-*）不进渲染。
  */
 export type TraceGroup =
   | { kind: "text"; key: string; part: { type: "text"; text: string } }
   | { kind: "trace"; key: string; parts: UIMessage["parts"] };
+
+/** steering-message 的宽松视图：id + 文本 parts。 */
+export interface SteeringPartView {
+  type: "steering-message";
+  id?: string;
+  parts?: Array<{ type: string; text?: string }>;
+}
+
+export function steeringText(part: SteeringPartView): string {
+  return (part.parts ?? [])
+    .map((item) => (item.type === "text" && typeof item.text === "string" ? item.text : ""))
+    .filter((text) => text !== "")
+    .join("\n");
+}
 
 export function groupTraceParts(parts: UIMessage["parts"]): TraceGroup[] {
   const groups: TraceGroup[] = [];
@@ -64,7 +79,11 @@ export function groupTraceParts(parts: UIMessage["parts"]): TraceGroup[] {
       groups.push({ kind: "text", key: `text-${groups.length}`, part });
       continue;
     }
-    if (part.type === "reasoning" || part.type.startsWith("tool-")) {
+    if (
+      part.type === "reasoning" ||
+      part.type === "steering-message" ||
+      part.type.startsWith("tool-")
+    ) {
       buffer.push(part);
     }
   }
@@ -118,6 +137,14 @@ const TOOL_SPECIAL: Record<string, string> = {
   browser_read: "读取页面",
   browser_act: "操作页面",
   browser_submit: "提交表单",
+  // 子任务派发面（P6-G）：后台派发、查询、中止。
+  subagent_dispatch: "派发子任务",
+  subagent_run: "等待子任务",
+  subagent_status: "查看子任务",
+  subagent_cancel: "中止子任务",
+  workflow_dispatch: "派发工作流",
+  workflow_run: "等待工作流",
+  workspace_overview: "盘点工作区",
 };
 
 export function toolLabel(name: string): string {
@@ -191,6 +218,11 @@ export function WorkBlock({
                     text={part.text}
                     streaming={streaming && part === tailPart && part.state !== "done"}
                   />
+                ) : part.type === "steering-message" ? (
+                  <SteeringRow
+                    key={`${group.key}-${index}`}
+                    part={part as unknown as SteeringPartView}
+                  />
                 ) : (
                   <ToolRow key={`${group.key}-${index}`} part={part as unknown as ToolPartView} />
                 ),
@@ -198,6 +230,33 @@ export function WorkBlock({
             ),
           )}
         </Trace>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  );
+}
+
+/**
+ * run 期间插进来的子任务回执（AI SDK 的 steering message）。它出现在 step 边界，
+ * 是「工作过程」的一部分；收起时只留一行，展开是回执全文。
+ */
+function SteeringRow({ part }: { part: SteeringPartView }) {
+  const [open, setOpen] = useState(false);
+  const text = steeringText(part);
+  const title = text.split("\n")[0]?.trim() ?? "子任务回执";
+
+  const line = (
+    <TraceLine>
+      <TraceTitle>{title}</TraceTitle>
+    </TraceLine>
+  );
+
+  if (text === "") return line;
+
+  return (
+    <TraceCollapsible open={open} onOpenChange={setOpen}>
+      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleContent className="whitespace-pre-wrap text-xs">
+        {text}
       </TraceCollapsibleContent>
     </TraceCollapsible>
   );

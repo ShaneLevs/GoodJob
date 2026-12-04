@@ -2,11 +2,12 @@ import path from "node:path";
 
 import { BrowserWindow } from "electron";
 
-import { IPC, type ConversationKey } from "@shared/types";
+import { IPC, type ConversationKey, type WorkflowTask } from "@shared/types";
 
 import type { AgentDeps } from "../agent/deps";
+import { buildInboxItem, InboxStore } from "../agent/inbox";
 import { AgentRuntime } from "../agent/runtime";
-import { WorkflowService } from "../agent/workflow";
+import { toInboxTask, WorkflowService } from "../agent/workflow";
 import { AgentBrowserCli, resolveAgentBrowserBinary } from "../browser/automation/cli";
 import { BrowserAutomationService } from "../browser/automation/controller";
 import { EgoBrowserService, EgoLiteDetector } from "../browser/automation/ego";
@@ -55,6 +56,8 @@ export interface AppContext {
   browserSettings: BrowserAgentSettingsStore;
   runtime: AgentRuntime;
   workflow: WorkflowService;
+  /** 子任务回执收件箱（后台派发的子 agent 结果）。 */
+  inbox: InboxStore;
   updates: UpdateService;
 }
 
@@ -220,8 +223,37 @@ export function createAppContext({
    * GoodJob 工作流与 AgentRuntime 互相引用：workflow 需要 AgentDeps 调子 agent，
    * AgentDeps 又要把 workflow 交给 GoodJob 工具。用 getter 剪断构造顺序——
    * WorkflowService 构造期间不访问 deps.workflow，运行时它已经指向实例。
+   *
+   * 子任务回执（P6-G）：workflow 的 hooks 把结果写进收件箱；收件箱再通知 runtime
+   * 尝试 steering 投递（那一轮还在跑）或推 IPC 让渲染层续跑。
    */
   let workflow: WorkflowService;
+  let runtime: AgentRuntime;
+  const inbox = new InboxStore(workspaces.currentPaths);
+  inbox.autoContinue = () => preferences.subtasks.autoContinue;
+  inbox.onChange = (state) => {
+    const win = getWindow();
+    if (win === null || win.isDestroyed()) return;
+    win.webContents.send(IPC.inboxEvent, state);
+    // 收到新回执时投一次：run 在跑就插进它的下一步，run 已结束就等界面续跑。
+    runtime.deliverPendingInbox(state.key);
+  };
+  const recordInbox = (event: {
+    key: ConversationKey;
+    workflowId: string | null;
+    title: string;
+    task: WorkflowTask;
+  }): void => {
+    inbox.add(
+      buildInboxItem({
+        id: `${event.workflowId ?? "task"}:${event.task.id}`,
+        key: event.key,
+        workflowId: event.workflowId,
+        title: event.title,
+        tasks: [toInboxTask(event.task)],
+      }),
+    );
+  };
   const agentDeps: AgentDeps = {
     models,
     conversations,
@@ -236,6 +268,8 @@ export function createAppContext({
     notify,
     browser,
     browserSettings,
+    inbox,
+    preferences,
     logsDir: () => workspaces.currentPaths.logs,
     uploadDir: (key: ConversationKey) =>
       uploadDirFor(workspaces.currentPaths, key, resumes.currentUploadDir()),
@@ -243,12 +277,34 @@ export function createAppContext({
       return workflow;
     },
   };
-  workflow = new WorkflowService(agentDeps, workspaces.currentPaths, (state) => {
-    const win = getWindow();
-    if (win === null || win.isDestroyed()) return;
-    win.webContents.send(IPC.workflowEvent, state);
-  });
-  const runtime = new AgentRuntime(agentDeps);
+  workflow = new WorkflowService(
+    agentDeps,
+    workspaces.currentPaths,
+    (state) => {
+      const win = getWindow();
+      if (win === null || win.isDestroyed()) return;
+      win.webContents.send(IPC.workflowEvent, state);
+    },
+    {
+      // 单任务派发：一个子任务一条回执。
+      onSubagentDone: ({ key, task }) => {
+        recordInbox({ key, workflowId: null, title: task.title, task });
+      },
+      // 工作流：整条结束后合成一条回执（逐任务各发一条会把对话刷成收据）。
+      onWorkflowDone: ({ key, state }) => {
+        inbox.add(
+          buildInboxItem({
+            id: `${state.id}:done`,
+            key,
+            workflowId: state.id,
+            title: state.title,
+            tasks: state.tasks.map(toInboxTask),
+          }),
+        );
+      },
+    },
+  );
+  runtime = new AgentRuntime(agentDeps);
 
   // 循环依赖从这里剪断：NotifyService 只认「到点要跑一次汇总」，跑什么由 runtime 决定。
   notify.setDigestRunner((kind) => runtime.runDigest(kind).then(() => undefined));
@@ -274,6 +330,7 @@ export function createAppContext({
     browserSettings,
     runtime,
     workflow,
+    inbox,
     updates,
   };
 }

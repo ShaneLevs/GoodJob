@@ -68,7 +68,8 @@ import type {
   VoiceVoiceCatalog,
 } from "./voice";
 import type { WorkflowState } from "./workflow";
-import type { AppearanceSettings, AppInfo, WorkspacesState } from "./workspace";
+import type { InboxItem, InboxState } from "./inbox";
+import type { AppearanceSettings, AppInfo, SubtaskSettings, WorkspacesState } from "./workspace";
 
 /** IPC channel names — a single source of truth for both sides. */
 export const IPC = {
@@ -138,6 +139,11 @@ export const IPC = {
   // GoodJob 工作流：当前对话的最近一次工作流快照 + 执行过程增量。
   workflowGet: "workflow:get",
   workflowEvent: "workflow:event",
+  workflowAbort: "workflow:abort",
+  // 子任务回执：按对话 key 拉收件箱；新回执（含投递结果）单向推送。
+  inboxGet: "inbox:get",
+  inboxEvent: "inbox:event",
+  inboxTake: "inbox:take",
   agentPaneOpen: "agent:pane-open",
   agentStepEvent: "agent:step",
   agentAbort: "agent:abort",
@@ -164,6 +170,8 @@ export const IPC = {
   appearanceSave: "appearance:save",
   markdownGet: "markdown:get",
   markdownSave: "markdown:save",
+  subtasksGet: "subtasks:get",
+  subtasksSave: "subtasks:save",
   skillsList: "skills:list",
   // 语音模型（TTS / ASR）：设置读写 + 语音会话（朗读 / 聆听 / 停止）。
   voiceSettingsGet: "voice:settings-get",
@@ -343,6 +351,22 @@ export interface GoodjobApi {
   workflow: {
     get: (key: ConversationKey) => Promise<WorkflowState | null>;
     onEvent: (listener: (state: WorkflowState) => void) => () => void;
+    /** 中止这条对话所有在跑的子任务（后台派发的不会随主 run 停）。 */
+    abort: (key: ConversationKey) => void;
+  };
+  /**
+   * 子任务回执：后台派发的子 agent 跑完后落这里，渲染层按未投递条目续跑。
+   * 投递规则见 `shared/types/inbox.ts` 的文件头。
+   */
+  inbox: {
+    get: (key: ConversationKey) => Promise<InboxState>;
+    onEvent: (listener: (state: InboxState) => void) => () => void;
+    /**
+     * 取走这条对话所有待投递的回执并标记为已投递（delivery = "continue"）。
+     * 渲染层拿到把它们拼成一条 `data-inbox` 消息续跑一轮；已经被 steering
+     * 投递掉的条目不会返回，所以并发时只有一方拿得到。
+     */
+    take: (key: ConversationKey) => Promise<InboxItem[]>;
   };
   /** 简历 / 定制稿导出 PDF：main 起隐藏窗口走渲染层导出路由排版。取消返回 null。 */
   pdf: {
@@ -410,6 +434,11 @@ export interface GoodjobApi {
   markdown: {
     get: () => Promise<MarkdownSettings>;
     save: (patch: Partial<MarkdownSettings>) => Promise<MarkdownSettings>;
+  };
+  /** 子任务行为（机器级偏好）：回执到达后是否自动续跑一轮。 */
+  subtasks: {
+    get: () => Promise<SubtaskSettings>;
+    save: (patch: Partial<SubtaskSettings>) => Promise<SubtaskSettings>;
   };
   /** 内置技能库（设置 → Skill 管理）：只读列表，含 SKILL.md 与 references 正文。 */
   skills: {

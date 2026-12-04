@@ -9,6 +9,7 @@ export * from "./common";
 export * from "./document";
 export * from "./domain";
 export * from "./export";
+export * from "./inbox";
 export * from "./ipc";
 export * from "./job-search";
 export * from "./models";

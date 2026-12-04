@@ -17,7 +17,7 @@ import type { IpcDeps, SendToUi } from "./deps";
 const UPLOAD_PREVIEW_WIDTH = 320;
 
 export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
-  const { getWindow, runtime, workflow, conversations, resumes, workspaces } = deps;
+  const { getWindow, runtime, workflow, inbox, conversations, resumes, workspaces } = deps;
 
   ipcMain.handle(IPC.chatSend, async (_event, payload: ChatSendPayload) => {
     // Fire and forget：chunk 流走 IPC.chatChunk，UI 保持响应。
@@ -31,6 +31,12 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
 
   // GoodJob 工作流：渲染层按当前对话 key 拉最近一次快照；执行中的增量走 workflow:event。
   ipcMain.handle(IPC.workflowGet, (_event, key: ConversationKey) => workflow.get(key));
+  // 后台派发的子任务不随主 run 停：中止只针对这条对话。
+  ipcMain.on(IPC.workflowAbort, (_event, key: ConversationKey) => workflow.abort(key));
+
+  // 子任务回执：挂载时拉快照；变化（新回执 / 已投递）单向推送。
+  ipcMain.handle(IPC.inboxGet, (_event, key: ConversationKey) => inbox.state(key));
+  ipcMain.handle(IPC.inboxTake, (_event, key: ConversationKey) => inbox.takePending(key));
 
   ipcMain.handle(IPC.conversationsGet, (_event, key: ConversationKey) => {
     const doc = conversations.get(key);
@@ -54,6 +60,9 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     if (!isConversationScope(conversationScope(key))) return;
     // 先停掉正在跑的 run，避免删除后还有 chunk / 收尾写入把文件补回来。
     runtime.abort(key);
+    // 后台派发的子任务也停：它们不挂在 run 上，删完对话还会继续写收件箱。
+    workflow.abort(key);
+    inbox.remove(key);
     conversations.remove(key);
   });
   // 写入带工作区校验：页面卸载时的收尾写入可能晚于「切换工作区」发生，那时绝不能

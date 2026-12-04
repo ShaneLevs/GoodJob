@@ -1,6 +1,7 @@
 import type { BrowserWindow } from "electron";
 
 import type { AgentRuntime } from "../agent/runtime";
+import type { InboxStore } from "../agent/inbox";
 import type { WorkflowService } from "../agent/workflow";
 import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
@@ -30,6 +31,8 @@ export interface IpcDeps {
   getPanel: () => BrowserPanel | null;
   runtime: AgentRuntime;
   workflow: WorkflowService;
+  /** 子任务回执（后台派发的子 agent 结果）。 */
+  inbox: InboxStore;
   conversations: ConversationsStore;
   resumes: ResumeStore;
   memory: MemoryStore;

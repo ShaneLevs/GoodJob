@@ -91,8 +91,10 @@ workspaces/<id>/
 
 - **GoodJob（orchestrator）**：`ConversationScope` 新增 `orchestrator`，是左栏第一个菜单
   （品牌位：`🐝 GoodJob` 那一行，点它回到 Agent 首页）。
-  GoodJob 只做分析 / 拆分 / 派发：`subagent_run` 处理单角色任务（不建工作流），
-  `workflow_run` 处理多角色或有依赖的任务。子 agent 复用各模块的 `buildInstructions` /
+  GoodJob 只做分析 / 拆分 / 派发：`subagent_dispatch` 处理单角色任务（不建工作流），
+  `workflow_dispatch` 处理多角色或有依赖的任务；两者**立刻返回**，不阻塞当前这一轮。
+  `subagent_run` / `workflow_run` 是同步变体，只留给「必须现在拿到结果才能继续」的场景。
+  子 agent 复用各模块的 `buildInstructions` /
   `toolsFor`，但不给浏览器 / 通知 / 会话工具（AI SDK 的 subagent 不支持 `toolApproval`，
   放进去会绕过审批门）；上传只给只读的 `upload_list` / `upload_read`，固定读 GoodJob
   会话的 `<workspace>/uploads/`。工作流状态存 `<workspace>/workflows/`，经
@@ -142,6 +144,47 @@ workspaces/<id>/
   邮件外发、浏览器写动作（browser_act）走 `toolApproval` 界面审批；浏览器提交
   （browser_submit）双重门——在场（默认）界面审批并展示「将要提交的内容摘要」，
   离场（用户 ≥10 分钟无操作才允许）走 request_confirmation 邮件确认门。
+
+## 4.1 子任务回执：派发不阻塞，结果走消息队列
+
+派发子 agent 曾经是一阻塞的普通工具调用：`execute` 里 `await` 到子 agent 结束，
+主 agent 在等待期间不产出任何内容。现在拆成两段：
+
+```
+主 agent ──subagent_dispatch / workflow_dispatch──▶ WorkflowService（后台跑）
+   │                                                    │
+   │ 立刻返回 taskId，继续回答 / 做别的事                  │ hooks：onTaskStart / onTaskDone
+   │                                                    │        onTaskFailed / onWorkflowDone
+   ▼                                                    ▼
+AgentRuntime ◀── steering.queue(回执) ◀── InboxStore（conversations/<key>.inbox.json）
+   │ 那一轮还在跑：插进下一步
+   │ 那一轮已结束：推 inbox:event
+   ▼
+渲染层 useModuleChat：take() 认领 → 拼一条 data-inbox 消息续跑一轮
+```
+
+- **hooks**（`agent/workflow.ts` 的 `WorkflowHooks`）是唯一的回传通道。单任务在
+  `onSubagentDone` 写一条回执；整条工作流在 `onWorkflowDone` 合成一条（逐个任务各发
+  一条会把对话刷成收据）。失败与跳过同样写回执。
+- **steering**（AI SDK 7 的 `experimental_createSteering()`）负责「不打断」：回执经
+  `queue()` 在下一个 step 边界插一句 user 消息，正在跑的模型做完手头的事自然处理它。
+  run 一结束就摘掉 steering；没投出去的回执留给界面。
+- **收件箱**落 `conversations/<key>.inbox.json`（与对话同目录），未投递的永不截断，
+  已投递的只留最近 `INBOX_HISTORY_LIMIT` 条。投递状态（`steer` / `continue`）落盘，
+  避免重启后重复续跑；`takePending` 在 main 侧是原子的，两条投递路径并发时只有一方拿到。
+- **自动续跑**由机器级设置 `preferences.json → subtasks.autoContinue` 决定（设置 →
+  Agent 设置 → 子任务，默认开）。用户点过「停止」的那一轮不自动续跑——`stop` 包装里
+  标记，用户下次自己发消息时解除。
+- **生命周期**：后台任务的 abortSignal 不再继承主 run。停止主对话不会杀掉已经派出去的
+  活；`workflow:abort`（右侧流程图上的停止按钮）、退出应用、切工作区才收掉。
+- **成本**：自动续跑每触发一次就是一轮完整模型调用。回执正文由 `inboxItemText` 统一
+  渲染（成功带摘要、失败带原因），并明确写「这是回执不是用户的新提问」，防止模型把它
+  当新需求展开。
+- **招聘平台风控**：自动投递默认逐单确认 + 限速；封号风险在设置页明示。
+- **邮箱兼容性**：各家 IDLE 行为不一（QQ / 163 授权码等），通知配置页要有逐项连通性测试。
+- **CDP 安全**：全部约束见 BROWSER-AGENT.md；P4 已按其落地——随机空闲端口（命令行
+  已带 --remote-debugging-port 时沿用）在 app.ready 前写入、仅回环、tab 锁定、命令白名单、
+  审计、中止与退出兜底清理。
 
 ## 5. Markdown 人机共编协议
 
@@ -297,8 +340,4 @@ abort / close+pid 兜底）、`actions.ts`（受控动作枚举 + argv 组装，
 
 - **Markdown 并发**：协议见 §5；先把「写入即快照」做对，再谈合并。
 - **确认工具阻塞循环**：10 分钟级 async 工具必须可 abort，界面要能随时取消整个任务。
-- **招聘平台风控**：自动投递默认逐单确认 + 限速；封号风险在设置页明示。
-- **邮箱兼容性**：各家 IDLE 行为不一（QQ / 163 授权码等），通知配置页要有逐项连通性测试。
-- **CDP 安全**：全部约束见 BROWSER-AGENT.md；P4 已按其落地——随机空闲端口（命令行
-  已带 --remote-debugging-port 时沿用）在 app.ready 前写入、仅回环、tab 锁定、命令白名单、
-  审计、中止与退出兜底清理。
+  派发类工具另见 §4.1：默认改成后台派发，不占住主 agent 的循环。

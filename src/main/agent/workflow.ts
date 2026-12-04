@@ -7,6 +7,7 @@ import { ToolLoopAgent, stepCountIs } from "ai";
 import {
   MAX_WORKFLOW_TASKS,
   type ConversationKey,
+  type InboxTaskResult,
   type SubagentRole,
   type SubagentStatus,
   type WorkflowState,
@@ -47,6 +48,31 @@ export interface WorkflowRunInput {
   touch?: () => void;
 }
 
+/**
+ * 子任务生命周期的钩子。派发改成非阻塞之后，结果要靠这里回传：
+ * 收件箱订阅它写回执，界面订阅它刷新；`runSubagent` / `runWorkflow` 的返回值
+ * 只用于「就地问结果」的老路径。
+ */
+export interface WorkflowHooks {
+  onTaskStart?(event: { key: ConversationKey; workflowId: string; task: WorkflowTask }): void;
+  onTaskDone?(event: {
+    key: ConversationKey;
+    workflowId: string;
+    task: WorkflowTask;
+    summary: string;
+  }): void;
+  onTaskFailed?(event: {
+    key: ConversationKey;
+    workflowId: string;
+    task: WorkflowTask;
+    error: string;
+  }): void;
+  /** 单任务后台派发结束（成功或失败都调一次）。工作流不走这里。 */
+  onSubagentDone?(event: { key: ConversationKey; task: WorkflowTask }): void;
+  /** 整条工作流结束（含被中止）。单任务派发不会触发它。 */
+  onWorkflowDone?(event: { key: ConversationKey; state: WorkflowState }): void;
+}
+
 export interface WorkflowRunResult {
   workflowId: string;
   status: WorkflowStatus;
@@ -67,6 +93,12 @@ export interface SubagentRunInput {
   targetId?: string | null;
   signal?: AbortSignal;
   touch?: () => void;
+}
+
+/** 后台派发一条子任务：多了发起它的对话 key 与调用方给的 taskId。 */
+export interface SubagentDispatchInput extends SubagentRunInput {
+  key: ConversationKey;
+  taskId: string;
 }
 
 const ROLES: readonly SubagentRole[] = ["resume", "companies", "jobs", "job"];
@@ -94,12 +126,15 @@ export class WorkflowService {
   private dir: string;
   private readonly cache = new Map<ConversationKey, WorkflowState>();
   private readonly controllers = new Set<AbortController>();
+  /** 按对话归组的在跑控制器：后台派发的任务不随主 run 停，要单独收。 */
+  private readonly controllersByKey = new Map<ConversationKey, Set<AbortController>>();
   private readonly active = new Map<ConversationKey, WorkflowState>();
 
   constructor(
     private readonly deps: AgentDeps,
     workspace: WorkspacePaths,
     private readonly emit: (state: WorkflowState) => void,
+    private readonly hooks: WorkflowHooks = {},
   ) {
     this.dir = workspace.workflows;
   }
@@ -169,6 +204,99 @@ export class WorkflowService {
   }
 
   /**
+   * 后台派发单个子 agent：立刻返回，结果经 hooks 回到收件箱。
+   *
+   * 与 `runSubagent` 的区别只有生命周期：这里不继承主 run 的 abortSignal（用户
+   * 停止主对话不该把已经派出去的活杀掉），也没有 5 分钟之外的第二层超时——
+   * `executeSubagent` 自己那条仍在。停止了由 `abort(key)` 收掉。
+   */
+  dispatchSubagent(input: SubagentDispatchInput): { taskId: string } {
+    this.validateRole(input.agent, input.targetId ?? null);
+    const workflowId = input.taskId;
+    const task: WorkflowTask = {
+      id: input.taskId,
+      agent: input.agent,
+      title: input.title.trim(),
+      instruction: input.instruction.trim(),
+      targetId: normalizeTarget(input.targetId),
+      dependsOn: [],
+      status: "pending",
+      startedAt: null,
+      finishedAt: null,
+      summary: null,
+      error: null,
+    };
+    // onTaskStart 由 runDetached 统一发：这里再发一次会让界面把同一次任务画两遍。
+    void this.runDetached(input.key, workflowId, [task], input.touch);
+    return { taskId: workflowId };
+  }
+  /**
+   * 后台派发一条工作流：立刻返回 workflowId，执行过程照旧推右侧流程图，
+   * 结束时经 `onWorkflowDone` 把逐任务结果交给收件箱合成一条回执。
+   */
+  dispatchWorkflow(input: WorkflowRunInput): { workflowId: string; tasks: WorkflowTask[] } {
+    if (this.active.has(input.key)) {
+      throw new Error("这个对话已经有一条工作流在运行，等它结束再派发新的。");
+    }
+    const tasks = input.tasks.map((task) => this.toTask(task));
+    if (tasks.length < 2) {
+      throw new Error("只有一个任务时不要建工作流，直接调用 subagent_dispatch。");
+    }
+    if (tasks.length > MAX_WORKFLOW_TASKS) {
+      throw new Error(`一次最多派发 ${MAX_WORKFLOW_TASKS} 个任务，请合并或分两次。`);
+    }
+    this.validateGraph(tasks);
+
+    const state = this.newState(input, tasks);
+    this.active.set(input.key, state);
+    this.commit(state);
+    void this.executeWorkflow(state, undefined, input.touch);
+    return { workflowId: state.id, tasks: tasks.map((task) => ({ ...task })) };
+  }
+
+  /**
+   * 后台跑一组任务（单任务派发与工作流共用这个循环）。
+   * 差别只在状态载体：单任务不建 WorkflowState，也就不推流程图。
+   */
+  private async runDetached(
+    key: ConversationKey,
+    workflowId: string,
+    tasks: WorkflowTask[],
+    touch?: () => void,
+  ): Promise<void> {
+    const link = this.linkSignal(key, undefined, WORKFLOW_TIMEOUT_MS);
+    try {
+      for (const task of tasks) {
+        if (link.signal.aborted) break;
+        task.status = "running";
+        task.startedAt = new Date().toISOString();
+        this.hooks.onTaskStart?.({ key, workflowId, task });
+        try {
+          const summary = await this.executeSubagent(
+            task.agent,
+            task.targetId,
+            task.instruction,
+            link.signal,
+            touch,
+          );
+          task.summary = summary;
+          task.status = "done";
+          this.hooks.onTaskDone?.({ key, workflowId, task, summary });
+        } catch (error) {
+          task.error = link.signal.aborted ? "任务被中止。" : errorMessage(error);
+          task.status = "failed";
+          this.hooks.onTaskFailed?.({ key, workflowId, task, error: task.error });
+        } finally {
+          task.finishedAt = new Date().toISOString();
+          this.hooks.onSubagentDone?.({ key, task });
+        }
+      }
+    } finally {
+      link.dispose();
+    }
+  }
+
+  /**
    * 多任务工作流：先校验图（唯一 id / 依赖存在 / 无环），再按依赖波次执行。
    * 依赖失败的任务标 blocked，不会拖住其他分支。
    */
@@ -185,8 +313,16 @@ export class WorkflowService {
     }
     this.validateGraph(tasks);
 
+    const state = this.newState(input, tasks);
+    this.active.set(input.key, state);
+    this.commit(state);
+    return await this.executeWorkflow(state, input.signal, input.touch);
+  }
+
+  /** 建一条工作流的状态（dispatch 与阻塞两条路共用）。 */
+  private newState(input: WorkflowRunInput, tasks: WorkflowTask[]): WorkflowState {
     const now = new Date().toISOString();
-    const state: WorkflowState = {
+    return {
       id: `wf_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
       key: input.key,
       title: input.title.trim() || "未命名工作流",
@@ -195,11 +331,20 @@ export class WorkflowService {
       createdAt: now,
       updatedAt: now,
     };
-    const link = this.linkSignal(input.signal, WORKFLOW_TIMEOUT_MS);
-    this.active.set(input.key, state);
-    this.commit(state);
+  }
 
-    const byId = new Map(tasks.map((task) => [task.id, task]));
+  /**
+   * 工作流主体：按依赖波次执行，每完成一个任务推一次状态。
+   * 两条入口共用——`runWorkflow` 等它跑完再返回，`dispatchWorkflow` 放后台。
+   */
+  private async executeWorkflow(
+    state: WorkflowState,
+    parentSignal: AbortSignal | undefined,
+    touch?: () => void,
+  ): Promise<WorkflowRunResult> {
+    const link = this.linkSignal(state.key, parentSignal, WORKFLOW_TIMEOUT_MS);
+    const byId = new Map(state.tasks.map((task) => [task.id, task]));
+
     try {
       while (true) {
         if (link.signal.aborted) break;
@@ -217,6 +362,12 @@ export class WorkflowService {
             task.error = "前置任务没有完成，已跳过。";
             task.finishedAt = new Date().toISOString();
             blocked = true;
+            this.hooks.onTaskFailed?.({
+              key: state.key,
+              workflowId: state.id,
+              task,
+              error: task.error,
+            });
           }
         }
         if (blocked) this.commit(state);
@@ -233,6 +384,12 @@ export class WorkflowService {
             task.status = "blocked";
             task.error = link.signal.aborted ? "工作流已中止。" : "前置任务没有完成，已跳过。";
             task.finishedAt = new Date().toISOString();
+            this.hooks.onTaskFailed?.({
+              key: state.key,
+              workflowId: state.id,
+              task,
+              error: task.error,
+            });
           }
           this.commit(state);
           break;
@@ -250,7 +407,7 @@ export class WorkflowService {
         await runWithConcurrency([...groups.values()], 3, async (group) => {
           for (const task of group) {
             if (link.signal.aborted) return;
-            await this.runTask(state, task, link.signal, input.touch);
+            await this.runTask(state, task, link.signal, touch);
           }
         });
       }
@@ -260,11 +417,23 @@ export class WorkflowService {
         task.status = "blocked";
         task.error = link.signal.aborted ? "工作流已中止。" : "前置任务没有完成，已跳过。";
         task.finishedAt = new Date().toISOString();
+        this.hooks.onTaskFailed?.({
+          key: state.key,
+          workflowId: state.id,
+          task,
+          error: task.error,
+        });
       }
       state.status = state.tasks.every((task) => task.status === "done") ? "done" : "failed";
-      this.active.delete(input.key);
+      this.active.delete(state.key);
       this.commit(state);
       link.dispose();
+    }
+
+    try {
+      this.hooks.onWorkflowDone?.({ key: state.key, state });
+    } catch {
+      // hooks 只是通知：收件箱写失败不该掩盖工作流结果。
     }
 
     return {
@@ -285,6 +454,16 @@ export class WorkflowService {
   abortAll(): void {
     for (const controller of this.controllers) controller.abort(new Error("工作流已停止。"));
     this.controllers.clear();
+    this.controllersByKey.clear();
+  }
+
+  /** 只停某条对话派发出去的子任务（用户在那一侧点「中止」）。 */
+  abort(key: ConversationKey): boolean {
+    const set = this.controllersByKey.get(key);
+    if (set === undefined || set.size === 0) return false;
+    for (const controller of set) controller.abort(new Error("子任务已中止。"));
+    this.controllersByKey.delete(key);
+    return true;
   }
 
   private async runTask(
@@ -297,6 +476,7 @@ export class WorkflowService {
     task.startedAt = new Date().toISOString();
     task.error = null;
     this.commit(state);
+    this.hooks.onTaskStart?.({ key: state.key, workflowId: state.id, task });
 
     try {
       const summary = await this.executeSubagent(
@@ -308,9 +488,16 @@ export class WorkflowService {
       );
       task.summary = summary;
       task.status = "done";
+      this.hooks.onTaskDone?.({ key: state.key, workflowId: state.id, task, summary });
     } catch (error) {
       task.status = "failed";
       task.error = signal.aborted ? "任务被中止。" : errorMessage(error);
+      this.hooks.onTaskFailed?.({
+        key: state.key,
+        workflowId: state.id,
+        task,
+        error: task.error,
+      });
     } finally {
       task.finishedAt = new Date().toISOString();
       this.commit(state);
@@ -345,7 +532,7 @@ export class WorkflowService {
       onStepFinish: () => touch?.(),
     });
 
-    const link = this.linkSignal(parentSignal, SUBAGENT_TIMEOUT_MS);
+    const link = this.linkSignal(null, parentSignal, SUBAGENT_TIMEOUT_MS);
     const heartbeat = setInterval(() => touch?.(), HEARTBEAT_MS);
     touch?.();
     try {
@@ -360,19 +547,33 @@ export class WorkflowService {
     }
   }
 
-  private linkSignal(parent: AbortSignal | undefined, timeoutMs: number) {
+  private linkSignal(
+    key: ConversationKey | null,
+    parent: AbortSignal | undefined,
+    timeoutMs: number,
+  ) {
     const controller = new AbortController();
     const onAbort = (): void => controller.abort(parent?.reason);
     if (parent?.aborted === true) controller.abort(parent.reason);
     else parent?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => controller.abort(new Error("任务执行超时。")), timeoutMs);
     this.controllers.add(controller);
+    if (key !== null) {
+      const set = this.controllersByKey.get(key) ?? new Set<AbortController>();
+      set.add(controller);
+      this.controllersByKey.set(key, set);
+    }
     return {
       signal: controller.signal,
       dispose: () => {
         clearTimeout(timer);
         parent?.removeEventListener("abort", onAbort);
         this.controllers.delete(controller);
+        if (key !== null) {
+          const set = this.controllersByKey.get(key);
+          set?.delete(controller);
+          if (set !== undefined && set.size === 0) this.controllersByKey.delete(key);
+        }
       },
     };
   }
@@ -519,6 +720,23 @@ function buildSubagentInstructions(deps: AgentDeps, key: ConversationKey): strin
 - 最终回复会原样回到 GoodJob，不会直接展示给用户。请给一段可转述的结果摘要：先结论，再写关键事实 / 产出位置（文件、实体 id、分数、来源 URL），最后写风险或未完成项。不要写「已完成」这类空话。
 
 ${skillIndex === "" ? "" : `${skillIndex}\n\n---\n\n`}${base}`;
+}
+
+/** 工作流的任务 → 收件箱条目里的任务视图（两者字段几乎相同，显式转型避免漂移）。 */
+export function toInboxTask(task: WorkflowTask): InboxTaskResult {
+  return {
+    id: task.id,
+    agent: task.agent,
+    title: task.title,
+    status:
+      task.status === "done"
+        ? "done"
+        : task.status === "blocked"
+          ? "blocked"
+          : "failed",
+    summary: task.summary,
+    error: task.error,
+  };
 }
 
 function normalizeTarget(value: string | null | undefined): string | null {

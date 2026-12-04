@@ -8,6 +8,7 @@ export function registerWorkspaceIpc(deps: IpcDeps, sendToUi: SendToUi): void {
   const {
     runtime,
     workflow,
+    inbox,
     browser,
     tasks,
     notify,
@@ -45,6 +46,7 @@ export function registerWorkspaceIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     pipeline.useWorkspace(paths);
     interviews.useWorkspace(paths);
     workflow.useWorkspace(paths);
+    inbox.useWorkspace(paths);
     // 通知调度随新工作区继续跑（stopAll 清掉了 ticker）。
     notify.start();
     sendToUi(IPC.workspaceChanged, state);

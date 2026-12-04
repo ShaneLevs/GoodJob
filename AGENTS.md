@@ -124,8 +124,8 @@ GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `do
 docs/           PRODUCT.md（产品方案）、ARCHITECTURE.md（技术定案）、STACK.md（选型）、
                 BROWSER-AGENT.md（浏览器安全）、plan/（分期计划）
 src/main/       index.ts 入口；app/（window / security / context 装配）；
-                agent/（runtime / context / instructions / model-provider / workflow +
-                  tools/ 按会话组装 + skills/ 内置技能，构建时 ?raw 内联）；
+                agent/（runtime / context / instructions / model-provider / workflow /
+                  inbox + tools/ 按会话组装 + skills/ 内置技能，构建时 ?raw 内联）；
                 browser/（panel.ts 多标签池 + automation/ CLI·动作·tab 锁定·审计·设置）；
                 stores/（json-collection 底座 + conversations/resumes/models/notify/
                   preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
@@ -151,7 +151,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 ```
 ~/.goodjob/                 0700
   workspaces.json           0600  索引：items[]（id / name / createdAt）+ currentId
-  preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、自动检查更新
+  preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
+                                  自动检查更新、子任务回执自动续跑
   models.json               0600  Agent 设置：模型供应商 + safeStorage 加密 Key
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
@@ -163,6 +164,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
     <workspaceId>/          0700  ws_ + 12 位 hex
       conversations/        0700  一条对话一个 <key>.json（key = scope 或 scope#threadId，
                                   encodeURIComponent）+ threads.json 索引（标题/时间/条数）
+                                  + <key>.inbox.json 子任务回执
       resumes/              0700  主简历们：一份一个文件夹（resume.md / history /
                                   tailored/<jobId>.md 与 history / scripts 话术含定稿
                                   sidecar / reports 评分报告 / upload 参考文件）
@@ -199,6 +201,10 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 - 后台任务注册表只在内存：同 type 同 target 去重，退出 / 切工作区即停，不做断点续跑。
   三个类型：`job-match`（匹配度，含预筛与二次复核）/ `resume-integrity`（完整性）/
   `job-greeting`（招呼语草稿，不发送）。
+- **子 agent 派发是后台的**：`subagent_dispatch` / `workflow_dispatch` 立刻返回，
+  结果经 `WorkflowHooks` 写进收件箱（`agent/inbox.ts`），主对话那一轮还在跑就经
+  steering `queue()` 插进下一步，已结束则由渲染层 `take()` 认领后续跑（设置 → 子任务
+  可关）。回调通道只有 hooks，不要在工具 `execute` 里重新 `await` 子任务。
 - **岗位判重靠身份键，不靠标题**：`sourcePlatform + sourceJobId`（由链接推出）优先，
   其次归一化链接（丢 `utm_*` / `securityId` 等追踪参数、参数排序）；两者都没有（手工录入）
   永不判重。Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。
@@ -218,3 +224,5 @@ pnpm build                      # 必须无警告级错误
   开关、弹层、标签页这类状态上出问题。
 - 动 IPC 时 `src/shared/types/` 与 `src/preload/index.ts` 同时更新；新增持久化目录同步更新上面
   「工作区」一节与 `src/main/workspace/paths.ts` 的注释。
+- 子任务链路改完跑 `node scripts/p6-inbox-dispatch-smoke.mjs`：它覆盖收件箱落盘 / 原子认领 /
+  hooks 收尾（包括失败也写回执）。

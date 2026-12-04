@@ -3,9 +3,11 @@ import fs from "node:fs";
 import {
   ToolLoopAgent,
   convertToModelMessages,
+  experimental_createSteering as createSteering,
   generateText,
   toUIMessageStream,
   tool,
+  type Experimental_Steering as Steering,
   type FilePart,
   type TextPart,
   type ToolSet,
@@ -15,6 +17,7 @@ import { z } from "zod";
 
 import {
   DEFAULT_REASONING_EFFORT,
+  inboxItemText,
   isImageUploadName,
   type ChatSendPayload,
   type ChatStreamEvent,
@@ -86,10 +89,40 @@ function imageAttachmentsForModel(messages: WireMessage[]): Set<string> {
 export class AgentRuntime {
   /** 正在跑的 run：key → runId + controller。中止要按 runId 对账，见 abort()。 */
   private readonly running = new Map<ConversationKey, { runId: string; controller: AbortController }>();
+  /**
+   * 正在跑的 run 的 steering 入口：子任务回执在 run 期间到达时，经它插一句
+   * user 消息，模型做完手头的事、下一个 step 边界处理。run 一结束就摘掉，
+   * 之后到达的回执交给渲染层续跑（见 `shared/types/inbox.ts`）。
+   */
+  private readonly steerings = new Map<ConversationKey, { runId: string; steering: Steering }>();
   /** 用户最近一次在场的时刻（发消息 / 点停止都刷新）：browser_submit 离场门的依据。 */
   private lastActivityAt = Date.now();
 
   constructor(private readonly deps: AgentDeps) {}
+
+  /**
+   * 把这条对话所有待投递的回执投给正在跑的 run。
+   *
+   * 投递是尽力而为：`queue()` 的返回要等到下一个 step 边界，这里不等它——
+   * 等的话派发工具就会重新变成阻塞。投递成功后再标记已投递；失败（run 已经
+   * 结束 / 被停止）就留着，等渲染层带着它们续跑一轮。
+   */
+  deliverPendingInbox(key: ConversationKey): void {
+    const active = this.steerings.get(key);
+    if (active === undefined) return;
+    for (const item of this.deps.inbox.pending(key)) {
+      const text = inboxItemText(item);
+      const delivered = active.steering.queue(
+        { role: "user", content: [{ type: "text", text }] },
+        { id: `inbox-${item.id}` },
+      );
+      void delivered.then((outcome: { type: "delivered" | "not-delivered" }) => {
+        if (outcome.type === "delivered") {
+          this.deps.inbox.markDelivered(key, item.id, "steer");
+        }
+      });
+    }
+  }
 
   async send(payload: ChatSendPayload, emit: Emit): Promise<void> {
     const { key, runId } = payload;
@@ -166,6 +199,12 @@ export class AgentRuntime {
         instructionsChars: instructions.length,
       });
 
+      // 子任务回执行的 steering 入口：run 期间到达的回执经它插一句 user 消息，
+      // 模型做完手头的事、下一个 step 边界处理。run 一结束就摘掉（finally）。
+      // 先登记再 stream：登记之前到达的回执会在下面补投一次。
+      const steering = createSteering();
+      this.steerings.set(key, { runId, steering });
+
       const agent = new ToolLoopAgent({
         model: createLanguageModel(target),
         instructions,
@@ -203,6 +242,12 @@ export class AgentRuntime {
       const modelImages = target.vision ? imageAttachmentsForModel(tail) : new Set<string>();
       const modelMessages = await convertToModelMessages(tail as UIMessage[], {
         convertDataPart: (part): TextPart | FilePart | undefined => {
+          // 子任务回执：界面把回执拼成一条 data-inbox 消息续跑，模型看到的是正文。
+          // 正文随 part 一起带过来（回执在 main 里已经标记投递，不能再靠 id 回查）。
+          if (part.type === "data-inbox") {
+            const text = (part.data as { text?: unknown } | null | undefined)?.text;
+            return typeof text === "string" && text !== "" ? { type: "text", text } : undefined;
+          }
           if (part.type !== "data-upload") return undefined;
           const fileName = (part.data as { fileName?: unknown } | null | undefined)?.fileName;
           if (typeof fileName !== "string" || !modelImages.has(fileName)) return undefined;
@@ -226,7 +271,10 @@ export class AgentRuntime {
       const result = await agent.stream({
         messages: modelMessages,
         abortSignal: controller.signal,
+        experimental_steering: steering,
       });
+      // 上一轮遗留的回执：这一轮刚开跑就补投，别等到下一次有回执才动。
+      this.deliverPendingInbox(key);
       // 错误文本自己翻译：AI SDK 默认把流内错误遮成「An error occurred.」，
       // 中转站的 400 理由（例如工具 schema 不合规）就全丢了。
       const stream = toUIMessageStream({ stream: result.fullStream, onError: describeStreamError });
@@ -279,9 +327,15 @@ export class AgentRuntime {
       }
     } finally {
       if (idleTimer !== null) clearTimeout(idleTimer);
+      // 先摘 steering 再清 running：这之后到达的回执只能走界面续跑。
+      const active = this.steerings.get(key);
+      if (active !== undefined && active.runId === runId) this.steerings.delete(key);
       this.running.delete(key);
       // 浏览器任务的 tab 锁是会话级的：run 结束（正常 / 出错 / 被停）就收掉。
       this.deps.browser.endTask(key);
+      // 还有没投出去的回执：推一次收件箱状态，让渲染层决定要不要自动续跑
+      // （设置里关掉自动续跑时它就只留在收件箱，等用户下次发消息）。
+      this.deps.inbox.refresh(key);
       emit({ key, runId, type: "done" });
     }
   }

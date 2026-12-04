@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Circle,
   LoaderCircle,
+  Square,
   Workflow as WorkflowIcon,
   XCircle,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import type {
 
 import { AssistantMarkdown } from "@/components/chat/AssistantMarkdown";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const AGENT_LABELS: Record<SubagentRole, string> = {
@@ -315,6 +317,18 @@ export function WorkflowPanel({ workflow }: { workflow: WorkflowState }) {
         >
           {WORKFLOW_LABELS[workflow.status]}
         </Badge>
+        {workflow.status === "running" && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="shrink-0 text-muted-foreground"
+            aria-label="中止这条工作流"
+            title="中止这条工作流"
+            onClick={() => window.goodjob.workflow.abort(workflow.key)}
+          >
+            <Square />
+          </Button>
+        )}
       </div>
 
       <div className="shrink-0 border-b px-4 py-3">

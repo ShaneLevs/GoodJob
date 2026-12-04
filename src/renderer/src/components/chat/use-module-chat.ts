@@ -9,11 +9,12 @@ import {
 
 import type {
   ConversationKey,
+  InboxState,
   ReasoningEffort,
   UploadedFileMeta,
   WireMessage,
 } from "@shared/types";
-import { DEFAULT_REASONING_EFFORT } from "@shared/types";
+import { DEFAULT_REASONING_EFFORT, inboxItemHeadline, inboxItemText } from "@shared/types";
 
 import { createIpcChatTransport } from "./ipc-chat-transport";
 
@@ -113,6 +114,8 @@ export interface ModuleChat {
    * （完整历史经 IPC transport 再发一次 main，工具在第二个 run 里真正执行）。
    */
   respondApproval: (approvalId: string, approved: boolean) => void;
+  /** 收件箱快照（子任务回执）；没有挂载续跑时也是 null。 */
+  inbox: InboxState | null;
 }
 
 /**
@@ -127,6 +130,18 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
   const transport = useMemo(() => createIpcChatTransport(key, () => effortRef.current), [key]);
   // 本轮 run 的起点（performance.now）：结束时刻算进耗时，写进助手消息 metadata。
   const runStartedAtRef = useRef<number | null>(null);
+  /**
+   * 子任务回执：后台派发的子 agent 跑完后由 main 放进收件箱。run 还在跑时 main
+   * 已经经 steering 插进它的下一步；能落到这里的只有「那一轮已经结束」的回执，
+   * 需要界面开一轮把结果交给模型（设置里可以关掉自动续跑）。
+   */
+  const [inbox, setInbox] = useState<InboxState | null>(null);
+  /** 用户点过停止的那一轮：下一次 ready 不自动续跑，等他真的发一条消息。 */
+  const stoppedRef = useRef(false);
+  /** 正在认领一批回执：防止 status 抖动导致重入。 */
+  const continuingRef = useRef(false);
+  // useChat 在下面才创建；续跑要调 sendMessage，先留一个后填的引用。
+  const sendRef = useRef<((message: { parts: UIMessage["parts"] }) => void) | null>(null);
 
   const {
     messages,
@@ -163,6 +178,70 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
       );
     },
   });
+
+  sendRef.current = (message) => {
+    runStartedAtRef.current = performance.now();
+    void sendMessage(message);
+  };
+
+  // —— 子任务回执：拉快照 + 订阅；这一轮结束且有待投递回执时续跑一轮 ——
+  useEffect(() => {
+    let alive = true;
+    setInbox(null);
+    stoppedRef.current = false;
+    void window.goodjob.inbox
+      .get(key)
+      .then((state) => {
+        if (alive) setInbox(state);
+      })
+      .catch(() => {
+        // 拉不到就当作空：推送还会再来。
+      });
+    const off = window.goodjob.inbox.onEvent((state) => {
+      if (state.key !== key) return;
+      if (alive) setInbox(state);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [key]);
+
+  useEffect(() => {
+    if (inbox === null || !inbox.autoContinue || inbox.pending === 0) return;
+    // 只有「这一轮已经结束」才需要界面动手：在跑的那一轮 main 已经 steering 过了。
+    if (status !== "ready" && status !== "error") return;
+    if (continuingRef.current) return;
+    if (stoppedRef.current) {
+      // 用户主动停过：这一批不自动续跑，解除标记让下一批照常处理。
+      stoppedRef.current = false;
+      return;
+    }
+
+    continuingRef.current = true;
+    void window.goodjob.inbox
+      .take(key)
+      .then((items) => {
+        if (items.length === 0 || sendRef.current === null) return;
+        const text = items.map(inboxItemText).join("\n\n");
+        // headline 给界面画回执卡的标题；text 是模型看的正文（由 convertDataPart 转过去）。
+        const headline = items.map(inboxItemHeadline).join(" · ");
+        sendRef.current({
+          parts: [
+            {
+              type: "data-inbox",
+              data: { text, headline, ids: items.map((item) => item.id) },
+            },
+          ],
+        });
+      })
+      .catch(() => {
+        // 拿不到就等下一次推送，不在这里重试成死循环。
+      })
+      .finally(() => {
+        continuingRef.current = false;
+      });
+  }, [inbox, key, status]);
 
   /*
    * 这份会话属于哪个工作区：写回时带回 main 校验。切工作区后页面按新 key 重挂载，
@@ -247,9 +326,16 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
       }
 
       runStartedAtRef.current = performance.now();
+      // 用户自己发了消息：上一轮的「停止」不再阻止后续自动续跑。
+      stoppedRef.current = false;
       void sendMessage({ parts });
     },
-    stop,
+    stop: () => {
+      // 这次结束是用户主动的：收件箱不该立刻又开一轮。
+      stoppedRef.current = true;
+      stop();
+    },
+    inbox,
     respondApproval: (approvalId: string, approved: boolean) => {
       void addToolApprovalResponse({ id: approvalId, approved });
     },

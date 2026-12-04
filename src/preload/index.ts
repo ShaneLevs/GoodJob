@@ -20,6 +20,8 @@ import type {
   ConversationState,
   ConversationThreadSummary,
   GoodjobApi,
+  InboxItem,
+  InboxState,
   IntegrityReport,
   InterviewCreateInput,
   GreetingDraft,
@@ -55,6 +57,7 @@ import type {
   ResumeListState,
   ScriptDoc,
   SkillInfo,
+  SubtaskSettings,
   TailoredDoc,
   TaskEvent,
   TaskState,
@@ -217,6 +220,14 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.workflowGet, key) as Promise<WorkflowState | null>,
     onEvent: (listener: (state: WorkflowState) => void) =>
       subscribe(IPC.workflowEvent, listener),
+    abort: (key: ConversationKey) => ipcRenderer.send(IPC.workflowAbort, key),
+  },
+  inbox: {
+    get: (key: ConversationKey) =>
+      ipcRenderer.invoke(IPC.inboxGet, key) as Promise<InboxState>,
+    onEvent: (listener: (state: InboxState) => void) => subscribe(IPC.inboxEvent, listener),
+    take: (key: ConversationKey) =>
+      ipcRenderer.invoke(IPC.inboxTake, key) as Promise<InboxItem[]>,
   },
   pdf: {
     export: (payload: PdfExportPayload) =>
@@ -272,6 +283,11 @@ const api: GoodjobApi = {
     get: () => ipcRenderer.invoke(IPC.markdownGet) as Promise<MarkdownSettings>,
     save: (patch: Partial<MarkdownSettings>) =>
       ipcRenderer.invoke(IPC.markdownSave, patch) as Promise<MarkdownSettings>,
+  },
+  subtasks: {
+    get: () => ipcRenderer.invoke(IPC.subtasksGet) as Promise<SubtaskSettings>,
+    save: (patch: Partial<SubtaskSettings>) =>
+      ipcRenderer.invoke(IPC.subtasksSave, patch) as Promise<SubtaskSettings>,
   },
   skills: {
     list: () => ipcRenderer.invoke(IPC.skillsList) as Promise<SkillInfo[]>,

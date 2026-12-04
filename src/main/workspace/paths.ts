@@ -63,6 +63,7 @@ export interface RootPaths {
 export interface WorkspacePaths {
   id: string;
   dir: string;
+  /** 滚动会话：一个对话一个 `<key>.json`；同目录还有 `<key>.inbox.json`（子任务回执）。 */
   conversations: string;
   /** 主简历们：一份一个文件夹（resume.md / history / tailored / scripts / reports / upload）。 */
   resumes: string;

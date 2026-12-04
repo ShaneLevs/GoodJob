@@ -11,6 +11,7 @@ import {
   Palette,
   Plug,
   Sparkles,
+  Workflow,
 } from "lucide-react";
 
 import type {
@@ -32,6 +33,7 @@ import { MarkdownSettings as ResumeThemeSettingsPane } from "./MarkdownSettings"
 import { ModelsSettings } from "./ModelsSettings";
 import { NotifySettings } from "./NotifySettings";
 import { SkillSettings } from "./SkillSettings";
+import { SubtaskSettingsPane } from "./SubtaskSettings";
 import { VoiceSettings } from "./VoiceSettings";
 
 export type SettingsSection =
@@ -40,6 +42,7 @@ export type SettingsSection =
   | "models"
   | "voice"
   | "skills"
+  | "subtasks"
   | "browser"
   | "jobSearch"
   | "notify"
@@ -68,6 +71,7 @@ const NAV_GROUPS: {
       { key: "models", label: "模型设置", icon: <Plug /> },
       { key: "voice", label: "语音模型", icon: <AudioLines /> },
       { key: "skills", label: "Skill 管理", icon: <Sparkles /> },
+      { key: "subtasks", label: "子任务", icon: <Workflow /> },
       { key: "browser", label: "浏览器", icon: <Globe /> },
       { key: "jobSearch", label: "求职偏好", icon: <Briefcase /> },
       { key: "notify", label: "通知", icon: <Bell /> },
@@ -188,6 +192,8 @@ export function SettingsModal({
               <VoiceSettings />
             ) : section === "skills" ? (
               <SkillSettings />
+            ) : section === "subtasks" ? (
+              <SubtaskSettingsPane />
             ) : models === null ? (
               <div className="p-8 text-sm text-muted-foreground">正在读取模型…</div>
             ) : (
