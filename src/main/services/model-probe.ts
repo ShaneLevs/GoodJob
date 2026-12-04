@@ -1,6 +1,7 @@
 import { APICallError, generateText } from "ai";
 
 import type {
+  ModelProbeFinding,
   ModelProbeResult,
   ProviderProtocol,
   RemoteModelInfo,
@@ -65,11 +66,51 @@ export async function fetchModelList(provider: ResolvedProvider): Promise<Remote
 
 /** 「这个模型现在能用吗」——真发一次最小请求，成功即连通。 */
 export async function testModel(target: ResolvedModel): Promise<ModelProbeResult> {
-  if (target.missingApiKey) {
-    return { ok: false, message: `供应商「${target.providerName}」还没有填写 API Key。` };
-  }
-  if (target.baseURL.trim() === "") {
-    return { ok: false, message: "还没填 Base URL。" };
+  // 配置完整度是本地就能判的：缺 Key / 缺 Base URL 时不必发请求，直接给出要改哪。
+  const configChecks: ModelProbeFinding[] = [
+    target.missingApiKey
+      ? {
+          id: "api-key",
+          title: "API Key",
+          status: "error",
+          message: `供应商「${target.providerName}」还没有填写 API Key。`,
+          detail: "Key 只在 main 侧加密保存，渲染层看不到明文。",
+          action: "设置 → 模型设置 → 选中供应商 → 填入 API Key",
+        }
+      : {
+          id: "api-key",
+          title: "API Key",
+          status: "pass",
+          message: "已保存",
+          detail: "",
+          action: "",
+        },
+    target.baseURL.trim() === ""
+      ? {
+          id: "base-url",
+          title: "Base URL",
+          status: "error",
+          message: "还没填 Base URL。",
+          detail: "地址要指向 API 根路径（通常以 /v1 结尾），不是网站首页。",
+          action: "设置 → 模型设置 → 选中供应商 → 填 Base URL",
+        }
+      : {
+          id: "base-url",
+          title: "Base URL",
+          status: "pass",
+          message: target.baseURL,
+          detail: "",
+          action: "",
+        },
+  ];
+
+  const configFailed = configChecks.find((check) => check.status === "error");
+  if (configFailed !== undefined) {
+    return {
+      ok: false,
+      message: configFailed.message,
+      checks: configChecks,
+    };
   }
 
   const startedAt = Date.now();
@@ -91,10 +132,90 @@ export async function testModel(target: ResolvedModel): Promise<ModelProbeResult
         reply === ""
           ? `已连通 ${latencyMs}ms`
           : `已连通 ${latencyMs}ms · 回复「${clip(reply, 40)}」`,
+      checks: [
+        ...configChecks,
+        {
+          id: "endpoint",
+          title: "端点",
+          status: "pass",
+          message: `已连通（${latencyMs}ms）`,
+          detail: "",
+          action: "",
+        },
+        {
+          id: "reply",
+          title: "回复",
+          status: reply === "" ? "warning" : "pass",
+          message: reply === "" ? "连接成功但回了空文本" : `「${clip(reply, 40)}」`,
+          detail: reply === "" ? "有些模型在长思考时会先返回空，实际对话可能正常。" : "",
+          action: "",
+        },
+      ],
     };
   } catch (caught) {
-    return { ok: false, message: describeFailure(caught) };
+    const message = describeFailure(caught);
+    return {
+      ok: false,
+      message,
+      checks: [...configChecks, failureFinding(caught, message)],
+    };
   }
+}
+
+/**
+ * 失败 → 逐项结论。分三类，因为用户要做的事完全不同：
+ * 鉴权去改 Key、限流等一会儿、网络检查地址与代理。
+ */
+function failureFinding(caught: unknown, message: string): ModelProbeFinding {
+  if (APICallError.isInstance(caught)) {
+    const status = caught.statusCode;
+    if (status === 401 || status === 403) {
+      return {
+        id: "auth",
+        title: "鉴权",
+        status: "error",
+        message: `HTTP ${status}：Key 无效或没有这个模型的权限。`,
+        detail: message,
+        action: "设置 → 模型设置 → 重新填这个供应商的 API Key",
+      };
+    }
+    if (status === 404) {
+      return {
+        id: "model",
+        title: "模型",
+        status: "error",
+        message: "HTTP 404：接口或模型 ID 不存在。",
+        detail: message,
+        action: "核对模型 ID 与 Base URL（有些中转站的路径不带 /v1）",
+      };
+    }
+    if (status === 429) {
+      return {
+        id: "rate-limit",
+        title: "额度",
+        status: "error",
+        message: "HTTP 429：被限流或余额不足。",
+        detail: message,
+        action: "等几分钟重试；长期出现就去供应商控制台看余额与限流策略",
+      };
+    }
+    return {
+      id: "endpoint",
+      title: "端点",
+      status: "error",
+      message: status === undefined ? message : `HTTP ${status}：${message}`,
+      detail: "",
+      action: "检查 Base URL 与代理设置",
+    };
+  }
+  return {
+    id: "endpoint",
+    title: "端点",
+    status: "error",
+    message,
+    detail: "",
+    action: "检查 Base URL、网络与代理设置",
+  };
 }
 
 function listEndpoint(

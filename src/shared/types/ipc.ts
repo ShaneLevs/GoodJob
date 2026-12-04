@@ -1,4 +1,10 @@
-import type { BrowserAgentSettings, BrowserAgentSettingsDraft, BrowserState } from "./browser";
+import type {
+  BrowserAgentSettings,
+  BrowserAgentSettingsDraft,
+  BrowserBackendStatus,
+  BrowserGuardStatus,
+  BrowserState,
+} from "./browser";
 import type { AgentPaneOpenEvent, AgentStepEvent } from "./browser";
 import type {
   ChatSendPayload,
@@ -20,11 +26,17 @@ import type {
   Interview,
   InterviewCreateInput,
   Job,
+  JobCreateResult,
   JobPatch,
   PipelineConfig,
   PipelineDraft,
 } from "./domain";
-import type { PdfExportPayload, PdfExportResult } from "./export";
+import type { JobExportFormat, JobExportResult, PdfExportPayload, PdfExportResult } from "./export";
+import type {
+  GreetingDraft,
+  JobSearchPreferences,
+  JobSearchPreferencesDraft,
+} from "./job-search";
 import type { ModelProbeResult, ModelSelection, ModelsConfig, ModelsDraft, RemoteModelInfo } from "./models";
 import type {
   DigestKind,
@@ -113,6 +125,10 @@ export const IPC = {
   jobsUpdate: "jobs:update",
   jobsAdvance: "jobs:advance",
   jobsDelete: "jobs:delete",
+  jobsExport: "jobs:export",
+  jobSearchGet: "job-search:get",
+  jobSearchSave: "job-search:save",
+  jobGreetingSave: "job-greeting:save",
   pipelineGet: "pipeline:get",
   pipelineSave: "pipeline:save",
   tasksList: "tasks:list",
@@ -127,6 +143,10 @@ export const IPC = {
   agentAbort: "agent:abort",
   agentSettingsGet: "agent:settings-get",
   agentSettingsSave: "agent:settings-save",
+  agentBackendGet: "agent:backend-get",
+  agentBackendRefresh: "agent:backend-refresh",
+  agentGuardGet: "agent:guard-get",
+  agentGuardUnlock: "agent:guard-unlock",
   pdfExport: "pdf:export",
   interviewsList: "interviews:list",
   interviewsCreate: "interviews:create",
@@ -280,7 +300,8 @@ export interface GoodjobApi {
   };
   jobs: {
     list: () => Promise<Job[]>;
-    create: (patch: JobPatch) => Promise<Job>;
+    /** 新建岗位：同链接 / 同平台 id 已存在时返回原记录（created=false），不重复建档。 */
+    create: (patch: JobPatch) => Promise<JobCreateResult>;
     update: (id: string, patch: JobPatch) => Promise<Job>;
     /**
      * 顺流推进投递状态：追加一条时间线（阶段必须在流水线里）。
@@ -288,6 +309,18 @@ export interface GoodjobApi {
      */
     advance: (id: string, stage: string, note?: string, at?: string) => Promise<Job>;
     remove: (id: string) => Promise<void>;
+    /** 导出岗位表（JSON 完整快照 / CSV 表格列）；用户取消返回 null。 */
+    export: (format: JobExportFormat) => Promise<JobExportResult | null>;
+  };
+  /** 求职偏好（工作区级 job-search.json）：预筛与评分开关。 */
+  jobSearch: {
+    get: () => Promise<JobSearchPreferences>;
+    save: (draft: JobSearchPreferencesDraft) => Promise<JobSearchPreferences>;
+  };
+  /** 招呼语（P6-E）：编辑 / 确认走这里；生成走 Agent 任务。 */
+  jobGreeting: {
+    /** 保存草稿；confirm=true 时同时锁定。已确认的正文只能用 expected 匹配才改得动。 */
+    save: (jobId: string, draft: GreetingDraft) => Promise<Job>;
   };
   /** 投递状态流水线（工作区级）；设置区 UI 维护，读取方渲染下拉与校验。 */
   pipeline: {
@@ -347,6 +380,14 @@ export interface GoodjobApi {
     abort: () => void;
     getSettings: () => Promise<BrowserAgentSettings>;
     saveSettings: (draft: BrowserAgentSettingsDraft) => Promise<BrowserAgentSettings>;
+    /** 当前选中的浏览器自动化后端（EGO LITE 优先，未安装则内嵌浏览器）。 */
+    getBackendStatus: () => Promise<BrowserBackendStatus>;
+    /** 重新探测 EGO LITE（用户刚安装 / 完成 onboarding 后调用）。 */
+    refreshBackendStatus: () => Promise<BrowserBackendStatus>;
+    /** 护栏状态（可提交性 / 今日用量 / 熔断锁）；设置页打开时拉一次。 */
+    getGuardStatus: () => Promise<BrowserGuardStatus>;
+    /** 解除熔断锁（设置页的「解除锁定」）。 */
+    unlockGuard: () => Promise<BrowserGuardStatus>;
   };
   models: {
     get: () => Promise<ModelsConfig>;

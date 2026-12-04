@@ -1,0 +1,260 @@
+/**
+ * P6-C 预筛 + 薪资冒烟（jiti 直跑 src/main TS 源码，不启动 Electron，不调模型）。
+ *
+ * 覆盖三件事：
+ * 1. 六类硬筛各一条正反例（实习 / 屏蔽公司 / 匿名公司 / 排除词 / HR 活跃度 / 外包）；
+ * 2. 薪资解析的常见写法，以及「日薪被误算成 0.2K」这个真实坑；
+ * 3. 偏好清洗（数组去重 / 薪资区间纠正 / 非法值回退默认）。
+ *
+ * 运行：node scripts/p6-prefilter-smoke.mjs
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createJiti } from "../node_modules/.pnpm/jiti@2.7.0/node_modules/jiti/lib/jiti.mjs";
+
+const here = new URL(".", import.meta.url).pathname;
+const jiti = createJiti(here, {
+  alias: {
+    electron: path.join(here, "p3-smoke-electron-stub.mjs"),
+    "@shared": path.join(here, "..", "src", "shared"),
+  },
+});
+
+const { parseSalaryRange, salaryRangesOverlap } = await jiti.import(
+  "../src/main/services/scoring/salary.ts",
+);
+const { prefilter, prefilterInput, prefilterSkip, normalizeCompany, parseHrActiveDays } =
+  await jiti.import("../src/main/services/scoring/prefilter.ts");
+const { defaultPreferences, normalizePreferences, JobSearchStore } = await jiti.import(
+  "../src/main/stores/job-search.ts",
+);
+const { salaryFitSummary, salaryFitPromptSection } = await jiti.import(
+  "../src/main/services/scoring/salary-fit.ts",
+);
+const { workspacePaths, ensureWorkspaceDirs } = await jiti.import(
+  "../src/main/workspace/paths.ts",
+);
+
+// ———————————————— 薪资解析 ————————————————
+
+assert.deepEqual(parseSalaryRange("25-40K"), { min: 25, max: 40 });
+assert.deepEqual(parseSalaryRange("25-40k·16薪"), { min: 25, max: 40 }, "去掉「16 薪」后缀");
+assert.deepEqual(parseSalaryRange("25k-40k"), { min: 25, max: 40 });
+assert.deepEqual(parseSalaryRange("1.5-2.5万"), { min: 15, max: 25 }, "万 → K");
+assert.deepEqual(parseSalaryRange("3-5千"), { min: 3, max: 5 });
+assert.deepEqual(parseSalaryRange("3000-5000元"), { min: 3, max: 5 }, "元 → K");
+assert.deepEqual(parseSalaryRange("8000-12000"), { min: 8, max: 12 }, "无单位但都是四位数 → 元");
+assert.deepEqual(parseSalaryRange("30K"), { min: 30, max: 30 }, "单值");
+assert.deepEqual(parseSalaryRange("2万"), { min: 20, max: 20 });
+{
+  const yearly = parseSalaryRange("20-30万/年");
+  assert.notEqual(yearly, null);
+  assert.ok(Math.abs(yearly.min - 16.7) < 0.2, "年薪 ÷12");
+  assert.ok(Math.abs(yearly.max - 25) < 0.2);
+}
+
+// 真实坑：日薪 / 周薪 / 时薪一律无法解析（否则「200-300 元/天」会变成 0.2K 误杀）。
+for (const text of [
+  "300-500元/天",
+  "200-300元/天",
+  "150/天",
+  "每周 2000 元",
+  "30元/小时",
+  "日薪 200",
+  "时薪 50",
+  "薪资面议",
+  "15-25",
+  "",
+]) {
+  assert.equal(parseSalaryRange(text), null, `「${text}」应判为无法解析`);
+}
+
+// 区间判断：有交集通过，太低 / 太高拦，端点相等通过。
+assert.equal(salaryRangesOverlap({ min: 20, max: 30 }, { min: 25, max: 40 }).pass, true);
+assert.equal(salaryRangesOverlap({ min: 25, max: 40 }, { min: 25, max: 40 }).pass, true, "端点相等");
+assert.equal(salaryRangesOverlap({ min: 10, max: 18 }, { min: 25, max: 40 }).pass, false, "太低");
+assert.equal(salaryRangesOverlap({ min: 70, max: 90 }, { min: 25, max: 40 }).pass, false, "超上限 1.5 倍");
+assert.equal(
+  salaryRangesOverlap({ min: 45, max: 60 }, { min: 25, max: 40 }).pass,
+  true,
+  "略高于期望上限（未到 1.5 倍）仍放行",
+);
+
+// ———————————————— 薪资事实注入（P6-C） ————————————————
+
+{
+  const unknown = salaryFitSummary(null, { min: 25, max: 40 });
+  assert.equal(unknown.capScore, null, "解析不出时不封顶");
+  assert.match(unknown.text, /无法解析/);
+
+  const noPref = salaryFitSummary({ min: 25, max: 40 }, null);
+  assert.equal(noPref.capScore, 10, "没有期望区间时不扣分");
+
+  const overlap = salaryFitSummary({ min: 30, max: 45 }, { min: 25, max: 40 });
+  assert.equal(overlap.capScore, 10, "有交集满分放行");
+  assert.match(overlap.text, /有交集/);
+
+  const close = salaryFitSummary({ min: 20, max: 24 }, { min: 25, max: 40 });
+  assert.equal(close.capScore, 8, "差 1K 几乎不扣");
+
+  const mid = salaryFitSummary({ min: 20, max: 22 }, { min: 25, max: 40 });
+  assert.equal(mid.capScore, 5, "差 3K 扣一半");
+
+  const far = salaryFitSummary({ min: 10, max: 15 }, { min: 25, max: 40 });
+  assert.equal(far.capScore, 3, "差得多扣得狠");
+
+  const higher = salaryFitSummary({ min: 50, max: 70 }, { min: 25, max: 40 });
+  assert.equal(higher.capScore, 10, "高于期望不扣分");
+  assert.match(higher.text, /不要因为“太高”扣分/);
+
+  // 提示词段：只有真的扣分时才写「不超过 N」。
+  const section = salaryFitPromptSection("10-15K", { min: 25, max: 40 });
+  assert.match(section, /程序实算/);
+  assert.match(section, /不超过 3/);
+  const noCapSection = salaryFitPromptSection("30-45K", { min: 25, max: 40 });
+  assert.doesNotMatch(noCapSection, /不超过/, "不扣分时不要给出上限要求");
+}
+
+// ———————————————— 公司名归一化 / HR 活跃度 ————————————————
+
+assert.equal(normalizeCompany("法本信息股份有限公司"), normalizeCompany("法本信息"));
+assert.notEqual(normalizeCompany("法本"), normalizeCompany("法本文化传媒有限公司"), "不做包含匹配");
+
+assert.equal(parseHrActiveDays("刚刚"), 0);
+assert.equal(parseHrActiveDays("今日活跃"), 0);
+assert.equal(parseHrActiveDays("3日内活跃"), 3);
+assert.equal(parseHrActiveDays("2周内活跃"), 14);
+assert.equal(parseHrActiveDays("2月内活跃"), 60);
+assert.equal(parseHrActiveDays("半年前"), 181, "「半年前」应大于 180 天阈值");
+assert.equal(parseHrActiveDays("来自BOSS直聘 1日内活跃"), 1, "剔除渠道水印");
+assert.equal(parseHrActiveDays("未知"), null);
+
+// ———————————————— 六类硬筛 ————————————————
+
+const filters = {
+  ...defaultPreferences().filters,
+  allowInternship: false,
+  allowOutsourcing: false,
+  excludeCompanies: ["法本信息"],
+  excludeTitleWords: ["销售"],
+  excludeJdWords: ["长期出差"],
+  hrActiveMaxDays: 30,
+  salary: { min: 25, max: 40 },
+};
+
+const job = (patch = {}) => ({
+  title: "高级前端工程师",
+  jd: "负责招聘平台前端",
+  salaryBand: "25-40K",
+  companyName: "北京星野科技有限公司",
+  hrActive: "今日活跃",
+  ...patch,
+});
+
+// 基线通过
+assert.equal(prefilter(job(), filters).pass, true, "基线应通过");
+
+// 1. 实习
+assert.equal(prefilter(job({ title: "前端开发实习生" }), filters).pass, false);
+assert.match(prefilter(job({ title: "前端开发实习生" }), filters).reason ?? "", /实习/);
+assert.equal(prefilter(job({ title: "前端开发实习生" }), { ...filters, allowInternship: true }).pass, true);
+
+// 2. 屏蔽公司（完整相等）
+assert.equal(prefilter(job({ companyName: "法本信息股份有限公司" }), filters).pass, false);
+assert.equal(
+  prefilter(job({ companyName: "法本文化传媒有限公司" }), filters).pass,
+  true,
+  "「法本」不误伤「法本文化传媒」",
+);
+
+// 3. 匿名公司
+assert.equal(prefilter(job({ companyName: "某科技公司" }), filters).pass, false);
+assert.match(prefilter(job({ companyName: "某科技公司" }), filters).reason ?? "", /匿名/);
+
+// 4. 标题 / JD 排除词
+assert.equal(prefilter(job({ title: "销售工程师" }), filters).pass, false);
+assert.match(prefilter(job({ title: "销售工程师" }), filters).reason ?? "", /标题排除词/);
+assert.equal(prefilter(job({ jd: "需要长期出差" }), filters).pass, false);
+assert.match(prefilter(job({ jd: "需要长期出差" }), filters).reason ?? "", /JD 排除词/);
+
+// 5. HR 活跃度
+assert.equal(prefilter(job({ hrActive: "3月内活跃" }), filters).pass, false, "90 天 > 30 天上限");
+assert.equal(prefilter(job({ hrActive: "未知" }), filters).pass, true, "识别不出的活跃度不拦");
+
+// 6. 外包启发式
+assert.equal(prefilter(job({ jd: "本岗位为驻场开发" }), filters).pass, false);
+assert.equal(prefilter(job({ jd: "本岗位为驻场开发" }), { ...filters, allowOutsourcing: true }).pass, true);
+
+// 薪资：太低拦、面议按开关放行
+assert.equal(prefilter(job({ salaryBand: "10-15K" }), filters).pass, false);
+assert.equal(prefilter(job({ salaryBand: "面议" }), filters).pass, true, "默认放行无法解析的薪资");
+assert.equal(
+  prefilter(job({ salaryBand: "面议" }), { ...filters, allowUnparsedSalary: false }).pass,
+  false,
+  "关掉放行时拦面议",
+);
+assert.equal(
+  prefilter(job({ salaryBand: "200-300元/天" }), filters).pass,
+  true,
+  "日薪按无法解析处理，默认放行（不误杀实习）",
+);
+
+// 全空偏好：除匿名公司外全部放行（不误杀已有岗位）。
+// 匿名公司没有开关（BossHunter 同口径）：没有可核实的公司名，评估也没有意义。
+assert.equal(prefilter(job({ title: "实习生" }), defaultPreferences().filters).pass, true);
+assert.equal(prefilter(job({ companyName: "某科技公司" }), defaultPreferences().filters).pass, false);
+
+// 输入投影 + 落库标记
+const input = prefilterInput({ title: "实习生", jd: "", salaryBand: "" }, "某科技公司");
+assert.equal(input.companyName, "某科技公司");
+assert.equal(prefilterSkip({ pass: true, reason: null }), null, "通过时标记为 null");
+const skip = prefilterSkip({ pass: false, reason: "测试" }, Date.parse("2026-12-03T10:00:00Z"));
+assert.equal(skip.reason, "测试");
+assert.equal(skip.at, "2026-12-03T10:00:00.000Z");
+
+// ———————————————— 偏好清洗 ————————————————
+
+{
+  const normalized = normalizePreferences({
+    filters: {
+      keywords: [" TypeScript ", "typescript", "", 42, "React"],
+      salary: { min: 40, max: 20 },
+      minMatchScore: 999,
+      hrActiveMaxDays: -5,
+    },
+    scoring: { minMatchScore: 999, secondReview: "yes" },
+  });
+  assert.deepEqual(normalized.filters.keywords, ["TypeScript", "React"], "去空、去重（忽略大小写）、丢弃非字符串");
+  assert.deepEqual(normalized.filters.salary, { min: 20, max: 40 }, "薪资区间自动排序");
+  assert.equal(normalized.filters.hrActiveMaxDays, 0, "负数夹到 0");
+  assert.equal(normalized.scoring.minMatchScore, 100, "分数夹到 100");
+  assert.equal(normalized.scoring.secondReview, false, "非布尔值回退默认");
+  assert.equal(normalized.filters.allowInternship, true, "默认接受实习");
+}
+
+// ———————————————— Store：读写与坏文件回退 ————————————————
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-prefs-"));
+const paths = workspacePaths(root, "ws_test0000002");
+ensureWorkspaceDirs(paths);
+
+const store = new JobSearchStore(paths);
+assert.deepEqual(store.get(), defaultPreferences(), "没有文件时给默认值");
+
+store.save({ filters: { excludeCompanies: ["某某外包"] }, scoring: { secondReview: true } });
+assert.deepEqual(store.get().filters.excludeCompanies, ["某某外包"]);
+assert.equal(store.get().scoring.secondReview, true);
+
+// 「重启」：重读磁盘
+const reopened = new JobSearchStore(paths);
+assert.deepEqual(reopened.get().filters.excludeCompanies, ["某某外包"]);
+assert.equal(reopened.get().scoring.secondReview, true);
+
+// 坏文件：退回默认，不抛错
+fs.writeFileSync(paths.jobSearch, "{ 不是 JSON");
+assert.deepEqual(new JobSearchStore(paths).get(), defaultPreferences());
+
+fs.rmSync(root, { recursive: true, force: true });
+console.log("p6-prefilter-smoke: ok（硬筛六类 / 薪资解析与区间 / 薪资事实注入 / 偏好清洗）");

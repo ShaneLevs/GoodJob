@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import { Mail, MousePointerClick, Send, ShieldQuestion } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -95,7 +97,7 @@ function viewOf(toolName: string, input: unknown, requestReason: string | undefi
       return {
         title: "要操作这个页面吗？",
         detail: describeAct(input),
-        reason: "批准后浏览器会自动打开，你能看见它点的位置。",
+        reason: "批准后对应浏览器窗口会显示操作页面，你能看见它点的位置。",
         browser: true,
       };
     case "browser_submit": {
@@ -103,7 +105,7 @@ function viewOf(toolName: string, input: unknown, requestReason: string | undefi
       return {
         title: "要提交这个表单吗？",
         detail: summary === "" ? "提交当前页面" : clamp(summary, 200),
-        reason: "提交是对外动作（可能已投出简历 / 发出消息），批准后浏览器会自动打开。",
+        reason: "提交是对外动作（可能已投出简历 / 发出消息），批准后能看到对应浏览器页面。",
         browser: true,
       };
     }
@@ -131,6 +133,43 @@ function iconOf(toolName: string) {
   return <ShieldQuestion />;
 }
 
+/**
+ * 提交额度提示（P6-A）：只在提交类审批卡片上拉一次。失败就静默——额度是
+ * 辅助信息，拿不到不该挡住审批按钮。
+ */
+function useSubmitQuota(enabled: boolean): string | null {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    void window.goodjob.agent
+      .getGuardStatus()
+      .then((status) => {
+        if (!alive) return;
+        const host = status.currentHost;
+        const site = host === null ? undefined : status.today.find((item) => item.host === host);
+        const used = site?.submissions ?? 0;
+        const limit = status.rules.dailyLimitPerSite;
+        if (status.lock !== null) {
+          setText(`护栏已锁定：${status.lock.reason}（${status.lock.until} 解锁）`);
+          return;
+        }
+        setText(
+          site === undefined || host === null
+            ? `今天这个站还没有提交（上限 ${limit} 次）`
+            : `今天「${host}」第 ${used + 1}/${limit} 单`,
+        );
+      })
+      .catch(() => {
+        if (alive) setText(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [enabled]);
+  return enabled ? text : null;
+}
+
 export function ApprovalCard({
   toolName,
   input,
@@ -146,6 +185,8 @@ export function ApprovalCard({
   className?: string;
 }) {
   const view = viewOf(toolName, input, requestReason);
+  // 提交类审批显示今日额度：用户批准前就知道这是这个站的第几单（P6-A）。
+  const quota = useSubmitQuota(toolName === "browser_submit");
 
   return (
     <Item
@@ -162,6 +203,9 @@ export function ApprovalCard({
           <ItemDescription className="text-foreground/80">{view.detail}</ItemDescription>
         )}
         <ItemDescription className="text-xs text-muted-foreground">{view.reason}</ItemDescription>
+        {quota !== null && (
+          <ItemDescription className="text-xs text-muted-foreground">{quota}</ItemDescription>
+        )}
       </ItemContent>
       <ItemActions>
         <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onRespond(false)}>

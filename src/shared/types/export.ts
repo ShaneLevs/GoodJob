@@ -17,3 +17,14 @@ export interface PdfExportPayload {
 export interface PdfExportResult {
   savedTo: string;
 }
+
+/** 岗位表导出格式（P6 §9）：JSON 是完整快照，CSV 只给表格里能看的那几列。 */
+export type JobExportFormat = "json" | "csv";
+
+/** jobs:export 的回执：用户取消返回 null。 */
+export interface JobExportResult {
+  savedTo: string;
+  format: JobExportFormat;
+  /** 导出的岗位条数。 */
+  count: number;
+}

@@ -1,0 +1,948 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { spawn, type ChildProcess } from "node:child_process";
+
+import { IPC, type AgentStep, type BrowserBackendStatus } from "@shared/types";
+
+import type {
+  BrowserActAction,
+  BrowserReadAction,
+  BrowserSubmitAction,
+  TabAction,
+} from "./actions";
+import type { BrowserAgentSettingsStore } from "./settings-store";
+import type { ExecuteInput } from "./runner";
+
+/**
+ * EGO LITE 后端。
+ *
+ * EGO LITE 是本机独立安装的 Chromium 浏览器，通过 `ego-browser nodejs`
+ * 提供 TaskSpace / Page API。它是当前首选后端：内嵌 WebContentsView 的 CDP
+ * 会话容易被 Boss 直聘等站点识别，而 EGO LITE 没有把 GoodJob 自己的 UI
+ * webContents 暴露给 Agent。
+ *
+ * 这里不把脚本交给模型。模型仍然只能发 actions.ts 里的受控动作，main 生成
+ * 固定脚本后再调用 CLI；脚本输入以 JSON 嵌入，模型无法拼 Node 代码。
+ */
+
+const RESULT_MARKER = "__GOODJOB_EGO_RESULT__";
+const DETECT_TTL_MS = 30_000;
+const COMMAND_TIMEOUT_MS = 90_000;
+const KILL_GRACE_MS = 3_000;
+const OUTPUT_LIMIT = 2_000_000;
+const SNAPSHOT_MODEL_LIMIT = 24_000;
+const SUMMARY_LIMIT = 200;
+
+export const EGO_LITE_INSTALL_URL = "https://lite.ego.app/";
+
+export interface EgoLiteInfo {
+  installed: boolean;
+  version: string | null;
+  command: string | null;
+  error: string | null;
+}
+
+export interface EgoAgentDeps {
+  settings: BrowserAgentSettingsStore;
+  logsDir: () => string;
+  cacheDir: () => string;
+  sendToUi: (channel: string, payload: unknown) => void;
+}
+
+interface CurrentEgoTask {
+  key: string;
+  spaceId: string;
+  pageLabel: string;
+  /** 模型看到的稳定 tab id ↔ EGO Page label。 */
+  tabs: Map<string, string>;
+  url: string;
+  title: string;
+}
+
+interface EgoScriptResult {
+  ok: boolean;
+  error: string | null;
+  spaceId?: string;
+  pageLabel?: string;
+  url?: string;
+  title?: string;
+  tabs?: { label: string; url: string; title: string; active: boolean; openedBy: string }[];
+  result?: Record<string, unknown>;
+}
+
+/**
+ * 检测 EGO LITE。Finder 启动的 GUI 应用通常拿不到用户 shell 的完整 PATH，
+ * 所以除了 PATH 还查常见安装位置；只认能实际执行 `--version` 的路径。
+ */
+export class EgoLiteDetector {
+  private cached: EgoLiteInfo | null = null;
+  private cachedAt = 0;
+
+  async detect(force = false): Promise<EgoLiteInfo> {
+    if (!force && this.cached !== null && Date.now() - this.cachedAt < DETECT_TTL_MS) {
+      return this.cached;
+    }
+
+    const candidates = egoCandidates();
+    let lastError: string | null = null;
+    for (const command of candidates) {
+      if (!fs.existsSync(command)) continue;
+      const probe = await runBinary(command, ["--version"], 4_000);
+      if (!probe.ok) {
+        lastError = probe.error;
+        continue;
+      }
+      const version = parseVersion(probe.stdout) ?? parseVersion(probe.stderr);
+      this.cached = {
+        installed: true,
+        version,
+        command,
+        error: null,
+      };
+      this.cachedAt = Date.now();
+      return this.cached;
+    }
+
+    this.cached = {
+      installed: false,
+      version: null,
+      command: null,
+      error: lastError,
+    };
+    this.cachedAt = Date.now();
+    return this.cached;
+  }
+
+  async status(force = false): Promise<BrowserBackendStatus> {
+    const info = await this.detect(force);
+    return {
+      preferred: info.installed ? "ego-lite" : "embedded",
+      activeTaskBackend: null,
+      egoLite: {
+        ...info,
+        installUrl: EGO_LITE_INSTALL_URL,
+      },
+      embedded: {
+        available: true,
+      },
+    };
+  }
+}
+
+/**
+ * EGO LITE 动作执行器。一个 GoodJob 浏览器任务对应一个 EGO TaskSpace；
+ * 每次工具调用起一个短命 `ego-browser nodejs` 进程，TaskSpace 与 Page label
+ * 跨进程保留。正常结束关闭 TaskSpace；用户中止时保留当前页供其接管。
+ */
+export class EgoBrowserService {
+  private current: CurrentEgoTask | null = null;
+  private child: ChildProcess | null = null;
+
+  constructor(
+    private readonly info: EgoLiteInfo,
+    private readonly deps: EgoAgentDeps,
+  ) {}
+
+  isEnabled(): boolean {
+    return this.deps.settings.isEnabled();
+  }
+
+  currentHost(): string {
+    return hostOf(this.current?.url ?? "");
+  }
+
+  status(): { running: boolean; key: string | null } {
+    return { running: this.current !== null, key: this.current?.key ?? null };
+  }
+
+  async execute(input: ExecuteInput): Promise<Record<string, unknown>> {
+    await this.prepare(input);
+    const task = this.current!;
+    const started = Date.now();
+    const actionName = `${input.tool}.${input.action.kind}`;
+    try {
+      const result = await this.runScript({
+        action: input.action,
+        spaceId: task.spaceId,
+        pageLabel: task.pageLabel,
+        screenshotPath:
+          input.action.kind === "screenshot" ? this.nextScreenshotPath() : undefined,
+        signal: input.signal,
+      });
+      this.applyState(result);
+      const value = modelView(input.action, result);
+      this.record({
+        key: input.key,
+        action: `ego.${actionName}`,
+        command: ["ego-browser", "nodejs", actionName],
+        ok: true,
+        summary: summarize(input.action, result),
+        error: null,
+        durationMs: Date.now() - started,
+      });
+      return value;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.record({
+        key: input.key,
+        action: `ego.${actionName}`,
+        command: ["ego-browser", "nodejs", actionName],
+        ok: false,
+        summary: truncateSummary(message),
+        error: message,
+        durationMs: Date.now() - started,
+      });
+      throw error;
+    }
+  }
+
+  endTask(key: string): void {
+    const task = this.current;
+    if (task === null || task.key !== key) return;
+    this.current = null;
+    this.finishTask(task, []);
+    this.pushStatus();
+  }
+
+  abort(): void {
+    const task = this.current;
+    if (task === null) return;
+    this.killCurrent();
+    this.current = null;
+    this.record({
+      key: task.key,
+      action: "agent.abort",
+      command: ["ego-browser", "nodejs", "finish"],
+      ok: true,
+      summary: "用户中止了 EGO LITE 浏览器任务。",
+      error: null,
+      durationMs: 0,
+    });
+    // 用户主动中止时保留当前页，方便他接管 / 检查；正常结束不留下任务页。
+    this.finishTask(task, [task.pageLabel]);
+    this.pushStatus();
+  }
+
+  cleanup(): void {
+    this.killCurrent();
+    const task = this.current;
+    this.current = null;
+    if (task !== null) this.finishTask(task, [task.pageLabel]);
+  }
+
+  onWorkspaceSwitch(): void {
+    if (this.current !== null) this.abort();
+  }
+
+  private async prepare(input: ExecuteInput): Promise<void> {
+    if (!this.isEnabled()) {
+      throw new Error("浏览器自动化已在设置里停用。请到设置 → 浏览器里开启后再试。");
+    }
+    if (this.current !== null) {
+      if (this.current.key !== input.key) {
+        throw new Error(
+          "另一个会话正在操作 EGO LITE（一次只允许一个浏览器任务）。请等它完成或在浏览器工具条中止。",
+        );
+      }
+      return;
+    }
+    if (!this.info.installed || this.info.command === null) {
+      throw new Error(
+        `没有检测到 EGO LITE，无法使用首选浏览器后端。请安装 EGO LITE（${EGO_LITE_INSTALL_URL}）后在设置里重新检测；本次任务可以重试，GoodJob 会回落到内嵌浏览器。`,
+      );
+    }
+
+    const started = Date.now();
+    const result = await this.runScript({
+      // 初始化只列一次标签，不执行模型请求的动作；否则首个动作会被执行两次。
+      action: { kind: "tab", op: "list" },
+      spaceId: null,
+      pageLabel: null,
+      spaceName: `GoodJob ${input.key} ${new Date().toISOString()}`,
+      adoptActive: true,
+      screenshotPath: null,
+      signal: input.signal,
+    });
+    if (result.spaceId === undefined || result.pageLabel === undefined) {
+      throw new Error("EGO LITE 已连接，但没有返回可操作的页面。");
+    }
+    this.current = {
+      key: input.key,
+      spaceId: result.spaceId,
+      pageLabel: result.pageLabel,
+      tabs: new Map(),
+      url: result.url ?? "",
+      title: result.title ?? "",
+    };
+    this.syncTabs(result.tabs ?? []);
+    this.record({
+      key: input.key,
+      action: "agent.lock-target",
+      command: ["ego-browser", "nodejs", "taskSpace"],
+      ok: true,
+      summary: `已连接 EGO LITE（${this.info.version ?? "版本未知"}），任务空间 ${result.spaceId}`,
+      error: null,
+      durationMs: Date.now() - started,
+    });
+    this.pushStatus();
+  }
+
+  private applyState(result: EgoScriptResult): void {
+    if (this.current === null) return;
+    if (result.spaceId !== undefined) this.current.spaceId = result.spaceId;
+    if (result.pageLabel !== undefined) this.current.pageLabel = result.pageLabel;
+    if (result.url !== undefined) this.current.url = result.url;
+    if (result.title !== undefined) this.current.title = result.title;
+    this.syncTabs(result.tabs ?? []);
+  }
+
+  private syncTabs(tabs: EgoScriptResult["tabs"]): void {
+    if (this.current === null) return;
+    const existingByLabel = new Map([...this.current.tabs.entries()].map(([id, label]) => [label, id]));
+    const next = new Map<string, string>();
+    for (const tab of tabs ?? []) {
+      if (tab.label === "") continue;
+      const id =
+        existingByLabel.get(tab.label) ??
+        `tab_ego_${tab.label.replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`;
+      next.set(id, tab.label);
+      if (tab.label === this.current.pageLabel) this.current.url = tab.url;
+    }
+    this.current.tabs = next;
+  }
+
+  private async runScript(input: {
+    action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction;
+    spaceId: string | null;
+    pageLabel: string | null;
+    spaceName?: string;
+    adoptActive?: boolean;
+    screenshotPath?: string | null;
+    signal?: AbortSignal;
+  }): Promise<EgoScriptResult> {
+    const command = this.info.command;
+    if (command === null) throw new Error("EGO LITE 命令不可用。");
+    const script = buildEgoScript(input, this.current);
+    const output = await this.runNodeScript(command, script, input.signal);
+    const parsed = parseResult(output);
+    if (!parsed.ok) throw new Error(parsed.error ?? "EGO LITE 执行失败。");
+    return parsed;
+  }
+
+  private runNodeScript(command: string, script: string, signal?: AbortSignal): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      let stdout = "";
+      let stderr = "";
+      let settled = false;
+      let timer: NodeJS.Timeout;
+      const child = spawn(command, ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
+      this.child = child;
+
+      const finish = (error: Error | null, value = ""): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        if (this.child === child) this.child = null;
+        if (error !== null) reject(error);
+        else resolve(value);
+      };
+      const kill = (): void => {
+        if (child.exitCode === null) child.kill("SIGTERM");
+        setTimeout(() => {
+          if (child.exitCode === null) child.kill("SIGKILL");
+        }, KILL_GRACE_MS).unref();
+      };
+      const onAbort = (): void => {
+        kill();
+        finish(new Error("已取消（用户中止了浏览器任务）。"));
+      };
+
+      timer = setTimeout(() => {
+        kill();
+        finish(new Error(`EGO LITE 命令超时（${Math.round(COMMAND_TIMEOUT_MS / 1000)}s）。`));
+      }, COMMAND_TIMEOUT_MS);
+
+      child.stdout?.on("data", (chunk: Buffer) => {
+        stdout += chunk.toString();
+        if (stdout.length > OUTPUT_LIMIT) stdout = stdout.slice(-OUTPUT_LIMIT);
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString();
+        if (stderr.length > OUTPUT_LIMIT) stderr = stderr.slice(-OUTPUT_LIMIT);
+      });
+      child.on("error", (cause) => finish(new Error(`无法启动 EGO LITE：${describe(cause)}`)));
+      child.on("close", (code) => {
+        const marked = extractMarkedOutput(stdout) ?? extractMarkedOutput(stderr);
+        if (marked !== null) {
+          finish(null, marked);
+          return;
+        }
+        finish(
+          new Error(
+            `EGO LITE 脚本退出（code ${code}）：${truncateSummary(stderr.trim() || stdout.trim() || "无输出")}`,
+          ),
+        );
+      });
+      child.stdin?.end(script);
+
+      if (signal !== undefined) {
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+      }
+    });
+  }
+
+  private killCurrent(): void {
+    const child = this.child;
+    if (child === null || child.exitCode !== null) return;
+    child.kill("SIGTERM");
+    setTimeout(() => {
+      if (child.exitCode === null) child.kill("SIGKILL");
+    }, KILL_GRACE_MS).unref();
+  }
+
+  private finishTask(task: CurrentEgoTask, keep: string[]): void {
+    const command = this.info.command;
+    if (command === null) return;
+    const script = buildFinishScript(task.spaceId, keep);
+    try {
+      const child = spawn(command, ["nodejs"], { stdio: ["pipe", "ignore", "ignore"] });
+      child.on("error", () => {});
+      child.stdin?.end(script);
+      child.unref();
+    } catch {
+      // 清理失败不影响任务结果；下次任务会新建 TaskSpace。
+    }
+  }
+
+  private nextScreenshotPath(): string {
+    const dir = path.join(this.deps.cacheDir(), "agent-screenshots");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.png`);
+  }
+
+  private record(input: Omit<AgentStep, "id" | "at">): AgentStep {
+    const step: AgentStep = {
+      ...input,
+      id: `step_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
+      at: new Date().toISOString(),
+    };
+    this.deps.sendToUi(IPC.agentStepEvent, { type: "step", step });
+    try {
+      fs.mkdirSync(this.deps.logsDir(), { recursive: true, mode: 0o700 });
+      fs.appendFileSync(path.join(this.deps.logsDir(), "agent.log"), `${JSON.stringify(step)}\n`, {
+        mode: 0o600,
+      });
+    } catch {
+      // 审计流已推给 UI；文件写入失败不拖垮任务。
+    }
+    return step;
+  }
+
+  private pushStatus(): void {
+    this.deps.sendToUi(IPC.agentStepEvent, { type: "status", ...this.status() });
+  }
+}
+
+/** 生成固定的 EGO LITE Node 脚本；只接收受控动作与 JSON 数据。 */
+export function buildEgoScript(
+  input: {
+    action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction;
+    spaceId: string | null;
+    pageLabel: string | null;
+    spaceName?: string;
+    adoptActive?: boolean;
+    screenshotPath?: string | null;
+  },
+  current: CurrentEgoTask | null,
+): string {
+  const payload = {
+    ...input,
+    tabs: current === null ? [] : [...current.tabs.entries()].map(([id, label]) => ({ id, label })),
+  };
+  return `
+const input = JSON.parse(${JSON.stringify(JSON.stringify(payload))});
+const emit = (value) => console.log(${JSON.stringify(RESULT_MARKER)} + JSON.stringify(value));
+
+const infoOf = async (page) => {
+  const info = await page.info().catch(() => ({}));
+  return {
+    url: typeof info.url === "string" ? info.url : await page.url().catch(() => ""),
+    title: typeof info.title === "string" ? info.title : await page.title().catch(() => ""),
+  };
+};
+
+const pageAction = async (task, page, input, tabIds) => {
+  const action = input.action;
+  let selected = page;
+  let result = {};
+
+  const tabIdFor = (label) => {
+    const known = input.tabs.find((tab) => tab.label === label);
+    return known?.id ?? ("tab_ego_" + label.replace(/[^A-Za-z0-9]/g, "").slice(0, 24));
+  };
+
+  if (action.kind === "tab") {
+    if (action.op === "list") {
+      const tabs = await task.tabs();
+      return {
+        page,
+        result: {
+          tabs: tabs.map((tab) => ({
+            id: tab.label ? tabIdFor(tab.label) : null,
+            label: tab.label ?? null,
+            url: tab.url,
+            title: tab.title,
+            active: tab.active,
+            openedBy: tab.openedBy,
+          })),
+        },
+      };
+    }
+    if (action.op === "new") {
+      selected = await task.newPage();
+      if (action.url) await selected.goto(action.url, { waitUntil: "load", timeout: 60000 });
+      return { page: selected, result: { newTabId: tabIdFor(selected.label), url: await selected.url().catch(() => ""), hint: "新标签已就绪，先 snapshot 再操作。" } };
+    }
+    if (action.op === "switch") {
+      const mapped = input.tabs.find((tab) => tab.id === action.target);
+      if (!mapped) throw new Error("标签不存在或不属于当前 EGO LITE 任务空间：" + action.target);
+      selected = task.page(mapped.label);
+      await selected.cdp("Page.bringToFront");
+      return { page: selected, result: { switchedTo: action.target, url: await selected.url().catch(() => ""), hint: "切换标签后旧的 @ref 全部失效，重新 snapshot 再操作。" } };
+    }
+    const mapped = input.tabs.find((tab) => tab.id === action.target);
+    if (!mapped) throw new Error("标签不存在或不属于当前 EGO LITE 任务空间：" + action.target);
+    if (mapped.label === input.pageLabel) throw new Error("不能关掉当前正在操作的标签；先切到别的标签再关。");
+    const closing = task.page(mapped.label);
+    await closing.close();
+    return { page, result: { closed: action.target } };
+  }
+
+  const selectorFor = (target) => {
+    if (target.strategy === "text") return "text=" + target.value;
+    if (target.strategy === "label") return "[aria-label=" + JSON.stringify(target.value) + "]";
+    if (target.strategy === "placeholder") return "[placeholder=" + JSON.stringify(target.value) + "]";
+    if (target.strategy === "testid") return "[data-testid=" + JSON.stringify(target.value) + "]";
+    return "loc=role:" + target.value;
+  };
+
+  const historyStep = async (delta) => {
+    const history = await page.cdp("Page.getNavigationHistory");
+    const item = history.entries[history.currentIndex + delta];
+    if (!item) throw new Error("没有可用的前进 / 后退历史。");
+    await page.cdp("Page.navigateToHistoryEntry", { entryId: item.id });
+    await page.waitForLoadState({ timeout: 15000 }).catch(() => {});
+  };
+
+  switch (action.kind) {
+    case "open":
+      await page.goto(action.url, { waitUntil: "load", timeout: 60000 });
+      result = { opened: action.url };
+      break;
+    case "back":
+      await historyStep(-1);
+      result = {};
+      break;
+    case "forward":
+      await historyStep(1);
+      result = {};
+      break;
+    case "reload":
+      await page.reload();
+      result = {};
+      break;
+    case "snapshot": {
+      const snapshot = await page.snapshot({ scope: "full_page" });
+      const text = String(snapshot);
+      result = {
+        snapshot: text,
+        refCount: text.split("[ref=").length - 1,
+      };
+      break;
+    }
+    case "get": {
+      if (action.what === "url") {
+        result = { url: await page.url() };
+      } else if (action.what === "title") {
+        result = { title: await page.title() };
+      } else if (action.ref) {
+        throw new Error("EGO LITE 的 get 暂时只支持 selector；请用 snapshot 读取 @ref 对应内容。");
+      } else if (!action.selector) {
+        throw new Error("get 需要 selector（或 url / title）。");
+      } else {
+        const value = await page.evaluate(({ selector, what, attr }) => {
+          const nodes = [...document.querySelectorAll(selector)];
+          const node = nodes[0] ?? null;
+          if (what === "count") return nodes.length;
+          if (node === null) return null;
+          if (what === "text") return node.textContent;
+          if (what === "value") return "value" in node ? String(node.value ?? "") : null;
+          if (what === "attr") return attr ? node.getAttribute(attr) : null;
+          if (what === "box") {
+            const box = node.getBoundingClientRect();
+            return { x: box.x, y: box.y, width: box.width, height: box.height };
+          }
+          return null;
+        }, { selector: action.selector, what: action.what, attr: action.attr ?? null });
+        result = { [action.what]: value };
+      }
+      break;
+    }
+    case "is":
+      throw new Error("EGO LITE 的 is 暂时只支持通过 snapshot 判断元素状态；请重新 snapshot。");
+    case "wait":
+      if (action.ref) await page.waitForSelector(action.ref, { state: "visible", timeout: 15000 });
+      else if (action.ms) await page.waitForTimeout(action.ms);
+      else if (action.text) await page.waitForFunction((text) => document.body?.innerText.includes(text), action.text, { timeout: 15000 });
+      else if (action.load) await page.waitForLoadState(action.load);
+      result = { waited: true };
+      break;
+    case "scroll": {
+      const amount = action.px ?? 600;
+      const [dx, dy] = action.direction === "up" ? [0, -amount]
+        : action.direction === "down" ? [0, amount]
+        : action.direction === "left" ? [-amount, 0] : [amount, 0];
+      await page.evaluate(({ dx, dy }) => window.scrollBy(dx, dy), { dx, dy });
+      result = { scrolled: action.direction };
+      break;
+    }
+    case "scrollintoview":
+      result = { hint: "EGO LITE 的 click / fill / hover 会自动把目标滚入视口，无需单独执行。" };
+      break;
+    case "screenshot":
+      if (!input.screenshotPath) throw new Error("截图缺少落盘路径。");
+      result = { path: await page.screenshot({ path: input.screenshotPath }), savedTo: input.screenshotPath };
+      break;
+    case "click": {
+      if (action.newTab) {
+        const popupPromise = page.waitForEvent("popup", { timeout: 8000 }).catch(() => null);
+        await page.click(action.ref, { label: "打开链接" });
+        const popup = await popupPromise;
+        if (popup) {
+          selected = popup;
+          result = { newTabId: tabIdFor(popup.label), url: await popup.url().catch(() => "") };
+        } else {
+          result = { clicked: action.ref };
+        }
+      } else {
+        await page.click(action.ref, { label: "点击元素" });
+        result = { clicked: action.ref };
+      }
+      break;
+    }
+    case "dblclick":
+      await page.dblclick(action.ref, { label: "双击元素" });
+      result = { doubleClicked: action.ref };
+      break;
+    case "fill":
+      await page.fill(action.ref, action.text);
+      result = { filled: action.ref };
+      break;
+    case "type":
+      await page.focus(action.ref);
+      await page.keyboard.type(action.text);
+      result = { typed: action.ref };
+      break;
+    case "press":
+      await page.keyboard.press(action.key);
+      result = { pressed: action.key };
+      break;
+    case "hover":
+      await page.hover(action.ref, { label: "悬停元素" });
+      result = { hovered: action.ref };
+      break;
+    case "focus":
+      await page.focus(action.ref);
+      result = { focused: action.ref };
+      break;
+    case "check":
+    case "uncheck":
+      await page.click(action.ref, { label: action.kind === "check" ? "勾选元素" : "取消勾选" });
+      result = { [action.kind]: action.ref };
+      break;
+    case "select":
+      await page.selectOption(action.ref, action.values);
+      result = { selected: action.values };
+      break;
+    case "keyboard":
+      if (!action.text) throw new Error("keyboard 需要 text。");
+      if (action.op === "type") await page.keyboard.type(action.text);
+      else if (action.op === "inserttext") await page.keyboard.insertText(action.text);
+      else if (action.op === "press") await page.keyboard.press(action.text);
+      else if (action.op === "keydown") await page.keyboard.down(action.text);
+      else await page.keyboard.up(action.text);
+      result = { keyboard: action.op };
+      break;
+    case "mouse":
+      if (action.op === "move") await page.mouse.move(action.x ?? 0, action.y ?? 0, { label: "移动鼠标" });
+      else if (action.op === "down") await page.mouse.down();
+      else if (action.op === "up") await page.mouse.up();
+      else await page.mouse.wheel(action.dx ?? 0, action.dy ?? 0, { label: "滚动页面" });
+      result = { mouse: action.op };
+      break;
+    case "find": {
+      const selector = selectorFor(action);
+      if (action.action === "click") await page.click(selector, { label: "定位并点击" });
+      else if (action.action === "fill") await page.fill(selector, action.text ?? "");
+      else if (action.action === "type") {
+        await page.focus(selector);
+        await page.keyboard.type(action.text ?? "");
+      } else if (action.action === "hover") await page.hover(selector, { label: "定位并悬停" });
+      else if (action.action === "focus") await page.focus(selector);
+      else await page.click(selector, { label: action.action === "check" ? "定位并勾选" : "定位并取消勾选" });
+      result = { found: action.value, performed: action.action };
+      break;
+    }
+    default:
+      throw new Error("不支持的 EGO LITE 动作。");
+  }
+
+  return { page: selected, result };
+};
+
+try {
+  let task;
+  if (input.spaceId) {
+    const entry = (await listTaskSpaces()).find((space) => space.id === input.spaceId);
+    if (!entry) throw new Error("EGO LITE 任务空间已不存在，请重新开始浏览器任务。");
+    if (entry.ownership === "user") task = await claimTaskSpace(input.spaceId);
+    else if (entry.ownership === "agentDelegatedToUser") task = await takeOverTaskSpace(input.spaceId);
+    else task = await taskSpace(input.spaceId);
+  } else {
+    task = await taskSpace(input.spaceName);
+  }
+
+  let page = input.pageLabel ? task.page(input.pageLabel) : (await task.pages())[0];
+  if (!page) page = await task.newPage();
+  if (input.adoptActive && !input.pageLabel) {
+    const active = (await task.tabs()).find((tab) => tab.active && !tab.label);
+    if (active) page = await task.adopt(active.page);
+  }
+
+  const done = await pageAction(task, page, input, input.tabs);
+  page = done.page;
+  const info = await infoOf(page);
+  const tabs = (await task.tabs()).map((tab) => ({
+    label: tab.label ?? "",
+    url: tab.url,
+    title: tab.title,
+    active: tab.active,
+    openedBy: tab.openedBy,
+  }));
+  emit({
+    ok: true,
+    error: null,
+    spaceId: task.spaceId,
+    pageLabel: page.label,
+    url: info.url,
+    title: info.title,
+    tabs,
+    result: done.result,
+  });
+} catch (error) {
+  emit({
+    ok: false,
+    error: error instanceof Error ? error.message : String(error),
+  });
+}
+`;
+}
+
+function buildFinishScript(spaceId: string, keep: string[]): string {
+  return `
+const spaceId = ${JSON.stringify(spaceId)};
+const keep = ${JSON.stringify(keep)};
+try {
+  const entry = (await listTaskSpaces()).find((space) => space.id === spaceId);
+  if (!entry) process.exit(0);
+  const task = entry.ownership === "user"
+    ? await claimTaskSpace(spaceId)
+    : entry.ownership === "agentDelegatedToUser"
+      ? await takeOverTaskSpace(spaceId)
+      : await taskSpace(spaceId);
+  await task.finish({ keep });
+} catch {
+  // 任务空间可能已被用户关闭，清理失败不影响主流程。
+}
+`;
+}
+
+function parseResult(output: string): EgoScriptResult {
+  try {
+    const parsed: unknown = JSON.parse(output);
+    if (typeof parsed !== "object" || parsed === null) {
+      return { ok: false, error: "EGO LITE 返回了无效结果。" };
+    }
+    return parsed as EgoScriptResult;
+  } catch {
+    return {
+      ok: false,
+      error: `无法解析 EGO LITE 输出：${truncateSummary(output)}`,
+    };
+  }
+}
+
+function modelView(
+  action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction,
+  response: EgoScriptResult,
+): Record<string, unknown> {
+  const result = response.result ?? {};
+  if (action.kind === "snapshot") {
+    const snapshot = typeof result.snapshot === "string" ? result.snapshot : "";
+    return {
+      refCount: typeof result.refCount === "number" ? result.refCount : 0,
+      snapshot:
+        snapshot.length > SNAPSHOT_MODEL_LIMIT
+          ? `${snapshot.slice(0, SNAPSHOT_MODEL_LIMIT)}\n…（快照过长已截断，可用 selector 缩小范围再 snapshot）`
+          : snapshot,
+    };
+  }
+  if (action.kind === "tab" && action.op === "list") {
+    const tabs = Array.isArray(result.tabs) ? result.tabs : [];
+    return {
+      tabs: tabs.map((tab) => {
+        const item = tab as Record<string, unknown>;
+        return {
+          id: item.id,
+          url: item.url,
+          title: item.title,
+          active: item.active,
+          openedBy: item.openedBy,
+        };
+      }),
+    };
+  }
+  return {
+    ...result,
+    url: response.url ?? "",
+    title: response.title ?? "",
+  };
+}
+
+function summarize(
+  action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction,
+  response: EgoScriptResult,
+): string {
+  const result = response.result ?? {};
+  if (action.kind === "snapshot") {
+    const snapshot = typeof result.snapshot === "string" ? result.snapshot : "";
+    return `EGO LITE 快照 ${snapshot.length} 字符（正文不入日志）`;
+  }
+  if (action.kind === "screenshot") {
+    return `已保存 EGO LITE 截图 ${String(result.savedTo ?? result.path ?? "")}`;
+  }
+  if (action.kind === "get" && (action.what === "text" || action.what === "value")) {
+    const value = result[action.what];
+    return typeof value === "string"
+      ? `${action.what}=${value.length} 字符（值不入日志）`
+      : `${action.what}=${String(value)}`;
+  }
+  const url = hostOf(response.url ?? "");
+  return truncateSummary(`${action.kind}${url === "" ? "" : ` @ ${url}`}`);
+}
+
+function egoCandidates(): string[] {
+  const override = process.env.GOODJOB_EGO_BROWSER;
+  if (override !== undefined && override.trim() !== "") return [override.trim()];
+
+  const executable = process.platform === "win32" ? "ego-browser.exe" : "ego-browser";
+  const candidates: string[] = [];
+  const pathEntries = (process.env.PATH ?? "").split(path.delimiter);
+  for (const dir of pathEntries) {
+    if (dir.trim() !== "") candidates.push(path.join(dir, executable));
+  }
+  candidates.push(path.join(os.homedir(), ".local", "bin", executable));
+  if (process.platform === "darwin") {
+    candidates.push(path.join("/opt/homebrew/bin", executable));
+    candidates.push(path.join("/usr/local/bin", executable));
+  }
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA;
+    if (localAppData) {
+      candidates.push(path.join(localAppData, "Programs", "ego lite", executable));
+    }
+  }
+  return [...new Set(candidates)];
+}
+
+function runBinary(
+  command: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<{ ok: boolean; stdout: string; stderr: string; error: string | null }> {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    let child: ChildProcess;
+    let timer: NodeJS.Timeout;
+    const finish = (result: { ok: boolean; stdout: string; stderr: string; error: string | null }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    try {
+      child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      resolve({ ok: false, stdout: "", stderr: "", error: describe(error) });
+      return;
+    }
+    timer = setTimeout(() => {
+      if (child.exitCode === null) child.kill("SIGTERM");
+      finish({ ok: false, stdout, stderr, error: "检测 EGO LITE 超时。" });
+    }, timeoutMs);
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      finish({ ok: false, stdout, stderr, error: describe(error) });
+    });
+    child.on("close", (code) => {
+      finish({
+        ok: code === 0,
+        stdout,
+        stderr,
+        error: code === 0 ? null : truncateSummary(stderr || stdout || `退出码 ${code}`),
+      });
+    });
+  });
+}
+
+function parseVersion(text: string): string | null {
+  const match = text.match(/ego-browser\s+([0-9][^\s]*)/i);
+  return match?.[1] ?? null;
+}
+
+/** ego-browser 的 Node 运行时把 console 输出写到 stderr；两种流都取带标记的那一行。 */
+function extractMarkedOutput(text: string): string | null {
+  const marker = text.lastIndexOf(RESULT_MARKER);
+  if (marker < 0) return null;
+  return text
+    .slice(marker + RESULT_MARKER.length)
+    .split(/\r?\n/, 1)[0]
+    ?.trim() ?? null;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+function truncateSummary(text: string): string {
+  return text.length > SUMMARY_LIMIT ? `${text.slice(0, SUMMARY_LIMIT)}…` : text;
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

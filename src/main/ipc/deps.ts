@@ -2,7 +2,7 @@ import type { BrowserWindow } from "electron";
 
 import type { AgentRuntime } from "../agent/runtime";
 import type { WorkflowService } from "../agent/workflow";
-import type { BrowserAgentService } from "../browser/automation/runner";
+import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { BrowserPanel } from "../browser/panel";
 import type { NotifyService } from "../services/notify";
@@ -13,6 +13,7 @@ import type { ConversationsStore } from "../stores/conversations";
 import type { CompaniesStore } from "../stores/domain/companies";
 import type { InterviewsStore } from "../stores/domain/interviews";
 import type { JobsStore } from "../stores/domain/jobs";
+import type { JobSearchStore } from "../stores/job-search";
 import type { PipelineStore } from "../stores/domain/pipeline";
 import type { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
@@ -37,6 +38,8 @@ export interface IpcDeps {
   workspaces: WorkspacesStore;
   companies: CompaniesStore;
   jobs: JobsStore;
+  /** 求职偏好（P6-C）：工作区级 job-search.json。 */
+  jobSearch: JobSearchStore;
   pipeline: PipelineStore;
   interviews: InterviewsStore;
   tasks: TaskManager;
@@ -46,7 +49,7 @@ export interface IpcDeps {
   voice: VoiceService;
   voiceSettings: VoiceSettingsStore;
   /** 浏览器自动化（P4）：审计日志 / 中止 / 重放 + 设置读写。 */
-  browser: BrowserAgentService;
+  browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
   updates: UpdateService;
   appInfo: () => { platform: string; version: string; dataDir: string; workspaceDir: string };

@@ -17,7 +17,7 @@ main       app/context.ts（store / service 装配）
              │        + agent/skills/*（内置技能：SKILL.md + references，按需加载）
              ├─ stores/*（conversations / resumes / models / … + domain/*）
              ├─ services/*（tasks / notify / pdf-export）✅ P3
-             └─ browser/automation/*（agent-browser，P4，见 BROWSER-AGENT.md）
+             └─ browser/automation/*（EGO LITE 优先 / agent-browser 回退，见 BROWSER-AGENT.md）
 ```
 
 ## 2. 定案
@@ -44,7 +44,7 @@ main       app/context.ts（store / service 装配）
   preferences.json                       基础设置：外观主题 / 字号 / 简历主题
   models.json                            Agent 设置：供应商配置（Key 为 safeStorage 密文）
   notifications.json                     Agent 设置：SMTP / IMAP 账户 + 日报 / 周报调度
-  agent-browser.json                     Agent 设置：浏览器自动化开关 + 限速 + 提交记账
+  agent-browser.json                     Agent 设置：浏览器自动化开关 + 投递护栏规则 / 用量 / 熔断锁
   browser-playbooks.md                   Agent 设置：投递平台适配指令模板（用户可编）
 
 workspaces/<id>/
@@ -60,8 +60,11 @@ workspaces/<id>/
                                          后台任务写入，保留历史；旧版结构化报告兼容读取）
     upload/                              用户上传的参考文件（Agent 用工具读取）
   companies/<id>.json                    公司档案（含调研快照 research + researchedAt）
-  jobs/<id>.json                         岗位（JD 原文 + 匹配度报告 + 投递时间线 + Offer + 备注）
+  jobs/<id>.json                         岗位（JD 原文 + 来源平台 / 平台内 id + 匹配度报告 +
+                                         预筛跳过标记 + 招呼语 + 投递时间线 + Offer + 备注）
   pipeline.json                          工作区级状态流水线：有序阶段 + 终态标记（可增删改名）
+  job-search.json                        工作区级求职偏好：硬筛条件 / 薪资期望 / 关键词城市 /
+                                         最低匹配分 / 二次复核开关
   interviews/<id>.json                   模拟面试（P3 M1）：config { rounds, mode } + 结构化
                                          逐轮记录 + 总评；问答消息本体在 conversations/ 的
                                          interview:<id> 会话里
@@ -234,19 +237,49 @@ NotifyService + 调度 + 确认门。
 > 工具（jobs 会话，notify 挂 toolApproval 界面审批）、ChatPanel 批准 / 拒绝按钮（P1 预留位兑现）、
 > 设置窗「通知」节与逐项测试连接。M2 语音等厂商清单；真邮箱联调待凭据。
 
-**P4 浏览器自动化 ✅（2026-10-25）**：按 BROWSER-AGENT.md 接入 agent-browser（0.39.2，
-devDependencies 锁精确版本，打包 staging 单平台二进制 + extraResources）。
+**P4 浏览器自动化 ✅（2026-10-25；EGO LITE 优先 2026-12-03）**：按 BROWSER-AGENT.md
+接入双后端。检测到 `ego-browser` 时在 EGO LITE TaskSpace 执行；未安装时回退 agent-browser
+（devDependencies 锁精确版本，打包 staging 单平台二进制 + extraResources）。
 `src/main/browser/automation/` 四件套：`cli.ts`（二进制定位 / `--version` 探测 / spawn 解析 /
 abort / close+pid 兜底）、`actions.ts`（受控动作枚举 + argv 组装，模型拼不了 CLI）、
 `target.ts`（每次任务按面板 URL/title 锁定 target，UI 窗口永不匹配）、`runner.ts`
 （任务包络 + 审计：每步命令与结果摘要写
 `<workspace>/logs/agent.log`，agent:step 事件推渲染层）。工具面：browser_read
-（只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门 + 单站每日 ≤10 单、
-≥90s+0–30s 抖动限速，可调），注册进 companies / jobs 两个会话；设置页
-「浏览器」节管开关与限速；浏览器面板工具条有「让 Agent 接管」与红色「中止 Agent」。
+（只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门），注册进
+companies / jobs 两个会话；设置页「浏览器」节管开关、护栏与今日用量；浏览器面板
+工具条有「让 Agent 接管」与红色「中止 Agent」。
 场景：公司调研、链接抓 JD、自动搜索（只读）与 M4 填表投递（平台适配模板
 `~/.goodjob/browser-playbooks.md`，用户可编辑）。偏差与未做项见 `docs/plan/P4-browser-agent.md`
 头部实施记录。
+> **P6-A 投递护栏（2026-12-03）**：限速从工具层下移到 `controller.ts` 的 `execute`
+> 唯一入口（新增提交入口默认被保护）。`guard.ts` 负责发送时段（保存时 fail closed）、
+> 单站提交与导航双额度、高斯间隔 + 犹豫 + 突发惩罚、60/120/1800 退避与 10 分钟熔断锁，
+> 状态与用量落 `agent-browser.json`（v2，跨重启生效）。见 BROWSER-AGENT.md §3.5。
+
+**岗位链路加固（P6-B/C/D/E，2026-12-04）**
+
+- **判重（B）**：`stores/domain/job-identity.ts` 从链接推出 `sourcePlatform + sourceJobId`
+  （BOSS 的 `securityId` 每次会话重签，必须丢），没有平台 id 时退回归一化链接；
+  两者都没有（手工录入）**永不判重**。`JobsStore` 内建身份索引，`ensure()` 命中返回原记录
+  （`created=false` + `duplicateOf`），Agent 建档与用户手点新建共用这一条路径。
+  不做跨平台归一（同一岗位在 BOSS / 智联各存一行，对齐 BossHunter 口径）。
+- **预筛（C）**：`services/scoring/prefilter.ts` 在调模型之前做确定性硬筛（实习 / 屏蔽公司 /
+  匿名公司 / 标题与 JD 排除词 / 外包启发式 / HR 活跃度 / 薪资区间），命中就写
+  `Job.prefilterSkip` 并**不写 matchReport**——「为什么没评估」在岗位表上看得见。
+  薪资文本由 `salary.ts` 归一成月薪 K：日薪 / 周薪 / 时薪显式视为无法解析（否则
+  「200–300 元/天」会被读成 0.2K 误杀）；薪资事实由 `salary-fit.ts` 算好注入提示词，
+  模型不再做区间算术。偏好存工作区级 `job-search.json`（不同求职方向 = 不同工作区）。
+- **二次复核与失败分级（D）**：总分落 68–79 且用户开启时再独立评一次，
+  `scoring/merge.ts` 按「逐维 floor 平均 + 余数补给奇数维」合并（总和守恒，cap 取并集）。
+  `scoring/errors.ts` 按 AI SDK 错误类型分流：结构不合法走纠正重试、`finishReason=length`
+  放宽输出上限重试、401/403 直接失败并指向设置、429 提示稍后、其余网络错重试一次。
+- **招呼语（E）**：`task` 类型 `job-greeting` 只出草稿（不发送）。`Job.greeting` 存正文 /
+  来源 / 确认时间 / 质量提醒；已确认的正文不会被重生成覆盖，编辑走 CAS
+  （`expectedText` + `expectedConfirmedAt`）。最近 8 条已确认招呼语的首个分句注入提示词，
+  避免一批投递同一腔调。
+- **顺带项（§9）**：岗位表漏斗由 timeline + 流水线纯函数派生（不加字段）；JSON / CSV 导出
+  带 `csvSafe`（`= + - @` 前缀单引号，防 Excel 公式注入）；模型预检改为结构化逐项结论
+  `{ id, title, status, message, detail, action }`。
 
 **P5 增强**：语音面试（transcribe + generateSpeech）。（简历 PDF 导出已自 P5-B 提前并入 P2。）
 

@@ -51,6 +51,13 @@ export function registerSettingsIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.agentSettingsSave, (_event, draft: BrowserAgentSettingsDraft) =>
     browserSettings.save(draft),
   );
+  ipcMain.handle(IPC.agentBackendGet, () => browser.backendStatus());
+  ipcMain.handle(IPC.agentBackendRefresh, () => browser.backendStatus(true));
+  // 护栏：设置页打开时拉一次；「解除锁定」只在用户明确点按后放开。
+  ipcMain.handle(IPC.agentGuardGet, () =>
+    browserSettings.guardStatus(Date.now(), browser.currentHost() || null),
+  );
+  ipcMain.handle(IPC.agentGuardUnlock, () => browserSettings.unlockGuard());
 
   ipcMain.handle(IPC.modelsGet, () => models.toPublic());
   ipcMain.handle(IPC.modelsSave, (_event, draft: ModelsDraft) => models.save(draft));

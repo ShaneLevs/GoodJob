@@ -10,6 +10,7 @@ export * from "./document";
 export * from "./domain";
 export * from "./export";
 export * from "./ipc";
+export * from "./job-search";
 export * from "./models";
 export * from "./notify";
 export * from "./resume";

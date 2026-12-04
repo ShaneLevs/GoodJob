@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Download, Lock, RefreshCw } from "lucide-react";
 
-import type { BrowserAgentSettings } from "@shared/types";
+import type {
+  BrowserAgentSettings,
+  BrowserBackendStatus,
+  BrowserGuardStatus,
+} from "@shared/types";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -17,14 +22,22 @@ interface AgentForm {
   autoApprove: boolean;
   dailyLimit: string;
   intervalSeconds: string;
+  windowEnabled: boolean;
+  windowStart: string;
+  windowEnd: string;
+  navigateLimit: string;
 }
 
-/** 落盘快照：只有两个数字都解析成功时才会排进自动保存。 */
+/** 落盘快照：只有数字都解析成功时才会排进自动保存。 */
 interface AgentSnapshot {
   enabled: boolean;
   autoApprove: boolean;
   dailyLimit: number;
   intervalSeconds: number;
+  windowEnabled: boolean;
+  windowStart: string;
+  windowEnd: string;
+  navigateLimit: number;
 }
 
 /**
@@ -37,6 +50,11 @@ interface AgentSnapshot {
 export function BrowserAgentSettings() {
   const [settings, setSettings] = useState<BrowserAgentSettings | null>(null);
   const [form, setForm] = useState<AgentForm | null>(null);
+  const [backend, setBackend] = useState<BrowserBackendStatus | null>(null);
+  const [backendError, setBackendError] = useState<string | null>(null);
+  const [checkingBackend, setCheckingBackend] = useState(false);
+  const [guard, setGuard] = useState<BrowserGuardStatus | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // 保存回调里要读「当前表单」，但回调本身不稳定：统一走 ref。
@@ -50,12 +68,8 @@ export function BrowserAgentSettings() {
       .then((next) => {
         if (!alive) return;
         setSettings(next);
-        setForm({
-          enabled: next.enabled,
-          autoApprove: next.autoApprove,
-          dailyLimit: String(next.submit.dailyLimitPerSite),
-          intervalSeconds: String(next.submit.minIntervalSeconds),
-        });
+        setForm(formFrom(next));
+        setGuard(next.guard);
       })
       .catch((cause: unknown) => {
         if (alive) setLoadError(cause instanceof Error ? cause.message : String(cause));
@@ -65,37 +79,71 @@ export function BrowserAgentSettings() {
     };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    void window.goodjob.agent
+      .getBackendStatus()
+      .then((next) => {
+        if (!alive) return;
+        setBackend(next);
+        setBackendError(null);
+      })
+      .catch((cause: unknown) => {
+        if (alive) setBackendError(cause instanceof Error ? cause.message : String(cause));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const refreshBackend = useCallback(async (): Promise<void> => {
+    setCheckingBackend(true);
+    try {
+      const next = await window.goodjob.agent.refreshBackendStatus();
+      setBackend(next);
+      setBackendError(null);
+    } catch (cause) {
+      setBackendError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setCheckingBackend(false);
+    }
+  }, []);
+
+  const unlock = useCallback(async (): Promise<void> => {
+    setUnlocking(true);
+    try {
+      setGuard(await window.goodjob.agent.unlockGuard());
+    } catch {
+      // 解锁失败就保持原状：下一个 tick 拉一次状态即可，不弹新错误。
+      setGuard(await window.goodjob.agent.getGuardStatus().catch(() => guard));
+    } finally {
+      setUnlocking(false);
+    }
+  }, [guard]);
+
   const save = useCallback(async (snapshot: AgentSnapshot): Promise<void> => {
+    const sendWindows = [`${snapshot.windowStart}-${snapshot.windowEnd}`];
     const next = await window.goodjob.agent.saveSettings({
       enabled: snapshot.enabled,
       autoApprove: snapshot.autoApprove,
-      submit: {
-        dailyLimitPerSite: snapshot.dailyLimit,
+      // 规则只走 guard 一份，submit.* 由 main 同步，避免两份数字各说各话。
+      guard: {
+        windowEnabled: snapshot.windowEnabled,
+        sendWindows,
         minIntervalSeconds: snapshot.intervalSeconds,
+        dailyLimitPerSite: snapshot.dailyLimit,
+        navigateDailyLimit: snapshot.navigateLimit,
       },
     });
     setSettings(next);
+    setGuard(next.guard);
 
-    // main 会把越界的数字夹回合法区间：夹过的才回填，且只有在用户没继续改这一项时。
+    // main 会把越界数字夹回合法区间、把时段规范化：只有用户没继续改这一项时才回填。
     const current = formRef.current;
     if (current === null) return;
-    const dailyLimit = String(next.submit.dailyLimitPerSite);
-    const intervalSeconds = String(next.submit.minIntervalSeconds);
-    const patched: AgentForm = {
-      ...current,
-      dailyLimit:
-        current.dailyLimit === String(snapshot.dailyLimit) ? dailyLimit : current.dailyLimit,
-      intervalSeconds:
-        current.intervalSeconds === String(snapshot.intervalSeconds)
-          ? intervalSeconds
-          : current.intervalSeconds,
-    };
-    if (
-      patched.dailyLimit === current.dailyLimit &&
-      patched.intervalSeconds === current.intervalSeconds
-    ) {
-      return;
-    }
+    const fresh = formFrom(next);
+    const patched = reconcile(current, snapshot, fresh);
+    if (patched === null) return;
     formRef.current = patched;
     setForm(patched);
   }, []);
@@ -112,12 +160,19 @@ export function BrowserAgentSettings() {
 
     const dailyLimit = parseWholeNumber(next.dailyLimit);
     const intervalSeconds = parseWholeNumber(next.intervalSeconds);
-    if (dailyLimit === null || intervalSeconds === null) return;
+    const navigateLimit = parseWholeNumber(next.navigateLimit);
+    if (dailyLimit === null || intervalSeconds === null || navigateLimit === null) return;
+    // 时段格式本地先看一遍：写错就在页面上标出来，不发 IPC 让 main 抛错。
+    if (!TIME_RE.test(next.windowStart) || !TIME_RE.test(next.windowEnd)) return;
     autosave.schedule({
       enabled: next.enabled,
       autoApprove: next.autoApprove,
       dailyLimit,
       intervalSeconds,
+      windowEnabled: next.windowEnabled,
+      windowStart: next.windowStart,
+      windowEnd: next.windowEnd,
+      navigateLimit,
     });
   };
 
@@ -171,7 +226,8 @@ export function BrowserAgentSettings() {
                 开启后，公司 / 岗位 / 投递三个对话里会出现浏览器工具（browser_read /
                 browser_act / browser_submit）。读取页面在后台静默进行，顶栏地球图标会亮成
                 「agent 控制中」；写动作（点击 / 填写 / 提交）逐条弹确认卡片，批准后浏览器
-                自动打开让你看见它点了哪。每一步都会记进工作区 logs/agent.log。
+                会显示操作页面让你看见它点了哪。检测到 EGO LITE 时在独立浏览器窗口执行，
+                未安装时回落到应用内嵌浏览器。每一步都会记进工作区 logs/agent.log。
               </p>
             </div>
             <Switch
@@ -179,6 +235,71 @@ export function BrowserAgentSettings() {
               aria-label="启用浏览器自动化"
               onCheckedChange={(checked) => update((prev) => ({ ...prev, enabled: checked }))}
             />
+          </section>
+
+          <section className="flex flex-col gap-3 rounded-xl border p-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <Label className="text-sm font-medium">EGO LITE 浏览器后端</Label>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  浏览器任务优先在 EGO LITE 里执行，使用它自己的浏览器环境和登录态。
+                  未检测到 EGO LITE 时，会自动回落到当前的内嵌浏览器。
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 shrink-0 gap-1 text-xs"
+                disabled={checkingBackend}
+                onClick={() => void refreshBackend()}
+              >
+                <RefreshCw className={cn("size-3", checkingBackend && "animate-spin")} />
+                重新检测
+              </Button>
+            </div>
+
+            {backendError !== null ? (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                检测失败：{backendError}
+              </div>
+            ) : backend === null ? (
+              <p className="text-xs text-muted-foreground">正在检测 EGO LITE…</p>
+            ) : backend.egoLite.installed ? (
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs leading-relaxed">
+                <div className="font-medium text-foreground">
+                  已检测到 EGO LITE
+                  {backend.egoLite.version === null ? "" : ` ${backend.egoLite.version}`}
+                </div>
+                <p className="mt-1 text-muted-foreground">
+                  新的浏览器任务会自动使用 EGO LITE。遇到登录、验证码或扫码时，请直接在
+                  EGO LITE 窗口完成，确认后 Agent 继续操作。
+                </p>
+                {backend.egoLite.command !== null && (
+                  <code className="mt-1 block break-all rounded bg-muted px-1.5 py-1 text-[11px] text-muted-foreground">
+                    {backend.egoLite.command}
+                  </code>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed">
+                <div className="font-medium text-foreground">未检测到 EGO LITE</div>
+                <p className="mt-1 text-muted-foreground">
+                  当前会使用内嵌浏览器。Boss 直聘等站点可能识别它的自动化连接并触发风控，
+                  建议安装 EGO LITE 后再执行登录和投递任务。
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 h-7 gap-1 text-xs"
+                  onClick={() =>
+                    void window.goodjob.app.openExternal(backend.egoLite.installUrl).catch(() => {})
+                  }
+                >
+                  <Download className="size-3" />
+                  安装 EGO LITE
+                </Button>
+              </div>
+            )}
           </section>
 
           <section className="flex items-center justify-between gap-4 rounded-xl border p-4">
@@ -197,14 +318,36 @@ export function BrowserAgentSettings() {
             />
           </section>
 
-          <section className="flex flex-col gap-3 rounded-xl border p-4">
+          <section className="flex flex-col gap-4 rounded-xl border p-4">
             <div className="min-w-0">
-              <Label className="text-sm font-medium">提交限速</Label>
+              <Label className="text-sm font-medium">投递护栏</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                只约束 browser_submit（投递 / 主动沟通这类对外提交）。间隔之外还会再加
-                0–30 秒随机抖动，避免机械等间隔。
+                约束所有对外提交（browser_submit）与页面导航。间隔不是固定值：按高斯分布
+                取，偶尔还会多等几秒，看起来更像人在操作。规则跨重启生效。
               </p>
             </div>
+
+            {guard?.lock !== null && guard?.lock !== undefined && (
+              <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <Lock className="mt-0.5 size-3.5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">已触发风控锁：{guard.lock.reason}</div>
+                  <p className="mt-1">
+                    解锁时间 {formatTime(guard.lock.until)}。到期自动恢复；确需提前继续，先确认账号状态。
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0 text-xs"
+                  disabled={unlocking}
+                  onClick={() => void unlock()}
+                >
+                  解除锁定
+                </Button>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="agent-daily-limit" className="text-xs text-muted-foreground">
@@ -221,7 +364,7 @@ export function BrowserAgentSettings() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="agent-interval" className="text-xs text-muted-foreground">
-                  两次提交最小间隔（秒）
+                  两次提交的期望间隔（秒）
                 </Label>
                 <Input
                   id="agent-interval"
@@ -232,6 +375,115 @@ export function BrowserAgentSettings() {
                   }
                 />
               </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <Label className="text-sm font-medium">发送时段</Label>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  只在这个时段内提交（含开始、不含结束）。深夜连续投递是最容易触发风控的
+                  特征之一；改完当天就生效。
+                </p>
+              </div>
+              <Switch
+                checked={form.windowEnabled}
+                aria-label="启用发送时段"
+                onCheckedChange={(checked) => update((prev) => ({ ...prev, windowEnabled: checked }))}
+              />
+            </div>
+
+            {form.windowEnabled && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="agent-window-start" className="text-xs text-muted-foreground">
+                    开始（HH:MM）
+                  </Label>
+                  <Input
+                    id="agent-window-start"
+                    value={form.windowStart}
+                    aria-invalid={!TIME_RE.test(form.windowStart)}
+                    onChange={(event) =>
+                      update((prev) => ({ ...prev, windowStart: event.target.value }))
+                    }
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="agent-window-end" className="text-xs text-muted-foreground">
+                    结束（HH:MM）
+                  </Label>
+                  <Input
+                    id="agent-window-end"
+                    value={form.windowEnd}
+                    aria-invalid={!TIME_RE.test(form.windowEnd)}
+                    onChange={(event) =>
+                      update((prev) => ({ ...prev, windowEnd: event.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="agent-navigate-limit" className="text-xs text-muted-foreground">
+                单站每日页面访问上限（0 = 不限制）
+              </Label>
+              <Input
+                id="agent-navigate-limit"
+                inputMode="numeric"
+                value={form.navigateLimit}
+                onChange={(event) =>
+                  update((prev) => ({ ...prev, navigateLimit: event.target.value }))
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                只统计打开页面 / 刷新 / 前进后退；snapshot、点击、填写不占额度。
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs text-muted-foreground">今日用量</Label>
+              {guard === null || guard.today.length === 0 ? (
+                <p className="text-xs text-muted-foreground">今天还没有提交或导航记录。</p>
+              ) : (
+                <div className="overflow-hidden rounded-lg border">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground">
+                      <tr>
+                        <th className="px-2.5 py-1.5 text-left font-medium">站点</th>
+                        <th className="px-2.5 py-1.5 text-right font-medium">提交</th>
+                        <th className="px-2.5 py-1.5 text-right font-medium">导航</th>
+                        <th className="px-2.5 py-1.5 text-right font-medium">上次提交</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {guard.today.map((site) => (
+                        <tr
+                          key={site.host}
+                          className={cn(
+                            "border-t",
+                            site.host === guard.currentHost && "bg-accent/40",
+                          )}
+                        >
+                          <td className="max-w-40 truncate px-2.5 py-1.5" title={site.host}>
+                            {site.host}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right tabular-nums">
+                            {site.submissions}/{guard.rules.dailyLimitPerSite}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right tabular-nums">
+                            {guard.rules.navigateDailyLimit === 0
+                              ? site.navigations
+                              : `${site.navigations}/${guard.rules.navigateDailyLimit}`}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right text-muted-foreground">
+                            {site.lastSubmitAt === null ? "—" : formatTime(site.lastSubmitAt)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </section>
 
@@ -246,9 +498,10 @@ export function BrowserAgentSettings() {
                 ：请把提交量压在限速之内，重要账号的关键操作建议全程在场审批。
               </li>
               <li>
-                agent-browser 的会话状态目录是{" "}
+                使用 EGO LITE 时，网页登录态与浏览数据由 EGO LITE 自己的浏览器资料管理；
+                只有回落到内嵌浏览器时，agent-browser 的会话状态目录才是{" "}
                 <code className="rounded bg-muted px-1 py-0.5">~/.agent-browser</code>
-                （不在 ~/.goodjob 工作区里）：这是它的会话恢复机制所在，本应用不迁移也不清空它。
+                （不在 ~/.goodjob 工作区里），本应用不迁移也不清空它。
               </li>
               <li>
                 命令白名单不含 cookies / 存储 / eval / 网络劫持等能力；每一步的完整命令都会写进工作区
@@ -272,4 +525,72 @@ function parseWholeNumber(raw: string): number | null {
   const text = raw.trim();
   if (text === "" || !/^\d+$/.test(text)) return null;
   return Number(text);
+}
+
+/** `HH:MM`（24 小时）。本地先校验，避免把明显写错的值发到 main 再抛错。 */
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function formFrom(settings: BrowserAgentSettings): AgentForm {
+  const [start, end] = splitWindow(settings.guard.rules.sendWindows[0] ?? "09:00-21:00");
+  return {
+    enabled: settings.enabled,
+    autoApprove: settings.autoApprove,
+    dailyLimit: String(settings.guard.rules.dailyLimitPerSite),
+    intervalSeconds: String(settings.guard.rules.minIntervalSeconds),
+    windowEnabled: settings.guard.rules.windowEnabled,
+    windowStart: start,
+    windowEnd: end,
+    navigateLimit: String(settings.guard.rules.navigateDailyLimit),
+  };
+}
+
+function splitWindow(text: string): [string, string] {
+  const [start = "09:00", end = "21:00"] = text.split("-");
+  return [start, end];
+}
+
+/**
+ * main 回填：只替换「用户在这次保存之后没再改过」的字段，正在打字的那一项保持原样。
+ * 返回 null 表示没有任何字段需要回填。
+ */
+function reconcile(current: AgentForm, sent: AgentSnapshot, fresh: AgentForm): AgentForm | null {
+  const next: AgentForm = { ...current };
+  let changed = false;
+  /** 文本型字段（数字框与时段框）；布尔开关单独处理。 */
+  type TextKey =
+    | "dailyLimit"
+    | "intervalSeconds"
+    | "navigateLimit"
+    | "windowStart"
+    | "windowEnd";
+  /** 用户没动过：当前值仍是这次发出去的那份（数字转回字符串再比）。 */
+  const apply = (key: TextKey, sentValue: string): void => {
+    if (current[key] !== sentValue) return;
+    if (current[key] === fresh[key]) return;
+    next[key] = fresh[key];
+    changed = true;
+  };
+
+  apply("dailyLimit", String(sent.dailyLimit));
+  apply("intervalSeconds", String(sent.intervalSeconds));
+  apply("navigateLimit", String(sent.navigateLimit));
+  apply("windowStart", sent.windowStart);
+  apply("windowEnd", sent.windowEnd);
+
+  if (current.windowEnabled === sent.windowEnabled && current.windowEnabled !== fresh.windowEnabled) {
+    next.windowEnabled = fresh.windowEnabled;
+    changed = true;
+  }
+  return changed ? next : null;
+}
+
+function formatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString(undefined, {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }

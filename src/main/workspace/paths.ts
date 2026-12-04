@@ -25,6 +25,7 @@ import { app } from "electron";
  *       jobs/                 0700  岗位档案：一个岗位一个 <id>.json（含投递状态时间线 /
  *                                   Offer / 备注）+ upload/<jobId>/
  *       pipeline.json         0600  投递状态流水线定义（工作区级：有序阶段 + 终态）
+ *       job-search.json       0600  求职偏好（工作区级：预筛条件与评分开关）
  *       interviews/           0700  模拟面试：一场面试一个 <id>.json（逐轮问答
  *                                   本体在 conversations/ 的 interview:<id> 会话里）
  *                                   + upload/<interviewId>/
@@ -71,6 +72,8 @@ export interface WorkspacePaths {
   jobs: string;
   /** 投递状态流水线（工作区级，stores/domain/pipeline）。 */
   pipeline: string;
+  /** 求职偏好（工作区级，stores/job-search）：预筛条件与评分开关。 */
+  jobSearch: string;
   /** 模拟面试记录集合：一场面试一个 `<id>.json`（stores/domain/interviews）。 */
   interviews: string;
   /** GoodJob 工作流快照：一个 GoodJob 对话一个 `<encodeURIComponent(key)>.json`（agent/workflow）。 */
@@ -130,6 +133,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
     companies: path.join(dir, "companies"),
     jobs: path.join(dir, "jobs"),
     pipeline: path.join(dir, "pipeline.json"),
+    jobSearch: path.join(dir, "job-search.json"),
     interviews: path.join(dir, "interviews"),
     workflows: path.join(dir, "workflows"),
     orchestratorUpload: path.join(dir, "uploads"),

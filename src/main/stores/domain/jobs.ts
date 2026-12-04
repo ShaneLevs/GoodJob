@@ -1,6 +1,8 @@
 import type {
   Job,
+  JobCreateResult,
   JobMatchReport,
+  JobMatchTrace,
   JobPatch,
   JobTimelineEntry,
   OfferInfo,
@@ -9,6 +11,7 @@ import type {
 import type { WorkspacePaths } from "../../workspace/paths";
 import { isRecord, JsonCollectionStore, newId, nullableStr, nowIso, str } from "../json-collection";
 import { CompaniesStore } from "./companies";
+import { deriveSource, jobIdentity, normalizeJobUrl } from "./job-identity";
 import { PipelineStore } from "./pipeline";
 
 /* ————————————————————————— 岗位 + 投递 ————————————————————————— */
@@ -17,9 +20,15 @@ import { PipelineStore } from "./pipeline";
  * 岗位档案（`jobs/<id>.json`）：JD、匹配度与投递过程（状态时间线 / Offer / 备注）
  * 同一条记录。companyId 只在变化时校验；匹配度报告由后台任务（tasks.ts）经
  * setMatchReport 写入，不走通用 patch。
+ *
+ * 判重（P6-B）：内存里一张「身份 → jobId」索引，身份 = 平台+平台内 id 或归一化链接
+ * （见 `job-identity.ts`）。`ensure()` 命中就返回原记录；手工录入（无链接）没有身份，
+ * 永远不会被合并。
  */
 export class JobsStore {
   private readonly store: JsonCollectionStore<Job>;
+  /** 身份键 → jobId；一条记录可能同时登记平台键与链接键。 */
+  private identityIndex = new Map<string, string>();
 
   constructor(
     workspace: WorkspacePaths,
@@ -27,10 +36,12 @@ export class JobsStore {
     private readonly pipeline: PipelineStore,
   ) {
     this.store = new JsonCollectionStore(workspace, "jobs", "job_", reviveJob);
+    this.rebuildIndex();
   }
 
   useWorkspace(workspace: WorkspacePaths): void {
     this.store.useWorkspace(workspace);
+    this.rebuildIndex();
   }
 
   list(): Job[] {
@@ -41,19 +52,52 @@ export class JobsStore {
     return this.store.get(id);
   }
 
+  /**
+   * 有同一岗位就返回已有的，没有才新建（对齐 CompaniesStore.ensure 的形状）。
+   * Agent 建档与用户手点「新建岗位」都走这里，提示词里的「不要重复建档」只作补充。
+   */
+  ensure(patch: JobPatch): JobCreateResult {
+    const url = (patch.url ?? "").trim();
+    const derived = deriveSource(url);
+    const sourcePlatform = derived.sourcePlatform;
+    const sourceJobId = derived.sourceJobId;
+
+    const keys = identityKeys({ url, sourcePlatform, sourceJobId });
+    for (const key of keys) {
+      const existingId = this.identityIndex.get(key);
+      if (existingId === undefined) continue;
+      const existing = this.store.get(existingId);
+      if (existing === null) continue; // 索引比数据旧：跳过，重建后自愈。
+      return {
+        job: existing,
+        created: false,
+        duplicateOf: duplicateLabel(key, sourcePlatform),
+      };
+    }
+
+    // 老数据没有新字段时，用链接现算平台与 id（revive 里已经补过，这里再兜一次）。
+    return { job: this.create(patch), created: true, duplicateOf: null };
+  }
+
   create(patch: JobPatch): Job {
     const title = (patch.title ?? "").trim();
     if (title === "") throw new Error("岗位名称不能为空。");
     const companyId = this.normalizeRef(patch.companyId, "company_list");
+    const url = (patch.url ?? "").trim();
+    const derived = deriveSource(url);
     const now = nowIso();
     const job: Job = {
       id: newId("job_"),
       companyId,
       title,
       jd: patch.jd ?? "",
-      url: (patch.url ?? "").trim(),
+      url,
       salaryBand: (patch.salaryBand ?? "").trim(),
+      sourcePlatform: (patch.sourcePlatform ?? "").trim() || derived.sourcePlatform,
+      sourceJobId: (patch.sourceJobId ?? "").trim() || derived.sourceJobId,
       matchReport: null,
+      prefilterSkip: null,
+      greeting: null,
       timeline: this.normalizeTimeline(patch.timeline ?? [], []),
       offer: normalizeOffer(patch.offer),
       note: patch.note ?? "",
@@ -61,6 +105,7 @@ export class JobsStore {
       updatedAt: now,
     };
     this.store.put(job);
+    this.indexJob(job);
     return job;
   }
 
@@ -76,7 +121,16 @@ export class JobsStore {
       next.title = title;
     }
     if (patch.jd !== undefined) next.jd = patch.jd;
-    if (patch.url !== undefined) next.url = patch.url.trim();
+    if (patch.url !== undefined) {
+      next.url = patch.url.trim();
+      // 链接改了：平台与平台内 id 一律重新推导（旧身份不能留）。
+      const derived = deriveSource(next.url);
+      next.sourcePlatform = derived.sourcePlatform;
+      next.sourceJobId = derived.sourceJobId;
+    }
+    // 显式给了非空的来源字段才覆盖；空串表示「保持推导结果」。
+    if ((patch.sourcePlatform ?? "").trim() !== "") next.sourcePlatform = patch.sourcePlatform!.trim();
+    if ((patch.sourceJobId ?? "").trim() !== "") next.sourceJobId = patch.sourceJobId!.trim();
     if (patch.salaryBand !== undefined) next.salaryBand = patch.salaryBand.trim();
     if (patch.timeline !== undefined) {
       next.timeline = this.normalizeTimeline(patch.timeline, current.timeline);
@@ -84,6 +138,7 @@ export class JobsStore {
     if (patch.offer !== undefined) next.offer = normalizeOffer(patch.offer);
     if (patch.note !== undefined) next.note = patch.note;
     this.store.put(next);
+    this.indexJob(next);
     return next;
   }
 
@@ -113,15 +168,70 @@ export class JobsStore {
 
   remove(id: string): void {
     if (!this.store.remove(id)) throw new Error(`岗位不存在：${id}`);
+    this.rebuildIndex();
     // 不级联：定制稿 / 话术 / 模拟面试引用保留，渲染层按悬空引用提示。
   }
 
   /** 后台任务专用：整体替换匹配度报告（评分 / 维度 / 结论 / 评分时间）。 */
   setMatchReport(id: string, report: JobMatchReport): Job {
     const current = this.mustGet(id);
-    const next: Job = { ...current, matchReport: report, updatedAt: nowIso() };
+    const next: Job = {
+      ...current,
+      matchReport: report,
+      // 评估真的跑过了：清掉上一次的预筛跳过标记，免得表上同时出现「已跳过」和分数。
+      prefilterSkip: null,
+      updatedAt: nowIso(),
+    };
     this.store.put(next);
     return next;
+  }
+
+  /** 后台任务专用：写入预筛跳过标记（不通过时不调模型、不写 matchReport）。 */
+  setPrefilterSkip(id: string, skip: Job["prefilterSkip"]): Job {
+    const current = this.mustGet(id);
+    const next: Job = { ...current, prefilterSkip: skip, updatedAt: nowIso() };
+    this.store.put(next);
+    return next;
+  }
+
+  /** 招呼语：整体替换（生成、编辑、确认都走这里；CAS 校验在调用方做）。 */
+  setGreeting(id: string, greeting: Job["greeting"]): Job {
+    const current = this.mustGet(id);
+    const next: Job = { ...current, greeting, updatedAt: nowIso() };
+    this.store.put(next);
+    return next;
+  }
+
+  /** 参考链接：已确认招呼语的开头（供生成时避开重复），最近的在前。 */
+  recentGreetingOpeners(limit: number): string[] {
+    const confirmed = this.store
+      .list()
+      .flatMap((job): { text: string; at: string }[] => {
+        const greeting = job.greeting;
+        if (greeting === null || greeting.confirmedAt === null) return [];
+        return [{ text: greeting.text, at: greeting.confirmedAt }];
+      })
+      .sort((left, right) => right.at.localeCompare(left.at));
+    return confirmed.slice(0, Math.max(0, limit)).map((item) => firstClause(item.text, 24));
+  }
+
+  // ———————————————————— 判重索引 ————————————————————
+
+  /** 身份索引全量重建（切工作区、删除后调用）：一条记录可登记多个键。 */
+  private rebuildIndex(): void {
+    this.identityIndex = new Map();
+    for (const job of this.store.list()) this.indexJob(job);
+  }
+
+  /** 登记一条记录的全部身份键；旧键先清掉（链接 / 平台改过时不能留幽灵）。 */
+  private indexJob(job: Job): void {
+    for (const [key, id] of this.identityIndex) {
+      if (id === job.id) this.identityIndex.delete(key);
+    }
+    if (job.sourcePlatform === "" && job.url.trim() === "") return;
+    for (const key of identityKeys(job)) {
+      this.identityIndex.set(key, job.id);
+    }
   }
 
   /** 引用校验：空 = 无引用；非空必须指向存在的公司（错误信息带回模型）。 */
@@ -172,20 +282,84 @@ function reviveJob(raw: unknown, file: string): Job | null {
   const id = file.slice(0, -".json".length);
   const now = nowIso();
   const report = isRecord(raw.matchReport) ? reviveMatchReport(raw.matchReport) : null;
+  const url = str(raw.url);
+  // 旧数据没有来源字段：用链接现算，索引照样能建起来（不写回磁盘，读取无副作用）。
+  const derived = deriveSource(url);
   return {
     id,
     companyId: nullableStr(raw.companyId),
     title: str(raw.title).trim() || "未命名岗位",
     jd: str(raw.jd),
-    url: str(raw.url),
+    url,
     salaryBand: str(raw.salaryBand),
+    sourcePlatform: str(raw.sourcePlatform).trim() || derived.sourcePlatform,
+    sourceJobId: str(raw.sourceJobId).trim() || derived.sourceJobId,
     matchReport: report,
+    prefilterSkip: isRecord(raw.prefilterSkip) ? revivePrefilterSkip(raw.prefilterSkip) : null,
+    greeting: isRecord(raw.greeting) ? reviveGreeting(raw.greeting) : null,
     timeline: reviveTimeline(raw.timeline),
     offer: isRecord(raw.offer) ? normalizeOffer(raw.offer) : null,
     note: str(raw.note),
     createdAt: str(raw.createdAt) || now,
     updatedAt: str(raw.updatedAt) || now,
   };
+}
+
+function revivePrefilterSkip(raw: Record<string, unknown>): Job["prefilterSkip"] {
+  const reason = str(raw.reason).trim();
+  if (reason === "") return null;
+  return { reason, at: str(raw.at) || nowIso() };
+}
+
+function reviveGreeting(raw: Record<string, unknown>): Job["greeting"] {
+  const text = str(raw.text);
+  if (text.trim() === "") return null;
+  return {
+    text,
+    source: raw.source === "manual" ? "manual" : "ai",
+    confirmedAt: nullableStr(raw.confirmedAt),
+    styleNotes: Array.isArray(raw.styleNotes) ? raw.styleNotes.map(str).filter(Boolean) : [],
+    generatedAt: str(raw.generatedAt) || nowIso(),
+  };
+}
+
+/** 一条记录可能同时有平台键与链接键：两个都登记，任一种形态都能命中。 */
+function identityKeys(job: { url: string; sourcePlatform?: string; sourceJobId?: string }): string[] {
+  const keys: string[] = [];
+  const platformKey = jobIdentity(job);
+  if (platformKey !== null) keys.push(platformKey.key);
+  const normalizedUrl = normalizeJobUrl(job.url);
+  if (normalizedUrl !== "") keys.push(`url:${normalizedUrl}`);
+  return keys;
+}
+
+/** 命中判重的依据（给人看的一句话；模型会照抄进回执）。 */
+function duplicateLabel(key: string, platform: string): string {
+  if (key.startsWith("platform:")) {
+    const name = PLATFORM_LABELS[platform] ?? platform;
+    return `同一平台岗位（${name}）已建档`;
+  }
+  return "同一链接已建档";
+}
+
+const PLATFORM_LABELS: Record<string, string> = {
+  zhipin: "BOSS 直聘",
+  liepin: "猎聘",
+  "51job": "前程无忧",
+  zhaopin: "智联招聘",
+  lagou: "拉勾",
+  maimai: "脉脉",
+  linkedin: "LinkedIn",
+  indeed: "Indeed",
+  kanzhun: "看准网",
+};
+
+/** 招呼语开头签名：首个分句（按中英文标点切），截到 max 字。 */
+function firstClause(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const cut = flat.split(/[，,。.！!？?；;：:\n]/)[0] ?? flat;
+  const head = cut.trim() === "" ? flat : cut.trim();
+  return head.length > max ? head.slice(0, max) : head;
 }
 
 function reviveTimeline(raw: unknown): JobTimelineEntry[] {
@@ -217,8 +391,64 @@ function reviveMatchReport(raw: Record<string, unknown>): JobMatchReport | null 
     dimensions,
     conclusion: str(raw.conclusion),
     evaluatedAt: str(raw.evaluatedAt) || nowIso(),
+    trace: reviveMatchTrace(raw.trace),
   };
 }
+
+/** 旧报告没有 trace；新版字段不完整就退回旧展示，不用坏数据算一个假证据链。 */
+function reviveMatchTrace(raw: unknown): JobMatchTrace | null {
+  if (!isRecord(raw) || raw.version !== 1) return null;
+  const components = isRecord(raw.components) ? raw.components : null;
+  if (components === null) return null;
+  const specs = [
+    ["coreDuties", 40],
+    ["transferableEvidence", 25],
+    ["hardRequirements", 15],
+    ["toolsIndustry", 10],
+    ["practicalFit", 10],
+  ] as const;
+  const revived: Partial<Record<(typeof specs)[number][0], JobMatchTrace["components"][(typeof specs)[number][0]]>> = {};
+  for (const [key, maxScore] of specs) {
+    const component = components[key];
+    if (!isRecord(component)) return null;
+    const score = typeof component.score === "number" ? component.score : null;
+    if (score === null || score < 0 || score > maxScore) return null;
+    revived[key] = {
+      score: Math.round(score),
+      maxScore,
+      evidence: str(component.evidence),
+    };
+  }
+  const rawScore = typeof raw.rawScore === "number" ? Math.round(raw.rawScore) : null;
+  const finalScore = typeof raw.finalScore === "number" ? Math.round(raw.finalScore) : null;
+  if (rawScore === null || finalScore === null || finalScore > rawScore || finalScore < 0) return null;
+  const caps = Array.isArray(raw.caps)
+    ? raw.caps.flatMap((item): JobMatchTrace["caps"] => {
+        if (!isRecord(item) || !CAP_KINDS.has(str(item.kind))) return [];
+        return [{
+          kind: str(item.kind) as JobMatchTrace["caps"][number]["kind"],
+          maxScore: Math.round(typeof item.maxScore === "number" ? item.maxScore : 0),
+          reason: str(item.reason),
+        }];
+      })
+    : [];
+  return {
+    version: 1,
+    roleSummary: str(raw.roleSummary),
+    components: revived as JobMatchTrace["components"],
+    rawScore,
+    finalScore,
+    caps,
+    hardGaps: Array.isArray(raw.hardGaps) ? raw.hardGaps.map(str).filter(Boolean).slice(0, 10) : [],
+    summaryReason: str(raw.summaryReason),
+    missing: str(raw.missing),
+    resumeSource: raw.resumeSource === "tailored" ? "tailored" : "main",
+    evaluatedAt: str(raw.evaluatedAt) || nowIso(),
+    reviewed: raw.reviewed === true,
+  };
+}
+
+const CAP_KINDS = new Set(["technical_required", "sales_acquisition_core", "weak_core_transfer"]);
 
 function normalizeOffer(value: OfferInfo | Record<string, unknown> | null | undefined): OfferInfo | null {
   if (value === null || value === undefined || !isRecord(value)) return null;

@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
 
-import { ArrowLeft, AudioLines, Bell, FileText, Globe, Info, Palette, Plug, Sparkles } from "lucide-react";
+import {
+  ArrowLeft,
+  AudioLines,
+  Bell,
+  Briefcase,
+  FileText,
+  Globe,
+  Info,
+  Palette,
+  Plug,
+  Sparkles,
+} from "lucide-react";
 
 import type {
   AppearanceSettings,
@@ -16,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { AboutSettings } from "./AboutSettings";
 import { AppearanceSettings as AppearanceSettingsPane } from "./AppearanceSettings";
 import { BrowserAgentSettings } from "./BrowserAgentSettings";
+import { JobSearchSettings } from "./JobSearchSettings";
 import { MarkdownSettings as ResumeThemeSettingsPane } from "./MarkdownSettings";
 import { ModelsSettings } from "./ModelsSettings";
 import { NotifySettings } from "./NotifySettings";
@@ -29,6 +41,7 @@ export type SettingsSection =
   | "voice"
   | "skills"
   | "browser"
+  | "jobSearch"
   | "notify"
   | "about";
 
@@ -56,6 +69,7 @@ const NAV_GROUPS: {
       { key: "voice", label: "语音模型", icon: <AudioLines /> },
       { key: "skills", label: "Skill 管理", icon: <Sparkles /> },
       { key: "browser", label: "浏览器", icon: <Globe /> },
+      { key: "jobSearch", label: "求职偏好", icon: <Briefcase /> },
       { key: "notify", label: "通知", icon: <Bell /> },
     ],
   },
@@ -168,6 +182,8 @@ export function SettingsModal({
               <NotifySettings />
             ) : section === "browser" ? (
               <BrowserAgentSettings />
+            ) : section === "jobSearch" ? (
+              <JobSearchSettings />
             ) : section === "voice" ? (
               <VoiceSettings />
             ) : section === "skills" ? (

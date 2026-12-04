@@ -27,6 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatTime } from "@/lib/format";
 
+import { GreetingSection } from "./GreetingSection";
 import { ScriptStatusBadge } from "./ScriptDialog";
 import { stageDotClass } from "../shared/table-bits";
 import { DetailGrid, DetailItem, DetailSection, ExternalLink } from "../shared/detail-bits";
@@ -49,6 +50,7 @@ export function JobDetailDialog({
   onEdit,
   onDelete,
   onOpenScorecard,
+  onGreetingSaved,
   onOverlayChange,
 }: {
   job: Job | null;
@@ -67,6 +69,8 @@ export function JobDetailDialog({
   onEdit: () => void;
   onDelete: () => void;
   onOpenScorecard: () => void;
+  /** 招呼语保存 / 生成后重拉岗位（详情按 id 定位，重拉会刷新这里）。 */
+  onGreetingSaved?: () => void;
   onOverlayChange: (open: boolean) => void;
 }) {
   // 内嵌浏览器是原生视图，弹层用它自己的开关状态兜住程序化打开 / 关闭。
@@ -131,8 +135,20 @@ export function JobDetailDialog({
                         onClick={onOpenScorecard}
                       >
                         <span className="font-medium tabular-nums">{job.matchReport.score} 分</span>
-                        <span className="ml-1 text-xs text-muted-foreground">查看评分卡</span>
+                        <span className="ml-1 text-xs text-muted-foreground">
+                          {job.matchReport.trace?.reviewed === true ? "查看评分卡（已二次复核）" : "查看评分卡"}
+                        </span>
                       </button>
+                    ) : job.prefilterSkip !== null ? (
+                      <div className="grid gap-0.5">
+                        <span className="text-sm text-muted-foreground">已跳过评估</span>
+                        <span className="text-xs leading-relaxed text-muted-foreground">
+                          {job.prefilterSkip.reason}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {formatTime(job.prefilterSkip.at)} · 可在「设置 → 求职偏好」调整
+                        </span>
+                      </div>
                     ) : (
                       <span className="text-muted-foreground">未评估</span>
                     )}
@@ -176,6 +192,8 @@ export function JobDetailDialog({
                   </DetailItem>
                 </DetailGrid>
               </DetailSection>
+
+              <GreetingSection job={job} onSaved={onGreetingSaved ?? (() => {})} />
 
               {job.note !== "" && (
                 <DetailSection title="投递备注">

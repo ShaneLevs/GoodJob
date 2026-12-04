@@ -8,6 +8,8 @@ import type { AgentDeps } from "../agent/deps";
 import { AgentRuntime } from "../agent/runtime";
 import { WorkflowService } from "../agent/workflow";
 import { AgentBrowserCli, resolveAgentBrowserBinary } from "../browser/automation/cli";
+import { BrowserAutomationService } from "../browser/automation/controller";
+import { EgoBrowserService, EgoLiteDetector } from "../browser/automation/ego";
 import { BrowserAgentService } from "../browser/automation/runner";
 import { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { BrowserPanel } from "../browser/panel";
@@ -25,6 +27,7 @@ import { MemoryStore } from "../stores/memory";
 import { ModelsStore } from "../stores/models";
 import { NotifyStore } from "../stores/notify";
 import { PreferencesStore } from "../stores/preferences";
+import { JobSearchStore } from "../stores/job-search";
 import { ResumeStore } from "../stores/resumes";
 import { VoiceSettingsStore } from "../stores/voice";
 import { WorkspacesStore } from "../stores/workspaces";
@@ -39,6 +42,8 @@ export interface AppContext {
   memory: MemoryStore;
   companies: CompaniesStore;
   jobs: JobsStore;
+  /** 求职偏好（P6-C）：工作区级单例。 */
+  jobSearch: JobSearchStore;
   pipeline: PipelineStore;
   interviews: InterviewsStore;
   tasks: TaskManager;
@@ -46,7 +51,7 @@ export interface AppContext {
   notifyStore: NotifyStore;
   voice: VoiceService;
   voiceSettings: VoiceSettingsStore;
-  browser: BrowserAgentService;
+  browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
   runtime: AgentRuntime;
   workflow: WorkflowService;
@@ -94,6 +99,8 @@ export function createAppContext({
   });
   const companies = new CompaniesStore(workspaces.currentPaths);
   const jobs = new JobsStore(workspaces.currentPaths, companies, pipeline);
+  // 求职偏好（P6-C）：工作区级单例，预筛与评分开关都读它。
+  const jobSearch = new JobSearchStore(workspaces.currentPaths);
 
   // 简历文件变化直接推给渲染层编辑器（Agent 写入 / 用户保存都会触发）。
   const resumes = new ResumeStore(workspaces.currentPaths, (event) => {
@@ -134,7 +141,7 @@ export function createAppContext({
     console.log(`[agent] agent-browser ${version}（cdp 127.0.0.1:${cdpPort}，session goodjob）`);
   });
   const browserSettings = new BrowserAgentSettingsStore(workspaces.root);
-  const browser = new BrowserAgentService({
+  const embeddedBrowser = new BrowserAgentService({
     cli: agentCli,
     // 面板懒访问：窗口没建 / 已销毁时返回空列表。target.ts 用 agentTabs()
     // 把我们的标签翻译成 CDP targetId（每个 webContents 自己报 target id）。
@@ -169,12 +176,38 @@ export function createAppContext({
       win.webContents.send(channel, payload);
     },
   });
+  const egoDetector = new EgoLiteDetector();
+  const browser = new BrowserAutomationService({
+    embedded: embeddedBrowser,
+    detector: egoDetector,
+    settings: browserSettings,
+    createEgo: (info) =>
+      new EgoBrowserService(info, {
+        settings: browserSettings,
+        logsDir: () => workspaces.currentPaths.logs,
+        cacheDir: () => workspaces.currentPaths.cache,
+        sendToUi: (channel, payload) => {
+          const win = getWindow();
+          if (win === null || win.isDestroyed()) return;
+          win.webContents.send(channel, payload);
+        },
+      }),
+  });
+  void browser.backendStatus().then((status) => {
+    console.log(
+      status.preferred === "ego-lite"
+        ? `[browser] 自动化后端：EGO LITE ${status.egoLite.version ?? "（版本未知）"}（${status.egoLite.command ?? ""}）`
+        : "[browser] 未检测到 EGO LITE，浏览器自动化回落到内嵌 WebContentsView。",
+    );
+  });
 
   // 后台任务（简历评估 / 完整性评分）：状态事件推给渲染层的「任务」角标；
   // 报告本体由渲染层在任务完成后自己拉（岗位表 / 简历页的弹窗）。
   const tasks = new TaskManager({
     models,
     jobs,
+    companies,
+    jobSearch,
     resumes,
     emit: (event) => {
       const win = getWindow();
@@ -196,6 +229,7 @@ export function createAppContext({
     memory,
     companies,
     jobs,
+    jobSearch,
     pipeline,
     interviews,
     tasks,
@@ -228,6 +262,7 @@ export function createAppContext({
     memory,
     companies,
     jobs,
+    jobSearch,
     pipeline,
     interviews,
     tasks,

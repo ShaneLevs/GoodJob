@@ -610,25 +610,55 @@ function ProbeResultLine({
   result: ModelProbeResult;
 }) {
   return (
-    <div
-      data-slot="probe-result"
-      className={cn(
-        "flex items-start gap-2 rounded-lg px-3 py-2 text-xs",
-        result.ok
-          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-          : "border border-destructive/30 bg-destructive/10 text-destructive",
+    <div data-slot="probe-result" className="flex flex-col gap-1.5 text-xs">
+      <div
+        className={cn(
+          "flex items-start gap-2 rounded-lg px-3 py-2",
+          result.ok
+            ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+            : "border border-destructive/30 bg-destructive/10 text-destructive",
+        )}
+      >
+        {result.ok ? (
+          <CircleCheck className="mt-0.5 size-3.5 shrink-0" />
+        ) : (
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+        )}
+        <span className="min-w-0 break-words">
+          <span className="font-mono">{modelId}</span>
+          <span className="mx-1.5 opacity-50">·</span>
+          {result.message}
+        </span>
+      </div>
+
+      {/* 逐项预检（P6 §9）：通过的项收起，只展开需要处理的，避免成功也刷一屏。 */}
+      {result.checks !== undefined && result.checks.length > 0 && (
+        <ul className="grid gap-1 rounded-lg border bg-muted/30 px-3 py-2">
+          {result.checks.map((check) => (
+            <li key={check.id} className="flex items-start gap-1.5 leading-relaxed">
+              {check.status === "pass" ? (
+                <CircleCheck className="mt-0.5 size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              ) : check.status === "warning" ? (
+                <CircleAlert className="mt-0.5 size-3 shrink-0 text-amber-600 dark:text-amber-400" />
+              ) : (
+                <CircleAlert className="mt-0.5 size-3 shrink-0 text-destructive" />
+              )}
+              <span className="min-w-0">
+                <span className="font-medium">{check.title}</span>
+                <span className="mx-1 opacity-50">·</span>
+                <span className={check.status === "error" ? "text-destructive" : "text-muted-foreground"}>
+                  {check.message}
+                </span>
+                {check.status !== "pass" && check.action !== "" && (
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                    去改：{check.action}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-    >
-      {result.ok ? (
-        <CircleCheck className="mt-0.5 size-3.5 shrink-0" />
-      ) : (
-        <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-      )}
-      <span className="min-w-0 break-words">
-        <span className="font-mono">{modelId}</span>
-        <span className="mx-1.5 opacity-50">·</span>
-        {result.message}
-      </span>
     </div>
   );
 }

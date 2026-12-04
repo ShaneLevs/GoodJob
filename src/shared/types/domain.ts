@@ -44,6 +44,11 @@ export interface JobMatchReport {
   conclusion: string;
   /** 评分任务完成时间。 */
   evaluatedAt: string;
+  /**
+   * 结构化证据链（新版报告）。旧数据没有这个字段，仍按 score + dimensions 展示。
+   * 五维分由 main 侧校验、求和并应用封顶，模型不能直接决定最终总分。
+   */
+  trace?: JobMatchTrace | null;
 }
 
 export interface JobMatchDimension {
@@ -51,6 +56,68 @@ export interface JobMatchDimension {
   /** 0–100。 */
   score: number;
   comment: string;
+}
+
+/** 新版岗位匹配的结构化证据链；只保存经过白名单清洗的字段。 */
+export interface JobMatchTrace {
+  /** 结构版本，后续改字段时递增。 */
+  version: 1;
+  /** 岗位核心工作的简短概括。 */
+  roleSummary: string;
+  components: JobMatchComponents;
+  /** 五维原始分之和，封顶前。 */
+  rawScore: number;
+  /** 应用硬缺口封顶后的最终分。 */
+  finalScore: number;
+  /** 命中的封顶规则及原因。 */
+  caps: JobMatchCap[];
+  /** 明确缺失或未体现的必备条件；只用于解释，不参与总分计算。 */
+  hardGaps: string[];
+  /** 最关键的匹配判断。 */
+  summaryReason: string;
+  /** 最关键的缺失；没有时为空字符串。 */
+  missing: string;
+  /** 评分材料与时间口径，方便复盘。 */
+  resumeSource: "tailored" | "main";
+  evaluatedAt: string;
+  /** 是否走过二次复核（P6-D）：总分落 68–79 且用户开启时才为 true。 */
+  reviewed?: boolean;
+}
+
+/** 五维固定分值；总和为 100。 */
+export interface JobMatchComponents {
+  /** 核心职责匹配：0–40。 */
+  coreDuties: JobMatchComponent;
+  /** 可迁移证据：0–25。 */
+  transferableEvidence: JobMatchComponent;
+  /** 硬性要求：0–15。 */
+  hardRequirements: JobMatchComponent;
+  /** 工具与行业：0–10。 */
+  toolsIndustry: JobMatchComponent;
+  /** 城市、薪资与工作方式等实际条件：0–10。 */
+  practicalFit: JobMatchComponent;
+}
+
+export interface JobMatchComponent {
+  /** 该项分值。 */
+  score: number;
+  /** 该项满分，由 main 侧固定，模型不能修改。 */
+  maxScore: number;
+  /** 引用 JD 与简历中的具体证据，不写空泛评价。 */
+  evidence: string;
+}
+
+export type JobMatchCapKind =
+  | "technical_required"
+  | "sales_acquisition_core"
+  | "weak_core_transfer";
+
+export interface JobMatchCap {
+  kind: JobMatchCapKind;
+  /** 应用该封顶规则后的最高分。 */
+  maxScore: number;
+  /** 为什么触发该规则。 */
+  reason: string;
 }
 
 /** 岗位状态时间线：只追加，历史不改写；空数组 = 尚未投递。 */
@@ -68,6 +135,30 @@ export interface OfferInfo {
   note: string;
 }
 
+/**
+ * 预筛不通过（P6-C）：后台评估在调模型之前被确定性规则拦下，不写 matchReport。
+ * 存在这个标记就是「为什么没评估」的唯一事实来源，不依赖任务角标的历史。
+ */
+export interface JobPrefilterSkip {
+  /** 给人看的原因，如「触发公司屏蔽：某外包」。 */
+  reason: string;
+  at: string;
+}
+
+/**
+ * 招呼语（P6-E）：生成 → 人工确认 → 锁定。确认后重生成不覆盖（走 CAS 编辑）。
+ * 本期只落草稿与确认，发送仍走 browser_submit 的门控。
+ */
+export interface JobGreeting {
+  text: string;
+  source: "ai" | "manual";
+  /** 人工确认时间；非空即锁定，AI 不得覆盖。 */
+  confirmedAt: string | null;
+  /** 生成时的质量提醒（超长 / 开头重复等），只提示不改写。 */
+  styleNotes: string[];
+  generatedAt: string;
+}
+
 /** 岗位档案（`jobs/<id>.json`）：JD 与投递过程同一条记录。 */
 export interface Job {
   id: string;
@@ -79,8 +170,19 @@ export interface Job {
   url: string;
   /** 薪资带（自由文本，如「25-40k·16 薪」）。 */
   salaryBand: string;
+  /**
+   * 来源平台（zhipin / liepin / 51job / zhaopin / …）：由岗位链接的 host 推出，
+   * 手工录入为空。与 sourceJobId 一起构成跨会话不变的岗位身份（P6-B）。
+   */
+  sourcePlatform: string;
+  /** 平台内的岗位 id（能从链接提取才有）；与 sourcePlatform 一起判重。 */
+  sourceJobId: string;
   /** 匹配度报告；从未评估过为 null。 */
   matchReport: JobMatchReport | null;
+  /** 预筛跳过（P6-C）；null = 没有跳过记录。 */
+  prefilterSkip: JobPrefilterSkip | null;
+  /** 招呼语（P6-E）；还没生成过为 null。 */
+  greeting: JobGreeting | null;
   /** 投递状态时间线；空数组 = 只建了岗位、还没投。 */
   timeline: JobTimelineEntry[];
   /** Offer 信息；没有 Offer 为 null。 */
@@ -89,6 +191,14 @@ export interface Job {
   note: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 新建岗位的回执：created=false 表示命中已有岗位（不重复建档）。 */
+export interface JobCreateResult {
+  job: Job;
+  created: boolean;
+  /** 命中的判重依据（给人看的一句话）；新建时为 null。 */
+  duplicateOf: string | null;
 }
 
 /** 创建 / 更新实体时传入的字段集：更新只传要改的，创建必填字段由 main 校验。 */
@@ -108,6 +218,9 @@ export interface JobPatch {
   jd?: string;
   url?: string;
   salaryBand?: string;
+  /** 来源平台 / 平台内 id：通常由链接推出，只在调用方已经确知时传。 */
+  sourcePlatform?: string;
+  sourceJobId?: string;
   timeline?: JobTimelineEntry[];
   offer?: OfferInfo | null;
   note?: string;

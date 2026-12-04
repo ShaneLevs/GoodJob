@@ -1,26 +1,39 @@
 import fs from "node:fs";
 
-import type { BrowserAgentSettings, BrowserAgentSettingsDraft } from "@shared/types";
+import type {
+  BrowserAgentSettings,
+  BrowserAgentSettingsDraft,
+  BrowserGuardStatus,
+} from "@shared/types";
 
 import { ensureDir, writeJsonFile, type RootPaths } from "../../workspace/paths";
+import {
+  emptyGuardState,
+  reviveGuardState,
+  SubmitGuard,
+  type GuardState,
+} from "./guard";
 
 /**
  * 浏览器自动化设置（P4）：`~/.goodjob/agent-browser.json`（0600），全局一份，不跟工作区走。
  * 这里只有开关与限速参数，没有凭据；单站提交的每日记账也存这里——重启应用
  * 不重置「单站每日 ≤N 单」的口径（按本地日历日重置）。
  *
+ * 投递护栏（P6-A）的规则、失败熔断与今日用量同住这个文件：它们跨重启生效
+ * （BossHunter 的 platform_safety_state 同义），所以不能只放在内存里。
+ *
  * 投递平台适配模板（browser-playbooks.md）是用户手编文件：首次用到时落一份
  * 带占位说明的默认模板，之后原样读。
  */
 
-const VERSION = 1;
+const VERSION = 2;
 
 export const DEFAULT_DAILY_LIMIT_PER_SITE = 10;
 export const DEFAULT_MIN_INTERVAL_SECONDS = 90;
 const LIMIT_RANGE = { min: 1, max: 50 } as const;
 const INTERVAL_RANGE = { min: 0, max: 3600 } as const;
 
-/** 单站提交记账：host → 当日计数 + 上次提交时刻。 */
+/** 单站提交记账（旧字段，v1 文件升级时合并进 guard.usage）。 */
 interface SiteUsage {
   date: string;
   count: number;
@@ -33,7 +46,8 @@ interface StoredSettings {
   /** 自动通过所有需要审批的工具（浏览器动作 + 外发邮件）。 */
   autoApprove: boolean;
   submit: { dailyLimitPerSite: number; minIntervalSeconds: number };
-  usage: Record<string, SiteUsage>;
+  /** P6-A 护栏：规则 + 熔断 + 今日用量（v1 的 usage 迁进这里）。 */
+  guard: GuardState;
 }
 
 /** 限速检查的结果：allowed=false 时 reason 直接给人看。 */
@@ -47,10 +61,13 @@ export interface RateCheck {
 export class BrowserAgentSettingsStore {
   private readonly root: RootPaths;
   private doc: StoredSettings;
+  /** 护栏逻辑（纯函数，时钟由调用方给）；状态与 doc.guard 是同一份引用。 */
+  private readonly guard: SubmitGuard;
 
   constructor(root: RootPaths) {
     this.root = root;
     this.doc = this.read();
+    this.guard = new SubmitGuard(this.doc.guard);
   }
 
   toPublic(): BrowserAgentSettings {
@@ -62,7 +79,62 @@ export class BrowserAgentSettingsStore {
         minIntervalSeconds: this.doc.submit.minIntervalSeconds,
       },
       playbooksPath: this.root.browserPlaybooks,
+      guard: this.guard.status(Date.now(), null),
     };
+  }
+
+  /** 护栏的可提交性 / 用量（不带规则，给设置页刷新用）。 */
+  guardStatus(nowMs: number, currentHost: string | null): BrowserGuardStatus {
+    this.guard.prune(nowMs);
+    return this.guard.status(nowMs, currentHost);
+  }
+
+  /** 唯一提交入口的检查（`controller.ts` 调用）：与 guard 同一份状态。 */
+  checkSubmit(host: string, nowMs: number): ReturnType<SubmitGuard["checkSubmit"]> {
+    this.guard.prune(nowMs);
+    const decision = this.guard.checkSubmit(host, nowMs);
+    this.syncGuard();
+    return decision;
+  }
+
+  recordSubmit(host: string, nowMs: number): void {
+    this.guard.recordSubmit(host, nowMs);
+    this.syncGuard();
+  }
+
+  checkNavigate(host: string, nowMs: number): ReturnType<SubmitGuard["checkNavigate"]> {
+    this.guard.prune(nowMs);
+    const decision = this.guard.checkNavigate(host, nowMs);
+    this.syncGuard();
+    return decision;
+  }
+
+  recordNavigate(host: string, nowMs: number): void {
+    this.guard.recordNavigate(host, nowMs);
+    this.syncGuard();
+  }
+
+  recordGuardError(nowMs: number): { backoffMs: number; locked: boolean } {
+    const outcome = this.guard.recordError(nowMs);
+    this.syncGuard();
+    return outcome;
+  }
+
+  recordGuardSuccess(): void {
+    this.guard.recordSuccess();
+    this.syncGuard();
+  }
+
+  unlockGuard(): BrowserGuardStatus {
+    this.guard.unlock();
+    this.syncGuard();
+    return this.guard.status(Date.now(), null);
+  }
+
+  /** 护栏状态变化后立即落盘：熔断锁跨重启生效的前提。 */
+  private syncGuard(): void {
+    this.doc.guard = this.guard.toState();
+    this.persist();
   }
 
   isEnabled(): boolean {
@@ -93,42 +165,28 @@ export class BrowserAgentSettingsStore {
         );
       }
     }
+    if (draft.guard !== undefined) {
+      // 时段非法时这里会抛错：调用方（IPC）把错误带回设置页，用户看得见。
+      // 先改规则再同步引用——updateRules 会换成新的 state 对象。
+      this.guard.updateRules(draft.guard);
+      this.doc.guard = this.guard.toState();
+      // 老字段（submit.*）与护栏规则要保持同一口径：设置页只编辑这一份。
+      this.doc.submit.dailyLimitPerSite = this.guard.rules.dailyLimitPerSite;
+      this.doc.submit.minIntervalSeconds = this.guard.rules.minIntervalSeconds;
+    }
     this.persist();
     return this.toPublic();
   }
 
   /**
-   * 提交前的限速检查（不记账）：单站每日上限 + 距上次提交的最小间隔。
-   * host 取自当前页面 URL（main 侧解析，模型伪造不了）。
+   * 提交前的限速检查（不记账）：规则见 `guard.ts`。
+   *
+   * 保留这个名字是给旧调用方（工具层）平滑过渡用的——**新代码一律走
+   * `checkSubmit`**，由 controller 在执行入口统一检查。工具层不再自己判限速。
    */
   checkSubmitRate(host: string, nowMs: number): RateCheck {
-    const usage = this.usageFor(host, nowMs);
-    if (usage.count >= this.doc.submit.dailyLimitPerSite) {
-      return {
-        allowed: false,
-        waitMs: 0,
-        reason: `「${host}」今天的提交已达上限（${usage.count}/${this.doc.submit.dailyLimitPerSite}）。明天再试，或者降低该站的提交频率。`,
-      };
-    }
-    if (usage.lastAtMs !== null) {
-      const waitMs = usage.lastAtMs + this.doc.submit.minIntervalSeconds * 1000 - nowMs;
-      if (waitMs > 0) {
-        return {
-          allowed: true,
-          waitMs,
-          reason: null,
-        };
-      }
-    }
-    return { allowed: true, waitMs: 0, reason: null };
-  }
-
-  /** 记一次提交尝试（成功与否都算对平台的接触）。 */
-  recordSubmit(host: string, nowMs: number): void {
-    const usage = this.usageFor(host, nowMs);
-    usage.count += 1;
-    usage.lastAtMs = nowMs;
-    this.persist();
+    const decision = this.checkSubmit(host, nowMs);
+    return { allowed: decision.allowed, waitMs: decision.waitMs, reason: decision.reason };
   }
 
   // ———————————— 平台适配模板（browser-playbooks.md） ————————————
@@ -147,17 +205,6 @@ export class BrowserAgentSettingsStore {
 
   // ———————————————————— 内部 ————————————————————
 
-  private usageFor(host: string, nowMs: number): SiteUsage {
-    const today = localDate(nowMs);
-    const existing = this.doc.usage[host];
-    if (existing === undefined || existing.date !== today) {
-      const fresh: SiteUsage = { date: today, count: 0, lastAtMs: null };
-      this.doc.usage[host] = fresh;
-      return fresh;
-    }
-    return existing;
-  }
-
   private read(): StoredSettings {
     const fallback: StoredSettings = {
       version: VERSION,
@@ -167,10 +214,27 @@ export class BrowserAgentSettingsStore {
         dailyLimitPerSite: DEFAULT_DAILY_LIMIT_PER_SITE,
         minIntervalSeconds: DEFAULT_MIN_INTERVAL_SECONDS,
       },
-      usage: {},
+      guard: emptyGuardState(),
     };
     try {
-      const raw = JSON.parse(fs.readFileSync(this.root.agentBrowser, "utf8")) as Partial<StoredSettings>;
+      const raw = JSON.parse(fs.readFileSync(this.root.agentBrowser, "utf8")) as Record<string, unknown>;
+      const submit = (raw.submit ?? {}) as Record<string, unknown>;
+      const guard = reviveGuardState(raw.guard);
+      // v1 → v2：旧的 usage（{date,count,lastAtMs}）并进 guard.usage，跨版本不丢额度。
+      if (raw.usage !== undefined && raw.guard === undefined) {
+        const legacy = raw.usage as Record<string, Partial<SiteUsage>>;
+        for (const [host, item] of Object.entries(legacy)) {
+          if (item === undefined || typeof item !== "object") continue;
+          if (typeof item.date !== "string" || item.date === "") continue;
+          guard.usage[host] = {
+            date: item.date,
+            submissions: typeof item.count === "number" ? item.count : 0,
+            navigations: 0,
+            lastAtMs: typeof item.lastAtMs === "number" ? item.lastAtMs : null,
+            recentSubmitMs: [],
+          };
+        }
+      }
       return {
         version: VERSION,
         // 首次启用是默认开的：没写过这个字段不等于「用户关掉了」。
@@ -178,17 +242,17 @@ export class BrowserAgentSettingsStore {
         autoApprove: raw.autoApprove === true,
         submit: {
           dailyLimitPerSite: clampInt(
-            raw.submit?.dailyLimitPerSite,
+            typeof submit.dailyLimitPerSite === "number" ? submit.dailyLimitPerSite : undefined,
             LIMIT_RANGE,
             DEFAULT_DAILY_LIMIT_PER_SITE,
           ),
           minIntervalSeconds: clampInt(
-            raw.submit?.minIntervalSeconds,
+            typeof submit.minIntervalSeconds === "number" ? submit.minIntervalSeconds : undefined,
             INTERVAL_RANGE,
             DEFAULT_MIN_INTERVAL_SECONDS,
           ),
         },
-        usage: raw.usage ?? {},
+        guard,
       };
     } catch {
       return fallback;
@@ -206,14 +270,6 @@ function clampInt(value: number | undefined, range: { min: number; max: number }
   return Math.min(range.max, Math.max(range.min, Math.round(value)));
 }
 
-/** 本地日期（YYYY-MM-DD）：每日上限以本地日历日重置。 */
-function localDate(nowMs: number): string {
-  const now = new Date(nowMs);
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
-}
-
 /** 默认平台适配模板：只给结构与安全口径，具体站点选择器由用户按平台补。 */
 const DEFAULT_PLAYBOOKS = `# 投递平台适配指令（模板）
 
@@ -222,6 +278,9 @@ const DEFAULT_PLAYBOOKS = `# 投递平台适配指令（模板）
 
 ## 通用规则（对任何平台生效）
 
+- 浏览器任务优先在 EGO LITE 中执行；只有未检测到 EGO LITE 时才回落到内嵌浏览器。
+- 未安装 EGO LITE 时，Boss 直聘等站点可能识别内嵌浏览器的自动化连接并触发风控：
+  先建议用户安装并重新检测；用户明确坚持不安装时才继续，并把风险如实告知。
 - 只投递用户明确指定的岗位；搜索场景绝不点击投递 / 沟通 / 收藏这类改变平台状态的按钮。
 - 表单里写不准的字段（期望薪资、到岗时间）宁可留空问用户，不要替用户编。
 - 遇到验证码 / 扫码登录 / 人机校验：立即停下，把页面情况告诉用户，交回人工。

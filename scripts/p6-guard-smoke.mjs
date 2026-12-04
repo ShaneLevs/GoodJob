@@ -1,0 +1,311 @@
+/**
+ * P6-A 投递护栏冒烟（jiti 直跑 src/main TS 源码，不启动 Electron，全程无网络）。
+ *
+ * 覆盖 guard.ts 的确定性行为与 settings-store 的跨重启持久化：
+ * - 发送时段：格式 / 跨午夜 / 重叠一律拒绝（fail closed），半开区间 [start, end)
+ * - 单站日额度、导航预算（80% 提示、100% 拒绝）
+ * - 间隔按「距上次提交已过的时间」扣减；高斯 / 犹豫 / 突发惩罚只会更慢
+ * - 连续失败 60 / 120 / 1800 秒退避，第 3 次写 10 分钟锁
+ * - 熔断锁与用量跨「重启」（重读磁盘）保留
+ * - v1 文件（顶层 usage）升级到 v2 时额度不丢
+ *
+ * 运行：node scripts/p6-guard-smoke.mjs
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createJiti } from "../node_modules/.pnpm/jiti@2.7.0/node_modules/jiti/lib/jiti.mjs";
+
+const here = new URL(".", import.meta.url).pathname;
+const jiti = createJiti(here, {
+  alias: {
+    electron: path.join(here, "p3-smoke-electron-stub.mjs"),
+    "@shared": path.join(here, "..", "src", "shared"),
+  },
+});
+
+const guard = await jiti.import("../src/main/browser/automation/guard.ts");
+const { BrowserAgentSettingsStore } = await jiti.import(
+  "../src/main/browser/automation/settings-store.ts",
+);
+const { rootPaths } = await jiti.import("../src/main/workspace/paths.ts");
+
+const {
+  SubmitGuard,
+  emptyGuardState,
+  parseSendWindow,
+  normalizeSendWindows,
+  isWithinWindows,
+  localDate,
+} = guard;
+
+// ———————————————— 时段解析：错误必须显式 ————————————————
+
+assert.deepEqual(parseSendWindow("09:00-21:00"), { start: 540, end: 1260 }, "正常时段");
+for (const bad of ["9:00-21:00", "24:00-25:00", "09:00", "09:00-21:60", "21:00-09:00", "10:00-10:00"]) {
+  assert.throws(() => parseSendWindow(bad), `「${bad}」应被拒绝`);
+}
+assert.deepEqual(
+  normalizeSendWindows(["13:00-18:00", "09:00-12:00"]),
+  ["09:00-12:00", "13:00-18:00"],
+  "时段按开始时间排序",
+);
+assert.throws(() => normalizeSendWindows(["09:00-13:00", "12:00-18:00"]), "重叠应被拒绝");
+assert.deepEqual(
+  normalizeSendWindows(["09:00-12:00", "12:00-18:00"]),
+  ["09:00-12:00", "12:00-18:00"],
+  "首尾相接允许",
+);
+
+/** 本地时间构造（避免测试机器时区影响）。 */
+const at = (hour, minute = 0) => {
+  const date = new Date(2026, 11, 3, hour, minute, 0, 0);
+  return date.getTime();
+};
+assert.equal(isWithinWindows(["09:00-21:00"], at(9, 0)), true, "开始时刻算在内");
+assert.equal(isWithinWindows(["09:00-21:00"], at(20, 59)), true, "结束前一分钟算在内");
+assert.equal(isWithinWindows(["09:00-21:00"], at(21, 0)), false, "结束时刻不含");
+
+// ———————————————— 固定随机数：间隔可预期 ————————————————
+
+/** 0.5 落在高斯中位数附近；不触发 5% 犹豫、不触发突发惩罚。 */
+const fixedRandom = () => 0.5;
+
+// ———————————————— 额度与时段 ————————————————
+
+{
+  const state = emptyGuardState();
+  state.rules.windowEnabled = true;
+  state.rules.sendWindows = ["09:00-21:00"];
+  state.rules.dailyLimitPerSite = 2;
+  state.rules.minIntervalSeconds = 0;
+  const g = new SubmitGuard(state, fixedRandom);
+
+  const outside = g.checkSubmit("zhipin.com", at(3, 0));
+  assert.equal(outside.allowed, false, "时段外拒绝");
+  assert.match(outside.reason, /不在发送时段/);
+
+  const first = g.checkSubmit("zhipin.com", at(10, 0));
+  assert.equal(first.allowed, true, "时段内允许");
+  assert.equal(first.remaining, 2);
+  g.recordSubmit("zhipin.com", at(10, 0));
+
+  const second = g.checkSubmit("zhipin.com", at(10, 1));
+  assert.equal(second.allowed, true);
+  assert.equal(second.remaining, 1, "剩余额度递减");
+  g.recordSubmit("zhipin.com", at(10, 1));
+
+  const third = g.checkSubmit("zhipin.com", at(10, 2));
+  assert.equal(third.allowed, false, "达上限后拒绝");
+  assert.equal(third.remaining, 0);
+  assert.match(third.reason, /已达上限/);
+
+  // 另一个站不受影响
+  assert.equal(g.checkSubmit("liepin.com", at(10, 2)).allowed, true, "额度按站隔离");
+}
+
+// 跨日重置
+{
+  const state = emptyGuardState();
+  state.rules.dailyLimitPerSite = 1;
+  state.rules.minIntervalSeconds = 0;
+  const g = new SubmitGuard(state, fixedRandom);
+  g.recordSubmit("zhipin.com", at(10, 0));
+  assert.equal(g.checkSubmit("zhipin.com", at(11, 0)).allowed, false, "当天已满");
+  assert.equal(g.checkSubmit("zhipin.com", at(10, 0) + 24 * 3600_000).allowed, true, "第二天重置");
+}
+
+// ———————————————— 间隔：按已过时间扣减 ————————————————
+
+{
+  const state = emptyGuardState();
+  state.rules.minIntervalSeconds = 120;
+  state.rules.dailyLimitPerSite = 10;
+  const g = new SubmitGuard(state, fixedRandom);
+
+  g.recordSubmit("zhipin.com", at(10, 0));
+  const immediate = g.checkSubmit("zhipin.com", at(10, 0));
+  assert.equal(immediate.allowed, true);
+  assert.ok(immediate.waitMs > 0, "刚提交过要等");
+  assert.ok(immediate.waitMs <= 120_000, "等待不超过期望间隔");
+
+  const later = g.checkSubmit("zhipin.com", at(10, 5));
+  assert.equal(later.waitMs, 0, "超过间隔就不再等");
+}
+
+// 突发惩罚：短窗口内连续提交只会更慢
+{
+  const state = emptyGuardState();
+  state.rules.minIntervalSeconds = 0;
+  state.rules.dailyLimitPerSite = 20;
+  const g = new SubmitGuard(state, fixedRandom);
+  const base = at(10, 0);
+  for (let index = 0; index < 6; index += 1) g.recordSubmit("zhipin.com", base + index * 1000);
+  const burst = g.checkSubmit("zhipin.com", base + 6000);
+  assert.ok(burst.waitMs > 0, "突发提交应被追加等待");
+}
+
+// ———————————————— 熔断：退避阶梯 + 10 分钟锁 ————————————————
+
+{
+  const state = emptyGuardState();
+  const g = new SubmitGuard(state, fixedRandom);
+  const base = at(10, 0);
+
+  assert.deepEqual(g.recordError(base), { backoffMs: 60_000, locked: false }, "第 1 次退避 60s");
+  assert.equal(g.checkSubmit("zhipin.com", base + 1000).allowed, false, "退避期内拒绝");
+  assert.match(g.checkSubmit("zhipin.com", base + 1000).reason, /退避/);
+  assert.equal(g.checkSubmit("zhipin.com", base + 61_000).allowed, true, "退避结束放行");
+
+  assert.deepEqual(g.recordError(base + 61_000), { backoffMs: 120_000, locked: false }, "第 2 次退避 120s");
+  const locked = g.recordError(base + 61_000);
+  assert.equal(locked.locked, true, "第 3 次写锁");
+  assert.equal(locked.backoffMs, 0);
+
+  const denied = g.checkSubmit("zhipin.com", base + 62_000);
+  assert.equal(denied.allowed, false, "锁定后拒绝");
+  assert.match(denied.reason, /已锁定/);
+
+  // 10 分钟后自动放行
+  assert.equal(g.checkSubmit("zhipin.com", base + 62_000 + 10 * 60_000 + 1).allowed, true, "锁到期放行");
+
+  // 成功一次清零
+  g.recordError(base + 700_000);
+  g.recordSuccess();
+  assert.equal(g.toState().safety.consecutiveErrors, 0, "成功后计数清零");
+}
+
+// 手动解锁
+{
+  const state = emptyGuardState();
+  const g = new SubmitGuard(state, fixedRandom);
+  g.lock("测试", at(10, 0) + 30 * 60_000);
+  assert.equal(g.checkSubmit("zhipin.com", at(10, 1)).allowed, false);
+  g.unlock();
+  assert.equal(g.checkSubmit("zhipin.com", at(10, 1)).allowed, true, "解锁后立即放行");
+}
+
+// ———————————————— 导航预算 ————————————————
+
+{
+  const state = emptyGuardState();
+  state.rules.navigateDailyLimit = 10;
+  const g = new SubmitGuard(state, fixedRandom);
+  const base = at(10, 0);
+
+  for (let index = 0; index < 7; index += 1) {
+    const decision = g.checkNavigate("zhipin.com", base);
+    assert.equal(decision.allowed, true);
+    assert.equal(decision.warning, null, "80% 之前不提示");
+    g.recordNavigate("zhipin.com", base);
+  }
+  // 第 8 次使用正好到 80%（ceil(10 * 0.8) = 8）
+  const warn = g.checkNavigate("zhipin.com", base);
+  assert.equal(warn.allowed, true);
+  assert.match(warn.warning ?? "", /接近上限/, "80% 提示");
+
+  for (let index = 7; index < 10; index += 1) g.recordNavigate("zhipin.com", base);
+  const blocked = g.checkNavigate("zhipin.com", base);
+  assert.equal(blocked.allowed, false, "达上限拒绝");
+  assert.match(blocked.reason, /访问已达上限/);
+}
+
+// 0 = 不限制
+{
+  const state = emptyGuardState();
+  state.rules.navigateDailyLimit = 0;
+  const g = new SubmitGuard(state, fixedRandom);
+  for (let index = 0; index < 50; index += 1) g.recordNavigate("zhipin.com", at(10, 0));
+  const decision = g.checkNavigate("zhipin.com", at(10, 0));
+  assert.equal(decision.allowed, true);
+  assert.equal(decision.warning, null);
+}
+
+// ———————————————— 设置存储：校验 / 持久化 / 升级 ————————————————
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-guard-smoke-"));
+const root = rootPaths(tmp);
+fs.mkdirSync(root.workspaces, { recursive: true, mode: 0o700 });
+
+{
+  const store = new BrowserAgentSettingsStore(root);
+  assert.equal(store.toPublic().guard.rules.windowEnabled, false, "发送时段默认关闭");
+  assert.equal(store.toPublic().guard.rules.dailyLimitPerSite, 10, "默认日上限 10");
+
+  // 非法时段：保存被拒，且不落盘
+  assert.throws(
+    () => store.save({ guard: { windowEnabled: true, sendWindows: ["21:00-09:00"] } }),
+    /不能跨午夜/,
+  );
+  assert.equal(store.toPublic().guard.rules.windowEnabled, false, "非法保存不生效");
+
+  store.save({
+    guard: {
+      windowEnabled: true,
+      sendWindows: ["08:00-20:00"],
+      dailyLimitPerSite: 4,
+      minIntervalSeconds: 150,
+      navigateDailyLimit: 50,
+    },
+  });
+  const publicView = store.toPublic();
+  assert.equal(publicView.guard.rules.dailyLimitPerSite, 4);
+  assert.equal(publicView.submit.dailyLimitPerSite, 4, "submit.* 与护栏同步");
+  assert.equal(publicView.submit.minIntervalSeconds, 150);
+
+  // 额度 / 锁定跨重启：新建 store 读同一个文件
+  store.recordSubmit("zhipin.com", Date.now());
+  store.recordSubmit("zhipin.com", Date.now());
+  store.recordGuardError(Date.now());
+  store.recordGuardError(Date.now());
+  store.recordGuardError(Date.now());
+
+  const reopened = new BrowserAgentSettingsStore(root);
+  const status = reopened.guardStatus(Date.now(), "zhipin.com");
+  assert.equal(status.today[0]?.submissions, 2, "提交次数跨重启保留");
+  assert.notEqual(status.lock, null, "熔断锁跨重启保留");
+  assert.equal(status.currentHost, "zhipin.com");
+
+  const locked = reopened.checkSubmit("zhipin.com", Date.now());
+  assert.equal(locked.allowed, false, "重开后仍在锁定期");
+
+  reopened.unlockGuard();
+  assert.equal(reopened.guardStatus(Date.now(), null).lock, null, "手动解锁后放开");
+}
+
+// v1 文件（顶层 usage）升级到 v2：额度不丢
+{
+  const legacyRoot = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-guard-legacy-"));
+  const paths = rootPaths(legacyRoot);
+  fs.mkdirSync(paths.workspaces, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(
+    paths.agentBrowser,
+    JSON.stringify({
+      version: 1,
+      enabled: true,
+      autoApprove: false,
+      submit: { dailyLimitPerSite: 5, minIntervalSeconds: 30 },
+      usage: { "zhipin.com": { date: localDate(Date.now()), count: 3, lastAtMs: Date.now() - 1000 } },
+    }),
+    { mode: 0o600 },
+  );
+  const store = new BrowserAgentSettingsStore(paths);
+  const status = store.guardStatus(Date.now(), "zhipin.com");
+  assert.equal(status.today[0]?.submissions, 3, "旧 usage 迁进 guard.usage");
+  assert.equal(status.rules.dailyLimitPerSite, 10, "旧文件没有 guard 时用默认规则");
+}
+
+// 坏文件：不崩，回退默认
+{
+  const brokenRoot = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-guard-broken-"));
+  const paths = rootPaths(brokenRoot);
+  fs.mkdirSync(paths.workspaces, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(paths.agentBrowser, "{ not json", { mode: 0o600 });
+  const store = new BrowserAgentSettingsStore(paths);
+  assert.equal(store.toPublic().guard.rules.dailyLimitPerSite, 10, "坏文件回退默认");
+}
+
+fs.rmSync(tmp, { recursive: true, force: true });
+
+console.log("p6-guard-smoke: ok（时段 / 额度 / 导航 / 熔断 / 跨重启 / 升级 / 坏文件）");

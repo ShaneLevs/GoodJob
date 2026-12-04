@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import DOMPurify from "dompurify";
 
-import type { IntegrityReport, JobMatchReport, ScorecardTarget } from "@shared/types";
+import type {
+  IntegrityReport,
+  JobMatchCapKind,
+  JobMatchComponent,
+  JobMatchReport,
+  JobMatchTrace,
+  ScorecardTarget,
+} from "@shared/types";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -115,7 +122,12 @@ export function ScorecardDialog({
       <DialogContent
         className={cn(
           "flex max-h-[86vh] flex-col gap-4 overflow-hidden",
-          target?.kind === "integrity" ? "sm:max-w-3xl" : "sm:max-w-lg",
+          target?.kind === "integrity"
+            ? "sm:max-w-3xl"
+            : report?.kind === "job" && report.report.trace !== null &&
+                report.report.trace !== undefined
+              ? "sm:max-w-2xl"
+              : "sm:max-w-lg",
         )}
       >
         {report === null ? (
@@ -239,56 +251,136 @@ function ReportBody({
   const data = report.report;
   const dimensions = data.dimensions ?? [];
   const conclusion = data.conclusion ?? "";
+  const trace = report.kind === "job" ? (report.report.trace ?? null) : null;
   return (
     <>
       <div className="mb-4 flex items-center gap-4 rounded-2xl bg-muted/40 p-4">
         <ScoreDial score={data.score} />
-        {conclusion !== "" && (
-          <p className="min-w-0 flex-1 text-sm leading-relaxed text-muted-foreground">
-            {conclusion}
-          </p>
-        )}
+        <div className="min-w-0 flex-1">
+          {trace !== null && trace.rawScore !== trace.finalScore && (
+            <p className="mb-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+              证据原始分 {trace.rawScore}，{trace.caps.map((cap) => capKindLabel(cap.kind)).join("、")}
+              封顶至 {trace.finalScore}
+            </p>
+          )}
+          {conclusion !== "" && (
+            <p className="text-sm leading-relaxed text-muted-foreground">{conclusion}</p>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-col gap-3">
-        {dimensions.map((dimension) => (
-          <div key={dimension.name} className="rounded-xl border border-border/60 p-3">
-            <div className="mb-1.5 flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{dimension.name}</span>
-              <Badge
-                variant={
-                  dimension.score >= 75 ? "default" : dimension.score >= 50 ? "secondary" : "outline"
-                }
-              >
-                <span className="tabular-nums">{dimension.score}</span>
-              </Badge>
-            </div>
-            {/* 进度条宽度是数据驱动的几何属性，用 style 表达（颜色仍是 token）。 */}
-            <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div
-                className={cn(
-                  "h-full rounded-full",
-                  dimension.score >= 75
-                    ? "bg-emerald-600 dark:bg-emerald-500"
-                    : dimension.score >= 50
-                      ? "bg-amber-500 dark:bg-amber-400"
-                      : "bg-rose-500 dark:bg-rose-400",
-                )}
-                style={{ width: `${Math.max(0, Math.min(100, dimension.score))}%` }}
-              />
-            </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">{dimension.comment}</p>
-          </div>
-        ))}
+        {trace !== null
+          ? traceComponents(trace).map(([label, component]) => (
+              <TraceDimension key={label} label={label} component={component} />
+            ))
+          : dimensions.map((dimension) => (
+              <div key={dimension.name} className="rounded-xl border border-border/60 p-3">
+                <div className="mb-1.5 flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{dimension.name}</span>
+                  <Badge
+                    variant={
+                      dimension.score >= 75 ? "default" : dimension.score >= 50 ? "secondary" : "outline"
+                    }
+                  >
+                    <span className="tabular-nums">{dimension.score}</span>
+                  </Badge>
+                </div>
+                {/* 进度条宽度是数据驱动的几何属性，用 style 表达（颜色仍是 token）。 */}
+                <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className={cn(
+                      "h-full rounded-full",
+                      dimension.score >= 75
+                        ? "bg-emerald-600 dark:bg-emerald-500"
+                        : dimension.score >= 50
+                          ? "bg-amber-500 dark:bg-amber-400"
+                          : "bg-rose-500 dark:bg-rose-400",
+                    )}
+                    style={{ width: `${Math.max(0, Math.min(100, dimension.score))}%` }}
+                  />
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">{dimension.comment}</p>
+              </div>
+            ))}
       </div>
+
+      {trace !== null &&
+        (trace.caps.length > 0 || trace.hardGaps.length > 0 || trace.missing !== "") && (
+          <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+            <p className="text-xs font-medium">投递判断</p>
+            {trace.missing !== "" && (
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                最大缺口：{trace.missing}
+              </p>
+            )}
+            {trace.hardGaps.length > 0 && (
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+                {trace.hardGaps.map((gap) => (
+                  <li key={gap}>{gap}</li>
+                ))}
+              </ul>
+            )}
+            {trace.caps.map((cap) => (
+              <p key={cap.kind} className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                {capKindLabel(cap.kind)}：{cap.reason}（最高 {cap.maxScore} 分）
+              </p>
+            ))}
+          </div>
+        )}
 
       <p className="mt-4 pb-1 text-[11px] text-muted-foreground">
         {report.kind === "job"
-          ? `评估于 ${formatTime(report.report.evaluatedAt)}`
+          ? `评估于 ${formatTime(report.report.evaluatedAt)}${trace === null ? "" : ` · 基于${trace.resumeSource === "tailored" ? "岗位定制简历" : "主简历"}`}`
           : `报告生成于 ${formatTime(report.report.createdAt)}`}
       </p>
     </>
   );
+}
+
+function TraceDimension({ label, component }: { label: string; component: JobMatchComponent }) {
+  const percent = Math.round((component.score / component.maxScore) * 100);
+  return (
+    <div className="rounded-xl border border-border/60 p-3">
+      <div className="mb-1.5 flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {component.score} / {component.maxScore}
+        </span>
+      </div>
+      {/* 进度条宽度是数据驱动的几何属性，用 style 表达（颜色仍是 token）。 */}
+      <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-muted">
+        <div
+          className={cn(
+            "h-full rounded-full",
+            percent >= 75
+              ? "bg-emerald-600 dark:bg-emerald-500"
+              : percent >= 50
+                ? "bg-amber-500 dark:bg-amber-400"
+                : "bg-rose-500 dark:bg-rose-400",
+          )}
+          style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+        />
+      </div>
+      <p className="text-xs leading-relaxed text-muted-foreground">{component.evidence}</p>
+    </div>
+  );
+}
+
+function traceComponents(trace: JobMatchTrace): Array<[string, JobMatchComponent]> {
+  return [
+    ["核心职责匹配", trace.components.coreDuties],
+    ["可迁移证据", trace.components.transferableEvidence],
+    ["硬性要求", trace.components.hardRequirements],
+    ["工具与行业", trace.components.toolsIndustry],
+    ["实际条件", trace.components.practicalFit],
+  ];
+}
+
+function capKindLabel(kind: JobMatchCapKind): string {
+  if (kind === "technical_required") return "必需硬技术缺口";
+  if (kind === "sales_acquisition_core") return "核心销售获客缺口";
+  return "核心职责迁移较弱";
 }
 
 function ScoreDial({ score }: { score: number }) {

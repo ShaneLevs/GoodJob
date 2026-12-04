@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 const TYPE_LABELS: Record<TaskState["type"], string> = {
   "job-match": "简历评估",
   "resume-integrity": "简历完整性",
+  "job-greeting": "招呼语",
 };
 
 /**

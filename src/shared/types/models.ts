@@ -86,11 +86,27 @@ export interface RemoteModelInfo {
   contextWindow?: number;
 }
 
-/** 「测试连接」的回执：一句话结论 + 耗时，失败时 message 就是给人看的错误。 */
+/**
+ * 一条结构化的预检结论（对齐 BossHunter `web/preflight.py` 的形状）：
+ * 设置页据此逐条显示「哪一项没过、去哪改」，而不是只给一句话结论。
+ */
+export interface ModelProbeFinding {
+  id: string;
+  title: string;
+  status: "pass" | "warning" | "error";
+  message: string;
+  detail: string;
+  /** 该去哪改（设置页的分区提示，如「模型设置 → Base URL」）。 */
+  action: string;
+}
+
+/** 「测试连接」的回执：一句话结论 + 耗时 + 逐项预检。 */
 export interface ModelProbeResult {
   ok: boolean;
   message: string;
   latencyMs?: number;
+  /** 逐项预检（配置完整度 / 端点 / 鉴权 / 回复）；旧调用方只看 ok + message。 */
+  checks?: ModelProbeFinding[];
 }
 
 export interface ProviderDraft extends ProviderConfig {

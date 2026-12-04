@@ -1,6 +1,6 @@
 import type { ConversationKey } from "@shared/types";
 
-import type { BrowserAgentService } from "../browser/automation/runner";
+import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { NotifyService } from "../services/notify";
 import type { TaskManager } from "../services/tasks";
@@ -8,6 +8,7 @@ import type { ConversationsStore } from "../stores/conversations";
 import type { CompaniesStore } from "../stores/domain/companies";
 import type { InterviewsStore } from "../stores/domain/interviews";
 import type { JobsStore } from "../stores/domain/jobs";
+import type { JobSearchStore } from "../stores/job-search";
 import type { PipelineStore } from "../stores/domain/pipeline";
 import type { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
@@ -21,13 +22,15 @@ export interface AgentDeps {
   memory: MemoryStore;
   companies: CompaniesStore;
   jobs: JobsStore;
+  /** 求职偏好（P6-C）：预筛条件与二次复核开关。 */
+  jobSearch: JobSearchStore;
   pipeline: PipelineStore;
   interviews: InterviewsStore;
   tasks: TaskManager;
   /** 通知服务（P3 M3）：notify / request_confirmation 两个工具的后端。 */
   notify: NotifyService;
   /** 浏览器自动化（P4）：受控动作执行 + tab 锁定 + 审计。 */
-  browser: BrowserAgentService;
+  browser: BrowserAutomationService;
   /** 浏览器自动化设置（P4）：启用开关与提交限速。 */
   browserSettings: BrowserAgentSettingsStore;
   /** 诊断日志目录（`<workspace>/logs`）：每次 run 的收发痕迹写 chat.log。 */

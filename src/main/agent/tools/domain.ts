@@ -71,7 +71,7 @@ export function companyTools(deps: AgentDeps): ToolSet {
 }
 
 export function jobTools(deps: AgentDeps): ToolSet {
-  const { jobs, pipeline } = deps;
+  const { jobs, pipeline, tasks, jobSearch } = deps;
 
   return {
     job_list: tool({
@@ -95,6 +95,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
         "新建岗位（标题必填）。用户粘贴的 JD 整理成 Markdown 存 jd。" +
         "公司优先用 companyName 传你从 JD / 页面识别出的公司名：main 会按名字去重关联，" +
         "公司库里没有就自动建一条（返回里会说明是新建还是关联）。companyId 只在已经确定要关联哪条档案时用。" +
+        "传了 url 时 main 会按平台 + 平台内 id（或归一化链接）判重：同一岗位已建档就返回原记录（created=false），" +
+        "这时要如实告诉用户「这个岗位已经在库里了」，不要再建一条。" +
         "建完要记录投递时，接着用 job_advance 追加第一个阶段。",
       inputSchema: z.object({
         title: z.string(),
@@ -107,8 +109,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
       }),
       execute: ({ companyName, ...patch }) => {
         const company = ensureCompanyByName(deps, companyName);
-        const job = jobs.create(company === null ? patch : { ...patch, companyId: company.id });
-        return company === null ? { job } : { job, company };
+        const result = jobs.ensure(company === null ? patch : { ...patch, companyId: company.id });
+        return company === null ? result : { ...result, company };
       },
     }),
     job_update: tool({
@@ -160,6 +162,27 @@ export function jobTools(deps: AgentDeps): ToolSet {
       description: "查看这个工作区的状态流水线（有序阶段 + 终态标记）。推进状态前先查这里。",
       inputSchema: z.object({}),
       execute: () => pipeline.get(),
+    }),
+    job_search_preferences: tool({
+      description:
+        "查看这个工作区的求职偏好（硬筛条件 / 薪资期望 / 最低匹配分 / 二次复核开关）。" +
+        "用户问「为什么这个岗位被跳过」或让你判断某个岗位值不值得投时先读这里。",
+      inputSchema: z.object({}),
+      execute: () => jobSearch.get(),
+    }),
+    job_greeting_generate: tool({
+      description:
+        "为某个岗位生成招呼语草稿（不发送）。生成后要如实把正文念给用户看，并提醒他在岗位详情的「招呼语」里确认；" +
+        "已人工确认过的招呼语不会被覆盖（会直接报错，说明已经锁定）。",
+      inputSchema: z.object({ jobId: z.string() }),
+      execute: async ({ jobId }) => {
+        if (jobs.get(jobId) === null) throw new Error(`岗位不存在：${jobId}`);
+        const task = await tasks.run("job-greeting", jobId);
+        return {
+          taskId: task.id,
+          message: "招呼语生成任务已发起，不用等它；完成后岗位详情里的「招呼语」会出现草稿。",
+        };
+      },
     }),
   };
 }

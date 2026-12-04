@@ -3,15 +3,25 @@ import { ipcMain } from "electron";
 import {
   IPC,
   type CompanyPatch,
+  type GreetingDraft,
   type InterviewCreateInput,
+  type Job,
+  type JobExportFormat,
   type JobPatch,
+  type JobSearchPreferencesDraft,
   type PipelineDraft,
 } from "@shared/types";
 
+import { exportJobs } from "../services/job-export";
+import {
+  GREETING_DUPLICATE_WINDOW,
+  normalizeGreeting,
+} from "../services/scoring/greeting";
 import type { IpcDeps } from "./deps";
 
 export function registerDomainIpc(deps: IpcDeps): void {
-  const { companies, jobs, pipeline, interviews, runtime, conversations } = deps;
+  const { companies, jobs, pipeline, interviews, runtime, conversations, jobSearch, getWindow } =
+    deps;
 
   // —— 领域实体 CRUD（P2）：校验在 store 里做，错误经 invoke 拒绝带回渲染层 ——
 
@@ -25,7 +35,8 @@ export function registerDomainIpc(deps: IpcDeps): void {
   });
 
   ipcMain.handle(IPC.jobsList, () => jobs.list());
-  ipcMain.handle(IPC.jobsCreate, (_event, patch: JobPatch) => jobs.create(patch));
+  // 用户手点「新建岗位」也判重（P6-B）：同链接 / 同平台 id 返回原记录，弹层据此提示。
+  ipcMain.handle(IPC.jobsCreate, (_event, patch: JobPatch) => jobs.ensure(patch));
   ipcMain.handle(IPC.jobsUpdate, (_event, id: string, patch: JobPatch) => jobs.update(id, patch));
   ipcMain.handle(
     IPC.jobsAdvance,
@@ -35,6 +46,21 @@ export function registerDomainIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.jobsDelete, (_event, id: string) => {
     jobs.remove(id);
   });
+  // 导出岗位表：JSON 完整快照 / CSV 表格列；用户取消返回 null。
+  ipcMain.handle(IPC.jobsExport, (_event, format: JobExportFormat) =>
+    exportJobs(getWindow(), { jobs, companies }, format),
+  );
+
+  // —— 求职偏好（P6-C，工作区级 job-search.json）：预筛与评分开关 ——
+  ipcMain.handle(IPC.jobSearchGet, () => jobSearch.get());
+  ipcMain.handle(IPC.jobSearchSave, (_event, draft: JobSearchPreferencesDraft) =>
+    jobSearch.save(draft),
+  );
+
+  // —— 招呼语（P6-E）：编辑 / 确认；生成走 Agent 的 job_greeting_generate 工具 ——
+  ipcMain.handle(IPC.jobGreetingSave, (_event, jobId: string, draft: GreetingDraft) =>
+    saveGreeting(jobs, jobId, draft),
+  );
 
   // 流水线：设置区 UI（下一期）从这里读写；读取永远给可用配置（缺省时是默认流水线）。
   ipcMain.handle(IPC.pipelineGet, () => pipeline.get());
@@ -51,4 +77,43 @@ export function registerDomainIpc(deps: IpcDeps): void {
     interviews.remove(id);
     conversations.removeScope(`interview:${id}`);
   });
+}
+
+/**
+ * 招呼语的保存（P6-E）：编辑 / 确认共用一条路径。
+ *
+ * CAS 语义（对齐 BossHunter `greeting-review.md` 的状态规则）：
+ * - 已人工确认的正文只能被「带着匹配的 expectedText」的写入覆盖，AI 生成永远走不进来；
+ * - `expectedConfirmedAt` 让界面能表达「只改未确认的草稿」；
+ * - 冲突时抛错（界面提示刷新），不静默覆盖用户刚确认的版本。
+ */
+function saveGreeting(jobs: IpcDeps["jobs"], jobId: string, draft: GreetingDraft): Job {
+  const job = jobs.get(jobId);
+  if (job === null) throw new Error(`岗位不存在：${jobId}`);
+
+  const current = job.greeting;
+  const currentText = current?.text ?? "";
+  const currentConfirmedAt = current?.confirmedAt ?? null;
+
+  if (draft.expectedText !== undefined && draft.expectedText !== currentText) {
+    throw new Error("招呼语已经被改过了（可能是另一处编辑或 Agent 生成），请刷新后再改。");
+  }
+  if (draft.expectedConfirmedAt !== undefined && draft.expectedConfirmedAt !== currentConfirmedAt) {
+    throw new Error("招呼语的确认状态已经变了，请刷新后再改。");
+  }
+
+  const confirm = draft.confirm === true;
+  const greeting = normalizeGreeting(
+    draft.text,
+    draft.source === "manual" ? "manual" : "ai",
+    confirm || currentConfirmedAt !== null,
+    jobs.recentGreetingOpeners(GREETING_DUPLICATE_WINDOW).filter(
+      (opener) => !currentText.startsWith(opener),
+    ),
+  );
+  // 已确认的记录保留原确认时间（再次保存正文 = 改稿，不算「重新确认」）。
+  if (currentConfirmedAt !== null && !confirm) {
+    greeting.confirmedAt = currentConfirmedAt;
+  }
+  return jobs.setGreeting(jobId, greeting);
 }

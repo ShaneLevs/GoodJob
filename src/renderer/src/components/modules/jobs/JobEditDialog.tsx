@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { CircleAlert } from "lucide-react";
+
 import type { Company, Job } from "@shared/types";
 
 import { Button } from "@/components/ui/button";
@@ -49,10 +51,13 @@ export function JobEditDialog({
   const [offer, setOffer] = useState({ salary: "", equity: "", note: "" });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** 判重命中：同链接 / 同平台岗位已存在，改为引导用户看那一条。 */
+  const [existing, setExisting] = useState<{ id: string; title: string; reason: string } | null>(null);
 
   useEffect(() => {
     if (target === null) return;
     setError(null);
+    setExisting(null);
     if (isNew) {
       setDraft({ title: "", companyId: "none", url: "", salaryBand: "", jd: "", note: "" });
       setHasOffer(false);
@@ -95,9 +100,22 @@ export function JobEditDialog({
     };
     const request = isNew
       ? window.goodjob.jobs.create(patch)
-      : window.goodjob.jobs.update((target as Job).id, patch);
+      : window.goodjob.jobs.update((target as Job).id, patch).then((job) => ({
+          job,
+          created: true as const,
+          duplicateOf: null,
+        }));
     void request
-      .then(() => {
+      .then((result) => {
+        // 判重命中（P6-B）：不关弹层，把命中的那条告诉用户，避免以为「新建失败了」。
+        if (!result.created && result.duplicateOf !== null) {
+          setExisting({
+            id: result.job.id,
+            title: result.job.title,
+            reason: result.duplicateOf,
+          });
+          return;
+        }
         onClose();
         onSaved();
       })
@@ -221,6 +239,15 @@ export function JobEditDialog({
             )}
           </div>
         </div>
+
+        {existing !== null && (
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="min-w-0">
+              {existing.reason}：岗位库里已有「{existing.title}」，没有重复建档。关掉这里去列表里找它就行。
+            </span>
+          </div>
+        )}
 
         {error !== null && <p className="text-xs text-destructive">{error}</p>}
 

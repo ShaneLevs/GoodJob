@@ -29,14 +29,22 @@ GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `do
    `PanelDescriptor`（构造进 `BrowserPanel`），**绝不直接调 CLI 的 `tab new`**——那会在同一个
    Chromium 里造一个我们拿不到 view 的隐形页面。
 6. **preload 必须打成 CommonJS。** 沙箱化 preload 不支持 ESM，产物固定 `out/preload/index.cjs`。
-7. **浏览器自动化走 agent-browser，且必须锁 tab。** CDP 端口会同时暴露我们自己的 UI 窗口：
+7. **浏览器自动化优先走 EGO LITE，未安装才回落 agent-browser；内嵌路径必须锁 tab。**
+   - 每次任务开始检测 `ego-browser`（PATH + 常见安装目录），检测到就路由到独立 EGO LITE
+     TaskSpace；未检测到才使用内嵌 `WebContentsView`。设置页必须显示当前检测结果，并推荐
+     未安装用户安装 EGO LITE。
+   - Boss 直聘等站点不要默认走内嵌 CDP 路径；未安装 EGO LITE 时先说明风控风险并建议安装，
+     用户明确坚持不安装才回退。
+   - EGO LITE 动作仍走同一套 `browser_read / browser_act / browser_submit / browser_tab`
+     受控工具；main 生成固定脚本，模型不能拼 Node 代码或 CLI。
+   - 内嵌回退路径里，CDP 端口会同时暴露我们自己的 UI 窗口：
    只允许白名单动作，永远先 `tab list` 再显式 `tab <targetId>` 绑定；标签↔target 对账靠
    `webContents.debugger` 的 `Target.getTargetInfo`（确定性，同站多标签也不串）。
-   ⚠️ **会话未绑定时第一条命令不能带 `--pin-tab`**：它会调 `Target.createTarget`，
-   Electron 不支持该 CDP 命令，直接报错。禁止 `eval` / `cookies` / `storage` / `state` /
-   `network route` / `install` / `upgrade`。**run 结束要断开会话**（`endTask` →
-   `cli.closeAsync()` + 停下锁定标签）：BOSS直聘这类站点一检测到 CDP 就自我重载，只有断开
-   daemon 才安静。细节见 `docs/BROWSER-AGENT.md`。
+     ⚠️ **会话未绑定时第一条命令不能带 `--pin-tab`**：它会调 `Target.createTarget`，
+     Electron 不支持该 CDP 命令，直接报错。禁止 `eval` / `cookies` / `storage` / `state` /
+     `network route` / `install` / `upgrade`。**run 结束要断开会话**（`endTask` →
+     `cli.closeAsync()` + 停下锁定标签）：BOSS直聘这类站点一检测到 CDP 就自我重载，只有断开
+     daemon 才安静。细节见 `docs/BROWSER-AGENT.md`。
 8. **AI 能力只走 AI SDK。** 模型调用、流式、工具循环、结构化输出、embedding、多模态、
    MCP 一律用 `ai`(7.x) + `@ai-sdk/*`(4.x) 的现成能力，不自拼 fetch/SSE、不自己写
    provider 适配层或 tool loop。
@@ -113,8 +121,10 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
                   tools/ 按会话组装 + skills/ 内置技能，构建时 ?raw 内联）；
                 browser/（panel.ts 多标签池 + automation/ CLI·动作·tab 锁定·审计·设置）；
                 stores/（json-collection 底座 + conversations/resumes/models/notify/
-                  preferences/workspaces/memory + domain/ 一个实体一个文件）；
-                services/（tasks 后台任务、notify 邮件、pdf-export、model-probe、
+                  preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
+                  岗位身份键 job-identity）；
+                services/（tasks 后台任务、scoring/ 评分·预筛·薪资·复核·招呼语·失败分级、
+                  notify 邮件、pdf-export、job-export 岗位导出、model-probe、
                   voice/ 语音 TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 +
                   官方模型 / 音色清单）；
                 ipc/（index + 分域注册）；workspace/（paths 路径登记、uploads）
@@ -139,7 +149,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
   agent-browser.json        0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
-                                  提交限速 + 单站提交记账（每日上限按本地日历日重置）
+                                  投递护栏规则（发送时段 / 单站提交与导航额度 / 期望间隔）+
+                                  今日各站用量 + 失败熔断锁（跨重启生效，version 2）
   browser-playbooks.md      0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
   workspaces/               0700
     <workspaceId>/          0700  ws_ + 12 位 hex
@@ -149,9 +160,12 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   tailored/<jobId>.md 与 history / scripts 话术含定稿
                                   sidecar / reports 评分报告 / upload 参考文件）
       companies/            0700  一个公司一个 <id>.json（含调研快照）+ upload/
-      jobs/                 0700  一个岗位一个 <id>.json（JD + 匹配度 + 投递时间线 /
-                                  Offer / 备注）+ upload/、upload/<jobId>/（岗位工作台）
+      jobs/                 0700  一个岗位一个 <id>.json（JD + 匹配度 + 预筛跳过 + 招呼语 +
+                                  投递时间线 / Offer / 备注，含来源平台与平台内 id）+
+                                  upload/、upload/<jobId>/（岗位工作台）
       pipeline.json         0600  投递状态流水线（工作区级：有序阶段 + 终态）
+      job-search.json       0600  求职偏好（工作区级：硬筛条件 / 薪资期望 / 关键词城市 /
+                                  最低匹配分 / 二次复核开关），评估前先过它
       interviews/           0700  一场 <id>.json（config + 逐轮记录 + 总评；问答本体在
                                   conversations/ 的 interview:<id> 会话）+ upload/<id>/
       workflows/            0700  GoodJob 工作流快照：一个对话一个 <key>.json
@@ -176,6 +190,11 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 - 旧版独立投递（`applications/<id>.json`、`applications/pipeline.json`）在启动时合并进
   `jobs/<id>.json` 与 `pipeline.json`；旧目录改名 `applications.migrated` 留档。
 - 后台任务注册表只在内存：同 type 同 target 去重，退出 / 切工作区即停，不做断点续跑。
+  三个类型：`job-match`（匹配度，含预筛与二次复核）/ `resume-integrity`（完整性）/
+  `job-greeting`（招呼语草稿，不发送）。
+- **岗位判重靠身份键，不靠标题**：`sourcePlatform + sourceJobId`（由链接推出）优先，
+  其次归一化链接（丢 `utm_*` / `securityId` 等追踪参数、参数排序）；两者都没有（手工录入）
+  永不判重。Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。
 - 新增持久化数据先登记 `WorkspacePaths` 再由 `ensureWorkspaceDirs()` 建目录——**不要绕过
   工作区往根目录写数据**；设置类反过来登记到 `RootPaths`（`rootPaths(root)`）。
 

@@ -309,9 +309,21 @@ export function ChatPanel({
                                   input={part.input}
                                   requestReason={approval.requestReason}
                                   onRespond={(approved) => {
-                                    // 先开面板再回填：用户才能看见接下来那一下点在哪。
-                                    if (approved && isBrowserWriteTool(name)) onOpenBrowser?.();
-                                    onApprovalResponse?.(approval.id, approved);
+                                    void (async () => {
+                                      // 只有回落到内嵌浏览器时才自动摊开面板；EGO LITE 在独立窗口里。
+                                      if (approved && isBrowserWriteTool(name)) {
+                                        try {
+                                          const backend =
+                                            await window.goodjob.agent.getBackendStatus();
+                                          const activeBackend =
+                                            backend.activeTaskBackend ?? backend.preferred;
+                                          if (activeBackend === "embedded") onOpenBrowser?.();
+                                        } catch {
+                                          // 检测失败不挡审批本身。
+                                        }
+                                      }
+                                      onApprovalResponse?.(approval.id, approved);
+                                    })();
                                   }}
                                 />
                               );

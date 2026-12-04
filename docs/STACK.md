@@ -23,7 +23,7 @@
 | 模型调用 | Vercel AI SDK（`ai` + `@ai-sdk/anthropic` / `@ai-sdk/google` / `@ai-sdk/openai`） | 7.x / 4.x | 跑在 main 进程 |
 | 邮件通知 | nodemailer + imapflow | 10.x / 2.x | SMTP 发送 + IMAP 收信监控（连接空闲自动进 IDLE）；纯 JS、无构建脚本，不占 `allowBuilds`；只跑在 main |
 | 包管理 | pnpm | 11.x | 构建脚本白名单已写入 `pnpm-workspace.yaml` |
-| 浏览器控制 | agent-browser（Rust CLI 二进制） | 锁 0.45.x | **已接入（P4）**；通过 `--cdp` 附着内嵌面板，详见 `docs/BROWSER-AGENT.md` |
+| 浏览器控制 | EGO LITE（优先）+ agent-browser（回退） | ego-browser 0.6.x / agent-browser 0.45.x | 每次任务先检测 EGO LITE；安装时走独立浏览器 TaskSpace，未安装才以 CDP 附着内嵌面板。详见 `docs/BROWSER-AGENT.md` |
 
 ## 为什么是 Electron 而不是 Tauri
 

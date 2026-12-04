@@ -1,54 +1,66 @@
 import { randomUUID } from "node:crypto";
 
-import { generateText, Output, type LanguageModel } from "ai";
+import { generateText, NoObjectGeneratedError, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 
-import type { JobMatchDimension, TaskEvent, TaskState, TaskType } from "@shared/types";
+import type { Job, TaskEvent, TaskState, TaskType } from "@shared/types";
 
 import { createLanguageModel, requireActiveModel } from "../agent/model-provider";
 import { RESUME_REVIEW_RUBRIC } from "../agent/skills/resume-review";
+import type { CompaniesStore } from "../stores/domain/companies";
 import type { JobsStore } from "../stores/domain/jobs";
+import type { JobSearchStore } from "../stores/job-search";
 import type { ModelsStore, ResolvedModel } from "../stores/models";
 import type { ResumeStore } from "../stores/resumes";
+import { classifyScoringError, describeScoringFailure } from "./scoring/errors";
+import { mergeReviewOutputs, shouldSecondReview } from "./scoring/merge";
+import { prefilter, prefilterInput, prefilterSkip } from "./scoring/prefilter";
+import {
+  buildMatchReport,
+  correctionPrompt,
+  matchPrompt,
+  reportSchema,
+  reviewPrompt,
+  type ReportOutput,
+} from "./scoring/rules";
+import { salaryFitPromptSection } from "./scoring/salary-fit";
+import {
+  greetingPrompt,
+  greetingSchema,
+  GREETING_DUPLICATE_WINDOW,
+  normalizeGreeting,
+} from "./scoring/greeting";
 
 /**
  * 后台任务管理器（P2）：技能双入口（表格按钮 / 会话内工具）最终都调 `run(type, target)`。
  * 任务在 main 侧直接跑 Agent 环节（generateText + 结构化输出），不经过对话流，
  * 状态变化通过 `task:event` 推给渲染层；注册表只在内存里——应用退出即停、
  * 不做断点续跑（结果已落库：匹配度报告写回岗位，完整性报告落 resumes/<id>/reports/）。
+ *
+ * 岗位匹配度的评分规则（五维上限 / 封顶 / 提示词 / 报告组装）在 `scoring/rules.ts`：
+ * 那份要能在冒烟里脱离 Electron 单测。预筛、二次复核与失败分级同目录。
  */
 
 export interface TaskDeps {
   models: ModelsStore;
   jobs: JobsStore;
+  companies: CompaniesStore;
+  /** 求职偏好（P6-C）：预筛条件与二次复核开关。 */
+  jobSearch: JobSearchStore;
   resumes: ResumeStore;
   /** 状态变化的广播出口（IPC 层接 task:event）。 */
   emit: (event: TaskEvent) => void;
 }
 
-/** 岗位匹配度报告的结构化形状（完整性报告已改成 score + 整页 HTML）。 */
-const reportSchema = z.object({
-  score: z.number().min(0).max(100),
-  dimensions: z
-    .array(
-      z.object({
-        name: z.string(),
-        score: z.number().min(0).max(100),
-        comment: z.string(),
-      }),
-    )
-    .min(3)
-    .max(8),
-  conclusion: z.string(),
-});
-
-type ReportOutput = z.infer<typeof reportSchema>;
 
 /** 完整性报告改成整页 HTML：分数仍单独留字段，任务角标与评分卡头部直接可用。 */
 const integrityReportSchema = z.object({
   score: z.number().min(0).max(100),
   html: z.string().min(1),
 });
+
+/** 结构化输出的重试预算：截断时放宽到这个上限（P6-D 的「输出被截断」分支）。 */
+const MAX_OUTPUT_TOKENS_CEILING = 65_536;
 
 export class TaskManager {
   private readonly registry = new Map<string, TaskState>();
@@ -128,7 +140,7 @@ export class TaskManager {
   }
 
   private validateTarget(type: TaskType, target: string): void {
-    if (type === "job-match") {
+    if (type === "job-match" || type === "job-greeting") {
       if (this.deps.jobs.get(target) === null) {
         throw new Error(`岗位不存在：${target}（可用 job_list 或岗位表查 id）`);
       }
@@ -144,64 +156,226 @@ export class TaskManager {
       const model = createLanguageModel(resolved);
       const result =
         task.type === "job-match"
-          ? await this.runJobMatch(task, model, controller.signal)
-          : await this.runIntegrity(task, model, controller.signal);
+          ? await this.runJobMatch(task, model, resolved, controller.signal)
+          : task.type === "job-greeting"
+            ? await this.runGreeting(task, model, controller.signal)
+            : await this.runIntegrity(task, model, controller.signal);
       this.finish(task, { status: "done", progress: null, result });
     } catch (error) {
       this.finish(task, {
         status: "failed",
         progress: null,
-        error: controller.signal.aborted ? "已停止（应用退出或切换工作区）。" : describeError(error),
+        error: controller.signal.aborted
+          ? "已停止（应用退出或切换工作区）。"
+          : task.type === "job-greeting"
+            ? describeError(error)
+            : describeScoringFailure(error),
       });
     } finally {
       this.controllers.delete(task.id);
     }
   }
 
-  /** 简历评估（JD 匹配度）：材料优先用该岗位的定制稿，没有再用当前主简历。 */
-  private async runJobMatch(task: TaskState, model: LanguageModel, signal: AbortSignal): Promise<string> {
+  /**
+   * 简历评估（JD 匹配度）：材料优先用该岗位的定制稿，没有再用当前主简历。
+   *
+   * 顺序（P6-C / P6-D）：
+   * 1. 读偏好 → 硬筛。不通过就写 `prefilterSkip` 并**不调模型**，任务算完成
+   *    （这不是失败：用户设的规则生效了）；
+   * 2. 薪资由程序算好注入提示词，`practicalFit` 不再靠模型做区间算术；
+   * 3. 首次评分落 68–79 且开了二次复核时，再评一次并合并（总和守恒）。
+   */
+  private async runJobMatch(
+    task: TaskState,
+    model: LanguageModel,
+    resolved: ResolvedModel,
+    signal: AbortSignal,
+  ): Promise<string> {
     this.patch(task, { progress: "正在读取岗位与简历…" });
     const job = this.deps.jobs.get(task.target);
     if (job === null) throw new Error(`岗位不存在：${task.target}`);
+
+    const preferences = this.deps.jobSearch.get();
+    const companyName = job.companyId === null ? null : this.deps.companies.get(job.companyId)?.name ?? null;
+    const decision = prefilter(prefilterInput(job, companyName), preferences.filters);
+    if (!decision.pass) {
+      const reason = decision.reason ?? "预筛未通过";
+      this.patch(task, { progress: "预筛未通过，已跳过模型评估…" });
+      this.deps.jobs.setPrefilterSkip(job.id, prefilterSkip(decision));
+      return `已跳过：${reason}（求职偏好里的硬筛条件，可在设置 → 求职偏好里调整）`;
+    }
+    // 通过预筛：清掉上一次的跳过标记（用户可能刚放宽了条件）。
+    if (job.prefilterSkip !== null) this.deps.jobs.setPrefilterSkip(job.id, null);
 
     const tailored = this.deps.resumes.readTailored(job.id);
     const resumeText = tailored ?? this.deps.resumes.read({ kind: "main" })?.content ?? "";
     if (resumeText.trim() === "") throw new Error("简历还是空的，先在简历页写一份再评估。");
     if (job.jd.trim() === "") throw new Error("这个岗位还没有填 JD，先在岗位表里补上再评估。");
 
-    this.patch(task, { progress: "正在评分（对照 JD 与简历）…" });
-    const { output } = await generateText({
+    const resumeLabel = tailored === null ? "主简历" : "该岗位的定制简历";
+    const facts = [salaryFitPromptSection(job.salaryBand, preferences.filters.salary)];
+
+    this.patch(task, { progress: "正在逐项核对 JD 与简历证据…" });
+    const first = await this.generateMatchReport({
       model,
-      output: Output.object({ schema: reportSchema }),
-      abortSignal: signal,
-      prompt: [
-        "你是资深招聘官，请逐条对照下面的岗位 JD 与候选人简历，评估这份简历投这个岗位的匹配度。",
-        "",
-        `【岗位】${job.title}${job.salaryBand === "" ? "" : `（薪资：${job.salaryBand}）`}`,
-        "【JD】",
-        job.jd.trim(),
-        "",
-        `【候选人简历】（${tailored === null ? "主简历" : "该岗位的定制简历"}）`,
-        resumeText.trim(),
-        "",
-        [
-          "输出要求：",
-          "- score：总体匹配度 0-100 的整数，克制打分——简历里没有证据的能力不给分。",
-          "- dimensions：3-6 个维度，每个含 name / score(0-100) / comment。按这个 JD 的实际要求取舍，",
-          "  常见维度：核心技能匹配、经验与年限、行业或业务域、硬性条件（学历/证书/城市）、加分项。",
-          "- conclusion：120 字以内。先说最匹配的点，再说最大缺口与建议（简历补什么 / 面试怎么讲）。",
-          "简历里没写的不要臆造；JD 里含糊的要求在 comment 里说明你的理解。",
-        ].join("\n"),
-      ].join("\n"),
+      signal,
+      job,
+      resumeText,
+      resumeLabel,
+      facts,
+      maxOutputTokens: resolved.maxOutputTokens,
     });
 
-    const report = normalizeReport(output);
+    const firstReport = buildMatchReport(first.output, tailored === null ? "main" : "tailored");
+    let output = first.output;
+    let reviewed = false;
+    /** 复核失败的说明（保留首次结果时追加到回执，不留「静默未复核」）。 */
+    let reviewNote = "";
+
+    if (
+      shouldSecondReview(
+        preferences.scoring.secondReview,
+        firstReport.trace.finalScore,
+      )
+    ) {
+      this.patch(task, { progress: "临界分，正在二次复核…" });
+      try {
+        const second = await generateText({
+          model,
+          output: Output.object({ schema: reportSchema }),
+          abortSignal: signal,
+          maxRetries: 2,
+          prompt: reviewPrompt(job, resumeText, resumeLabel, facts),
+        });
+        output = mergeReviewOutputs(first.output, second.output);
+        reviewed = true;
+      } catch (error) {
+        // 复核失败不毁掉首次结果：保留分数，把复核没做完的原因写进进度，最后在结果里说明。
+        if (signal.aborted) throw error;
+        reviewNote = `（二次复核未完成：${classifyScoringError(error).hint || "未知错误"}）`;
+      }
+    }
+
+    const report = buildMatchReport(
+      output,
+      tailored === null ? "main" : "tailored",
+      Date.now(),
+      reviewed,
+    );
     this.patch(task, { progress: "正在写回匹配度报告…" });
     this.deps.jobs.setMatchReport(job.id, {
-      ...report,
-      evaluatedAt: new Date().toISOString(),
+      score: report.trace.finalScore,
+      dimensions: report.dimensions,
+      conclusion: report.conclusion,
+      evaluatedAt: report.trace.evaluatedAt,
+      trace: report.trace,
     });
-    return `匹配度 ${report.score}/100：${report.conclusion}`;
+    const capped =
+      report.trace.rawScore === report.trace.finalScore
+        ? ""
+        : `（原始 ${report.trace.rawScore}/100，因硬缺口封顶为 ${report.trace.finalScore}/100）`;
+    return `匹配度 ${report.trace.finalScore}/100${capped}：${report.conclusion}${reviewNote}`;
+  }
+
+  /**
+   * 五维评分的模型调用 + 一次纠正重试（P6 第 0 批 + P6-D 的截断分支）。
+   *
+   * 结构不合法（某维分数超过自己的上限）时 AI SDK 抛 `NoObjectGeneratedError`：
+   * - `finishReason === "length"`：输出被截断，把输出上限翻倍（封顶 65536）重试一次；
+   * - 其余：把上限写进提示词纠正重试一次。
+   * 第二次仍失败才把错误抛给任务（如实报告，不伪造结果）。
+   */
+  private async generateMatchReport(input: {
+    model: LanguageModel;
+    signal: AbortSignal;
+    job: Job;
+    resumeText: string;
+    resumeLabel: string;
+    facts: string[];
+    maxOutputTokens: number;
+  }): Promise<{ output: ReportOutput }> {
+    const basePrompt = matchPrompt(input.job, input.resumeText, input.resumeLabel, input.facts);
+    // maxRetries 显式写 2（AI SDK 的默认值也是 2）：只覆盖请求失败，
+    // 不覆盖结构化输出不合法——后者由下面的纠正重试处理。
+    try {
+      return await generateText({
+        model: input.model,
+        output: Output.object({ schema: reportSchema }),
+        abortSignal: input.signal,
+        maxRetries: 2,
+        maxOutputTokens: input.maxOutputTokens,
+        prompt: basePrompt,
+      });
+    } catch (error) {
+      if (!NoObjectGeneratedError.isInstance(error) || input.signal.aborted) throw error;
+
+      const truncated = error.finishReason === "length";
+      return await generateText({
+        model: input.model,
+        output: Output.object({ schema: reportSchema }),
+        abortSignal: input.signal,
+        maxRetries: 2,
+        maxOutputTokens: truncated
+          ? Math.min(MAX_OUTPUT_TOKENS_CEILING, input.maxOutputTokens * 2)
+          : input.maxOutputTokens,
+        prompt: truncated ? basePrompt : correctionPrompt(basePrompt),
+      });
+    }
+  }
+
+  /**
+   * 招呼语生成（P6-E）：只出草稿，不发送。
+   *
+   * 已人工确认的正文不会被覆盖（BossHunter `docs/greeting-review.md` 的状态规则）：
+   * 这里在写回前再查一次，避免「生成期间用户刚确认了另一版」被覆盖。
+   */
+  private async runGreeting(task: TaskState, model: LanguageModel, signal: AbortSignal): Promise<string> {
+    this.patch(task, { progress: "正在读取岗位与简历…" });
+    const job = this.deps.jobs.get(task.target);
+    if (job === null) throw new Error(`岗位不存在：${task.target}`);
+    if (job.greeting !== null && job.greeting.confirmedAt !== null) {
+      throw new Error("这个岗位的招呼语已经人工确认过，不会被重新生成覆盖；要改请直接编辑。");
+    }
+
+    const resumeText = this.deps.resumes.read({ kind: "main" })?.content ?? "";
+    if (resumeText.trim() === "") throw new Error("简历还是空的，先写一份再生成招呼语。");
+    const companyName = job.companyId === null ? null : this.deps.companies.get(job.companyId)?.name ?? "";
+    const preferences = this.deps.jobSearch.get();
+
+    this.patch(task, { progress: "正在起草招呼语…" });
+    const { output } = await generateText({
+      model,
+      output: Output.object({ schema: greetingSchema }),
+      abortSignal: signal,
+      maxRetries: 2,
+      prompt: greetingPrompt({
+        job,
+        companyName: companyName ?? "",
+        resumeText,
+        recentOpeners: this.deps.jobs.recentGreetingOpeners(GREETING_DUPLICATE_WINDOW),
+        keywords: preferences.filters.keywords,
+      }),
+    });
+
+    const text = output.text.trim();
+    if (text === "") throw new Error("模型没有返回招呼语正文，请重试。");
+
+    // 生成期间用户可能刚确认过：写回前以磁盘上的最新状态为准。
+    const latest = this.deps.jobs.get(task.target);
+    if (latest !== null && latest.greeting !== null && latest.greeting.confirmedAt !== null) {
+      throw new Error("生成期间这条招呼语被人工确认了，已放弃覆盖。");
+    }
+
+    const greeting = normalizeGreeting(
+      text,
+      "ai",
+      false,
+      this.deps.jobs.recentGreetingOpeners(GREETING_DUPLICATE_WINDOW),
+    );
+    this.deps.jobs.setGreeting(task.target, greeting);
+
+    const notes = greeting.styleNotes.length === 0 ? "" : `；提醒：${greeting.styleNotes.join("；")}`;
+    return `招呼语已生成（${greeting.text.length} 字）${notes}。在岗位详情的「招呼语」里确认后再发送。`;
   }
 
   /** 主简历完整性评分：报告落 resumes/<id>/reports/<ts>-integrity.json（保留历史）。 */
@@ -274,19 +448,6 @@ function stripCodeFence(text: string): string {
   const trimmed = text.trim();
   const match = trimmed.match(/^```(?:html)?\s*\n?([\s\S]*?)\n?```$/i);
   return (match?.[1] ?? trimmed).trim();
-}
-
-/** 模型输出 → 落库形状：分数取整、维度清洗，保证报告字段稳定。 */
-function normalizeReport(output: ReportOutput): { score: number; dimensions: JobMatchDimension[]; conclusion: string } {
-  return {
-    score: Math.round(output.score),
-    dimensions: output.dimensions.map((dimension) => ({
-      name: dimension.name.trim() === "" ? "维度" : dimension.name.trim(),
-      score: Math.round(dimension.score),
-      comment: dimension.comment.trim(),
-    })),
-    conclusion: output.conclusion.trim(),
-  };
 }
 
 function describeError(error: unknown): string {

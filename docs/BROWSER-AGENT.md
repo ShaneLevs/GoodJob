@@ -1,6 +1,7 @@
 # 浏览器控制方案：agent-browser
 
-> 状态：**已接入（P4，2026-10-25）；多标签改造（2026-10-26）；依赖升级复核 2026-12-02**。
+> 状态：**已接入（P4，2026-10-25）；多标签改造（2026-10-26）；依赖升级复核 2026-12-02；
+> EGO LITE 优先后端（2026-12-03）**。
 > 定稿 2026-10-19，实现 2026-10-25；当前锁 agent-browser 0.45.0（2026-12-02 实测
 > `--cdp` / `--pin-tab` / `batch --json` / `tab list --json` 可用）。
 > 实现落点 `src/main/browser/`：`panel.ts`（多标签 WebContentsView 池）与
@@ -10,7 +11,16 @@
 
 ## 1. 结论
 
-用 `agent-browser`（`vercel-labs/agent-browser`）驱动内嵌的 `WebContentsView`，而不是引入 Python 的 browser-use。
+浏览器自动化有两层后端：
+
+1. **首选 EGO LITE**：检测到用户电脑安装了 `ego-browser` 命令行时，Agent 在 EGO LITE
+   的独立浏览器里执行任务。EGO LITE 不暴露 GoodJob 自己的 UI webContents，实测访问
+   Boss 直聘不会触发内嵌 CDP 路径遇到的保护程序。
+2. **回退内嵌浏览器**：未检测到 EGO LITE 时，继续用 `agent-browser`
+   （`vercel-labs/agent-browser`）驱动内嵌 `WebContentsView`。设置页明确推荐安装，
+   并提示 Boss 等站点在内嵌路径下的风控风险。
+
+不引入 Python 的 browser-use。
 
 - 它是 **Rust 原生二进制 + CLI**，不是 JS 库；npm 包内每个平台一个可执行文件（darwin-arm64 ≈ 9MB，整包 72MB 装了 7 个平台）。
 - 通过 `--cdp <port>` 附着到**已经在跑的** Chromium，因此不需要下载 Chrome for Testing，也不会多开一个浏览器。
@@ -102,6 +112,32 @@ BrowserPanel          一个 Map<tabId, WebContentsView>，只有 active 那个�
 6. 登录态靠分区 `persist:browser` 持久保留：**用户手动登录一次，之后 Agent 就是已登录
    状态**，这是「用户先登录、Agent 再操控」这条产品路径的基础，不要改成临时分区。
 
+## 2.6 EGO LITE 优先后端（2026-12-03）
+
+```
+main startup
+  └─ EgoLiteDetector
+       ├─ 找到 ego-browser → BrowserAutomationService 路由到 EgoBrowserService
+       └─ 未找到           → 路由到现有 BrowserAgentService + WebContentsView
+```
+
+- 检测不依赖用户 shell 的 PATH：除了 `PATH` 还查 `~/.local/bin`、`/opt/homebrew/bin`、
+  `/usr/local/bin`；找到候选后实际执行 `ego-browser --version`，避免把失效的旧命令
+  当成可用后端。
+- 一个 GoodJob run 对应一个 EGO TaskSpace，页面 label（p1 / p2…）在多次短命
+  `ego-browser nodejs` 进程之间保留。正常结束关闭 TaskSpace；用户主动中止时保留当前页，
+  方便接管 / 检查。下一个任务新建 TaskSpace，浏览器 profile 里的登录态继续复用。
+- 模型工具面不变，仍是 `browser_read` / `browser_act` / `browser_submit` /
+  `browser_tab`。main 把受控动作编译成固定 EGO 脚本，模型不能拼 Node 代码或 CLI。
+- EGO snapshot 的 ref 形态是 `[ref=1]`，与内嵌 agent-browser 的 `@e1` 不同；两者都
+  由工具 schema 转成操作参数，模型只需使用 snapshot 返回的 ref。
+- `tab new / switch / close` 映射到 EGO TaskSpace 的 `newPage / page / close`；
+  `click newTab=true` 先监听 popup，再接管新 Page。任务始终只有一个当前页。
+- EGO LITE 的登录态和浏览数据由它自己的浏览器 profile 管理，本应用不读取或迁移。
+- 设置页「浏览器」显示检测结果、版本和命令路径；未安装时给出
+  `https://lite.ego.app/` 安装入口。未安装不阻断 Fallback，用户仍可使用现有内嵌路径，
+  但涉及 Boss 直聘等站点时 Agent 应先说明风控风险并建议安装。
+
 ## 3. 安全边界（这一节最重要）
 
 ### 威胁模型
@@ -123,6 +159,29 @@ CDP 端口是**本机任意进程都能连**的。开了它，等于把「我们
 | M4 | 审计 | 每条命令与结果摘要写入 `<workspace>/logs/agent.log`（**不记录页面正文**） |
 | M5 | 终止开关 | 用户中止 → 杀子进程（`SIGTERM`，必要时 `SIGKILL`），并清理守护进程 |
 | M6 | 退出清理 | `before-quit` 调 `agent-browser --session goodjob close`，再按 pid 兜底 kill |
+| M7 | **投递护栏** | 见 §3.5：发送时段、单站额度（提交 + 导航）、失败熔断与随机节奏，全部在 `controller.execute` 唯一入口执行 |
+
+### 3.5 投递护栏（P6-A）
+
+实现：`browser/automation/guard.ts`（纯逻辑 + 注入时钟）+ `controller.ts`（唯一执行点）。
+
+**为什么在 controller 而不是工具层**：限速原来写在 `agent/tools/shared.ts` 的
+`browser_submit` 里，只有这一个工具会走它。以后加批投、招呼语、采集，任何新入口都会
+绕过。现在 `execute` 先过护栏再交给后端，新增入口默认被保护；工具层只留「在场判定」
+与「展示提交摘要」。
+
+| 规则 | 默认值 | 说明 |
+| --- | --- | --- |
+| 发送时段 | 关闭，窗口 `09:00-21:00` | 半开区间 `[start, end)`。格式错、跨午夜、互相重叠**保存时直接抛错**，不退化成「不限制」 |
+| 单站每日提交 | 10 次 | 按本地日历日重置；另一个站不受影响 |
+| 单站每日导航 | 400 次（0 = 不限制） | 只算 open / reload / back / forward / tab new；snapshot、点击、填写不占额度。80% 时在审计里提示 |
+| 提交间隔 | 期望 90s | 高斯分布（σ = μ/4），5% 概率 +2–5s「犹豫」，再叠加突发惩罚：45s 内 ≥6 次 +4–7s、15s 内 ≥3 次 +1.2–2.8s。等待按「距上次提交已过的时间」扣减 |
+| 失败退避 | 60 / 120 / 1800s | 连续第 1/2/3 次失败；第 3 次同时写 10 分钟风控锁 |
+| 熔断锁 | 10 分钟 | 跨重启生效（写 `agent-browser.json`），设置页可手动解除 |
+
+记账口径：**先记账再执行**（接触即计数，失败也算一次尝试），执行结果只影响连续失败计数。
+护栏状态与今日用量都在 `<root>/agent-browser.json`（0600，version 2；v1 的顶层 `usage`
+在读取时合并进 `guard.usage`，额度不丢）。
 
 命令白名单：
 
@@ -211,6 +270,8 @@ spctl -a -vvv -t install "GoodJob.app"
 ```
 src/main/browser/panel.ts                多标签 WebContentsView 池 + 标签状态
 src/main/browser/automation/cli.ts       定位二进制、探测版本、spawn/batch、解析 JSON
+src/main/browser/automation/ego.ts       EGO LITE 检测、TaskSpace 持久化、受控脚本执行
+src/main/browser/automation/controller.ts 后端路由：EGO LITE 优先、内嵌回退
 src/main/browser/automation/actions.ts   受控动作枚举 + 白名单校验 + argv 组装
 src/main/browser/automation/runner.ts    任务循环：snapshot → 决策 → 动作 → 审计
 src/main/browser/automation/target.ts    tab 解析与锁定（面板 target id）

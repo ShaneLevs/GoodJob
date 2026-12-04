@@ -7,6 +7,8 @@ import type {
   AppInfo,
   BrowserAgentSettings,
   BrowserAgentSettingsDraft,
+  BrowserBackendStatus,
+  BrowserGuardStatus,
   BrowserState,
   ChatSendPayload,
   ChatStreamEvent,
@@ -20,9 +22,15 @@ import type {
   GoodjobApi,
   IntegrityReport,
   InterviewCreateInput,
+  GreetingDraft,
   Interview,
   Job,
+  JobCreateResult,
+  JobExportFormat,
+  JobExportResult,
   JobPatch,
+  JobSearchPreferences,
+  JobSearchPreferencesDraft,
   MarkdownSettings,
   ModelSelection,
   ModelProbeResult,
@@ -173,12 +181,24 @@ const api: GoodjobApi = {
   },
   jobs: {
     list: () => ipcRenderer.invoke(IPC.jobsList) as Promise<Job[]>,
-    create: (patch: JobPatch) => ipcRenderer.invoke(IPC.jobsCreate, patch) as Promise<Job>,
+    create: (patch: JobPatch) =>
+      ipcRenderer.invoke(IPC.jobsCreate, patch) as Promise<JobCreateResult>,
     update: (id: string, patch: JobPatch) =>
       ipcRenderer.invoke(IPC.jobsUpdate, id, patch) as Promise<Job>,
     advance: (id: string, stage: string, note?: string, at?: string) =>
       ipcRenderer.invoke(IPC.jobsAdvance, id, stage, note, at) as Promise<Job>,
     remove: (id: string) => ipcRenderer.invoke(IPC.jobsDelete, id) as Promise<void>,
+    export: (format: JobExportFormat) =>
+      ipcRenderer.invoke(IPC.jobsExport, format) as Promise<JobExportResult | null>,
+  },
+  jobSearch: {
+    get: () => ipcRenderer.invoke(IPC.jobSearchGet) as Promise<JobSearchPreferences>,
+    save: (draft: JobSearchPreferencesDraft) =>
+      ipcRenderer.invoke(IPC.jobSearchSave, draft) as Promise<JobSearchPreferences>,
+  },
+  jobGreeting: {
+    save: (jobId: string, draft: GreetingDraft) =>
+      ipcRenderer.invoke(IPC.jobGreetingSave, jobId, draft) as Promise<Job>,
   },
   pipeline: {
     get: () => ipcRenderer.invoke(IPC.pipelineGet) as Promise<PipelineConfig>,
@@ -225,6 +245,12 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.agentSettingsGet) as Promise<BrowserAgentSettings>,
     saveSettings: (draft: BrowserAgentSettingsDraft) =>
       ipcRenderer.invoke(IPC.agentSettingsSave, draft) as Promise<BrowserAgentSettings>,
+    getBackendStatus: () =>
+      ipcRenderer.invoke(IPC.agentBackendGet) as Promise<BrowserBackendStatus>,
+    refreshBackendStatus: () =>
+      ipcRenderer.invoke(IPC.agentBackendRefresh) as Promise<BrowserBackendStatus>,
+    getGuardStatus: () => ipcRenderer.invoke(IPC.agentGuardGet) as Promise<BrowserGuardStatus>,
+    unlockGuard: () => ipcRenderer.invoke(IPC.agentGuardUnlock) as Promise<BrowserGuardStatus>,
   },
   models: {
     get: () => ipcRenderer.invoke(IPC.modelsGet) as Promise<ModelsConfig>,
