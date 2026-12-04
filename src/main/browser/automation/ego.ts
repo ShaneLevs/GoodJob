@@ -34,6 +34,10 @@ const KILL_GRACE_MS = 3_000;
 const OUTPUT_LIMIT = 2_000_000;
 const SNAPSHOT_MODEL_LIMIT = 24_000;
 const SUMMARY_LIMIT = 200;
+/** 停放的任务空间保留多久：够用户看完回复再接着说下一句。 */
+const PARKED_TTL_MS = 10 * 60_000;
+/** 停放表上限：会话多起来时别无限攒任务空间。 */
+const PARKED_LIMIT = 8;
 
 export const EGO_LITE_INSTALL_URL = "https://lite.ego.app/";
 
@@ -59,6 +63,11 @@ interface CurrentEgoTask {
   tabs: Map<string, string>;
   url: string;
   title: string;
+}
+
+/** 一轮 run 结束后停放的任务空间：下一个回合接着用同一个页面。 */
+interface ParkedEgoTask extends CurrentEgoTask {
+  parkedAt: number;
 }
 
 interface EgoScriptResult {
@@ -134,11 +143,19 @@ export class EgoLiteDetector {
 /**
  * EGO LITE 动作执行器。一个 GoodJob 浏览器任务对应一个 EGO TaskSpace；
  * 每次工具调用起一个短命 `ego-browser nodejs` 进程，TaskSpace 与 Page label
- * 跨进程保留。正常结束关闭 TaskSpace；用户中止时保留当前页供其接管。
+ * 跨进程保留。
+ *
+ * 一轮 run 结束**不关闭**任务空间，而是按会话 key 停放（park）：用户下一句
+ * 「再点那个按钮」接着用同一个页面；「请你先去登录」也让页面留在他眼前。
+ * 停放超过 PARKED_TTL_MS 没有动作才回收，退出 / 切工作区时立即回收。
+ * 早期版本在 endTask 里直接 finish：第二个回合就从空白页重来，登录交接更是
+ * 页面直接消失。
  */
 export class EgoBrowserService {
   private current: CurrentEgoTask | null = null;
   private child: ChildProcess | null = null;
+  /** 会话 key → 上一轮结束停放的任务空间（下次同一会话恢复它）。 */
+  private readonly parked = new Map<string, ParkedEgoTask>();
 
   constructor(
     private readonly info: EgoLiteInfo,
@@ -202,7 +219,8 @@ export class EgoBrowserService {
     const task = this.current;
     if (task === null || task.key !== key) return;
     this.current = null;
-    this.finishTask(task, []);
+    // 停放而不是关闭：下一段对话接着说「点那个第二个结果」时要还在原页面。
+    this.park(task);
     this.pushStatus();
   }
 
@@ -220,7 +238,7 @@ export class EgoBrowserService {
       error: null,
       durationMs: 0,
     });
-    // 用户主动中止时保留当前页，方便他接管 / 检查；正常结束不留下任务页。
+    // 用户主动中止时保留当前页，方便他接管 / 检查；正常结束也不关。
     this.finishTask(task, [task.pageLabel]);
     this.pushStatus();
   }
@@ -230,10 +248,48 @@ export class EgoBrowserService {
     const task = this.current;
     this.current = null;
     if (task !== null) this.finishTask(task, [task.pageLabel]);
+    // 退出 / 清理：停放的一并关掉，不给用户留下后台任务空间。
+    for (const parked of this.parked.values()) this.finishTask(parked, []);
+    this.parked.clear();
   }
 
   onWorkspaceSwitch(): void {
     if (this.current !== null) this.abort();
+    // 停放的属于上一个工作区：不清理会在换工作区后留下没人认领的任务空间。
+    for (const parked of this.parked.values()) this.finishTask(parked, []);
+    this.parked.clear();
+  }
+
+  /** 停放：按会话 key 记住任务空间，并顺带回收过期的。 */
+  private park(task: CurrentEgoTask): void {
+    this.parked.set(task.key, { ...task, parkedAt: Date.now() });
+    const now = Date.now();
+    // 先清过期，再按上限淘汰最旧的（Map 保序，第一个就是最早的）。
+    for (const [key, item] of this.parked) {
+      if (now - item.parkedAt > PARKED_TTL_MS) {
+        this.parked.delete(key);
+        this.finishTask(item, []);
+      }
+    }
+    while (this.parked.size > PARKED_LIMIT) {
+      const oldest = this.parked.keys().next().value;
+      if (oldest === undefined) break;
+      const item = this.parked.get(oldest)!;
+      this.parked.delete(oldest);
+      this.finishTask(item, []);
+    }
+  }
+
+  /** 取回同一会话停放的任务空间（过期的不算）。 */
+  private takeParked(key: string): CurrentEgoTask | null {
+    const found = this.parked.get(key);
+    if (found === undefined) return null;
+    this.parked.delete(key);
+    if (Date.now() - found.parkedAt > PARKED_TTL_MS) {
+      this.finishTask(found, []);
+      return null;
+    }
+    return found;
   }
 
   private async prepare(input: ExecuteInput): Promise<void> {
@@ -253,6 +309,10 @@ export class EgoBrowserService {
         `没有检测到 EGO LITE，无法使用首选浏览器后端。请安装 EGO LITE（${EGO_LITE_INSTALL_URL}）后在设置里重新检测；本次任务可以重试，GoodJob 会回落到内嵌浏览器。`,
       );
     }
+
+    // 同一会话上一轮停放的任务空间：先试着恢复它，页面与登录态都还在。
+    const resumed = this.takeParked(input.key);
+    if (resumed !== null && (await this.tryResume(resumed, input.signal))) return;
 
     const started = Date.now();
     const result = await this.runScript({
@@ -287,6 +347,47 @@ export class EgoBrowserService {
       durationMs: Date.now() - started,
     });
     this.pushStatus();
+  }
+
+  /**
+   * 恢复停放的任务空间：列表里还在、归属还是 agent，就接着用同一个页面。
+   * 失败（空间被用户关掉 / 清理了）返回 false，调用方开个新的。
+   */
+  private async tryResume(task: CurrentEgoTask, signal?: AbortSignal): Promise<boolean> {
+    const started = Date.now();
+    try {
+      const result = await this.runScript({
+        // 同初始化：只列标签，不执行模型请求的动作。
+        action: { kind: "tab", op: "list" },
+        spaceId: task.spaceId,
+        pageLabel: task.pageLabel,
+        screenshotPath: null,
+        signal,
+      });
+      this.current = {
+        ...task,
+        pageLabel: result.pageLabel ?? task.pageLabel,
+        url: result.url ?? task.url,
+        title: result.title ?? task.title,
+        tabs: new Map(),
+      };
+      this.syncTabs(result.tabs ?? []);
+      this.record({
+        key: task.key,
+        action: "agent.resume-target",
+        command: ["ego-browser", "nodejs", "taskSpace"],
+        ok: true,
+        summary: `沿用上一轮的任务空间 ${task.spaceId}（${hostOf(this.current.url) || "当前页面"}）`,
+        error: null,
+        durationMs: Date.now() - started,
+      });
+      this.pushStatus();
+      return true;
+    } catch {
+      // 空间没了：静默开新的，别让用户看到一条吓人的恢复失败。
+      this.finishTask(task, []);
+      return false;
+    }
   }
 
   private applyState(result: EgoScriptResult): void {

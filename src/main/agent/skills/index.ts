@@ -6,6 +6,7 @@ import {
   type SkillInfo,
 } from "@shared/types";
 
+import { egoBrowserSkill } from "./ego-browser";
 import { interviewPrepSkill } from "./interview-prep";
 import { resumeReviewSkill } from "./resume-review";
 import { resumeWritingSkill } from "./resume-writing";
@@ -18,7 +19,12 @@ export type { Skill, SkillFileInfo, SkillScenario } from "./types";
  * 正文与 references 由 `skill_read` 在用户的需求真的落到某个场景时读取。
  * 新增技能 = 一个目录（SKILL.md + references/）+ 这里登记一行。
  */
-const SKILLS: readonly Skill[] = [resumeWritingSkill, resumeReviewSkill, interviewPrepSkill];
+const SKILLS: readonly Skill[] = [
+  resumeWritingSkill,
+  resumeReviewSkill,
+  interviewPrepSkill,
+  egoBrowserSkill,
+];
 
 /** 会话 key → 技能场景。岗位工作台与模拟面试是复合 key，单独判断。 */
 export function scenarioOf(key: ConversationKey): SkillScenario {
@@ -26,6 +32,8 @@ export function scenarioOf(key: ConversationKey): SkillScenario {
   if (jobKeyTarget(scope) !== null) return "job";
   if (interviewKeyTarget(scope) !== null) return "interview";
   switch (scope) {
+    case "orchestrator":
+      return "orchestrator";
     case "companies":
       return "companies";
     case "jobs":
@@ -37,6 +45,20 @@ export function scenarioOf(key: ConversationKey): SkillScenario {
 
 export function skillsFor(scenario: SkillScenario): readonly Skill[] {
   return SKILLS.filter((skill) => skill.scenarios.includes(scenario));
+}
+
+/**
+ * 子 agent 的技能集：场景技能 + 显式追加。
+ *
+ * 子 agent 的角色（resume / job）与模块会话同名，但工具集不同——所有子 agent 都
+ * 拿到了只读浏览器工具，所以浏览器技能要显式带上，不能靠场景过滤（否则简历 /
+ * 岗位工作台的子 agent 读不到它，而模块会话里又会误挂）。
+ */
+export function subagentSkills(role: SkillScenario): readonly Skill[] {
+  const base = skillsFor(role);
+  return base.some((skill) => skill.name === egoBrowserSkill.name)
+    ? base
+    : [...base, egoBrowserSkill];
 }
 
 /** 设置 → Skill 管理：把内置技能连同正文交给渲染层（只读视图）。 */
@@ -55,7 +77,11 @@ export function listSkillInfos(): SkillInfo[] {
  * 没有适用技能时返回空串，调用方直接跳过。
  */
 export function skillIndexSection(key: ConversationKey): string {
-  const skills = skillsFor(scenarioOf(key));
+  return skillIndexFor(skillsFor(scenarioOf(key)));
+}
+
+/** 给定技能集合渲染索引（子 agent 用它拼自己的技能集）。 */
+export function skillIndexFor(skills: readonly Skill[]): string {
   if (skills.length === 0) return "";
   const lines = skills.map((skill) => `- ${skill.name}（${skill.title}）：${skill.summary}`);
   return [

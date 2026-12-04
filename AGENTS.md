@@ -37,6 +37,13 @@ GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `do
      用户明确坚持不安装才回退。
    - EGO LITE 动作仍走同一套 `browser_read / browser_act / browser_submit / browser_tab`
      受控工具；main 生成固定脚本，模型不能拼 Node 代码或 CLI。
+   - **工具面按场景注册**（`tools/index.ts` 的 `browserAllowed`）：`orchestrator` /
+     `companies` / `jobs` 拿完整四件套；子 agent 只拿只读的 `browser_read` /
+     `browser_tab`（AI SDK 的子 agent 没有 `toolApproval`，写动作会绕过审批门）。
+     技能 `ego-browser` 的 `scenarios` 必须与这里同步，子 agent 靠 `subagentSkills` 追加。
+   - **任务空间按会话停放**：一轮 run 结束（`endTask`）不关页面，`BrowserAutomationService`
+     必须复用同一个 `EgoBrowserService` 实例（停放表在实例里）；退出 / 切工作区 / 超过
+     10 分钟 TTL 才 `finish`。每次任务新建实例会让第二句话回到空白页。
    - 内嵌回退路径里，CDP 端口会同时暴露我们自己的 UI 窗口：
    只允许白名单动作，永远先 `tab list` 再显式 `tab <targetId>` 绑定；标签↔target 对账靠
    `webContents.debugger` 的 `Target.getTargetInfo`（确定性，同站多标签也不串）。
@@ -73,9 +80,9 @@ GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `do
   props 看类型定义。文档 `https://ui.shadcn.com/docs/components/<name>`（加 `.md` 取正文）。
 - **Tailwind 4 没有 config 文件**：token 全在 `src/renderer/src/globals.css`（shadcn 变量 +
   壳层语义变量 + `@custom-variant` 桥接 + markdown 排版）。
-- `src/main/agent/skills/` 是**产品内置技能**（简历写作 / 简历优化与判断 / 面试准备），
-  注入模型上下文、按场景由 `skill_read` 加载。迁移前的 `.agents/`、`skills/x-*` 开发知识库
-  已废弃，不要按它们写代码。
+- `src/main/agent/skills/` 是**产品内置技能**（简历写作 / 简历优化与判断 / 面试准备 /
+  浏览器操作），注入模型上下文、按场景由 `skill_read` 加载。迁移前的 `.agents/`、
+  `skills/x-*` 开发知识库已废弃，不要按它们写代码。
 
 ## 界面结构（渲染层）
 

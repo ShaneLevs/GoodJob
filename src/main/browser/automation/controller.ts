@@ -26,12 +26,22 @@ export interface BrowserBackendDeps {
  *
  * 记账号的顺序：**先记账再执行**（接触即计数，失败也算一次提交尝试），
  * 执行结果只影响「连续失败熔断」。这样中途崩溃不会漏记。
+ *
+ * 任务空间的生命周期：一轮 run 结束（`endTask`）只是**停放**，页面留着给用户
+ * 下一句接着用；应用退出 / 切工作区 / 超过 TTL 才真正关闭。停放状态住在复用的
+ * `EgoBrowserService` 实例里，所以这里必须复用实例，不能每次任务新建一个。
  */
 export class BrowserAutomationService {
   private active: { backend: "ego-lite"; service: EgoBrowserService } | {
     backend: "embedded";
     service: BrowserAgentService;
   } | null = null;
+  /**
+   * 复用的 EGO 服务实例：它按会话 key 停放任务空间（每轮 run 结束不关页面，
+   * 下一句接着用）。每次任务新建一个实例会把停放表一起丢掉，用户第二句就
+   * 回到空白页。检测结果变化（重装 / 升级）时由 `createEgo` 的实现决定是否换。
+   */
+  private ego: { command: string; service: EgoBrowserService } | null = null;
 
   constructor(private readonly deps: BrowserBackendDeps) {}
 
@@ -78,11 +88,16 @@ export class BrowserAutomationService {
   cleanup(): void {
     this.active?.service.cleanup();
     this.active = null;
+    // 停放在 EGO 服务里的任务空间也要收掉（退出 / 换工作区）。
+    this.ego?.service.cleanup();
+    this.ego = null;
   }
 
   onWorkspaceSwitch(): void {
     this.active?.service.onWorkspaceSwitch();
     this.active = null;
+    // 停放的属于上一个工作区，换工作区后不再认领。
+    this.ego?.service.onWorkspaceSwitch();
   }
 
   async backendStatus(force = false): Promise<BrowserBackendStatus> {
@@ -137,12 +152,25 @@ export class BrowserAutomationService {
 
     const info = await this.deps.detector.detect();
     if (info.installed) {
-      const ego = this.deps.createEgo(info);
+      const ego = this.egoFor(info);
       this.active = { backend: "ego-lite", service: ego };
       return ego;
     }
     this.active = { backend: "embedded", service: this.deps.embedded };
     return this.deps.embedded;
+  }
+
+  /**
+   * 按安装路径复用 EGO 服务实例。路径没变就沿用（任务空间停放表跟着保留）；
+   * 换过一次安装（升级 / 重装到别处）才新建，旧实例先清理。
+   */
+  private egoFor(info: EgoLiteInfo): EgoBrowserService {
+    const command = info.command ?? "";
+    if (this.ego !== null && this.ego.command === command) return this.ego.service;
+    this.ego?.service.cleanup();
+    const service = this.deps.createEgo(info);
+    this.ego = { command, service };
+    return service;
   }
 }
 

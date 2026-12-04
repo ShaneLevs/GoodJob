@@ -124,8 +124,17 @@ workspaces/<id>/
 - 内置技能库（`agent/skills/`）：一个技能一个目录（`SKILL.md` + `references/*.md`），
   构建时以 `?raw` 内联进主进程产物；系统提示只注入当前会话适用的技能索引，
   正文由 `skill_read` 按需读取。技能只提供方法论，不授予新工具；场景过滤在
-  `skills/index.ts` 的 `scenarioOf(key)`，当前给简历会话与 `job:<jobId>` 工作台。
+  `skills/index.ts` 的 `scenarioOf(key)`。当前四个技能：`resume-writing` /
+  `resume-review` / `interview-prep`（简历会话与 `job:<jobId>` 工作台）、
+  `ego-browser`（GoodJob 主会话 + 公司 + 岗位与投递；子 agent 经 `subagentSkills`
+  显式追加，因为它们的角色 key 与模块会话重名但工具集不同）。
   同一份注册表经 `skills:list` 暴露给设置 → Skill 管理（只读查看元数据与全部文件正文）。
+- 浏览器工具面（P6-F）：`browser_read` / `browser_act` / `browser_submit` / `browser_tab`
+  在 `orchestrator` / `companies` / `jobs` 三个场景注册，与 `skills/ego-browser` 的
+  `scenarios` 一一对应；`job:<jobId>` 与 `interview:<id>` 不给浏览器。子 agent 只拿
+  `browserTools(..., "read-only")`——AI SDK 的子 agent 没有 `toolApproval`，写动作进来
+  会绕过审批门（决策 9）。子 agent 的浏览器任务 key 是 `subagentBrowserKey(...)`，
+  与模块会话分开，避免用户自己在浏览时被判成「另一个会话在操作」。
 - 后台 `resume-integrity` 任务直接复用 `resume-review` 的 `references/scoring-rubric.md`
   作为评分规则，输出 `score` + 整页 HTML；评分卡在 sandbox iframe 里渲染，
   渲染前经 DOMPurify 清洗并注入 CSP。
@@ -168,7 +177,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 上下文预算与压缩 | `src/main/agent/context.ts` |
 | 会话指令 / persona | `src/main/agent/instructions.ts`、`src/main/agent/prompts/` |
 | 工具注册表 | `src/main/agent/tools/index.ts` + `tools/`（conversation / shared / resume / domain / job / interview / skills） |
-| 内置技能库 | `src/main/agent/skills/`（resume-writing / resume-review / interview-prep；SKILL.md + references，`?raw` 内联） |
+| 内置技能库 | `src/main/agent/skills/`（resume-writing / resume-review / interview-prep / ego-browser；SKILL.md + references，`?raw` 内联） |
 | 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / …） |
 | 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
 | 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts` |
@@ -245,8 +254,9 @@ abort / close+pid 兜底）、`actions.ts`（受控动作枚举 + argv 组装，
 `target.ts`（每次任务按面板 URL/title 锁定 target，UI 窗口永不匹配）、`runner.ts`
 （任务包络 + 审计：每步命令与结果摘要写
 `<workspace>/logs/agent.log`，agent:step 事件推渲染层）。工具面：browser_read
-（只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门），注册进
-companies / jobs 两个会话；设置页「浏览器」节管开关、护栏与今日用量；浏览器面板
+（只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门）/ browser_tab，
+注册进 orchestrator / companies / jobs 三个会话；子 agent 只拿只读的 browser_read
+与 browser_tab（P6-F）。设置页「浏览器」节管开关、护栏与今日用量；浏览器面板
 工具条有「让 Agent 接管」与红色「中止 Agent」。
 场景：公司调研、链接抓 JD、自动搜索（只读）与 M4 填表投递（平台适配模板
 `~/.goodjob/browser-playbooks.md`，用户可编辑）。偏差与未做项见 `docs/plan/P4-browser-agent.md`

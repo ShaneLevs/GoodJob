@@ -27,6 +27,7 @@ const jiti = createJiti(here, {
     "./references/matching-diagnosis.md?raw": path.join(here, "p3-smoke-raw-stub.mjs"),
     "./references/scoring-rubric.md?raw": path.join(here, "p3-smoke-raw-stub.mjs"),
     "./references/writing-standards.md?raw": path.join(here, "p3-smoke-raw-stub.mjs"),
+    "./references/troubleshooting.md?raw": path.join(here, "p3-smoke-raw-stub.mjs"),
   },
 });
 

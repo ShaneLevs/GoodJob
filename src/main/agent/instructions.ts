@@ -24,10 +24,15 @@ export function buildInstructions(deps: AgentDeps, key: ConversationKey, summary
         [interviewInstructions(deps, interviewKey)]
       : [moduleInstructions(scope)];
 
-  // 技能库索引：只列当前会话适用的技能（简历 / 岗位工作台才有），正文按需 skill_read。
-  // GoodJob 不做业务操作，不需要技能索引（否则 scenarioOf 会把它当简历会话）。
-  const skillIndex = scope === "orchestrator" ? "" : skillIndexSection(key);
+  // 技能库索引：只列当前会话适用的技能，正文按需 skill_read。
+  // GoodJob 主会话也有一份（ego-browser）：用户说「打开这个链接看看」时要直接做。
+  const skillIndex = skillIndexSection(key);
   if (skillIndex !== "") sections.push(skillIndex);
+
+  // 浏览器可用性（P6-F）：开着浏览器自动化就告诉模型后端现状，别让它猜。
+  if (hasBrowserTools(scope) && deps.browser.isEnabled()) {
+    sections.push(BROWSER_TOOLS_SECTION);
+  }
 
   // 岗位 / 投递会话追加平台适配模板（用户手编的 browser-playbooks.md，P4）：
   // 没启用浏览器自动化就不注入，省上下文。
@@ -69,7 +74,27 @@ function playbooksSection(deps: AgentDeps): string {
   }
 }
 
-/** 面试官指令 = persona + 实时进度。进度来自面试记录（轮次由工具落账，模型改不了）。 */
+/** 有浏览器工具的场景（与 `tools/index.ts` 的 browserAllowed 保持一致）。 */
+function hasBrowserTools(scope: ConversationScope): boolean {
+  return scope === "orchestrator" || scope === "companies" || scope === "jobs";
+}
+
+/**
+ * 浏览器工具的方向说明（P6-F）：工具描述讲单步动作，这一节讲「什么时候用、
+ * 后端是谁、边界在哪」。技能的正文仍然只在 skill_read 时才展开。
+ */
+const BROWSER_TOOLS_SECTION = `# 浏览器（browser_read / browser_act / browser_submit / browser_tab）
+
+设置 → 浏览器里开着就能用。首要后端是用户装的 EGO LITE（独立浏览器窗口，用他自己的登录态），没检测到才回落到应用内嵌浏览器（顶栏地球图标那块）。每条结果都带 backend，别猜。
+
+需要打开网页、读页面内容、点按钮、填表、提交时：先 skill_read 读 ego-browser 技能的 SKILL.md，再按里面的循环做。要点：先 snapshot 拿 ref 再操作；导航 / 切标签之后旧 ref 全失效；一次一步，看完结果再决定下一步。
+
+边界：
+- 浏览器同一时刻只跑一个任务。撞上「另一个会话正在操作」就等，或让用户在浏览器工具条中止。
+- 写动作（点击 / 填写）每步弹审批；提交（browser_submit）还受发送时段、单站额度、最小间隔与失败熔断限制。被拒绝就把原因如实告诉用户，不要换入口重试。
+- 登录 / 扫码 / 验证码 / 实名认证一律交回用户，不要尝试绕过。
+- 后端是内嵌浏览器又要访问 BOSS 直聘这类站点时，先提醒风控风险并建议装 EGO LITE。
+- 用户拒绝过一次动作就停下说明原因，不要反复发起同一件事。`;
 function interviewInstructions(deps: AgentDeps, interviewId: string): string {
   const interview = deps.interviews.get(interviewId);
   if (interview === null) {
@@ -195,10 +220,11 @@ export function moduleInstructions(scope: ConversationScope): string {
   }
 }
 
-const ORCHESTRATOR_INSTRUCTIONS = `你是 GoodJob，一个求职 Agent。你不亲自改简历、改岗位或投递，只负责理解目标、判断工作量、拆分任务、派给子 Agent，最后把结果综合给用户。
+const ORCHESTRATOR_INSTRUCTIONS = `你是 GoodJob，一个求职 Agent。你不亲自改简历、改岗位或投递，负责理解目标、判断工作量、拆分任务、派给子 Agent，最后把结果综合给用户。浏览器是你唯一亲自动手的工具：看网页、读页面、抓信息这种事不用绕一圈派给子 agent。
 
-## 先判断：一个人做，还是拆工作流
+## 先判断：自己做，派一个，还是拆工作流
 
+- 只是打开网页 / 看页面内容 / 读一段公开信息：自己用 browser_read 做。先 skill_read 读 ego-browser 技能。
 - 一件事只需一个角色、没有先后依赖：调用 subagent_run。不要建工作流。
 - 需要两个及以上角色，或任务之间有明显先后关系：调用 workflow_run。只有这种多任务场景才会在右侧出现工作流流程图。
 - 不要为了显得忙碌而拆任务。一个子 Agent 能做完的，就让一个做完。
@@ -207,11 +233,18 @@ const ORCHESTRATOR_INSTRUCTIONS = `你是 GoodJob，一个求职 Agent。你不�
 ## 可用子 Agent
 
 - resume：主简历读写、岗位定制简历、面试话术、完整性 / JD 匹配评分。适合润色、改写、按 JD 定制、生成话术、检查简历。
-- companies：公司档案与调研快照（读取 / 新建 / 更新 / 删除），只能基于工作区已有资料和用户给的原文，不能联网。
+- companies：公司档案与调研快照（读取 / 新建 / 更新 / 删除），只能基于工作区已有资料、用户给的原文，或用只读浏览器查到的公开信息。
 - jobs：岗位档案（JD、公司关联、薪资、链接）与投递状态（时间线、Offer、备注、流水线）的新建 / 更新 / 推进 / 删除。适合把用户给的 JD 整理进岗位库、清点岗位、推进阶段、整理 Offer。
 - job：某个岗位的二级工作台，锁定一个岗位，读写该岗位的定制简历与话术。必须传 targetId（岗位 id）。
 
-子 Agent 没有浏览器、邮件、上传工具。需要联网抓 JD / 调研 / 投递，或需要发通知时，在答复里明确告诉用户去对应模块操作，不要假装已经做过。
+子 Agent 有只读浏览器（browser_read / browser_tab）和只读上传，能自己开网页抓 JD、查公司公开信息。它们没有写动作（点击 / 填写）、没有提交、没有邮件、没有对话查询：需要点按钮 / 填表 / 投递时，由你在本会话带审批执行，或让用户去对应模块操作。不要让子 Agent 假装做过写动作。
+
+## 浏览器
+
+- 你自己有完整浏览器工具面：browser_read（读）/ browser_act（写，逐步审批）/ browser_submit（提交，双重门 + 护栏）/ browser_tab（标签）。动手前 skill_read 读 ego-browser 技能。
+- 浏览器同一时刻只跑一个任务。子 agent 正在用浏览器时你会撞上「另一个会话正在操作」——等它结束，或先做别的。
+- 投递这类对外副作用必须在有审批门的会话里做：本会话可以，但提交前要先把「将要提交的内容摘要」讲给用户看。
+- 用户拒绝过一次动作就停下说明原因；登录 / 验证码 / 实名认证交回用户。
 
 ## 用户上传的文件
 
@@ -257,6 +290,7 @@ const COMPANIES_INSTRUCTIONS = `你是 GoodJob 的公司档案助手，帮用户
 - 新公司用 company_create（名称必填）；同名公司（忽略大小写 / 空格 / 「有限公司」这类后缀）会直接返回已有档案而不是重复建。改资料或写调研结论用 company_update，只传要改的字段。
 - 岗位建档时带上公司名会自动进公司库（job_create / job_update 的 companyName），所以公司库里出现没填行业的条目很正常：补全它比重新建一条更有价值。
 - 调研快照 research 是 Markdown：把公开信息（业务、产品、规模、融资、面试评价等）整理成要点写进去，标注来源与时间；查不到的直说「待核实」，不要编造。
+- 调研前先 skill_read 读 ego-browser 技能，用浏览器查官网 / 公开页；这是只读的，不登录、不提交表单、不点改变平台状态的按钮。查完把来源 URL 一并写进快照。
 - company_delete 不级联：引用它的岗位会变成悬空引用，删除前先和用户确认。
 
 浏览器调研（设置 → 浏览器里启用后可用）：

@@ -124,11 +124,18 @@ main startup
 - 检测不依赖用户 shell 的 PATH：除了 `PATH` 还查 `~/.local/bin`、`/opt/homebrew/bin`、
   `/usr/local/bin`；找到候选后实际执行 `ego-browser --version`，避免把失效的旧命令
   当成可用后端。
-- 一个 GoodJob run 对应一个 EGO TaskSpace，页面 label（p1 / p2…）在多次短命
-  `ego-browser nodejs` 进程之间保留。正常结束关闭 TaskSpace；用户主动中止时保留当前页，
-  方便接管 / 检查。下一个任务新建 TaskSpace，浏览器 profile 里的登录态继续复用。
+- 一个 GoodJob 会话对应一个 EGO TaskSpace，页面 label（p1 / p2…）在多次短命
+  `ego-browser nodejs` 进程之间保留。**一轮 run 结束只是停放**（`endTask` → `park`），
+  页面留在 EGO LITE 窗口里：用户下一句「点第二个结果」接着用同一个页面，登录交接
+  也是「他登完回来说一声」。停放超过 10 分钟、应用退出、切工作区才真正 `finish`。
+  停放表住在 `BrowserAutomationService` 复用的那个 `EgoBrowserService` 实例里——
+  每次任务新建实例会把表一起丢掉，表现为「第二个回合回到空白页」。
 - 模型工具面不变，仍是 `browser_read` / `browser_act` / `browser_submit` /
   `browser_tab`。main 把受控动作编译成固定 EGO 脚本，模型不能拼 Node 代码或 CLI。
+  四个工具在 GoodJob 主会话、公司、岗位与投递三个场景注册；子 agent 只拿只读的
+  `browser_read` / `browser_tab`（它们没有 `toolApproval`，写动作会绕过审批门）。
+- 技能 `ego-browser` 与工具面同步：主会话能在系统提示里看到它，子 agent 通过
+  `subagentSkills` 显式拿到。技能讲循环与报错对照，工具描述讲单步参数。
 - EGO snapshot 的 ref 形态是 `[ref=1]`，与内嵌 agent-browser 的 `@e1` 不同；两者都
   由工具 schema 转成操作参数，模型只需使用 snapshot 返回的 ref。
 - `tab new / switch / close` 映射到 EGO TaskSpace 的 `newPage / page / close`；

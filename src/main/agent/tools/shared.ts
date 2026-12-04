@@ -69,9 +69,20 @@ export function uploadTools(deps: AgentDeps, key: ConversationKey): ToolSet {
  * 浏览器工具面。**限速不在这里**：提交 / 导航的额度、发送时段、熔断与随机间隔
  * 都由 `browser/automation/controller.ts` 在 `execute` 入口统一执行（P6-A）。
  * 工具层只管两件事：在场判定（离场必须邮件门）与把结果讲成人话。
+ *
+ * `mode: "read-only"` 给子 agent：它们跑在 AI SDK 的 generate 里，没有
+ * `toolApproval`，写动作进来会绕过界面审批（AGENTS.md 硬约束 7）。只读面保留
+ * 导航 / 观察 / 标签管理，够抓 JD、查公司、看页面；写动作由 GoodJob 在拿到
+ * 结果后自己执行，那里有审批门。
  */
-export function browserTools(deps: AgentDeps, key: ConversationKey, lastActivityAt: () => number): ToolSet {
+export function browserTools(
+  deps: AgentDeps,
+  key: ConversationKey,
+  lastActivityAt: () => number,
+  mode: "full" | "read-only" = "full",
+): ToolSet {
   if (!deps.browser.isEnabled()) return {};
+  const readOnly = mode === "read-only";
   return {
     browser_read: tool({
       description:
@@ -80,13 +91,6 @@ export function browserTools(deps: AgentDeps, key: ConversationKey, lastActivity
       execute: async (action, { abortSignal }) =>
         deps.browser.execute({ tool: "browser_read", action, key, signal: abortSignal }),
     }),
-    browser_act: tool({
-      description:
-        "在浏览器里执行一条写动作（点击 / 填写 / 勾选等）。优先使用 EGO LITE，未安装时使用内嵌浏览器。每一步都会弹界面审批，等用户批准才执行。动作前元素要在视口内；EGO LITE 会自动滚入视口，内嵌浏览器可先 scrollintoview 再重新 snapshot。想把链接开到新标签就用 click 的 newTab=true。",
-      inputSchema: objectInputSchema(browserActActionSchema),
-      execute: async (action, { abortSignal }) =>
-        deps.browser.execute({ tool: "browser_act", action, key, signal: abortSignal }),
-    }),
     browser_tab: tool({
       description:
         "管理浏览器标签（多标签）：list 列出全部标签（id / url / 标题 / 哪个当前）；new 新建一个标签并在其中打开 url（可省）；switch 切换当前操作的标签（target 用 tab list 返回的 id）；close 关闭一个标签（不能关当前那个）。优先使用 EGO LITE，未安装时使用内嵌浏览器。新 / 切标签后旧的 ref 全部失效，必须重新 snapshot。运行多个网站的长时间任务时，一个网站一个标签。",
@@ -94,47 +98,59 @@ export function browserTools(deps: AgentDeps, key: ConversationKey, lastActivity
       execute: async (action, { abortSignal }) =>
         deps.browser.execute({ tool: "browser_tab", action, key, signal: abortSignal }),
     }),
-    browser_submit: tool({
-      description:
-        "提交浏览器里的表单 / 发送消息（投递、主动沟通这类对外副作用）。优先使用 EGO LITE，未安装时使用内嵌浏览器。必须先在回复里展示「将要提交的内容摘要」再调用。双重门：用户在场（默认）用 mode=\"interactive\" 走界面审批；只有用户明确说会离开、或已 10 分钟没有操作才可用 mode=\"offline\" 走邮件确认门——它返回超时就取消并在会话里说明，不要重试。提交受单站每日上限、发送时段与最小间隔限速；被拒绝时如实转告原因，不要换个入口绕。",
-      inputSchema: z.object({
-        summary: z.string().min(1).max(2000).describe("将要提交的内容摘要：填了什么、提交到哪个页面（会展示给用户审批）"),
-        mode: z.enum(["interactive", "offline"]).describe('interactive=用户在场走界面审批（默认）；offline=用户已离场走邮件确认门'),
-        action: browserSubmitActionSchema.describe("提交动作：点击提交按钮（@ref）或按回车"),
-      }),
-      execute: async (input, { abortSignal }) => {
-        const { summary, mode, action } = input;
-        // 在场判定（开放决策 2）：刚有操作就不许绕过界面审批。
-        // 限速 / 时段 / 熔断不在这里——它们在 controller.execute 里统一执行。
-        if (mode === "offline" && Date.now() - lastActivityAt() < OFFLINE_GATE_IDLE_MS) {
-          throw new Error(
-            '用户 10 分钟内有操作，离场模式不可用。请改用 mode="interactive"（界面审批），或等用户真的离开。',
-          );
-        }
-        if (mode === "offline") {
-          const host = deps.browser.currentHost();
-          const outcome = await deps.notify.requestConfirmation(
-            `确认浏览器提交（${host === "" ? "当前页面" : host}）`,
-            `${summary}\n\n放行后将执行：${describeSubmitAction(action)}。`,
-            abortSignal,
-          );
-          if (outcome === "timeout") {
-            return "邮件确认门超时（一直没收到回信），已按取消处理：没有执行提交。请在会话里告诉用户本次提交已取消。";
-          }
-        }
-        const result = await deps.browser.execute({
-          tool: "browser_submit",
-          action,
-          key,
-          signal: abortSignal,
-        });
-        return [
-          `已执行提交动作（${describeSubmitAction(action)}）。`,
-          "请立刻 snapshot 确认提交结果（成功页 / 报错提示），把结果如实告诉用户；失败就停下说明，不要盲目重试。",
-          `返回：${JSON.stringify(result).slice(0, 400)}`,
-        ].join("\n");
-      },
-    }),
+    // 写动作：子 agent 拿不到（没有 toolApproval，见上方注释）。
+    ...(readOnly
+      ? {}
+      : {
+          browser_act: tool({
+            description:
+              "在浏览器里执行一条写动作（点击 / 填写 / 勾选等）。优先使用 EGO LITE，未安装时使用内嵌浏览器。每一步都会弹界面审批，等用户批准才执行。动作前元素要在视口内；EGO LITE 会自动滚入视口，内嵌浏览器可先 scrollintoview 再重新 snapshot。想把链接开到新标签就用 click 的 newTab=true。",
+            inputSchema: objectInputSchema(browserActActionSchema),
+            execute: async (action, { abortSignal }) =>
+              deps.browser.execute({ tool: "browser_act", action, key, signal: abortSignal }),
+          }),
+          browser_submit: tool({
+            description:
+              "提交浏览器里的表单 / 发送消息（投递、主动沟通这类对外副作用）。优先使用 EGO LITE，未安装时使用内嵌浏览器。必须先在回复里展示「将要提交的内容摘要」再调用。双重门：用户在场（默认）用 mode=\"interactive\" 走界面审批；只有用户明确说会离开、或已 10 分钟没有操作才可用 mode=\"offline\" 走邮件确认门——它返回超时就取消并在会话里说明，不要重试。提交受单站每日上限、发送时段与最小间隔限速；被拒绝时如实转告原因，不要换个入口绕。",
+            inputSchema: z.object({
+              summary: z.string().min(1).max(2000).describe("将要提交的内容摘要：填了什么、提交到哪个页面（会展示给用户审批）"),
+              mode: z.enum(["interactive", "offline"]).describe('interactive=用户在场走界面审批（默认）；offline=用户已离场走邮件确认门'),
+              action: browserSubmitActionSchema.describe("提交动作：点击提交按钮（@ref）或按回车"),
+            }),
+            execute: async (input, { abortSignal }) => {
+              const { summary, mode: submitMode, action } = input;
+              // 在场判定（开放决策 2）：刚有操作就不许绕过界面审批。
+              // 限速 / 时段 / 熔断不在这里——它们在 controller.execute 里统一执行。
+              if (submitMode === "offline" && Date.now() - lastActivityAt() < OFFLINE_GATE_IDLE_MS) {
+                throw new Error(
+                  '用户 10 分钟内有操作，离场模式不可用。请改用 mode="interactive"（界面审批），或等用户真的离开。',
+                );
+              }
+              if (submitMode === "offline") {
+                const host = deps.browser.currentHost();
+                const outcome = await deps.notify.requestConfirmation(
+                  `确认浏览器提交（${host === "" ? "当前页面" : host}）`,
+                  `${summary}\n\n放行后将执行：${describeSubmitAction(action)}。`,
+                  abortSignal,
+                );
+                if (outcome === "timeout") {
+                  return "邮件确认门超时（一直没收到回信），已按取消处理：没有执行提交。请在会话里告诉用户本次提交已取消。";
+                }
+              }
+              const result = await deps.browser.execute({
+                tool: "browser_submit",
+                action,
+                key,
+                signal: abortSignal,
+              });
+              return [
+                `已执行提交动作（${describeSubmitAction(action)}）。`,
+                "请立刻 snapshot 确认提交结果（成功页 / 报错提示），把结果如实告诉用户；失败就停下说明，不要盲目重试。",
+                `返回：${JSON.stringify(result).slice(0, 400)}`,
+              ].join("\n");
+            },
+          }),
+        }),
   };
 }
 

@@ -223,8 +223,9 @@ export function BrowserAgentSettings() {
             <div className="min-w-0">
               <Label className="text-sm font-medium">启用浏览器自动化</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                开启后，公司 / 岗位 / 投递三个对话里会出现浏览器工具（browser_read /
-                browser_act / browser_submit）。读取页面在后台静默进行，顶栏地球图标会亮成
+                开启后，GoodJob 主对话与公司 / 岗位 / 投递对话里都会出现浏览器工具（browser_read /
+                browser_act / browser_submit），派给子 agent 的任务也能用只读的
+                browser_read 自己开网页。读取页面在后台静默进行，顶栏地球图标会亮成
                 「agent 控制中」；写动作（点击 / 填写 / 提交）逐条弹确认卡片，批准后浏览器
                 会显示操作页面让你看见它点了哪。检测到 EGO LITE 时在独立浏览器窗口执行，
                 未安装时回落到应用内嵌浏览器。每一步都会记进工作区 logs/agent.log。

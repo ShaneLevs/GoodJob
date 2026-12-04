@@ -2,7 +2,8 @@ import type { ConversationKey } from "@shared/types";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
-import { scenarioOf, skillsFor } from "../skills";
+import { scenarioOf, skillIndexFor, skillsFor, subagentSkills } from "../skills";
+import type { Skill, SkillScenario } from "../skills/types";
 
 const MAIN_FILE = "SKILL.md";
 
@@ -12,14 +13,9 @@ function normalizeFile(file: string): string {
   return trimmed.replace(/^\.?\//, "");
 }
 
-/**
- * 技能读取：只暴露当前会话适用的技能，文件名走白名单（技能目录里登记过的文件）。
- * 不读磁盘——技能随主进程一起打包，`?raw` 在构建时内联。
- */
-export function skillLibraryTools(key: ConversationKey): ToolSet {
-  const skills = skillsFor(scenarioOf(key));
+/** 技能集合 → skill_read 工具。空集合返回空对象（不占模型上下文）。 */
+export function skillReadTools(skills: readonly Skill[]): ToolSet {
   if (skills.length === 0) return {};
-
   return {
     skill_read: tool({
       description:
@@ -49,4 +45,22 @@ export function skillLibraryTools(key: ConversationKey): ToolSet {
       },
     }),
   };
+}
+
+/**
+ * 技能读取：只暴露当前会话适用的技能，文件名走白名单（技能目录里登记过的文件）。
+ * 不读磁盘——技能随主进程一起打包，`?raw` 在构建时内联。
+ */
+export function skillLibraryTools(key: ConversationKey): ToolSet {
+  return skillReadTools(skillsFor(scenarioOf(key)));
+}
+
+/** 子 agent 的技能集：场景技能 + 浏览器技能（子 agent 也有只读浏览器工具）。 */
+export function subagentSkillTools(role: SkillScenario): ToolSet {
+  return skillReadTools(subagentSkills(role));
+}
+
+/** 子 agent 的系统提示里要放的技能索引（与 `subagentSkillTools` 同一份集合）。 */
+export function subagentSkillIndex(role: SkillScenario): string {
+  return skillIndexFor(subagentSkills(role));
 }

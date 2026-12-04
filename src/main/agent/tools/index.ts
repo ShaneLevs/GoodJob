@@ -3,6 +3,8 @@ import {
   interviewKeyTarget,
   jobKeyTarget,
   type ConversationKey,
+  type ConversationScope,
+  type SkillScenario,
   type SubagentRole,
 } from "@shared/types";
 import type { ToolSet } from "ai";
@@ -15,7 +17,16 @@ import { jobWorkbenchTools } from "./job";
 import { orchestratorTools } from "./orchestrator";
 import { resumeTools, skillTools } from "./resume";
 import { browserTools, memoryTools, notifyTools, uploadTools, uploadToolsAt } from "./shared";
-import { skillLibraryTools } from "./skills";
+import { skillLibraryTools, subagentSkillTools } from "./skills";
+
+/**
+ * 有浏览器工具的场景：GoodJob 主会话 + 公司 / 岗位投递会话。
+ * 与 `skills/ego-browser` 的 scenarios 保持一致；岗位工作台与模拟面试不给浏览器
+ * （工作台是「给这个岗位改材料」的窄会话，拉页面会让 ref 与材料上下文互相干扰）。
+ */
+function browserAllowed(scope: ConversationScope): boolean {
+  return scope === "orchestrator" || scope === "companies" || scope === "jobs";
+}
 
 /**
  * 工具注册表：按会话 key 分发（模块会话 + `job:<jobId>` 岗位工作台 +
@@ -39,10 +50,19 @@ export function toolsFor(
   const conversation = conversationTools(deps, key);
   // 技能库：按会话场景过滤，没有适用技能的会话拿到空对象。
   const skills = skillLibraryTools(key);
+  // 浏览器（P6-F）：与模块无关，只要用户开着浏览器自动化就能用。GoodJob 主会话
+  // 也一样——「帮我打开这个链接看看」是最常见的入口，不能一上来就派给子 agent。
+  const browser = browserAllowed(scope) ? browserTools(deps, key, lastActivityAt) : {};
 
-  // GoodJob 只负责分析 / 拆分 / 派发；业务工具都在子 agent 手里。
+  // GoodJob 负责分析 / 拆分 / 派发，也能自己动手（浏览器、上传、会话查询）。
   if (scope === "orchestrator") {
-    return { ...conversation, ...upload, ...orchestratorTools(deps, key, touch) };
+    return {
+      ...conversation,
+      ...upload,
+      ...skills,
+      ...browser,
+      ...orchestratorTools(deps, key, touch),
+    };
   }
 
   const jobKey = jobKeyTarget(scope);
@@ -75,7 +95,7 @@ export function toolsFor(
         ...upload,
         ...skills,
         ...companyTools(deps),
-        ...browserTools(deps, key, lastActivityAt),
+        ...browser,
       };
     case "jobs":
       // 岗位 + 投递合并在同一个会话：抓 JD / 搜索（只读浏览）、状态推进、
@@ -87,7 +107,7 @@ export function toolsFor(
         ...skills,
         ...jobTools(deps),
         ...notifyTools(deps),
-        ...browserTools(deps, key, lastActivityAt),
+        ...browser,
       };
     default:
       // resume：简历协作工具（P1）+ 话术 + 评分技能（后台任务）+ 技能库。
@@ -105,11 +125,12 @@ export function toolsFor(
 /**
  * 子 agent 的工具集：按角色复用对应模块的业务工具。
  *
- * 不含 conversation / memory / browser / notify：
+ * 不含 conversation / memory / notify：
  * - 子 agent 的上下文是独立的，没有「当前对话」可查；
- * - AI SDK 的 subagent 不支持 toolApproval，浏览器写动作与邮件外发若进来会绕过
- *   现有审批门（AGENTS.md 硬约束 7 / 架构 §4）。需要这些动作时由 GoodJob 把结论
- *   交回用户，在对应模块里执行。
+ * - AI SDK 的子 agent 不支持 toolApproval，浏览器写动作与邮件外发若进来会绕过
+ *   现有审批门（AGENTS.md 硬约束 7 / 架构 §4）。所以浏览器只给**只读面**
+ *   （browser_read / browser_tab）：抓 JD、查公司、看页面都在能力范围内，
+ *   写动作与提交由 GoodJob 回到有审批门的会话里做。
  *
  * 上传只给只读的一对工具（upload_list / upload_read），固定读 GoodJob 会话的
  * 工作区 uploads/：子 agent 自己开会话时看不到那边，但派发它的任务常带着附件。
@@ -118,14 +139,14 @@ export function subagentToolsFor(
   deps: AgentDeps,
   role: SubagentRole,
   targetId: string | null,
+  /** 子 agent 自己的浏览器会话 key（与模块会话分开，按角色稳定）。 */
+  browserKey: ConversationKey,
 ): ToolSet {
-  const key: ConversationKey =
-    role === "job" && targetId !== null
-      ? (`job:${targetId}` as ConversationKey)
-      : (role as ConversationKey);
   const common = {
     ...uploadToolsAt(deps.uploadDir("orchestrator"), " GoodJob 会话的 uploads/ 目录"),
-    ...skillLibraryTools(key),
+    // 子 agent 的技能集按角色算（role 本身就是场景名），不看 key 的后缀。
+    ...subagentSkillTools(role as SkillScenario),
+    ...browserTools(deps, browserKey, () => Date.now(), "read-only"),
   };
   switch (role) {
     case "job":
@@ -138,3 +159,6 @@ export function subagentToolsFor(
       return { ...resumeTools(deps), ...skillTools(deps), ...common };
   }
 }
+
+/** 子 agent 的系统提示技能索引（与 `subagentToolsFor` 同一份集合）。 */
+export { subagentSkillIndex } from "./skills";

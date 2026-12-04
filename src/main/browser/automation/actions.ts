@@ -15,10 +15,29 @@ import { z } from "zod";
  * 本模块保持纯净（只依赖 zod），可以脱离 Electron 单测。
  */
 
-/** @e12 形态的快照 ref（@ 可省）。字符集收窄，防止把它当旗标或路径注入。 */
+/**
+ * 快照 ref。两种后端的写法都要认，并在进 argv 之前归一成裸 ref：
+ * - 内嵌 agent-browser：`@e12`
+ * - EGO LITE：snapshot 里打印 `[ref=12]`，模型很可能连着括号一起抄
+ *
+ * 归一之后只留 `[A-Za-z0-9_-]`，防止它被当成旗标或路径注入。
+ */
+const REF_INPUT = /^(?:\[ref=(\d+)\]|ref=(\d+)|@?([A-Za-z0-9_][A-Za-z0-9_-]{0,63}))$/;
 const refSchema = z
   .string()
-  .regex(/^@?[A-Za-z0-9_-]{1,64}$/, "ref 必须是 snapshot 返回的 @e12 形态");
+  .trim()
+  .superRefine((value, context) => {
+    if (!REF_INPUT.test(value)) {
+      context.addIssue({
+        code: "custom",
+        message: "ref 必须是 snapshot 返回的形态（12 / @e12 / [ref=12]）",
+      });
+    }
+  })
+  .transform((value) => {
+    const match = REF_INPUT.exec(value);
+    return match?.[1] ?? match?.[2] ?? match?.[3] ?? value;
+  });
 /** 只允许 http(s)（与内嵌面板 isHttpUrl 的边界一致）。 */
 const urlSchema = z
   .string()

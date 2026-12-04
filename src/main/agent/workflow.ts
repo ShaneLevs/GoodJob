@@ -18,7 +18,8 @@ import { ensureDir, writeJsonFile, type WorkspacePaths } from "../workspace/path
 import type { AgentDeps } from "./deps";
 import { buildInstructions } from "./instructions";
 import { createLanguageModel, requireActiveModel } from "./model-provider";
-import { subagentToolsFor } from "./tools";
+import { scenarioOf } from "./skills";
+import { subagentSkillIndex, subagentToolsFor } from "./tools";
 
 /** 子 agent 单次任务上限：避免一个任务卡住整条工作流。 */
 const SUBAGENT_TIMEOUT_MS = 5 * 60_000;
@@ -329,10 +330,15 @@ export class WorkflowService {
     const target = await requireActiveModel(this.deps.models);
     const key = subagentConversationKey(role, targetId);
     const instructions = buildSubagentInstructions(this.deps, key);
+    // 浏览器任务的会话 key 与模块会话分开：子 agent 与用户在同一个模块里
+    // 同时开网页时，不该被对方当成「另一个会话在操作」。任务结束必须 endTask
+    // 释放这把锁，否则它一直挂到下一个任务来抢——用户回会话里点浏览器就会被
+    // 判成「另一个会话正在操作」。
+    const browserKey = subagentBrowserKey(role, targetId);
     const agent = new ToolLoopAgent({
       model: createLanguageModel(target),
       instructions,
-      tools: subagentToolsFor(this.deps, role, targetId),
+      tools: subagentToolsFor(this.deps, role, targetId, browserKey),
       // 子任务不需要长篇输出；给 GoodJob 留足上下文。
       maxOutputTokens: Math.min(target.maxOutputTokens, 32_000),
       stopWhen: stepCountIs(20),
@@ -349,6 +355,8 @@ export class WorkflowService {
     } finally {
       clearInterval(heartbeat);
       link.dispose();
+      // 释放这把子 agent 的浏览器锁（任务空间会停放，页面不丢）。
+      this.deps.browser.endTask(browserKey);
     }
   }
 
@@ -481,18 +489,36 @@ export function subagentConversationKey(
   ) as ConversationKey;
 }
 
+/**
+ * 子 agent 的浏览器任务 key：与模块会话（用户自己也在用的那个）分开，
+ * 免得用户在岗位页里开着网页时，子 agent 被判定成「另一个会话在操作」。
+ *
+ * 按角色稳定（同一角色同一个岗位复用一把），这样上一轮停放的任务空间能在
+ * 下一轮恢复；用随机 key 会让每次停放都变成没人认领的死页面。同一角色的
+ * 任务本来就被工作流串行执行，不会互相抢这把锁。
+ */
+export function subagentBrowserKey(role: SubagentRole, targetId: string | null): ConversationKey {
+  const suffix = targetId === null ? "" : `:${targetId}`;
+  return `${role}${suffix}#subagent` as ConversationKey;
+}
+
 function buildSubagentInstructions(deps: AgentDeps, key: ConversationKey): string {
   const base = buildInstructions(deps, key, null, deps.memory.read());
+  // 用 scenarioOf 而不是原始 scope：`job:<id>` 要落成 "job"，否则岗位工作台的
+  // 子 agent 会丢掉 resume-writing / interview-prep 这些场景技能。
+  const skillIndex = subagentSkillIndex(scenarioOf(key));
   return `你是 GoodJob 的子 Agent，由 GoodJob 派发一次性任务。
 
 硬规则：
 - 只完成本次任务，不要向用户提问，也不要等待用户确认。信息不足时按已有资料保守完成，并在结果里列出缺口。
 - 上传文件只有只读的 upload_list / upload_read，读的是 GoodJob 会话的 uploads/ 目录；下文模块指令里提到的模块 upload/ 目录你没有工具访问。需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
-- 你的工具集没有浏览器、通知和会话工具；需要联网时在结果里说明缺什么，不要假装查过。
+- 浏览器只有只读面：browser_read（打开 / snapshot / get / wait / 滚动）与 browser_tab（list / new / switch / close）。先读系统提示里的「技能库 → ego-browser」。点击、填写、提交一律没有工具——需要写动作时在结果里写清「要在哪一步点什么 / 填什么」，交给 GoodJob 回到会话里带审批执行。
+- 浏览器同时只允许一个任务，撞上「另一个会话正在操作浏览器」就停下，把这件事写进结果，不要重试。
+- 下载 / 上传文件、发邮件、查当前对话都没有工具。
 - 不要创建或修改任务范围之外的数据。
-- 最终回复会原样回到 GoodJob，不会直接展示给用户。请给一段可转述的结果摘要：先结论，再写关键事实 / 产出位置（文件、实体 id、分数），最后写风险或未完成项。不要写「已完成」这类空话。
+- 最终回复会原样回到 GoodJob，不会直接展示给用户。请给一段可转述的结果摘要：先结论，再写关键事实 / 产出位置（文件、实体 id、分数、来源 URL），最后写风险或未完成项。不要写「已完成」这类空话。
 
-${base}`;
+${skillIndex === "" ? "" : `${skillIndex}\n\n---\n\n`}${base}`;
 }
 
 function normalizeTarget(value: string | null | undefined): string | null {
