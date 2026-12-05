@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { ToolLoopAgent, stepCountIs } from "ai";
+import { ToolLoopAgent } from "ai";
 
 import {
   MAX_WORKFLOW_TASKS,
@@ -30,6 +30,14 @@ const WORKFLOW_TIMEOUT_MS = 30 * 60_000;
 const HEARTBEAT_MS = 20_000;
 /** 子 agent 输出回灌 GoodJob 时的截断上限。 */
 const SUBAGENT_SUMMARY_LIMIT = 12_000;
+/**
+ * 子 agent 的工具循环步数上限。
+ *
+ * 原来写死 20：抓 JD / 查公司这类子任务也拿浏览器只读面，一步一个动作，
+ * 20 步很容易在快照来回里烧完，模型没写总结就被切掉，回执变成一句
+ * 「（子 agent 没有产出文字结果）」。给到 40，配合 SUBAGENT_TIMEOUT_MS 兜底。
+ */
+const SUBAGENT_MAX_STEPS = 40;
 
 export interface WorkflowTaskInput {
   id: string;
@@ -522,13 +530,19 @@ export class WorkflowService {
     // 释放这把锁，否则它一直挂到下一个任务来抢——用户回会话里点浏览器就会被
     // 判成「另一个会话正在操作」。
     const browserKey = subagentBrowserKey(role, targetId);
+    let hitStepLimit = false;
     const agent = new ToolLoopAgent({
       model: createLanguageModel(target),
       instructions,
       tools: subagentToolsFor(this.deps, role, targetId, browserKey),
       // 子任务不需要长篇输出；给 GoodJob 留足上下文。
       maxOutputTokens: Math.min(target.maxOutputTokens, 32_000),
-      stopWhen: stepCountIs(20),
+      // 撞上限要能分辨：否则回执只会是「没有产出文字结果」，看不出是被步数切断的。
+      stopWhen: ({ steps }) => {
+        if (steps.length < SUBAGENT_MAX_STEPS) return false;
+        hitStepLimit = true;
+        return true;
+      },
       onStepFinish: () => touch?.(),
     });
 
@@ -538,7 +552,12 @@ export class WorkflowService {
     try {
       const result = await agent.generate({ prompt: instruction, abortSignal: link.signal });
       const text = result.text.trim();
-      return text === "" ? "（子 agent 没有产出文字结果）" : clip(text, SUBAGENT_SUMMARY_LIMIT);
+      if (text !== "") return clip(text, SUBAGENT_SUMMARY_LIMIT);
+      // 空结果分两种：撞步数上限（任务没做完）与模型真的没说话。前者必须说清楚，
+      // 否则 GoodJob 会把「做了一半」当成「没查到」继续往下派。
+      return hitStepLimit
+        ? `（子任务连续执行了 ${SUBAGENT_MAX_STEPS} 步工具调用后被中止，没来得及给出结论。任务可能只完成了一部分，请把范围缩小后重试。）`
+        : "（子 agent 没有产出文字结果）";
     } finally {
       clearInterval(heartbeat);
       link.dispose();

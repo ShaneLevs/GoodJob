@@ -57,6 +57,16 @@ type Emit = (event: ChatStreamEvent) => void;
  * 「正在思考…」——用户只能靠猜，日志里也留不下任何痕迹。
  */
 const STREAM_IDLE_TIMEOUT_MS = 90_000;
+/**
+ * 主 agent 的工具循环步数上限。
+ *
+ * AI SDK 的 `ToolLoopAgent` 不传 `stopWhen` 时默认 `isStepCount(20)`：第 20 步
+ * 一跑完就终止循环，模型来不及写总结，流以 `status: "ok"` 正常结束，UI 上只剩
+ * 一条空白助手消息（2026-12-04 / 12-05 两次 BOSS 搜索都精确卡在 `start-step 20`）。
+ * 浏览器任务里一步只够做一个动作、单次快照 18–19K 字符，20 步必然半途而废。
+ * 这里显式给宽；真撞上限时发一条可见提示，不再静默。
+ */
+const AGENT_MAX_STEPS = 60;
 /** 视觉模型单张图片的最长边：1024px 足够读文字 / 看证件照，又不会把请求撑大。 */
 const MODEL_IMAGE_WIDTH = 1024;
 /** 一次请求最多附带最近这么多张图，避免整个会话的图片反复把上下文顶满。 */
@@ -160,6 +170,8 @@ export class AgentRuntime {
     let streamError: string | null = null;
     let idleTimer: NodeJS.Timeout | null = null;
     let idleFired = false;
+    /** 工具循环是否撞到 AGENT_MAX_STEPS：撞到时模型还没写总结，必须让用户看见。 */
+    let hitStepLimit = false;
     // 每次收到 chunk 就重新计时；超时直接打断本次 run（AbortError 由 catch 接手）。
     const armIdleWatchdog = (): void => {
       if (idleTimer !== null) clearTimeout(idleTimer);
@@ -213,6 +225,25 @@ export class AgentRuntime {
         tools: this.toolsFor(key, armIdleWatchdog),
         // 输出上限来自模型配置（默认 64K）：不传则供应商按自己的默认值截断。
         maxOutputTokens: target.maxOutputTokens,
+        // 必须显式给：不传就是 AI SDK 的 isStepCount(20)，浏览器任务一步一个动作，
+        // 20 步跑完模型还没写总结就被切掉，流以 status=ok 正常结束、UI 一片空白。
+        stopWhen: ({ steps }) => {
+          if (steps.length < AGENT_MAX_STEPS) return false;
+          hitStepLimit = true;
+          return true;
+        },
+        // AI SDK 默认把警告丢给全局 logger（项目里没人接 = 静默）。收进 chat.log，
+        // 下次再有什么「达到默认 stopWhen」之类的原因，日志里能直接看到。
+        onWarning: (options) => {
+          this.logChat({
+            event: "run:warning",
+            key,
+            runId,
+            provider: options.provider,
+            model: options.model,
+            warnings: options.warnings,
+          });
+        },
         // 思考等级只发给真正的推理模型：openai-compatible 会把所有非
         // provider-default 的值当 reasoning_effort 发出去，标准模型会被严格中转 400。
         ...(target.reasoning ? { reasoning: this.effortFor(payload.effort) } : {}),
@@ -292,12 +323,26 @@ export class AgentRuntime {
         event: "run:finish",
         key,
         runId,
-        status: streamError === null ? "ok" : "stream-error",
+        status: streamError !== null ? "stream-error" : hitStepLimit ? "step-limit" : "ok",
         ms: Date.now() - startedAt,
         firstChunkMs,
         chunkTypes: Object.fromEntries(chunkTypes),
+        ...(hitStepLimit ? { stepLimit: AGENT_MAX_STEPS } : {}),
         ...(streamError === null ? {} : { error: streamError }),
       });
+      // 撞到步数上限：流是「正常结束」的，但模型没来得及写总结，界面上就是一条
+      // 空白助手消息。必须给一条看得见的提示，否则用户只能对着空白猜。
+      if (hitStepLimit && streamError === null) {
+        emit({
+          key,
+          runId,
+          type: "chunk",
+          chunk: {
+            type: "error",
+            errorText: `本次任务连续执行了 ${AGENT_MAX_STEPS} 步工具调用，已到达单轮上限被中止，模型没来得及给出结论。浏览器任务一步只做一个动作，容易撞到这个上限：可以把任务拆小一点（比如「先只搜岗位列表」），或直接说「继续」让我接着当前页面往下做。`,
+          },
+        });
+      }
     } catch (error) {
       this.logChat({
         event: "run:finish",
