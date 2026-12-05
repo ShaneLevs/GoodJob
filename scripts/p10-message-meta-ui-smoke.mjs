@@ -629,21 +629,39 @@ try {
   await sleep(700);
   // 布局在流式收尾后还会轻微回流：每次 hover 前重算指针落点，最多试几次。
   let hovered = { hovered: false };
-  for (let i = 0; i < 5; i++) {
+  let hoverDiagnostic = null;
+  for (let i = 0; i < 6; i++) {
     const point = await evaluate(`(() => {
       const message = ${findMessageExpr(USER_MARKER)};
       const r = message.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, rect: { top: r.top, bottom: r.bottom, height: r.height }, viewport: { w: innerWidth, h: innerHeight } };
     })()`);
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
     await sleep(400);
-    hovered = await evaluate(`(() => {
+    const check = await evaluate(`(() => {
       const message = ${findMessageExpr(USER_MARKER)};
-      return { hovered: message?.matches(":hover") ?? false };
+      const hit = document.elementFromPoint(${point.x}, ${point.y});
+      return {
+        hovered: message?.matches(":hover") ?? false,
+        hitInside: hit !== null && message?.contains(hit) === true,
+        hitSlot: hit?.closest("[data-slot]")?.getAttribute("data-slot") ?? null,
+      };
     })()`);
-    if (hovered.hovered) break;
+    hovered = check;
+    hoverDiagnostic = { ...point, ...check };
+    if (check.hovered) break;
+    // 没命中就把它滚到视口中间再来一次（可能被输入框或浮动按钮盖住）。
+    await evaluate(`(() => {
+      const message = ${findMessageExpr(USER_MARKER)};
+      message?.scrollIntoView({ block: "center", behavior: "instant" });
+      return true;
+    })()`);
+    await sleep(400);
   }
-  assert(hovered.hovered, `指针确实落在这条消息上（${userRect.x}, ${userRect.y}）`);
+  assert(
+    hovered.hovered,
+    `指针确实落在这条消息上（点 ${userRect.x}, ${userRect.y}；诊断 ${JSON.stringify(hoverDiagnostic)}）`,
+  );
   const userShown = await evaluate(metaOfExpr(USER_MARKER));
   assertEqual(userShown.opacity, "1", "hover 后 opacity 为 1");
   assert(/^\d{2}:\d{2}$/.test(userShown.text ?? ""), `用户消息时间是 HH:mm（${userShown.text}）`);
@@ -954,6 +972,19 @@ try {
     return true;
   })()`);
   await sleep(600);
+  // 第一张：指针在消息区外，用户消息的时间 / 复制按钮是隐藏的（助手的时间仍可见）。
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 8, y: 300 });
+  await sleep(600);
+  const hiddenBeforeShot = await evaluate(metaOfExpr(USER_MARKER));
+  assertEqual(hiddenBeforeShot.opacity, "0", "截图前用户消息元信息处于隐藏态");
+  const { data } = await send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(
+    path.join(REPO, "logs", `p10-message-meta-${theme}.png`),
+    Buffer.from(data, "base64"),
+  );
+  console.log(`  截图 logs/p10-message-meta-${theme}.png（指针在消息区外）`);
+
+  // 第二张：指针停在这条用户消息上，时间与复制按钮显现。
   const userHoverRect = await evaluate(`(() => {
     const message = ${findMessageExpr(USER_MARKER)};
     const r = message.getBoundingClientRect();
@@ -964,21 +995,15 @@ try {
     x: userHoverRect.x,
     y: userHoverRect.y,
   });
-  await sleep(500);
-  const { data } = await send("Page.captureScreenshot", { format: "png" });
-  fs.writeFileSync(
-    path.join(REPO, "logs", `p10-message-meta-${theme}.png`),
-    Buffer.from(data, "base64"),
-  );
-  console.log(`  截图 logs/p10-message-meta-${theme}.png`);
-
-  // 再拍一张 hover 状态下的视口截图：指针停在这条用户消息上，时间与复制按钮应可见。
+  await sleep(600);
+  const shownBeforeShot = await evaluate(metaOfExpr(USER_MARKER));
+  assertEqual(shownBeforeShot.opacity, "1", "截图前用户消息元信息处于显现态");
   const hoverShot = await send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(
     path.join(REPO, "logs", `p10-message-meta-${theme}-hover.png`),
     Buffer.from(hoverShot.data, "base64"),
   );
-  console.log(`  截图 logs/p10-message-meta-${theme}-hover.png`);
+  console.log(`  截图 logs/p10-message-meta-${theme}-hover.png（hover 显现）`);
 
 
   await send("Page.reload", { ignoreCache: true });
