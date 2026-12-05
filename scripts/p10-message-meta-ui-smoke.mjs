@@ -984,18 +984,59 @@ try {
   );
   console.log(`  截图 logs/p10-message-meta-${theme}.png（指针在消息区外）`);
 
+  // 同一区域裁一张 2 倍图：报告里能直接看清「隐藏 / 显现」的差别。
+  const pairClip = await evaluate(`(() => {
+    const user = ${findMessageExpr(USER_MARKER)};
+    const assistant = ${findMessageExpr(ASSISTANT_MARKER)};
+    if (!user || !assistant) return null;
+    const u = user.getBoundingClientRect();
+    const a = assistant.getBoundingClientRect();
+    const top = Math.min(u.top, a.top);
+    const bottom = Math.max(u.bottom, a.bottom);
+    const left = Math.min(u.left, a.left);
+    const right = Math.max(u.right, a.right);
+    return {
+      x: Math.max(0, left - 20),
+      y: Math.max(0, top - 14),
+      width: Math.min(1200, right - left + 40),
+      height: bottom - top + 28,
+    };
+  })()`);
+  assert(pairClip !== null, "能算出用户 + 助手这对消息的矩形");
+  const hiddenCrop = await send("Page.captureScreenshot", {
+    format: "png",
+    clip: { ...pairClip, scale: 2 },
+  });
+  fs.writeFileSync(
+    path.join(REPO, "logs", `p10-message-meta-${theme}-hidden-crop.png`),
+    Buffer.from(hiddenCrop.data, "base64"),
+  );
+  console.log(`  截图 logs/p10-message-meta-${theme}-hidden-crop.png（隐藏态，2 倍）`);
+
   // 第二张：指针停在这条用户消息上，时间与复制按钮显现。
   const userHoverRect = await evaluate(`(() => {
     const message = ${findMessageExpr(USER_MARKER)};
     const r = message.getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   })()`);
-  await send("Input.dispatchMouseEvent", {
-    type: "mouseMoved",
-    x: userHoverRect.x,
-    y: userHoverRect.y,
-  });
-  await sleep(600);
+  // 截图 / 滚动都可能让指针落空：重试到这条消息真的命中 :hover 再截图。
+  let shotHovered = false;
+  for (let i = 0; i < 6; i++) {
+    const point = await evaluate(`(() => {
+      const message = ${findMessageExpr(USER_MARKER)};
+      const r = message.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`);
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+    await sleep(450);
+    shotHovered = await evaluate(`(() => {
+      const message = ${findMessageExpr(USER_MARKER)};
+      return message?.matches(":hover") ?? false;
+    })()`);
+    if (shotHovered) break;
+  }
+  assert(shotHovered, "悬停截图前指针落在用户消息上");
+  await sleep(300);
   const shownBeforeShot = await evaluate(metaOfExpr(USER_MARKER));
   assertEqual(shownBeforeShot.opacity, "1", "截图前用户消息元信息处于显现态");
   const hoverShot = await send("Page.captureScreenshot", { format: "png" });
@@ -1004,6 +1045,16 @@ try {
     Buffer.from(hoverShot.data, "base64"),
   );
   console.log(`  截图 logs/p10-message-meta-${theme}-hover.png（hover 显现）`);
+
+  const shownCrop = await send("Page.captureScreenshot", {
+    format: "png",
+    clip: { ...pairClip, scale: 2 },
+  });
+  fs.writeFileSync(
+    path.join(REPO, "logs", `p10-message-meta-${theme}-hover-crop.png`),
+    Buffer.from(shownCrop.data, "base64"),
+  );
+  console.log(`  截图 logs/p10-message-meta-${theme}-hover-crop.png（显现态，2 倍）`);
 
 
   await send("Page.reload", { ignoreCache: true });
