@@ -160,7 +160,7 @@ export const browserSubmitActionSchema = z.discriminatedUnion("kind", [
  * list / switch 的目标只能是**我们自己的标签 id**（tab_xxx），不是 CDP targetId：
  * 模型看不到也不应该拼 CDP id。
  */
-export const tabActionSchema = z.discriminatedUnion("kind", [
+export const tabActionSchema = z.discriminatedUnion("op", [
   z.object({ kind: z.literal("tab"), op: z.literal("list") }),
   z.object({
     kind: z.literal("tab"),

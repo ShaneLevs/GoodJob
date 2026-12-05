@@ -272,6 +272,35 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
   console.log("  ✓ ref 兼容 EGO LITE 的 [ref=12] 与内嵌的 @e12，且拒绝旗标注入");
 }
 
+// ———————————————— 9. browser_tab 的 schema 能被构造且可校验 ————————————————
+
+{
+  // 回归：tabActionSchema 曾经用 kind 当 discriminator，四个分支的 kind 都是 "tab"，
+  // zod 抛 Duplicate discriminator value，browser_tab 第一次被调用就失败。
+  const { tabActionSchema } = await jiti.import("../src/main/browser/automation/actions.ts");
+  for (const action of [
+    { kind: "tab", op: "list" },
+    { kind: "tab", op: "new", url: "https://example.com" },
+    { kind: "tab", op: "switch", target: "tab_abcd12" },
+    { kind: "tab", op: "close", target: "tab_abcd12" },
+  ]) {
+    assert.ok(tabActionSchema.safeParse(action).success, `tab 动作应通过校验：${action.op}`);
+  }
+  assert.equal(
+    tabActionSchema.safeParse({ kind: "tab", op: "bogus" }).success,
+    false,
+    "未知 tab op 应被拒绝",
+  );
+  // 工具面那一层还要过 AI SDK 的 jsonSchema：根级必须是 object（见 shared.ts 的注释）。
+  const tab = toolsFor(deps, "orchestrator", () => Date.now()).browser_tab;
+  assert.equal(tab.inputSchema.jsonSchema?.type, "object", "browser_tab 入参根级是 object");
+  assert.ok(
+    (await tab.inputSchema.validate?.({ kind: "tab", op: "list" }))?.success === true,
+    "browser_tab 能校验 { kind: 'tab', op: 'list' }",
+  );
+  console.log("  ✓ browser_tab 的 schema 可构造、可校验（不再撞重复 discriminator）");
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 fs.rmSync(logs, { recursive: true, force: true });
 // rootPaths 只是被引用过，确保它没被写坏（防止顺手 import 出来却没用）。

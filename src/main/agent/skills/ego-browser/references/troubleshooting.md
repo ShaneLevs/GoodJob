@@ -47,6 +47,12 @@
 
 ## 动作失败类
 
+**`EGO LITE 的 click / fill / hover 会自动把目标滚入视口，scrollintoview 在这个后端下什么都不做`**
+**`EGO LITE 不支持 is 动作`**
+**`EGO LITE 的 get 不支持 ref`** / **`EGO LITE 的 get（what=…）必须带 selector`**
+这四个是 EGO LITE 后端下不存在的动作，main 在起进程前就拒掉了。
+换动作，不要重试同一个：`scrollintoview` → 直接 `click` / `fill` / `hover` 那个 ref；`is` → 重新 snapshot 看状态；`get` 带 ref → 重新 snapshot 读内容，或改用 `selector`。
+
 **`找不到元素` / `Element not found`**
 ref 失效了。重新 `snapshot`，用新 ref。连续两次不行就说明页面结构和你想的不一样，先读 snapshot 再决定。
 

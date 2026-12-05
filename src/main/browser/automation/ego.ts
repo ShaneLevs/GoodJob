@@ -175,10 +175,26 @@ export class EgoBrowserService {
   }
 
   async execute(input: ExecuteInput): Promise<Record<string, unknown>> {
-    await this.prepare(input);
-    const task = this.current!;
     const started = Date.now();
     const actionName = `${input.tool}.${input.action.kind}`;
+    // EGO LITE 下做不了 / 没必要做的动作：进脚本前就拒掉，别白起一个进程。
+    // 更要紧的是别让模型拿一条「成功」的 no-op 当进展反复调——scrollintoview
+    // 在这个后端下原本只返回一句 hint，模型连着调了 4 次，白烧 4 步。
+    const unsupported = unsupportedForEgo(input.action);
+    if (unsupported !== null) {
+      this.record({
+        key: input.key,
+        action: `ego.${actionName}`,
+        command: ["ego-browser", "nodejs", actionName],
+        ok: false,
+        summary: truncateSummary(unsupported),
+        error: unsupported,
+        durationMs: Date.now() - started,
+      });
+      throw new Error(unsupported);
+    }
+    await this.prepare(input);
+    const task = this.current!;
     try {
       const result = await this.runScript({
         action: input.action,
@@ -548,6 +564,32 @@ export class EgoBrowserService {
   }
 }
 
+/**
+ * EGO LITE 后端不支持的动作：返回给模型的原因，不支持则 null。
+ *
+ * 在起进程之前拦掉，省掉一次 `ego-browser nodejs` 往返，也让模型立刻知道该换
+ * 什么动作（原来这些是在脚本里抛错或返回一句 hint，模型容易原样重试）。
+ */
+function unsupportedForEgo(
+  action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction,
+): string | null {
+  if (action.kind === "scrollintoview") {
+    return "EGO LITE 的 click / fill / hover 会自动把目标滚入视口，scrollintoview 在这个后端下什么都不做。别再调它，直接对 @ref 执行 click / fill / hover。";
+  }
+  if (action.kind === "is") {
+    return "EGO LITE 不支持 is 动作。请重新 snapshot，从快照里判断元素状态。";
+  }
+  if (action.kind === "get") {
+    if (action.ref !== undefined) {
+      return "EGO LITE 的 get 不支持 ref，只支持 selector（或 what=url / title）。要读 @ref 对应内容请重新 snapshot。";
+    }
+    if (action.selector === undefined && action.what !== "url" && action.what !== "title") {
+      return `EGO LITE 的 get（what=${action.what}）必须带 selector；只有 what=url / title 可以不带。`;
+    }
+  }
+  return null;
+}
+
 /** 生成固定的 EGO LITE Node 脚本；只接收受控动作与 JSON 数据。 */
 export function buildEgoScript(
   input: {
@@ -671,9 +713,9 @@ const pageAction = async (task, page, input, tabIds) => {
       } else if (action.what === "title") {
         result = { title: await page.title() };
       } else if (action.ref) {
-        throw new Error("EGO LITE 的 get 暂时只支持 selector；请用 snapshot 读取 @ref 对应内容。");
+        throw new Error("EGO LITE 的 get 不支持 ref，只支持 selector（或 what=url / title）。要读 @ref 对应内容请重新 snapshot。");
       } else if (!action.selector) {
-        throw new Error("get 需要 selector（或 url / title）。");
+        throw new Error("EGO LITE 的 get（what=" + action.what + "）必须带 selector；只有 what=url / title 可以不带。");
       } else {
         const value = await page.evaluate(({ selector, what, attr }) => {
           const nodes = [...document.querySelectorAll(selector)];
@@ -712,8 +754,9 @@ const pageAction = async (task, page, input, tabIds) => {
       break;
     }
     case "scrollintoview":
-      result = { hint: "EGO LITE 的 click / fill / hover 会自动把目标滚入视口，无需单独执行。" };
-      break;
+      // 正常走不到这里：unsupportedForEgo 已在起进程前拒掉。留着兜底，别让这个
+      // 动作在 EGO 下变成一条「成功」的 no-op 骗模型继续调。
+      throw new Error("EGO LITE 的 click / fill / hover 会自动把目标滚入视口，scrollintoview 在这个后端下什么都不做。别再调它，直接对 @ref 执行 click / fill / hover。");
     case "screenshot":
       if (!input.screenshotPath) throw new Error("截图缺少落盘路径。");
       result = { path: await page.screenshot({ path: input.screenshotPath }), savedTo: input.screenshotPath };

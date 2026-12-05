@@ -23,10 +23,20 @@
 
 1. `browser_read` `{ "kind": "open", "url": "https://…" }` 导航。
 2. `browser_read` `{ "kind": "snapshot" }` 拿页面结构和 ref。
-3. `browser_act`（写动作，会弹审批）或 `browser_read` 的 `get` / `is`（只读观察）。
+3. `browser_act`（写动作，会弹审批）或 `browser_read` 的 `get`（只读观察）。
 4. 再 snapshot 确认结果。
 
 关键点：**navigation 之后旧 ref 全部失效**。open / reload / 前进后退 / 切标签 / 关闭标签之后必须重新 snapshot 才能操作元素。
+
+### EGO LITE 后端下不存在的动作
+
+后端是 `ego-lite` 时，这三个动作会被 main 直接拒掉，别调：
+
+- `scrollintoview`：EGO LITE 的 `click` / `fill` / `hover` 会自动把目标滚入视口，不需要单独滚。
+- `is`：EGO LITE 不支持，用 snapshot 判断元素状态。
+- `get` 带 `ref`：EGO LITE 的 `get` 只认 `selector`（或 `what` 为 `url` / `title`）；要读某个 ref 的内容就重新 snapshot。
+
+内嵌后端（`embedded`）这三个都能用。
 
 ## ref 怎么用
 
