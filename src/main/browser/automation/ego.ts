@@ -4,7 +4,12 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 
-import { IPC, type AgentStep, type BrowserBackendStatus } from "@shared/types";
+import {
+  IPC,
+  type AgentStep,
+  type BrowserAutomationBackend,
+  type BrowserBackendStatus,
+} from "@shared/types";
 
 import type {
   BrowserActAction,
@@ -560,7 +565,13 @@ export class EgoBrowserService {
   }
 
   private pushStatus(): void {
-    this.deps.sendToUi(IPC.agentStepEvent, { type: "status", ...this.status() });
+    // 后端名由这个 service 自己声明：只有被 BrowserAutomationService 选中的
+    // service 会 push，所以渲染层看到的永远是真实执行路径。
+    this.deps.sendToUi(IPC.agentStepEvent, {
+      type: "status",
+      ...this.status(),
+      backend: "ego-lite" satisfies BrowserAutomationBackend,
+    });
   }
 }
 

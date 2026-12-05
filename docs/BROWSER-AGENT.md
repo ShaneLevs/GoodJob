@@ -285,15 +285,28 @@ src/main/browser/automation/target.ts    tab 解析与锁定（面板 target id�
 src/main/browser/automation/settings-store.ts  开关 / 限速 / 提交记账
 src/shared/types/                        AgentStep / AgentStepEvent 类型 + IPC 频道名
 src/preload/index.ts                     agent 事件订阅（窄接口）
-src/renderer/src/components/browser/     BrowserPanel 工具条 + App 顶栏开关（agent:pane-open）
+src/renderer/src/components/browser/     BrowserPanel 工具条 + 顶栏入口（agent:pane-open）
+src/renderer/src/lib/browser-backend.ts  顶栏形态状态机（胶囊 / 地球按钮，纯函数）
 src/renderer/src/components/chat/ApprovalCard.tsx  审批卡片（AI Elements confirmation）
 ```
 
 **面板是后台的**：任务开场不再把浏览器摊到前台，读取 / snapshot 全程静默，只在顶栏
-地球图标上亮「agent 控制中」。用户批准浏览器写动作（browser_act / browser_submit）时
-渲染层才打开面板——那一刻他需要看见 Agent 点了哪、填了什么。审批卡片不进思维链，
-放在工作过程外面。设置里的「自动通过所有请求」（默认关）打开后不再弹卡片，也不再
-因为批准而打开面板。
+亮运行态。顶栏右侧的浏览器入口按后端分两态（`renderer/src/lib/browser-backend.ts`）：
+
+- **EGO LITE 可用**（`preferred === "ego-lite"`）：显示一枚**不可点击**的状态胶囊
+  `EGO LITE · 已就绪`，任务运行中变成 `EGO LITE · 执行中` 并带脉冲点。任务在 EGO LITE
+  独立窗口执行，本窗口的内嵌面板不是执行路径，所以这里不给入口；tooltip 里有版本、
+  安装路径与「登录 / 验证码请在 EGO LITE 窗口完成」的说明。
+- **未装 EGO LITE**（`preferred === "embedded"`）：保留顶栏地球图标按钮，点开内嵌面板；
+  Agent 在后台跑时图标亮「agent 控制中」。
+
+两态的运行时真源是 main：检测结果来自 `agent.getBackendStatus`，运行后端来自
+`agent:step` 的 `status.backend`——两个后端各自在自己的 `pushStatus()` 里声明身份，
+只有被 `BrowserAutomationService` 选中的 service 会 push，所以胶囊不会显示成另一条路径。
+用户批准浏览器写动作（browser_act / browser_submit）时渲染层才打开内嵌面板——那一刻
+他需要看见 Agent 点了哪、填了什么（EGO LITE 下则在他的独立窗口里看）。审批卡片不进
+思维链，放在工作过程外面。设置里的「自动通过所有请求」（默认关）打开后不再弹卡片，
+也不再因为批准而打开面板。
 
 `BrowserPanel` 通过 `agentTabs()` / `createAgentTab()` 暴露受控标签接口，UI 与 Agent 共享同一组标签；
 其余标签池细节留在 main。

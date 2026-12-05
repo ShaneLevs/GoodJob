@@ -52,10 +52,25 @@ export interface AgentStep {
   at: string;
 }
 
-/** agent:step 的载荷：step 是新的一步；status 表示「是否有浏览器任务在跑」。 */
+/**
+ * agent:step 的载荷：step 是新的一步；status 是当前运行后端的心跳。
+ *
+ * `backend` 由 push 的 service 自己声明（EGO LITE 的 pushStatus 写 ego-lite，
+ * 内嵌 runner 写 embedded），而只有被 `BrowserAutomationService` 选中的那个
+ * service 会 push——所以这个字段不会撒谎，渲染层可以据此显示真实执行路径。
+ */
 export type AgentStepEvent =
   | { type: "step"; step: AgentStep }
-  | { type: "status"; running: boolean; key: string | null };
+  | {
+      type: "status";
+      running: boolean;
+      key: string | null;
+      /**
+       * 这个心跳来自哪个后端。`running: false` 时表示「刚从这个后端结束」
+       * （后端仍要声明，渲染层据此清 running 标记）。
+       */
+      backend: BrowserAutomationBackend;
+    };
 
 /** 浏览器自动化设置（<workspace>/agent-browser.json 的公开投影）。 */
 export interface BrowserAgentSettings {

@@ -103,9 +103,11 @@ GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `do
 - **左栏第一行就是品牌位**：`🐝 GoodJob` 本身是菜单项（`brand: true`），点它回到 Agent 首页；
   一列只出现一次 GoodJob，不要另起一行品牌标题。
 - **顶栏是唯一放操作按钮的地方**：按钮永远在它控制的那一侧（左栏开关贴左，任务角标与
-  浏览器开关贴右）。48px 高，`pl-[92px]` 让出 macOS 交通灯（实测 x 16–75 / y 19–30.5，
+  浏览器入口贴右）。48px 高，`pl-[92px]` 让出 macOS 交通灯（实测 x 16–75 / y 19–30.5，
   中心 y≈24.5 落在中线上）。顶栏是 `drag` 区、body 是 `no-drag`；按钮 `variant` 用
-  `secondary` 表示"当前是展开的"。
+  `secondary` 表示"当前是展开的"。右侧浏览器入口按后端分态：装了 EGO LITE 时是只读
+  状态胶囊（任务在独立窗口跑，内嵌面板不是执行路径），未装才是地球按钮——见
+  `renderer/src/lib/browser-backend.ts`。
 - **左栏不是卡片**：直接铺在 `bg-shell` 上，无描边无阴影——它属于窗口本身。选中项用
   `bg-foreground/[0.07]`（`bg-accent` 在这个底色上看不出来）。
 - **内容块是白色卡片**：`rounded-2xl bg-card shadow-sm`，不带描边（靠 `--shell` 与 `--card`

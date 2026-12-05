@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { IPC, type AgentStep } from "@shared/types";
+import { IPC, type AgentStep, type BrowserAutomationBackend } from "@shared/types";
 
 import type { BrowserReadAction, BrowserActAction, BrowserSubmitAction, TabAction } from "./actions";
 import { buildArgv } from "./actions";
@@ -393,7 +393,13 @@ export class BrowserAgentService {
   }
 
   private pushStatus(): void {
-    this.deps.sendToUi(IPC.agentStepEvent, { type: "status", ...this.status() });
+    // 内嵌后端的心跳：backend 由这个 service 自己声明，渲染层据此区分
+    // EGO LITE 与内嵌两条执行路径。
+    this.deps.sendToUi(IPC.agentStepEvent, {
+      type: "status",
+      ...this.status(),
+      backend: "embedded" satisfies BrowserAutomationBackend,
+    });
   }
 }
 
