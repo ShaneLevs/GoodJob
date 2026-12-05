@@ -38,6 +38,37 @@ if (theme !== "light" && theme !== "dark") {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * 收掉以 `detached: true` 起的 Electron 进程组：SIGTERM → 等 → SIGKILL。
+ *
+ * 进程组可能已经没了（profile 单实例锁失败时 Electron 早期退出），此时 `kill(负 pid)`
+ * 抛 ESRCH——这不算失败。真正要防的是「以为杀掉了、其实还挂在后台占着 profile 目录」，
+ * 所以 SIGTERM 之后如果进程还活着就再等一次并用 SIGKILL 重试。
+ */
+async function stopChild(child) {
+  const groupAlive = () => {
+    try {
+      process.kill(-child.pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!groupAlive()) return;
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {}
+  for (let i = 0; i < 12 && groupAlive(); i++) await sleep(200);
+  if (groupAlive()) {
+    // 第一次 SIGTERM 没送成或被忽略：留一点收尾时间，再强杀一次。
+    await sleep(800);
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {}
+    for (let i = 0; i < 12 && groupAlive(); i++) await sleep(200);
+  }
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -50,7 +81,7 @@ function freePort() {
   });
 }
 
-async function findTarget(port) {
+async function findTarget(port, logFile) {
   for (let i = 0; i < 60; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
@@ -60,7 +91,19 @@ async function findTarget(port) {
     } catch {}
     await sleep(500);
   }
-  throw new Error("没有找到应用页面 target（Electron 可能没起来）");
+  // 失败时把 Electron 自己的日志尾部带上：单实例锁冲突、崩溃、端口被占都写在那里，
+  // 只报「可能没起来」的话还得手动去翻 logs/p6-badge-*.log。
+  let tail = "（日志为空或读不到）";
+  try {
+    const lines = fs.readFileSync(logFile, "utf8").trimEnd().split("\n");
+    tail = lines.slice(-20).join("\n");
+  } catch (cause) {
+    tail = `（读取日志失败：${cause instanceof Error ? cause.message : String(cause)}）`;
+  }
+  throw new Error(
+    `没有找到应用页面 target（Electron 可能没起来，profile 单实例锁冲突时最常见）。\n` +
+      `日志 ${path.relative(REPO, logFile)} 最后 20 行：\n${tail}`,
+  );
 }
 
 async function connect(target) {
@@ -131,7 +174,10 @@ const GLOBE_BUTTONS = `[...document.querySelectorAll("button")].filter((b) => {
 })`;
 
 const port = await freePort();
-const home = path.join(REPO, ".tmp", "badge-home");
+// profile 按运行唯一化：四个组合并行跑时共用 `.tmp/badge-home` 会撞 Electron 的
+// 单实例锁（SingletonLock），后启动的进程直接不创建窗口。带上 pid 与模式 / 主题，
+// 并行互不干扰，也方便失败时认领残留目录。
+const home = path.join(REPO, ".tmp", `badge-home-${mode}-${theme}-${process.pid}`);
 fs.rmSync(home, { recursive: true, force: true });
 fs.mkdirSync(path.join(home, "data"), { recursive: true });
 const logFile = path.join(REPO, "logs", `p6-badge-${mode}-${theme}.log`);
@@ -155,7 +201,7 @@ child.unref();
 
 let client = null;
 try {
-  const target = await findTarget(port);
+  const target = await findTarget(port, logFile);
   client = await connect(target);
   const { send, evaluate, errors } = client;
   await send("Runtime.enable");
@@ -434,13 +480,7 @@ try {
   try {
     client?.ws.close();
   } catch {}
-  try {
-    process.kill(-child.pid, "SIGTERM");
-  } catch {}
-  await sleep(1200);
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {}
+  await stopChild(child);
   fs.closeSync(logStream);
   fs.rmSync(home, { recursive: true, force: true });
 }
