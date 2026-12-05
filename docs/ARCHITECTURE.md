@@ -111,6 +111,12 @@ workspaces/<id>/
   以前只在 run 结束（ready / error）时 sync，于是「刚发出 / 流到一半」的消息只在内存里，
   页面一卸载整轮就没了。写入带 `workspaceId`（`conversations.get` 拿到的），main 对不上
   当前工作区就丢弃——页面卸载时的收尾写入可能晚于「切换工作区」，不能写串。
+- 消息元信息（`shared/types/chat.ts` 的 `MessageMeta`）：用户消息发送时写 `sentAt`，
+  助手消息在 `useChat.onFinish` 按 `isAbort / isError` 写 `endedAt` + `outcome`
+  （completed / stopped / failed），时间一律 UTC ISO，只存进 `UIMessage.metadata`，
+  不另建存储、老消息不回填。界面由 `chat/MessageMeta.tsx` 统一渲染（`HH:mm`，
+  `title` 给到秒；用户消息 hover / focus-within / `pointer: coarse` 显现，助手消息常驻），
+  复制取正文（助手是 Markdown 原文），成功经 `aria-live` 播报。
 - 模块页常驻（`App.tsx` 的 `mountedModules`）：会话状态住在页面里的 `useChat` 实例上，
   `useChat` 卸载时会 `chat.stop()` → transport cancel → main `abort`，那一轮就废了。
   所以模块页第一次进入才挂载，之后只切 `visible / invisible`（保留布局，滚动锚定不丢）；

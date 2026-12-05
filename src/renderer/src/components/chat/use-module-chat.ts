@@ -10,6 +10,7 @@ import {
 import type {
   ConversationKey,
   InboxState,
+  MessageMeta,
   ReasoningEffort,
   UploadedFileMeta,
   WireMessage,
@@ -17,6 +18,9 @@ import type {
 import { DEFAULT_REASONING_EFFORT, inboxItemHeadline, inboxItemText } from "@shared/types";
 
 import { createIpcChatTransport } from "./ipc-chat-transport";
+
+/** onFinish 落进助手消息 metadata 的终态（与 shared 的 MessageMeta.outcome 同一套取值）。 */
+type MessageOutcome = NonNullable<MessageMeta["outcome"]>;
 
 /**
  * 浏览器面板工具条「让 Agent 接管」的落点（P4）：BrowserPanel 广播
@@ -141,6 +145,7 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
   /** 正在认领一批回执：防止 status 抖动导致重入。 */
   const continuingRef = useRef(false);
   // useChat 在下面才创建；续跑要调 sendMessage，先留一个后填的引用。
+  // 续跑那一轮的起手消息不是用户发的（没有 sentAt），但助手消息照常经 onFinish 记结束时刻。
   const sendRef = useRef<((message: { parts: UIMessage["parts"] }) => void) | null>(null);
 
   const {
@@ -156,11 +161,13 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
     transport,
     messages: initialMessages,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    onFinish: ({ message }) => {
+    onFinish: ({ message, isAbort, isError }) => {
       const startedAt = runStartedAtRef.current;
       runStartedAtRef.current = null;
-      if (startedAt === null) return;
-      const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
+      const durationMs = startedAt === null ? null : Math.max(0, Math.round(performance.now() - startedAt));
+      // 三态：用户主动停止 / 流出错（含断线）/ 正常完成。时间一律 UTC ISO。
+      const outcome: MessageOutcome = isAbort ? "stopped" : isError ? "failed" : "completed";
+      const endedAt = new Date().toISOString();
       setMessages((prev) =>
         prev.map((item) =>
           item.id === message.id
@@ -170,7 +177,9 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
                   ...(typeof item.metadata === "object" && item.metadata !== null
                     ? item.metadata
                     : {}),
-                  durationMs,
+                  endedAt,
+                  outcome,
+                  ...(durationMs === null ? {} : { durationMs }),
                 },
               }
             : item,
@@ -328,7 +337,8 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
       runStartedAtRef.current = performance.now();
       // 用户自己发了消息：上一轮的「停止」不再阻止后续自动续跑。
       stoppedRef.current = false;
-      void sendMessage({ parts });
+      // sentAt 取点发送这一刻的 UTC ISO：随消息一起落盘，重开会话读到的是同一个值。
+      void sendMessage({ parts, metadata: { sentAt: new Date().toISOString() } });
     },
     stop: () => {
       // 这次结束是用户主动的：收件箱不该立刻又开一轮。

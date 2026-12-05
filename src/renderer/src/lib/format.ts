@@ -31,6 +31,27 @@ export function formatWorkDuration(ms: number): string {
   return minutes > 0 ? `${minutes} 分 ${seconds} 秒` : `${seconds} 秒`;
 }
 
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+/**
+ * 消息旁的时钟：本机时区的 `HH:mm`。
+ * 传入缺失 / 非法时间时返回 null，调用方显示 `—`——绝不拿当前时间顶替。
+ */
+export function formatClock(iso: string | undefined | null): string | null {
+  if (iso === undefined || iso === null || iso === "") return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/** 时钟的 `title`：完整到秒的 `YYYY-MM-DD HH:mm:ss`（本机时区）；非法时间返回 null。 */
+export function formatClockTitle(iso: string | undefined | null): string | null {
+  if (iso === undefined || iso === null || iso === "") return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+}
+
 /** 表格里统一的时间显示：YYYY-MM-DD HH:mm；空值给占位符。 */
 export function formatTime(iso: string | null): string {
   if (iso === null || iso === "") return "—";
