@@ -152,7 +152,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 ~/.goodjob/                 0700
   workspaces.json           0600  索引：items[]（id / name / createdAt）+ currentId
   preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
-                                  自动检查更新、子任务回执自动续跑
+                                  自动检查更新
   models.json               0600  Agent 设置：模型供应商 + safeStorage 加密 Key
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
@@ -203,8 +203,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   `job-greeting`（招呼语草稿，不发送）。
 - **子 agent 派发是后台的**：`subagent_dispatch` / `workflow_dispatch` 立刻返回，
   结果经 `WorkflowHooks` 写进收件箱（`agent/inbox.ts`），主对话那一轮还在跑就经
-  steering `queue()` 插进下一步，已结束则由渲染层 `take()` 认领后续跑（设置 → 子任务
-  可关）。回调通道只有 hooks，不要在工具 `execute` 里重新 `await` 子任务。
+  steering `queue()` 插进下一步，已结束则由渲染层 `take()` 认领后自动续跑一轮——
+  没有开关，回执总会被处理。回调通道只有 hooks，不要在工具 `execute` 里重新 `await` 子任务。
 - **岗位判重靠身份键，不靠标题**：`sourcePlatform + sourceJobId`（由链接推出）优先，
   其次归一化链接（丢 `utm_*` / `securityId` 等追踪参数、参数排序）；两者都没有（手工录入）
   永不判重。Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。

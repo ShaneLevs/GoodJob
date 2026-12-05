@@ -2,18 +2,18 @@
  * P6-G 子任务回执的界面走查（一次性脚本，不入构建）。
  *
  * 收件箱在 main 里按对话缓存，所以回执必须在应用启动**之前**写盘。分两段跑：
- *   node scripts/p6-inbox-ui-smoke.mjs prepare <autoContinue:on|off>
- *       （应用需已退出）写一条未投递回执，按参数设好偏好。
+ *   node scripts/p6-inbox-ui-smoke.mjs prepare [--steering]
+ *       （应用需已退出）写一条未投递回执。
  *   node scripts/p6-inbox-ui-smoke.mjs verify light|dark
  *       （应用已带 CDP 启动）验证界面。
  *
  * verify 覆盖三条用户可见路径：
- * 1. 自动续跑开启时：打开会话就认领回执并开一轮，消息流出现「子任务回执」卡片；
+ * 1. 回执到达且这一轮已结束时，界面认领回执并开一轮，消息流出现「子任务回执」卡片；
  * 2. 卡片可展开看到逐任务结果与失败原因；
- * 3. 设置 → 子任务 的开关可读可写；关掉时回执只留在收件箱，不自动认领。
+ * 3. 设置里不再有「子任务」开关（自动续跑固定开启），回执不会留在收件箱里等人。
  *
  * 用法：
- *   node scripts/p6-inbox-ui-smoke.mjs prepare on
+ *   node scripts/p6-inbox-ui-smoke.mjs prepare
  *   GOODJOB_HOME="$PWD/.tmp/test-home" GOODJOB_DATA_DIR="$PWD/.tmp/test-home/data" \
  *     ./node_modules/.bin/electron . --remote-debugging-port=9223
  *   node scripts/p6-inbox-ui-smoke.mjs verify light
@@ -68,17 +68,7 @@ function seedReceipt(id) {
 // ———————————————— prepare：写回执 + 设偏好 ————————————————
 
 if (process.argv[2] === "prepare") {
-  const autoContinue = process.argv[3] !== "off";
   const withSteering = process.argv.includes("--steering");
-  const prefsFile = path.join(DATA_DIR, "preferences.json");
-  let prefs = {};
-  try {
-    prefs = JSON.parse(readFileSync(prefsFile, "utf8"));
-  } catch {
-    // 还没有偏好文件：从空对象开始，下面补齐。
-  }
-  prefs.subtasks = { autoContinue };
-  writeFileSync(prefsFile, `${JSON.stringify(prefs, null, 2)}\n`);
 
   // 可选：往会话里放一条「run 期间插进来的回执」——AI SDK 的 steering message。
   // 它出现在 assistant 消息的 parts 里，界面应当把它画进「工作过程」。
@@ -112,7 +102,6 @@ if (process.argv[2] === "prepare") {
 
   const file = seedReceipt(`smoke-${Date.now()}`);
   console.log(`已写入回执 ${file}`);
-  console.log(`autoContinue = ${autoContinue}`);
   process.exit(0);
 }
 
@@ -236,9 +225,9 @@ if (process.env.AUTOCONTINUE_CASE !== "0") {
   assert(expandedBody.includes("模型超时"), "展开后看到失败原因");
   await shot("receipt-open");
 
-  // ———————————————— ③ 设置 → 子任务 ————————————————
+  // ———————————————— ③ 设置里不再有子任务开关 ————————————————
 
-  console.log("③ 设置 → 子任务");
+  console.log("③ 设置里没有「子任务」开关");
   const openedSettings = await evaluate(`(() => {
     const buttons = [...document.querySelectorAll("button")];
     const gear = buttons.find((b) => (b.getAttribute("aria-label") ?? "").includes("设置"));
@@ -248,50 +237,33 @@ if (process.env.AUTOCONTINUE_CASE !== "0") {
   })()`);
   assert(openedSettings, "打开设置");
   await sleep(900);
-
-  const clicked = await evaluate(`(() => {
-    const nodes = [...document.querySelectorAll("button, a, [role=menuitem], [role=tab]")];
-    const hit = nodes.find((node) => (node.textContent ?? "").trim() === "子任务");
-    if (!hit) return false;
-    hit.click();
-    return true;
-  })()`);
-  assert(clicked, "进入「子任务」分区");
-  await sleep(700);
-
   const settingsBody = await evaluate("document.body.innerText");
-  assert(settingsBody.includes("子任务回执到达后自动续跑"), "开关标题渲染");
-  assert(settingsBody.includes("收件箱"), "说明文字渲染");
+  assert(!settingsBody.includes("子任务回执到达后自动续跑"), "没有自动续跑开关");
+  assert(
+    !(await evaluate(`[...document.querySelectorAll("button")].some(
+      (node) => (node.textContent ?? "").trim() === "子任务",
+    )`)),
+    "Agent 设置里没有「子任务」分区",
+  );
   await shot("settings");
-
-  const toggle = await evaluate(`(() => {
-    const node = document.querySelector('[aria-label="子任务回执到达后自动续跑"]');
-    if (!node) return null;
-    return node.getAttribute("data-state") ?? "missing";
-  })()`);
-  assert(toggle === "checked", `默认开启（实得 ${toggle}）`);
-
-  const toggled = await evaluate(`(() => {
-    const node = document.querySelector('[aria-label="子任务回执到达后自动续跑"]');
-    if (!node) return false;
-    node.click();
-    return true;
-  })()`);
-  assert(toggled, "点一下开关");
-  await sleep(1200);
-
-  const prefs = JSON.parse(readFileSync(path.join(DATA_DIR, "preferences.json"), "utf8"));
-  assert(prefs.subtasks?.autoContinue === false, "关掉后落盘为 false");
-
-  // 还原：下一次走查从「开启」开始，避免状态互相影响。
-  await evaluate(`(() => {
-    const node = document.querySelector('[aria-label="子任务回执到达后自动续跑"]');
-    if (node) node.click();
-    return true;
-  })()`);
-  await sleep(1200);
-  const restored = JSON.parse(readFileSync(path.join(DATA_DIR, "preferences.json"), "utf8"));
-  assert(restored.subtasks?.autoContinue === true, "再点一次恢复为 true");
+  // 设置窗没有标题栏关闭按钮：Esc 关闭。
+  await send("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "Escape",
+    code: "Escape",
+    windowsVirtualKeyCode: 27,
+  });
+  await send("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "Escape",
+    code: "Escape",
+    windowsVirtualKeyCode: 27,
+  });
+  await sleep(500);
+  assert(
+    (await evaluate(`document.querySelectorAll("[role=dialog]").length`)) === 0,
+    "设置窗已关闭",
+  );
 }
 
 // ———————————————— ④ run 期间插入的回执（steering） ————————————————

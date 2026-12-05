@@ -1,7 +1,7 @@
 /*
  * P6 B/C/D/E + §9 界面走查（一次性脚本，不入构建）。
  * 通过 CDP 驱动隔离实例，验证：
- * 1. 求职偏好：填屏蔽公司 → 落盘 → 切分区后仍在；
+ * 1. 求职偏好（左栏独立页）：填屏蔽公司 → 落盘 → 切模块后仍在；
  * 2. 岗位判重：同链接带追踪参数建两次 → 命中原记录；
  * 3. 预筛跳过：表上「已跳过」+ 详情里原因与调整入口；
  * 4. 漏斗：按阶段位置计数；
@@ -98,22 +98,16 @@ await sleep(400);
 
 // ———————————————— 1. 求职偏好 ————————————————
 
-console.log("① 求职偏好设置");
-const openedSettings = await evaluate(`(() => {
-  const buttons = [...document.querySelectorAll("button")];
-  const labelled = buttons.find((b) => (b.getAttribute("aria-label") ?? "").includes("设置"));
-  const gear = labelled ?? [...document.querySelectorAll("header button, [data-slot=header] button")].find((b) => b.querySelector("svg"));
-  if (!gear) return false;
-  gear.click();
-  return true;
-})()`);
-assert(openedSettings, "打开设置");
-await sleep(800);
-
-assert(await evaluate(clickByText("求职偏好")), "进入「求职偏好」分区");
+console.log("① 求职偏好页");
+// 求职偏好已经从设置弹窗挪到左栏独立一页（工作区级数据，属于求职流程）。
+assert(await evaluate(clickByText("求职偏好")), "左栏进入「求职偏好」页");
 await sleep(600);
 await shot("prefs");
 assert(await evaluate(`document.body.innerText.includes("薪资期望")`), "偏好页渲染");
+assert(
+  await evaluate(`!document.body.innerText.includes("返回工作区")`),
+  "偏好页不在设置弹窗里",
+);
 
 const company = `某某外包${Date.now().toString(36)}`;
 const typed = await evaluate(`(() => {
@@ -126,16 +120,17 @@ const typed = await evaluate(`(() => {
   return true;
 })()`);
 assert(typed, "输入屏蔽公司");
-await sleep(900);
+// 自动保存是 400ms 防抖 + 一次 IPC 落盘：给足余量再断言。
+await sleep(2000);
 
 const saved = await evaluate(`(async () => JSON.stringify((await window.goodjob.jobSearch.get()).filters.excludeCompanies))()`);
 assert(saved.includes(company), `屏蔽公司已落盘（${saved}）`);
 
-await evaluate(clickByText("外观"));
-await sleep(300);
+await evaluate(clickByText("岗位"));
+await sleep(400);
 await evaluate(clickByText("求职偏好"));
 await sleep(500);
-assert(await evaluate(`document.body.innerText.includes(${JSON.stringify(company)})`), "切分区后偏好仍在");
+assert(await evaluate(`document.body.innerText.includes(${JSON.stringify(company)})`), "切模块回来后偏好仍在");
 
 // 把偏好恢复成「全放行」，免得影响后面的用例。
 await evaluate(`window.goodjob.jobSearch.save({ filters: { excludeCompanies: [] } })`);
@@ -277,7 +272,7 @@ const openedSkip = await evaluate(`(() => {
 assert(openedSkip, "打开跳过岗位的详情");
 await sleep(700);
 assert(await evaluate(`document.body.innerText.includes(${JSON.stringify(skipReason)})`), "详情里显示跳过原因");
-assert(await evaluate(`document.body.innerText.includes("设置 → 求职偏好")`), "详情里给出调整入口");
+assert(await evaluate(`document.body.innerText.includes("求职偏好")`), "详情里给出调整入口");
 await shot("skip-detail");
 await evaluate(`document.querySelector("[data-slot=dialog-close]")?.click()`);
 await sleep(400);

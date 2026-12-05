@@ -12,7 +12,6 @@ import type { JobSearchStore } from "../stores/job-search";
 import type { PipelineStore } from "../stores/domain/pipeline";
 import type { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
-import type { PreferencesStore } from "../stores/preferences";
 import type { ResumeStore } from "../stores/resumes";
 import type { InboxStore } from "./inbox";
 import type { WorkflowService } from "./workflow";
@@ -43,6 +42,4 @@ export interface AgentDeps {
   workflow: WorkflowService;
   /** 子任务回执收件箱：后台派发的子 agent 跑完后写这里，等投递给主会话。 */
   inbox: InboxStore;
-  /** 机器级偏好（子任务是否自动续跑）。 */
-  preferences: PreferencesStore;
 }

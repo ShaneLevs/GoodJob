@@ -172,9 +172,8 @@ AgentRuntime ◀── steering.queue(回执) ◀── InboxStore（conversatio
 - **收件箱**落 `conversations/<key>.inbox.json`（与对话同目录），未投递的永不截断，
   已投递的只留最近 `INBOX_HISTORY_LIMIT` 条。投递状态（`steer` / `continue`）落盘，
   避免重启后重复续跑；`takePending` 在 main 侧是原子的，两条投递路径并发时只有一方拿到。
-- **自动续跑**由机器级设置 `preferences.json → subtasks.autoContinue` 决定（设置 →
-  Agent 设置 → 子任务，默认开）。用户点过「停止」的那一轮不自动续跑——`stop` 包装里
-  标记，用户下次自己发消息时解除。
+- **自动续跑没有开关**：回执到期就由渲染层认领并续跑一轮。用户点过「停止」的那一轮
+  不自动续跑——`stop` 包装里标记，用户下次自己发消息时解除。
 - **生命周期**：后台任务的 abortSignal 不再继承主 run。停止主对话不会杀掉已经派出去的
   活；`workflow:abort`（右侧流程图上的停止按钮）、退出应用、切工作区才收掉。
 - **成本**：自动续跑每触发一次就是一轮完整模型调用。回执正文由 `inboxItemText` 统一
@@ -230,7 +229,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
 | 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
 | 文档渲染 | `components/document/`（DocumentPreview / render / icons / templates） |
-| 模块页 | `components/modules/{resume,companies,jobs,interview}/` + `modules/shared/` |
+| 模块页 | `components/modules/{resume,companies,jobs,job-search,interview}/` + `modules/shared/` |
 
 ## 8. 分期任务
 

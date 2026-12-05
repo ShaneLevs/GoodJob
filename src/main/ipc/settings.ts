@@ -11,7 +11,6 @@ import {
   type NotificationDraft,
   type NotifyTestRequest,
   type PdfExportPayload,
-  type SubtaskSettings,
   type TaskType,
 } from "@shared/types";
 
@@ -88,12 +87,6 @@ export function registerSettingsIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.markdownGet, () => preferences.markdown);
   ipcMain.handle(IPC.markdownSave, (_event, patch: Partial<MarkdownSettings>) =>
     preferences.saveMarkdown(patch),
-  );
-
-  // —— 子任务行为（机器级）：回执到达且这一轮已结束时，界面要不要自动续跑 ——
-  ipcMain.handle(IPC.subtasksGet, () => preferences.subtasks);
-  ipcMain.handle(IPC.subtasksSave, (_event, patch: Partial<SubtaskSettings>) =>
-    preferences.saveSubtasks(patch),
   );
 
   // —— 内置技能库（只读）：设置 → Skill 管理展示 SKILL.md 与 references ——

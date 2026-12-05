@@ -31,20 +31,6 @@ export interface AppearanceSettings {
   markdownPreviewDark: boolean;
 }
 
-/**
- * 子任务（后台派发的子 agent）行为设置。机器级：它描述这个人希望 Agent
- * 多主动，与具体工作区无关。
- */
-export interface SubtaskSettings {
-  /**
-   * 子任务回执到达、而主对话那一轮已经结束时，自动开一轮让 Agent 处理结果。
-   * 关掉后回执只留在收件箱里，用户发下一条消息时一并带上。
-   */
-  autoContinue: boolean;
-}
-
-export const SUBTASK_DEFAULTS: SubtaskSettings = { autoContinue: true };
-
 export interface AppInfo {
   platform: string;
   version: string;

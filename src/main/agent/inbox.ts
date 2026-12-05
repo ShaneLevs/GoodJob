@@ -55,7 +55,6 @@ export class InboxStore {
       key,
       items: items.map((item) => ({ ...item })),
       pending: items.filter((item) => item.deliveredAt === null).length,
-      autoContinue: this.autoContinue(),
     };
   }
 
@@ -151,9 +150,6 @@ export class InboxStore {
 
   /** 状态变化广播（IPC 层接 inbox:event）；存储层不认 Electron。 */
   onChange: ((state: InboxState) => void) | null = null;
-
-  /** 是否允许渲染层带着回执自动续跑（机器级设置，这里只透传）。 */
-  autoContinue: () => boolean = () => true;
 
   private persist(key: ConversationKey, items: InboxItem[]): void {
     this.cache.set(key, items);

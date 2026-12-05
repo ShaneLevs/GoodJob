@@ -202,7 +202,7 @@ export class TaskManager {
       const reason = decision.reason ?? "预筛未通过";
       this.patch(task, { progress: "预筛未通过，已跳过模型评估…" });
       this.deps.jobs.setPrefilterSkip(job.id, prefilterSkip(decision));
-      return `已跳过：${reason}（求职偏好里的硬筛条件，可在设置 → 求职偏好里调整）`;
+      return `已跳过：${reason}（求职偏好里的硬筛条件，可在左栏「求职偏好」页里调整）`;
     }
     // 通过预筛：清掉上一次的跳过标记（用户可能刚放宽了条件）。
     if (job.prefilterSkip !== null) this.deps.jobs.setPrefilterSkip(job.id, null);

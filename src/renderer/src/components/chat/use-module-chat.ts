@@ -133,7 +133,7 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
   /**
    * 子任务回执：后台派发的子 agent 跑完后由 main 放进收件箱。run 还在跑时 main
    * 已经经 steering 插进它的下一步；能落到这里的只有「那一轮已经结束」的回执，
-   * 需要界面开一轮把结果交给模型（设置里可以关掉自动续跑）。
+   * 由界面自动开一轮把结果交给模型。
    */
   const [inbox, setInbox] = useState<InboxState | null>(null);
   /** 用户点过停止的那一轮：下一次 ready 不自动续跑，等他真的发一条消息。 */
@@ -208,7 +208,7 @@ export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]
   }, [key]);
 
   useEffect(() => {
-    if (inbox === null || !inbox.autoContinue || inbox.pending === 0) return;
+    if (inbox === null || inbox.pending === 0) return;
     // 只有「这一轮已经结束」才需要界面动手：在跑的那一轮 main 已经 steering 过了。
     if (status !== "ready" && status !== "error") return;
     if (continuingRef.current) return;

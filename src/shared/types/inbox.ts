@@ -49,11 +49,6 @@ export interface InboxState {
   items: InboxItem[];
   /** 尚未投递的条数（界面用它显示角标 / 决定是否自动续跑）。 */
   pending: number;
-  /**
-   * 这一轮结束后要不要自动带着回执续跑。由 main 按机器级设置填，
-   * 渲染层照它执行——策略只有一处，界面不重复判断。
-   */
-  autoContinue: boolean;
 }
 
 /** 收件箱里最多保留多少条历史回执（未投递的不受这个上限影响）。 */

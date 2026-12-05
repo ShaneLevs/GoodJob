@@ -230,7 +230,6 @@ export function createAppContext({
   let workflow: WorkflowService;
   let runtime: AgentRuntime;
   const inbox = new InboxStore(workspaces.currentPaths);
-  inbox.autoContinue = () => preferences.subtasks.autoContinue;
   inbox.onChange = (state) => {
     const win = getWindow();
     if (win === null || win.isDestroyed()) return;
@@ -269,7 +268,6 @@ export function createAppContext({
     browser,
     browserSettings,
     inbox,
-    preferences,
     logsDir: () => workspaces.currentPaths.logs,
     uploadDir: (key: ConversationKey) =>
       uploadDirFor(workspaces.currentPaths, key, resumes.currentUploadDir()),

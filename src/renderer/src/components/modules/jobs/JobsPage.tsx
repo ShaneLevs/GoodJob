@@ -522,7 +522,7 @@ export function JobsPage({
                           ) : job.prefilterSkip !== null ? (
                             <span
                               className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-                              title={`${job.prefilterSkip.reason}（${formatTime(job.prefilterSkip.at)}，可在设置 → 求职偏好里调整）`}
+                              title={`${job.prefilterSkip.reason}（${formatTime(job.prefilterSkip.at)}，可在「求职偏好」页里调整）`}
                             >
                               <CircleAlert className="size-3 shrink-0" />
                               已跳过

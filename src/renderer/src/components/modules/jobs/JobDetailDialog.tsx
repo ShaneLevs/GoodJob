@@ -146,7 +146,7 @@ export function JobDetailDialog({
                           {job.prefilterSkip.reason}
                         </span>
                         <span className="text-[11px] text-muted-foreground">
-                          {formatTime(job.prefilterSkip.at)} · 可在「设置 → 求职偏好」调整
+                          {formatTime(job.prefilterSkip.at)} · 可在左栏「求职偏好」页调整
                         </span>
                       </div>
                     ) : (

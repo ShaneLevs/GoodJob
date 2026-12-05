@@ -12,9 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { useAutoSave } from "@/components/settings/use-autosave";
 import { cn } from "@/lib/utils";
-
-import { useAutoSave } from "./use-autosave";
 
 /** 表单草稿：数字框留字符串，空着 / 打字中途都不落盘。 */
 interface PrefForm {
@@ -34,14 +33,15 @@ interface PrefForm {
 }
 
 /**
- * 求职偏好（P6-C）：硬筛条件与评分开关，工作区级。
+ * 「求职偏好」页（P6-C）：硬筛条件与评分开关，工作区级。
  *
  * 这些条件在**调模型之前**生效：命中就直接跳过评估并在岗位表上写明原因，
  * 不消耗 token。所以每一项都要能解释清楚，用户才知道为什么某个岗位没分。
  *
+ * 左栏独立一页（不再塞进设置弹窗）：它跟着工作区走，属于求职流程的一部分。
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），与浏览器设置一致。
  */
-export function JobSearchSettings() {
+export function JobSearchPage() {
   const [prefs, setPrefs] = useState<JobSearchPreferences | null>(null);
   const [form, setForm] = useState<PrefForm | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -98,11 +98,13 @@ export function JobSearchSettings() {
 
   if (loadError !== null) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <h1 className="text-lg font-semibold tracking-tight">求职偏好</h1>
-        <div className="mt-6 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-          <span>{loadError}</span>
+      <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+        <PageHeader />
+        <div className="min-h-0 flex-1 overflow-y-auto border-t p-6">
+          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+            <span>{loadError}</span>
+          </div>
         </div>
       </div>
     );
@@ -110,32 +112,28 @@ export function JobSearchSettings() {
 
   if (prefs === null || form === null) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <h1 className="text-lg font-semibold tracking-tight">求职偏好</h1>
-        <p className="mt-1 text-sm text-muted-foreground">正在读取求职偏好…</p>
+      <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+        <PageHeader />
+        <div className="min-h-0 flex-1 overflow-y-auto border-t p-6">
+          <p className="text-sm text-muted-foreground">正在读取求职偏好…</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 px-6 pt-6 pb-4">
-        <h1 className="text-lg font-semibold tracking-tight">求职偏好</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          这些条件在这个工作区生效：命中硬筛的岗位会直接跳过模型评估（不花 token），
-          并在岗位表上写明原因。留空 / 关闭的项不参与判断。
-        </p>
-      </div>
+    <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+      <PageHeader />
 
-      {autosave.error !== null && (
-        <div className="mx-6 mb-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{autosave.error}</span>
-        </div>
-      )}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-6">
+          {autosave.error !== null && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0 break-words">{autosave.error}</span>
+            </div>
+          )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto border-t p-6">
-        <div className="flex flex-col gap-6">
           <section className="flex flex-col gap-4 rounded-xl border p-4">
             <div className="min-w-0">
               <Label className="text-sm font-medium">薪资期望（月薪，单位 K）</Label>
@@ -379,6 +377,19 @@ export function JobSearchSettings() {
 }
 
 type DraftFor = JobSearchPreferencesDraft;
+
+/** 页头：与其它模块页一致的一条 44px 标题栏，说明这些条件的生效范围。 */
+function PageHeader() {
+  return (
+    <div className="flex shrink-0 flex-col gap-1 border-b border-border/60 px-6 py-3">
+      <h1 className="text-sm font-medium">求职偏好</h1>
+      <p className="text-xs text-muted-foreground">
+        这些条件在这个工作区生效：命中硬筛的岗位会直接跳过模型评估（不花 token），
+        并在岗位表上写明原因。留空 / 关闭的项不参与判断。
+      </p>
+    </div>
+  );
+}
 
 function ToggleRow({
   label,

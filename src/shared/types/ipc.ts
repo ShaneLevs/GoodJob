@@ -69,7 +69,7 @@ import type {
 } from "./voice";
 import type { WorkflowState } from "./workflow";
 import type { InboxItem, InboxState } from "./inbox";
-import type { AppearanceSettings, AppInfo, SubtaskSettings, WorkspacesState } from "./workspace";
+import type { AppearanceSettings, AppInfo, WorkspacesState } from "./workspace";
 
 /** IPC channel names — a single source of truth for both sides. */
 export const IPC = {
@@ -170,8 +170,6 @@ export const IPC = {
   appearanceSave: "appearance:save",
   markdownGet: "markdown:get",
   markdownSave: "markdown:save",
-  subtasksGet: "subtasks:get",
-  subtasksSave: "subtasks:save",
   skillsList: "skills:list",
   // 语音模型（TTS / ASR）：设置读写 + 语音会话（朗读 / 聆听 / 停止）。
   voiceSettingsGet: "voice:settings-get",
@@ -434,11 +432,6 @@ export interface GoodjobApi {
   markdown: {
     get: () => Promise<MarkdownSettings>;
     save: (patch: Partial<MarkdownSettings>) => Promise<MarkdownSettings>;
-  };
-  /** 子任务行为（机器级偏好）：回执到达后是否自动续跑一轮。 */
-  subtasks: {
-    get: () => Promise<SubtaskSettings>;
-    save: (patch: Partial<SubtaskSettings>) => Promise<SubtaskSettings>;
   };
   /** 内置技能库（设置 → Skill 管理）：只读列表，含 SKILL.md 与 references 正文。 */
   skills: {

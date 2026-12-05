@@ -57,7 +57,6 @@ import type {
   ResumeListState,
   ScriptDoc,
   SkillInfo,
-  SubtaskSettings,
   TailoredDoc,
   TaskEvent,
   TaskState,
@@ -283,11 +282,6 @@ const api: GoodjobApi = {
     get: () => ipcRenderer.invoke(IPC.markdownGet) as Promise<MarkdownSettings>,
     save: (patch: Partial<MarkdownSettings>) =>
       ipcRenderer.invoke(IPC.markdownSave, patch) as Promise<MarkdownSettings>,
-  },
-  subtasks: {
-    get: () => ipcRenderer.invoke(IPC.subtasksGet) as Promise<SubtaskSettings>,
-    save: (patch: Partial<SubtaskSettings>) =>
-      ipcRenderer.invoke(IPC.subtasksSave, patch) as Promise<SubtaskSettings>,
   },
   skills: {
     list: () => ipcRenderer.invoke(IPC.skillsList) as Promise<SkillInfo[]>,

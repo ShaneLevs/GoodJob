@@ -2,10 +2,8 @@ import fs from "node:fs";
 
 import {
   DEFAULT_MARKDOWN_THEME_ID,
-  SUBTASK_DEFAULTS,
   type AppearanceSettings,
   type MarkdownSettings,
-  type SubtaskSettings,
   type ThemeMode,
   type UpdatePreferences,
 } from "@shared/types";
@@ -22,7 +20,6 @@ interface PreferencesDoc {
   appearance: AppearanceSettings;
   markdown: MarkdownSettings;
   updates: UpdatePreferences;
-  subtasks: SubtaskSettings;
 }
 
 const DEFAULTS: AppearanceSettings = {
@@ -59,10 +56,6 @@ export class PreferencesStore {
     return this.doc.updates;
   }
 
-  get subtasks(): SubtaskSettings {
-    return this.doc.subtasks;
-  }
-
   saveAppearance(patch: Partial<AppearanceSettings>): AppearanceSettings {
     this.doc = {
       ...this.doc,
@@ -90,15 +83,6 @@ export class PreferencesStore {
     return this.doc.updates;
   }
 
-  saveSubtasks(patch: Partial<SubtaskSettings>): SubtaskSettings {
-    this.doc = {
-      ...this.doc,
-      subtasks: normalizeSubtasks({ ...this.doc.subtasks, ...patch }),
-    };
-    writeJsonFile(this.root.preferences, this.doc);
-    return this.doc.subtasks;
-  }
-
   private read(): PreferencesDoc {
     try {
       const parsed: unknown = JSON.parse(fs.readFileSync(this.root.preferences, "utf8"));
@@ -111,9 +95,6 @@ export class PreferencesStore {
         : {};
       const updates = typeof record.updates === "object" && record.updates !== null
         ? (record.updates as Record<string, unknown>)
-        : {};
-      const subtasks = typeof record.subtasks === "object" && record.subtasks !== null
-        ? (record.subtasks as Record<string, unknown>)
         : {};
       return {
         version: VERSION,
@@ -131,10 +112,6 @@ export class PreferencesStore {
         updates: normalizeUpdates({
           autoCheck: typeof updates.autoCheck === "boolean" ? updates.autoCheck : undefined,
         }),
-        subtasks: normalizeSubtasks({
-          autoContinue:
-            typeof subtasks.autoContinue === "boolean" ? subtasks.autoContinue : undefined,
-        }),
       };
     } catch {
       return {
@@ -142,7 +119,6 @@ export class PreferencesStore {
         appearance: { ...DEFAULTS },
         markdown: { ...MARKDOWN_DEFAULTS },
         updates: { ...UPDATE_DEFAULTS },
-        subtasks: { ...SUBTASK_DEFAULTS },
       };
     }
   }
@@ -179,14 +155,5 @@ function normalizeUpdates(input: Partial<UpdatePreferences>): UpdatePreferences 
   return {
     autoCheck:
       typeof input.autoCheck === "boolean" ? input.autoCheck : UPDATE_DEFAULTS.autoCheck,
-  };
-}
-
-function normalizeSubtasks(input: Partial<SubtaskSettings>): SubtaskSettings {
-  return {
-    autoContinue:
-      typeof input.autoContinue === "boolean"
-        ? input.autoContinue
-        : SUBTASK_DEFAULTS.autoContinue,
   };
 }

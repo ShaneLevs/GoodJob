@@ -27,6 +27,7 @@ import { CompaniesPage } from "@/components/modules/companies/CompaniesPage";
 import { InterviewPage } from "@/components/modules/interview/InterviewPage";
 import { JobWorkbenchPage } from "@/components/modules/jobs/JobWorkbenchPage";
 import { JobsPage } from "@/components/modules/jobs/JobsPage";
+import { JobSearchPage } from "@/components/modules/job-search/JobSearchPage";
 import { OrchestratorPage } from "@/components/modules/orchestrator/OrchestratorPage";
 import { ResumePage } from "@/components/modules/resume/ResumePage";
 import type { ModuleKey } from "@/config/modules";
@@ -262,6 +263,8 @@ export function App() {
           </>
         );
       }
+      case "jobSearch":
+        return <JobSearchPage key={workspaceVersion} />;
       case "interview":
         return (
           <InterviewPage
