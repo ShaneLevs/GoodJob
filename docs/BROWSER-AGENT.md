@@ -230,6 +230,25 @@ extraResources:
 
 运行时路径：`process.resourcesPath + "/agent-browser"`（打包后）／仓库内 `resources/agent-browser`（开发时）。
 
+### 双架构打包与两代包布局（2026-12-06）
+
+macOS 的 Release job 在一台机器上同时打 x64 与 arm64：`stage-agent-browser.mjs --arch x64,arm64`，
+两个架构的原生二进制都要进 `resources/agent-browser`，运行时按 `process.arch` 自己挑。
+
+`agent-browser` 0.45.0 起原生二进制搬到平台包 `@agent-browser/cli-<os>-<arch>/bin/agent-browser`，
+npm 包自己的 `bin/` 只剩本机架构那一份（postinstall 硬链接）。因此：
+
+1. **staging 脚本兼容两代布局**：先找 `node_modules/agent-browser/bin/<name>`（0.39），
+   找不到再找平台包（直接安装的，或 pnpm 的
+   `node_modules/.pnpm/@agent-browser+cli-<os>-<arch>@*/node_modules/@agent-browser/cli-<os>-<arch>/bin/agent-browser`）。
+   两处都没有时报错要列出试过的路径与需要的平台包版本，不能只说「先 pnpm install」。
+2. **pnpm 要装上另一架构的平台包**：`pnpm-workspace.yaml` 里
+   `supportedArchitectures.cpu = [current, x64]`。mac arm64 上因此同时装 darwin-arm64 与
+   darwin-x64；Windows / Linux 的 x64 runner 本来就只要自己的，不会多装别的平台。
+   **不要**把七个平台的 `os` 全放开——本地 `node_modules` 会白涨几十 MB。
+3. `scripts/stage-agent-browser-check.mjs` 是这套解析的纯函数断言（临时目录搭假布局，无网络）。
+   改路径规则时先跑它。
+
 ### 签名与公证
 
 嵌套的原生可执行文件是 macOS 公证最常见的失败点：
