@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
-import { BellRing, Check, CircleAlert, Copy, MessageCircleDashed } from "lucide-react";
+import { BellRing, CircleAlert, MessageCircleDashed } from "lucide-react";
 
 import type { ChatStatus, UIMessage } from "ai";
 import type {
@@ -10,9 +10,10 @@ import type {
   ReasoningEffort,
   UploadedFileMeta,
 } from "@shared/types";
+import { messageMetaOf } from "@shared/types";
 
 import { Bubble, BubbleContent } from "@/components/ui/ai-elements/bubble";
-import { Message, MessageContent, MessageFooter } from "@/components/ui/ai-elements/message";
+import { Message, MessageContent } from "@/components/ui/ai-elements/message";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -21,7 +22,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/ai-elements/message-scroller";
-import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,7 @@ import { ApprovalCard, isBrowserWriteTool } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { ConversationToolbar } from "./conversation-toolbar";
 import type { ConversationControl } from "./conversation-pane";
+import { MessageMeta } from "./MessageMeta";
 import { groupTraceParts, WorkBlock, type ToolPartView } from "./ToolTrace";
 import { UploadAttachment } from "./UploadAttachment";
 
@@ -113,8 +114,7 @@ function uploadParts(message: UIMessage): UploadedFileMeta[] {
 
 /** run 结束时由 useModuleChat 写进 metadata 的本轮耗时；旧消息没有就是 null。 */
 function durationOf(message: UIMessage): number | null {
-  const metadata = message.metadata as { durationMs?: unknown } | undefined;
-  return typeof metadata?.durationMs === "number" ? metadata.durationMs : null;
+  return messageMetaOf(message.metadata).durationMs ?? null;
 }
 
 /** 消息流里的系统事件行（居中细分隔线），与用户 / 助手消息区分开。 */
@@ -282,6 +282,7 @@ export function ChatPanel({
                     const uploads = uploadParts(message);
                     const receipts = inboxParts(message);
                     const text = messageText(message);
+                    const meta = messageMetaOf(message.metadata);
                     return (
                       <Fragment key={message.id}>
                         {receipts.map((receipt, partIndex) => (
@@ -308,6 +309,7 @@ export function ChatPanel({
                                     conversationKey={conversationKey}
                                   />
                                 ))}
+                                <MessageMeta role="user" at={meta.sentAt} text={text} />
                               </MessageContent>
                             </Message>
                           </MessageScrollerItem>
@@ -318,6 +320,7 @@ export function ChatPanel({
                   }
 
                   const duration = durationOf(message);
+                  const metadata = messageMetaOf(message.metadata);
                   const fullText = messageText(message);
                   const streaming = isLast && busy;
                   // 只把「消息里最后一个 part」当作还在流：它前面出现正文 / 工具调用，
@@ -339,11 +342,21 @@ export function ChatPanel({
                   const last = groups[groups.length - 1];
                   const answer = last !== undefined && last.kind === "text" ? last : null;
                   const work = answer === null ? groups : groups.slice(0, -1);
-                  // 等批准的这轮不算「完成」：不显示耗时 / 复制页脚，免得读成已经收尾。
+                  // 等批准的这轮不算「完成」：整块页脚都不出现，免得读成已经收尾。
+                  // 流式中的最后一条只在它真的开始产出内容后显示「生成中」——首字节之前
+                  // 由下面的「正在思考…」占位负责，两条提示不该同时出现。
+                  const hasContent =
+                    fullText !== "" ||
+                    message.parts.some(
+                      (part) => part.type === "reasoning" || part.type.startsWith("tool-"),
+                    );
                   const showFooter =
-                    !(isLast && busy) &&
                     pendingParts.length === 0 &&
-                    (duration !== null || fullText !== "");
+                    (streaming
+                      ? hasContent
+                      : metadata.endedAt !== undefined ||
+                        duration !== null ||
+                        fullText !== "");
 
                   return (
                     <Fragment key={message.id}>
@@ -397,12 +410,20 @@ export function ChatPanel({
                             )}
 
                             {showFooter && (
-                              <MessageFooter className="gap-1 px-0">
-                                {duration !== null && work.length === 0 && (
-                                  <span className="tabular-nums">耗时 {formatDuration(duration)}</span>
-                                )}
-                                <CopyButton text={fullText} />
-                              </MessageFooter>
+                              <MessageMeta
+                                role="assistant"
+                                at={metadata.endedAt}
+                                outcome={metadata.outcome}
+                                streaming={streaming}
+                                text={fullText}
+                                extra={
+                                  duration !== null && work.length === 0 ? (
+                                    <span className="text-xs tabular-nums text-muted-foreground">
+                                      耗时 {formatDuration(duration)}
+                                    </span>
+                                  ) : undefined
+                                }
+                              />
                             )}
                           </MessageContent>
                         </Message>
@@ -458,35 +479,5 @@ export function ChatPanel({
         </div>
       </div>
     </div>
-  );
-}
-
-/** 复制整条回复的 Markdown 原文，成功后图标换成对勾两秒。 */
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timeout = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timeout);
-  }, [copied]);
-
-  return (
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      className="text-muted-foreground"
-      aria-label={copied ? "已复制" : "复制"}
-      onClick={() => {
-        const clipboard = navigator.clipboard;
-        if (clipboard === undefined) return;
-        void clipboard
-          .writeText(text)
-          .then(() => setCopied(true))
-          .catch(() => setCopied(false));
-      }}
-    >
-      {copied ? <Check /> : <Copy />}
-    </Button>
   );
 }

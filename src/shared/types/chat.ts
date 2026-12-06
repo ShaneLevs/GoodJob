@@ -65,6 +65,24 @@ export function interviewKeyTarget(key: ConversationKey): string | null {
 }
 
 /**
+ * 一条消息的时间与终态（AI SDK `UIMessage.metadata` 的内容）。
+ *
+ * 时间一律是 UTC ISO（`new Date().toISOString()`），只有显示时才按本机时区
+ * 格式化——存本地时间串会在换时区后读错。旧消息没有这两个字段，界面显示 `—`，
+ * 不现算时间伪造。
+ */
+export interface MessageMeta {
+  /** 用户消息：点发送那一刻的 ISO 时间。 */
+  sentAt?: string;
+  /** 助手消息：本轮终态的 ISO 时间。 */
+  endedAt?: string;
+  /** 助手消息的终态（AI SDK onFinish 的 isAbort / isError）。 */
+  outcome?: "completed" | "stopped" | "failed";
+  /** 助手消息：本轮耗时（毫秒）。 */
+  durationMs?: number;
+}
+
+/**
  * 会话消息的线上形态 —— 与 AI SDK 的 UIMessage 结构兼容。
  * shared 保持零依赖，所以 parts 用 unknown 承载，渲染层再断言回 UIMessage。
  */
@@ -73,8 +91,8 @@ export interface WireMessage {
   role: "system" | "user" | "assistant";
   parts: unknown[];
   /**
-   * 消息元数据（AI SDK UIMessage.metadata 的线形态）。
-   * 目前渲染层会在 run 结束时给助手消息写入 `{ durationMs }`（本轮耗时）。
+   * 消息元数据（AI SDK UIMessage.metadata 的线形态，见 `MessageMeta`）。
+   * 渲染层在发送时写 `sentAt`，run 结束时给助手消息写 `endedAt / outcome / durationMs`。
    */
   metadata?: unknown;
 }
@@ -91,6 +109,23 @@ export type ReasoningEffort = "low" | "medium" | "high";
 
 /** 默认思考等级（新建会话 / 老会话没有记录时）。 */
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = "medium";
+
+/**
+ * 读出消息的时间元数据（`MessageMeta` 的收窄视图）。metadata 的线形态是 unknown：
+ * 旧消息没有 / 内容坏了都要当成空，不能抛。
+ */
+export function messageMetaOf(metadata: unknown): MessageMeta {
+  if (typeof metadata !== "object" || metadata === null) return {};
+  const record = metadata as Record<string, unknown>;
+  const meta: MessageMeta = {};
+  if (typeof record.sentAt === "string") meta.sentAt = record.sentAt;
+  if (typeof record.endedAt === "string") meta.endedAt = record.endedAt;
+  if (record.outcome === "completed" || record.outcome === "stopped" || record.outcome === "failed") {
+    meta.outcome = record.outcome;
+  }
+  if (typeof record.durationMs === "number") meta.durationMs = record.durationMs;
+  return meta;
+}
 
 export interface ConversationState {
   key: ConversationKey;
