@@ -14,7 +14,7 @@ GoodJob 是一个本地优先的求职工作台桌面应用。左栏切换「Goo
 | macOS | Intel | `GoodJob-<版本>-x64.dmg` |
 | Windows | 10 / 11 x64 | `GoodJob-<版本>-x64-setup.exe` |
 
-安装包从 GitHub Releases 下载：<https://github.com/ShaneLevs/GoodJob/releases>。README 标注的当前版本为 v0.1.3，实际以「设置 → 关于」里显示的版本为准。
+安装包从 GitHub Releases 下载：<https://github.com/ShaneLevs/GoodJob/releases>。README 标注的当前版本为 v0.2.0，实际以「设置 → 关于」里显示的版本为准。
 
 窗口最小尺寸为 1180 × 760。分栏较多的页面（例如简历页、面试页）在更窄的窗口上会挤，建议在 1440 × 900 左右使用。
 
