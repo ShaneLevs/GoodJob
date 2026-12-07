@@ -191,7 +191,7 @@ export function NotifySettings() {
             （通知从它发出，你的确认回信也回到它）和
             <strong className="font-medium text-foreground">接收邮箱</strong>
             （你自己收信、回信的那个）。邮件只发给你，不替你对外发求职邮件。
-            密码经钥匙串加密后只存在本机，渲染层拿不到明文；留空表示保持已存密码。
+            密码加密后只保存在这台电脑上；留空表示保持已存的密码。
           </p>
 
 

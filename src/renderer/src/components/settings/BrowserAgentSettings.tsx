@@ -42,8 +42,7 @@ interface AgentSnapshot {
 
 /**
  * 浏览器自动化设置（P4）：启用开关 + 提交限速参数 + 风险告知。
- * 如实告知两件事：自动化操作招聘账号有封号风险；agent-browser 自己的状态
- * 目录在 `~/.agent-browser`（不在 `~/.goodjob` 里，会话恢复由它自己管理）。
+ * 如实告知两件事：自动化操作招聘账号有封号风险；网页登录态与浏览数据由浏览器自己管理。
  *
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），右上角只读状态。
  */
@@ -228,7 +227,7 @@ export function BrowserAgentSettings() {
                 browser_read 自己开网页。读取页面在后台静默进行，顶栏地球图标会亮成
                 「agent 控制中」；写动作（点击 / 填写 / 提交）逐条弹确认卡片，批准后浏览器
                 会显示操作页面让你看见它点了哪。检测到 EGO LITE 时在独立浏览器窗口执行，
-                未安装时回落到应用内嵌浏览器。每一步都会记进工作区 logs/agent.log。
+                未安装时回落到应用内嵌浏览器。每一步都会留下审计记录。
               </p>
             </div>
             <Switch
@@ -499,19 +498,15 @@ export function BrowserAgentSettings() {
                 ：请把提交量压在限速之内，重要账号的关键操作建议全程在场审批。
               </li>
               <li>
-                使用 EGO LITE 时，网页登录态与浏览数据由 EGO LITE 自己的浏览器资料管理；
-                只有回落到内嵌浏览器时，agent-browser 的会话状态目录才是{" "}
-                <code className="rounded bg-muted px-1 py-0.5">~/.agent-browser</code>
-                （不在 ~/.goodjob 工作区里），本应用不迁移也不清空它。
+                使用 EGO LITE 时，网页登录态与浏览数据由它自己的浏览器资料管理，本应用不迁移也不清空。
               </li>
               <li>
-                命令白名单不含 cookies / 存储 / eval / 网络劫持等能力；每一步的完整命令都会写进工作区
-                logs/agent.log（全量审计，不含页面正文）。
+                命令白名单不含 cookies / 存储 / eval / 网络劫持等能力；每一步的完整命令都会记入审计日志，
+                其中不含页面正文。
               </li>
               <li>
-                投递平台适配指令模板在{" "}
-                <code className="rounded bg-muted px-1 py-0.5 break-all">{settings.playbooksPath}</code>
-                ，可直接编辑，Agent 投递前会读取。
+                投递平台适配模板没有界面编辑器，需要调整时直接编辑这个文件；Agent 在投递前会读取它：
+                <code className="block break-all rounded bg-muted px-1 py-0.5">{settings.playbooksPath}</code>
               </li>
             </ul>
           </section>

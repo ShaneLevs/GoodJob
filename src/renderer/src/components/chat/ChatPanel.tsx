@@ -31,9 +31,11 @@ import { ApprovalCard, isBrowserWriteTool } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { ConversationToolbar } from "./conversation-toolbar";
 import type { ConversationControl } from "./conversation-pane";
+import { DispatchBar } from "./DispatchBar";
 import { MessageMeta } from "./MessageMeta";
 import { groupTraceParts, WorkBlock, type ToolPartView } from "./ToolTrace";
 import { UploadAttachment } from "./UploadAttachment";
+import { useDispatchBoard } from "./use-dispatch-board";
 
 interface ChatPanelProps {
   messages: UIMessage[];
@@ -237,6 +239,8 @@ export function ChatPanel({
   const busySeconds = useBusySeconds(busy);
 
   const empty = messages.length === 0;
+  // 后台派发活动：派发那一刻就出现，活干完、回执带进对话后退场。
+  const activities = useDispatchBoard(conversationKey)?.activities ?? [];
 
   // min-h-0：带头部的卡片里（面试）本面板是 flex 子项，默认的 auto 最小高度
   // 会按 h-full 撑满，把底部的输入框顶出卡片；允许收缩后才能让消息区先让位。
@@ -244,6 +248,19 @@ export function ChatPanel({
     <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-card">
       {conversation !== undefined && (
         <ConversationToolbar control={conversation} onOverlayChange={onOverlayChange} />
+      )}
+      {/*
+        派发活动条钉在对话区顶部（不随消息滚动）：主 Agent 把活派出去的那一刻就可见，
+        之后任务每变一次状态跟着变，不用等结果回来才知道有东西在跑。活干完、回执带进
+        对话后它自己退场，记录交给消息流里的回执卡。
+        有历史对话工具条时让出 pt-12 —— 那一条是 absolute 定位，会盖住同一高度。
+      */}
+      {activities.length > 0 && (
+        <div className={cn("shrink-0 px-5", conversation === undefined ? "pt-4" : "pt-12")}>
+          <div className="mx-auto w-full max-w-3xl">
+            <DispatchBar activities={activities} />
+          </div>
+        </div>
       )}
       {/*
         autoScroll 是必须的，不是可选装饰：消息行带 content-visibility:auto，
@@ -271,7 +288,7 @@ export function ChatPanel({
               <MessageScrollerContent
                 className={cn(
                   "mx-auto w-full max-w-3xl gap-6 px-5 pb-5",
-                  conversation === undefined ? "pt-5" : "pt-12",
+                  conversation === undefined || activities.length > 0 ? "pt-5" : "pt-12",
                 )}
               >
                 {renderNotices(0)}

@@ -422,7 +422,7 @@ export class TaskManager {
     if (report.html === "") throw new Error("模型没有返回报告正文，请重试。");
     this.patch(task, { progress: "正在保存报告…" });
     const saved = this.deps.resumes.saveIntegrityReport(task.target, report);
-    return `完整性 ${saved.score}/100（HTML 报告已存 ${saved.file}）`;
+    return `完整性 ${saved.score}/100。报告在简历页的「评测」里可以看。`;
   }
 
   private patch(task: TaskState, changes: Partial<TaskState>): void {

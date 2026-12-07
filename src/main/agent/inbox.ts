@@ -172,6 +172,8 @@ export function buildInboxItem(input: {
   id: string;
   key: ConversationKey;
   workflowId: string | null;
+  /** 对应的派发活动 id；老数据没有就是 null。 */
+  activityId?: string | null;
   title: string;
   tasks: InboxTaskResult[];
 }): InboxItem {
@@ -179,6 +181,7 @@ export function buildInboxItem(input: {
     id: input.id,
     key: input.key,
     workflowId: input.workflowId,
+    activityId: input.activityId ?? input.workflowId ?? null,
     title: input.title,
     tasks: input.tasks,
     createdAt: new Date().toISOString(),
@@ -212,6 +215,12 @@ function reviveItem(raw: unknown, key: ConversationKey): InboxItem | null {
     id: record.id,
     key,
     workflowId: typeof record.workflowId === "string" ? record.workflowId : null,
+    activityId:
+      typeof record.activityId === "string"
+        ? record.activityId
+        : typeof record.workflowId === "string"
+          ? record.workflowId
+          : null,
     title: record.title,
     tasks,
     createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date().toISOString(),

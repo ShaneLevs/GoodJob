@@ -2,9 +2,10 @@ import path from "node:path";
 
 import { BrowserWindow } from "electron";
 
-import { IPC, type ConversationKey, type WorkflowTask } from "@shared/types";
+import { IPC, type ConversationKey, type DispatchBoardState, type InboxState, type WorkflowTask } from "@shared/types";
 
 import type { AgentDeps } from "../agent/deps";
+import { DispatchBoard } from "../agent/dispatch-board";
 import { buildInboxItem, InboxStore } from "../agent/inbox";
 import { AgentRuntime } from "../agent/runtime";
 import { toInboxTask, WorkflowService } from "../agent/workflow";
@@ -58,6 +59,8 @@ export interface AppContext {
   workflow: WorkflowService;
   /** 子任务回执收件箱（后台派发的子 agent 结果）。 */
   inbox: InboxStore;
+  /** 派发活动面板快照（对话顶部活动条；activityId → 活动状态 + 回执）。 */
+  dispatchSnapshot: (key: ConversationKey) => DispatchBoardState;
   updates: UpdateService;
 }
 
@@ -230,15 +233,40 @@ export function createAppContext({
   let workflow: WorkflowService;
   let runtime: AgentRuntime;
   const inbox = new InboxStore(workspaces.currentPaths);
-  inbox.onChange = (state) => {
+  /**
+   * 派发活动快照：这条对话当前在跑（或刚跑完、回执还没带进对话）的活动。
+   * 界面顶部的活动条读这一份，挂载时用 dispatch:get 补齐，之后靠 dispatch:event 增量。
+   */
+  const dispatchSnapshot = (key: ConversationKey): DispatchBoardState => ({
+    key,
+    activities: workflow.activities(key),
+  });  const sendDispatch = (key: ConversationKey): void => {
     const win = getWindow();
     if (win === null || win.isDestroyed()) return;
-    win.webContents.send(IPC.inboxEvent, state);
+    win.webContents.send(IPC.dispatchEvent, dispatchSnapshot(key));
+  };
+  const board = new DispatchBoard(sendDispatch);
+  /**
+   * 回执一旦带进对话，对应的活动就退场：结果那一下已经由对话里的回执卡承担，
+   * 顶部再挂一条同样的行只会变成两份记录。
+   */
+  const retireDelivered = (state: InboxState): void => {
+    for (const item of state.items) {
+      if (item.deliveredAt === null) continue;
+      const activityId = item.activityId ?? item.workflowId;
+      if (activityId !== null) workflow.dropActivity(state.key, activityId);
+    }
+  };
+  inbox.onChange = (state) => {
+    const win = getWindow();
+    if (win !== null && !win.isDestroyed()) win.webContents.send(IPC.inboxEvent, state);
+    retireDelivered(state);
     // 收到新回执时投一次：run 在跑就插进它的下一步，run 已结束就等界面续跑。
     runtime.deliverPendingInbox(state.key);
   };
   const recordInbox = (event: {
     key: ConversationKey;
+    activityId: string | null;
     workflowId: string | null;
     title: string;
     task: WorkflowTask;
@@ -248,6 +276,7 @@ export function createAppContext({
         id: `${event.workflowId ?? "task"}:${event.task.id}`,
         key: event.key,
         workflowId: event.workflowId,
+        activityId: event.activityId,
         title: event.title,
         tasks: [toInboxTask(event.task)],
       }),
@@ -282,11 +311,13 @@ export function createAppContext({
       const win = getWindow();
       if (win === null || win.isDestroyed()) return;
       win.webContents.send(IPC.workflowEvent, state);
+      // 工作流状态变了，活动条也跟着变（同一份事实的两处视图）。
+      sendDispatch(state.key);
     },
     {
-      // 单任务派发：一个子任务一条回执。
+      // 单任务派发：一个子任务一条回执；活动 id 就是派发时给的 taskId。
       onSubagentDone: ({ key, task }) => {
-        recordInbox({ key, workflowId: null, title: task.title, task });
+        recordInbox({ key, activityId: task.id, workflowId: null, title: task.title, task });
       },
       // 工作流：整条结束后合成一条回执（逐任务各发一条会把对话刷成收据）。
       onWorkflowDone: ({ key, state }) => {
@@ -295,12 +326,14 @@ export function createAppContext({
             id: `${state.id}:done`,
             key,
             workflowId: state.id,
+            activityId: state.id,
             title: state.title,
             tasks: state.tasks.map(toInboxTask),
           }),
         );
       },
     },
+    board,
   );
   runtime = new AgentRuntime(agentDeps);
 
@@ -329,6 +362,7 @@ export function createAppContext({
     runtime,
     workflow,
     inbox,
+    dispatchSnapshot,
     updates,
   };
 }

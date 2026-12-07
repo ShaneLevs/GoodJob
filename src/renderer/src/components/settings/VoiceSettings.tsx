@@ -1182,10 +1182,7 @@ function EngineInfo({ settings }: { settings: VoiceSettingsState }) {
         语音引擎：AOQ（阿里云实时多模态 SDK）{settings.sdkVersion ?? "未加载"}
         {settings.sdkError !== null && <span className="text-destructive"> · {settings.sdkError}</span>}
       </p>
-      <p className="mt-0.5">
-        配置文件：<code>~/.goodjob/voice.json</code>（0600，Key 为 safeStorage 密文）。
-        录音不落盘，识别文本随面试对话一起保存。
-      </p>
+      <p className="mt-0.5">录音不会被保存；识别出的文字随面试对话一起留在记录里。</p>
     </div>
   );
 }

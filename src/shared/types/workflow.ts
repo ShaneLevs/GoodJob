@@ -18,6 +18,22 @@ export type SubagentStatus = "pending" | "running" | "done" | "failed" | "blocke
 
 export type WorkflowStatus = "pending" | "running" | "done" | "failed";
 
+/** 角色 / 状态的中文标签：工作流侧栏与对话顶部的活动条共用一份，避免两处措辞漂移。 */
+export const SUBAGENT_ROLE_LABELS: Record<SubagentRole, string> = {
+  resume: "简历",
+  companies: "公司",
+  jobs: "岗位与投递",
+  job: "岗位定制",
+};
+
+export const SUBAGENT_STATUS_LABELS: Record<SubagentStatus, string> = {
+  pending: "等待",
+  running: "运行中",
+  done: "完成",
+  failed: "失败",
+  blocked: "已跳过",
+};
+
 export interface WorkflowTask {
   /** 任务内唯一 id（短英文 / 数字 / 连字符），dependsOn 用它引用。 */
   id: string;
@@ -49,4 +65,48 @@ export interface WorkflowState {
   tasks: WorkflowTask[];
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * —— 派发活动 ——
+ *
+ * 派发是后台的，结果要等任务跑完才以回执进对话；在那之前界面对「谁在替我干活」
+ * 一无所知。活动快照就是这段空白期的凭据：`subagent_dispatch` / `workflow_dispatch`
+ * 一返回就登记一条，任务状态每变一次推一次。
+ *
+ * 回执投递进对话后活动才退场：结果那一下要能看见「完成」，标记改由对话里的回执卡承担。
+ * 只活在 main 的内存里——应用退出时后台任务已经不可能继续，没有可回放的活动。
+ */
+export type DispatchKind = "subagent" | "workflow";
+
+export interface DispatchActivityTask {
+  id: string;
+  agent: SubagentRole;
+  title: string;
+  status: SubagentStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  /** 子 Agent 的交付摘要；跑完才有。 */
+  summary: string | null;
+  error: string | null;
+  /** 正在跑时最近一次工具调用（原始工具名），界面用 `toolLabel` 翻成人话。 */
+  progress: string | null;
+}
+
+export interface DispatchActivity {
+  /** 单任务派发是 taskId，工作流是 workflowId。 */
+  id: string;
+  key: ConversationKey;
+  kind: DispatchKind;
+  title: string;
+  /** 由任务状态推出：还有 pending / running 就是 running。 */
+  status: WorkflowStatus;
+  tasks: DispatchActivityTask[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DispatchBoardState {
+  key: ConversationKey;
+  activities: DispatchActivity[];
 }

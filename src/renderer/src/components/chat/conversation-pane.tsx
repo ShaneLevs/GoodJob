@@ -166,7 +166,7 @@ export function ConversationPane({
       <DeleteDialog
         open={pendingRemove !== null}
         title={`删除「${pendingTitle}」？`}
-        description="这条对话和它的全部消息会从磁盘删除，无法恢复。"
+        description="这条对话和它的全部消息都会被删除，无法恢复。"
         onClose={() => {
           setPendingRemove(null);
           // 确认删除成功后 Dialog 只会走 onClose（不会再触发 onOpenChange），

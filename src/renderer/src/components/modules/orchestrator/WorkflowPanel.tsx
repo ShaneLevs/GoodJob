@@ -11,32 +11,21 @@ import {
 } from "lucide-react";
 
 import type {
-  SubagentRole,
   SubagentStatus,
   WorkflowState,
   WorkflowStatus,
   WorkflowTask,
 } from "@shared/types";
+import { SUBAGENT_ROLE_LABELS, SUBAGENT_STATUS_LABELS } from "@shared/types";
 
 import { AssistantMarkdown } from "@/components/chat/AssistantMarkdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-const AGENT_LABELS: Record<SubagentRole, string> = {
-  resume: "简历",
-  companies: "公司",
-  jobs: "岗位与投递",
-  job: "岗位定制",
-};
+const AGENT_LABELS = SUBAGENT_ROLE_LABELS;
 
-const STATUS_LABELS: Record<SubagentStatus, string> = {
-  pending: "等待",
-  running: "运行中",
-  done: "完成",
-  failed: "失败",
-  blocked: "已跳过",
-};
+const STATUS_LABELS = SUBAGENT_STATUS_LABELS;
 
 const WORKFLOW_LABELS: Record<WorkflowStatus, string> = {
   pending: "待开始",

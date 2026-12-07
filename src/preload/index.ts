@@ -45,6 +45,7 @@ import type {
   NotifyTestResult,
   DigestKind,
   DigestRunResult,
+  DispatchBoardState,
   DomainChangedEvent,
   PdfExportPayload,
   PdfExportResult,
@@ -227,6 +228,12 @@ const api: GoodjobApi = {
     onEvent: (listener: (state: InboxState) => void) => subscribe(IPC.inboxEvent, listener),
     take: (key: ConversationKey) =>
       ipcRenderer.invoke(IPC.inboxTake, key) as Promise<InboxItem[]>,
+  },
+  dispatch: {
+    get: (key: ConversationKey) =>
+      ipcRenderer.invoke(IPC.dispatchGet, key) as Promise<DispatchBoardState>,
+    onEvent: (listener: (state: DispatchBoardState) => void) =>
+      subscribe(IPC.dispatchEvent, listener),
   },
   pdf: {
     export: (payload: PdfExportPayload) =>

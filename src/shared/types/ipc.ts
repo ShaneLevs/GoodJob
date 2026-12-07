@@ -67,7 +67,7 @@ import type {
   VoiceState,
   VoiceVoiceCatalog,
 } from "./voice";
-import type { WorkflowState } from "./workflow";
+import type { DispatchBoardState, WorkflowState } from "./workflow";
 import type { InboxItem, InboxState } from "./inbox";
 import type { AppearanceSettings, AppInfo, WorkspacesState } from "./workspace";
 
@@ -144,6 +144,9 @@ export const IPC = {
   inboxGet: "inbox:get",
   inboxEvent: "inbox:event",
   inboxTake: "inbox:take",
+  // 派发活动（对话顶部的活动条）：后台派发的子任务从派发那一刻起就可见。
+  dispatchGet: "dispatch:get",
+  dispatchEvent: "dispatch:event",
   agentPaneOpen: "agent:pane-open",
   agentStepEvent: "agent:step",
   agentAbort: "agent:abort",
@@ -365,6 +368,14 @@ export interface GoodjobApi {
      * 投递掉的条目不会返回，所以并发时只有一方拿得到。
      */
     take: (key: ConversationKey) => Promise<InboxItem[]>;
+  };
+  /**
+   * 派发活动：后台派发的子任务 / 工作流从派发那一刻起就可见，任务每变一次
+   * 状态推一次。回执带进对话后活动退场，记录由对话里的回执卡承担。
+   */
+  dispatch: {
+    get: (key: ConversationKey) => Promise<DispatchBoardState>;
+    onEvent: (listener: (state: DispatchBoardState) => void) => () => void;
   };
   /** 简历 / 定制稿导出 PDF：main 起隐藏窗口走渲染层导出路由排版。取消返回 null。 */
   pdf: {
