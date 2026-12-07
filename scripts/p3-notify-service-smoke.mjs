@@ -44,7 +44,7 @@ const WINDOW = 10 * MINUTE;
 // ———————————————— NotifyStore：默认配置 ————————————————
 
 const store = new NotifyStore(root);
-const initial = store.toPublic();
+const initial = await store.toPublic();
 assert.equal(initial.canStorePassword, true);
 assert.equal(initial.smtp.port, 465);
 assert.equal(initial.smtp.hasPassword, false);
@@ -90,7 +90,7 @@ await assert.rejects(
 );
 
 // 只配 SMTP 不配 IMAP：确认门收不了回信，必须拒绝。
-store.save({
+await store.save({
   recipient: "me@personal.example",
   fromAddress: "me@example.com",
   smtp: { host: "smtp.example.com", port: 587, secure: false, user: "me@example.com", password: "s3cret-密码" },
@@ -101,7 +101,7 @@ await assert.rejects(
   "确认门还需要 IMAP 收信配置",
 );
 
-store.save({
+await store.save({
   imap: { host: "imap.example.com", port: 993, secure: true, user: "me@example.com", password: "imap-密码" },
   digest: { daily: { enabled: true, time: "09:30" } },
 });
@@ -115,7 +115,7 @@ assert.ok(!raw.includes("s3cret-密码"), "明文密码不得落盘");
 assert.ok(!raw.includes("imap-密码"), "明文密码不得落盘");
 assert.ok(raw.includes("passwordEncrypted"), "密码以密文字段保存");
 
-const publicNow = store.toPublic();
+const publicNow = await store.toPublic();
 assert.equal(publicNow.recipient, "me@personal.example");
 assert.equal(publicNow.smtp.hasPassword, true);
 assert.equal(publicNow.smtp.port, 587);
@@ -124,38 +124,135 @@ assert.equal(publicNow.digest.daily.enabled, true);
 assert.equal(publicNow.digest.daily.time, "09:30");
 
 // 已解密配置只在 main 侧可见。
-const smtp = store.resolveSmtp();
+const smtp = await store.resolveSmtp();
 assert.equal(smtp.host, "smtp.example.com");
 assert.equal(smtp.password, "s3cret-密码");
-assert.equal(store.resolveImap().password, "imap-密码");
+assert.equal((await store.resolveImap()).password, "imap-密码");
 
 // 省略 password = 保持；null = 清除；坏端口 / 坏时刻要抛错。
-store.save({ smtp: { host: "smtp.example.com", port: 587, secure: false, user: "me@example.com" } });
-assert.equal(store.toPublic().smtp.hasPassword, true, "省略密码应保持已存密码");
-store.save({ imap: { host: "imap.example.com", port: 993, secure: true, user: "me@example.com", password: null } });
-assert.equal(store.toPublic().imap.hasPassword, false, "null 应清除密码");
-store.save({ imap: { host: "imap.example.com", port: 993, secure: true, user: "me@example.com", password: "imap-密码" } });
-assert.throws(
-  () => store.save({ smtp: { host: "h", port: 70000, secure: true, user: "u" } }),
+await store.save({ smtp: { host: "smtp.example.com", port: 587, secure: false, user: "me@example.com" } });
+assert.equal((await store.toPublic()).smtp.hasPassword, true, "省略密码应保持已存密码");
+await store.save({ imap: { host: "imap.example.com", port: 993, secure: true, user: "me@example.com", password: null } });
+assert.equal((await store.toPublic()).imap.hasPassword, false, "null 应清除密码");
+await store.save({ imap: { host: "imap.example.com", port: 993, secure: true, user: "me@example.com", password: "imap-密码" } });
+await assert.rejects(
+  store.save({ smtp: { host: "h", port: 70000, secure: true, user: "u" } }),
   /端口/,
 );
-assert.throws(() => store.save({ digest: { daily: { time: "25:00" } } }), /时刻/);
+await assert.rejects(store.save({ digest: { daily: { time: "25:00" } } }), /时刻/);
 
 // resolveTestAccount：表单密码三态（undefined 用已存 / null 空 / 字符串用新值）。
-assert.equal(store.resolveTestAccount("smtp", { host: "h", port: 465, secure: true, user: "u" }).password, "s3cret-密码");
-assert.equal(store.resolveTestAccount("smtp", { host: "h", port: 465, secure: true, user: "u", password: null }).password, null);
+assert.equal((await store.resolveTestAccount("smtp", { host: "h", port: 465, secure: true, user: "u" })).password, "s3cret-密码");
+assert.equal((await store.resolveTestAccount("smtp", { host: "h", port: 465, secure: true, user: "u", password: null })).password, null);
 assert.equal(
-  store.resolveTestAccount("smtp", { host: "h", port: 465, secure: true, user: "u", password: " pending " }).password,
+  (await store.resolveTestAccount("smtp", { host: "h", port: 465, secure: true, user: "u", password: " pending " })).password,
   "pending",
 );
-assert.equal(store.resolveTestAccount("imap", { host: "", port: 993, secure: true, user: "" }), null, "没填 host 不可测");
+assert.equal(await store.resolveTestAccount("imap", { host: "", port: 993, secure: true, user: "" }), null, "没填 host 不可测");
 
 // 设置是全局的：换工作区（只换数据目录）不影响通知配置，重开 store 才重读同一份文件。
 const paths2 = workspacePaths(tmp, "ws_other00000");
 ensureWorkspaceDirs(paths2);
 const reopened = new NotifyStore(root);
-assert.equal(reopened.toPublic().smtp.host, store.toPublic().smtp.host);
-assert.equal(reopened.toPublic().smtp.hasPassword, true, "设置不跟工作区走，重读仍是同一份");
+assert.equal((await reopened.toPublic()).smtp.host, (await store.toPublic()).smtp.host);
+assert.equal((await reopened.toPublic()).smtp.hasPassword, true, "设置不跟工作区走，重读仍是同一份");
+
+// ———————————————— 邮箱格式校验（渲染层与 main 同一套规则） ————————————————
+
+const { isValidEmailAddress, emailDomain, mailServerPreset } = await jiti.import(
+  "../src/shared/types/mail-server.ts",
+);
+
+for (const good of [
+  "me@qq.com",
+  "first.last+tag@163.com",
+  "a@sub.example.co.uk",
+  "  me@gmail.com  ",
+]) {
+  assert.equal(isValidEmailAddress(good), true, `合法地址：${good}`);
+}
+for (const bad of [
+  "",
+  "   ",
+  "me",
+  "me@",
+  "@qq.com",
+  "me@qq",
+  "me@@qq.com",
+  "me qq@qq.com",
+  "me@qq..com",
+  "me@-qq.com",
+  "me@qq.com.",
+]) {
+  assert.equal(isValidEmailAddress(bad), false, `非法地址：${JSON.stringify(bad)}`);
+}
+assert.equal(emailDomain("Me@QQ.com"), "qq.com", "域名统一小写");
+assert.equal(emailDomain("nope"), null);
+
+// 域名映射：常见服务商给对服务器与端口 / 加密方式；未知域名不乱填。
+const qq = mailServerPreset("user@qq.com");
+assert.equal(qq.label, "QQ 邮箱");
+assert.deepEqual(qq.smtp, { host: "smtp.qq.com", port: 465, secure: true });
+assert.deepEqual(qq.imap, { host: "imap.qq.com", port: 993, secure: true });
+assert.equal(mailServerPreset("user@163.com").smtp.host, "smtp.163.com");
+assert.equal(mailServerPreset("USER@GMAIL.COM").imap.host, "imap.gmail.com");
+const outlook = mailServerPreset("user@outlook.com");
+assert.deepEqual(outlook.smtp, { host: "smtp-mail.outlook.com", port: 587, secure: false }, "Outlook 的 SMTP 走 587 + STARTTLS");
+assert.deepEqual(outlook.imap, { host: "outlook.office365.com", port: 993, secure: true });
+assert.equal(mailServerPreset("user@foxmail.com").label, "QQ 邮箱", "别名域名归到同一服务商");
+assert.equal(mailServerPreset("user@my-company.example"), null, "没有映射的域名不乱填");
+assert.equal(mailServerPreset("half@qq"), null, "不完整地址不给预设");
+
+// main 侧兜底：新写进来的非法邮箱不落盘，历史值原样再存不拦。
+const beforeBad = await store.toPublic();
+await assert.rejects(
+  store.save({ recipient: "not-an-email" }),
+  /接收邮箱格式不对/,
+  "非法接收邮箱不落盘",
+);
+assert.equal((await store.toPublic()).recipient, beforeBad.recipient, "拒绝后配置不变");
+await assert.rejects(
+  store.save({ smtp: { host: "smtp.example.com", port: 465, secure: true, user: "bad@@example.com" } }),
+  /账户格式不对/,
+  "非法发信账户不落盘",
+);
+assert.equal((await store.toPublic()).smtp.user, "me@example.com", "拒绝后账户不变");
+
+// 历史配置里存着手填的非标准地址：改别的字段时不该被它锁死，也不该被它清掉。
+// 这种值已经没法从 save() 写进去（新值会被拦），直接把文件摆出来模拟旧版本落盘的配置。
+const legacyRoot = rootPaths(fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-notify-legacy-")));
+fs.mkdirSync(legacyRoot.workspaces, { recursive: true });
+fs.writeFileSync(
+  legacyRoot.notifications,
+  JSON.stringify({
+    version: 1,
+    recipient: "also-legacy",
+    fromAddress: "",
+    smtp: { host: "smtp.legacy.example", port: 465, secure: true, user: "legacy-box", passwordEncrypted: null },
+    imap: { host: "imap.legacy.example", port: 993, secure: true, user: "legacy-box", passwordEncrypted: null },
+    digest: {
+      daily: { enabled: false, time: "09:00" },
+      weekly: { enabled: false, time: "09:00", weekday: 1 },
+      lastDigest: { daily: null, weekly: null },
+    },
+  }),
+);
+const legacy = new NotifyStore(legacyRoot);
+assert.equal((await legacy.toPublic()).smtp.user, "legacy-box", "旧配置原样读出");
+await legacy.save({
+  smtp: { host: "smtp.legacy.example", port: 465, secure: true, user: "legacy-box" },
+  digest: { daily: { time: "08:15" } },
+});
+assert.equal((await legacy.toPublic()).digest.daily.time, "08:15", "历史账户值不挡住其他字段的保存");
+assert.equal((await legacy.toPublic()).smtp.user, "legacy-box", "历史账户值不被悄悄改掉");
+await assert.rejects(
+  legacy.save({ smtp: { host: "smtp.legacy.example", port: 465, secure: true, user: "still-wrong" } }),
+  /账户格式不对/,
+  "改成另一个非法值仍然要拦",
+);
+await legacy.save({ smtp: { host: "h.example", port: 465, secure: true, user: "me@example.com" } });
+assert.equal((await legacy.toPublic()).smtp.user, "me@example.com", "改成合法地址可以保存");
+fs.rmSync(legacyRoot.root, { recursive: true, force: true });
 
 // 收件人 = 接收邮箱；发件人显示地址传给了 mailer；正文同时有 HTML 与纯文本。
 const notice = await service.sendNotification("## 今日进展\n\n- 投递 **2** 份\n\n<script>alert(1)</script>");
@@ -179,20 +276,20 @@ assert.match(mailer.sent.at(-1).subject, /^GoodJob 周报 · \d{4}-\d{2}-\d{2}$/
 assert.match(mailer.sent.at(-1).html, /你的求职周报/);
 
 // 只填显示名时拼上发信账户，避免 From 变成没有 @ 的非法地址。
-store.save({ fromAddress: "GoodJob" });
+await store.save({ fromAddress: "GoodJob" });
 await service.sendNotification("显示名");
 assert.equal(mailer.sent.at(-1).from, '"GoodJob" <me@example.com>', "显示名要拼成合法 From");
-store.save({ fromAddress: "me@example.com" });
+await store.save({ fromAddress: "me@example.com" });
 
 // 没填接收邮箱时回退到已配置账户（这里 IMAP 优先）。
-store.save({ recipient: "" });
+await store.save({ recipient: "" });
 await service.sendNotification("回退");
 assert.equal(mailer.sent.at(-1).to, "me@example.com", "未填接收邮箱时回退到账户");
-store.save({ recipient: "me@personal.example" });
+await store.save({ recipient: "me@personal.example" });
 mailer.sent.length = 0; // 确认门断言从「本段第一封」起算
 
 // 关掉日报再跑确认门：gate 的 tick 会顺带跑 digestTick，别让它在门测试期间记账。
-store.save({ digest: { daily: { enabled: false } } });
+await store.save({ digest: { daily: { enabled: false } } });
 
 // ———————————————— 确认门：token 落 Message-ID / Subject，回信即放行 ————————————————
 
@@ -260,6 +357,8 @@ assert.equal(mailer.sent.length, cBase, "10 分钟内不发提醒");
 
 nowMs += 1;
 await service.tick();
+// 提醒是 tick 里发起的异步发送（不阻塞状态机）：等它落进假 mailer 再断言。
+await flush();
 assert.equal(mailer.sent.length, cBase + 1, "到 10 分钟发提醒");
 assert.match(mailer.sent.at(-1).subject, /【提醒】/);
 assert.ok(service.gates.size === 1, "提醒后仍等待回信");
@@ -295,7 +394,7 @@ assert.equal(service.gates.size, 0);
 
 // ———————————————— 日报 / 周报调度：到点一次，当日不重发 ————————————————
 
-store.save({ digest: { daily: { enabled: true, time: "00:00" } } });
+await store.save({ digest: { daily: { enabled: true, time: "00:00" } } });
 const digestRuns = [];
 service.setDigestRunner(async (kind) => {
   digestRuns.push(kind);
@@ -315,7 +414,7 @@ service.setDigestRunner(async () => {
   digestRuns.push("daily");
   throw new Error("模型没配");
 });
-store.markDigestRun("daily", "2000-01-01"); // 重置记账日，模拟第二天
+await store.markDigestRun("daily", "2000-01-01"); // 重置记账日，模拟第二天
 await service.tick();
 assert.equal(digestRuns.length, 2, "失败后当日不再自动重试");
 
