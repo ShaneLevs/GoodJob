@@ -17,7 +17,8 @@ import type { IpcDeps, SendToUi } from "./deps";
 const UPLOAD_PREVIEW_WIDTH = 320;
 
 export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
-  const { getWindow, runtime, workflow, inbox, conversations, resumes, workspaces } = deps;
+  const { getWindow, runtime, workflow, inbox, dispatchSnapshot, conversations, resumes, workspaces } =
+    deps;
 
   ipcMain.handle(IPC.chatSend, async (_event, payload: ChatSendPayload) => {
     // Fire and forget：chunk 流走 IPC.chatChunk，UI 保持响应。
@@ -37,6 +38,9 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
   // 子任务回执：挂载时拉快照；变化（新回执 / 已投递）单向推送。
   ipcMain.handle(IPC.inboxGet, (_event, key: ConversationKey) => inbox.state(key));
   ipcMain.handle(IPC.inboxTake, (_event, key: ConversationKey) => inbox.takePending(key));
+
+  // 派发活动：派发那一刻起就有东西可看（活动 + 回执一次取齐），之后靠事件增量。
+  ipcMain.handle(IPC.dispatchGet, (_event, key: ConversationKey) => dispatchSnapshot(key));
 
   ipcMain.handle(IPC.conversationsGet, (_event, key: ConversationKey) => {
     const doc = conversations.get(key);
@@ -62,6 +66,7 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     runtime.abort(key);
     // 后台派发的子任务也停：它们不挂在 run 上，删完对话还会继续写收件箱。
     workflow.abort(key);
+    workflow.dropActivities(key);
     inbox.remove(key);
     conversations.remove(key);
   });

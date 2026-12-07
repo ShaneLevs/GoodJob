@@ -338,7 +338,7 @@ export function JobSearchPage() {
             <div className="min-w-0">
               <Label className="text-sm font-medium">搜索条件</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                给自动搜索准备的字段，目前只存不跑；填了会在生成招呼语时作为关注点带出。
+                给自动搜索准备的字段，目前不会触发自动搜索；填了会在生成招呼语时作为关注点带出。
               </p>
             </div>
             <TagList
@@ -368,7 +368,7 @@ export function JobSearchPage() {
           </section>
 
           <p className="pb-2 text-xs text-muted-foreground">
-            条件全部留空时不会跳过任何岗位；改动即时保存到当前工作区的 job-search.json。
+            条件全部留空时不会跳过任何岗位；改动会自动保存。
           </p>
         </div>
       </div>

@@ -143,7 +143,7 @@ export function ConversationPane({ scope, children }: ConversationPaneProps) {
       <DeleteDialog
         open={pendingRemove !== null}
         title={`删除「${pendingTitle}」？`}
-        description="这条对话和它的全部消息会从磁盘删除，无法恢复。"
+        description="这条对话和它的全部消息都会被删除，无法恢复。"
         onClose={() => setPendingRemove(null)}
         onConfirm={async () => {
           if (pendingRemove === null) return;

@@ -223,7 +223,7 @@ export function Composer({
       )}
       {visionOff && hasImagePending && (
         <p className="px-1 pb-1.5 text-xs text-muted-foreground">
-          当前模型没有勾选「视觉输入」：图片会保存到上传目录，但模型看不到画面。可在设置 →
+          当前模型没有勾选「视觉输入」：图片会随消息一起保存，但模型看不到画面。可在设置 →
           模型里勾选。
         </p>
       )}

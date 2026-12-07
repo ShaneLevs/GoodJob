@@ -77,8 +77,14 @@ const assert = (cond, message) => {
 
 await send("Page.enable");
 await send("Runtime.enable");
-await send("Page.reload", { ignoreCache: true });
-await sleep(2500);
+// 不重载：隔离实例本来就是全新的，而 `Page.reload` 会把 CDP 会话挂到已销毁的渲染帧上
+// （重载后 Runtime.evaluate 永不返回，日志里刷 "Render frame was disposed"）。
+// 改成等应用挂载出输入框再继续。
+for (let i = 0; i < 40; i++) {
+  const ready = await evaluate(`Boolean(document.querySelector("textarea"))`);
+  if (ready) break;
+  await sleep(500);
+}
 
 // 确保停在 GoodJob 主模块
 await evaluate(`(() => {

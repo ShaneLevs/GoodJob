@@ -247,7 +247,7 @@ export function ResumeEditorCard({
       {conflict !== null && (
         <div className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-warning/10 px-3 py-2 text-xs">
           <CircleAlert className="size-3.5 shrink-0 text-warning" />
-          <span className="flex-1">文件已被 Agent 修改，和你未保存的编辑冲突。</span>
+          <span className="flex-1">Agent 改过这份简历，和你未保存的编辑冲突。</span>
           <Button
             variant="ghost"
             size="sm"

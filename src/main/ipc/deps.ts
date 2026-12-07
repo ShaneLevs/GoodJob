@@ -1,5 +1,7 @@
 import type { BrowserWindow } from "electron";
 
+import type { ConversationKey, DispatchBoardState } from "@shared/types";
+
 import type { AgentRuntime } from "../agent/runtime";
 import type { InboxStore } from "../agent/inbox";
 import type { WorkflowService } from "../agent/workflow";
@@ -31,6 +33,8 @@ export interface IpcDeps {
   workflow: WorkflowService;
   /** 子任务回执（后台派发的子 agent 结果）。 */
   inbox: InboxStore;
+  /** 派发活动快照（对话顶部活动条）：活动 + 收件箱回执一次取齐。 */
+  dispatchSnapshot: (key: ConversationKey) => DispatchBoardState;
   conversations: ConversationsStore;
   resumes: ResumeStore;
   memory: MemoryStore;

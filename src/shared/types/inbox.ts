@@ -34,6 +34,11 @@ export interface InboxItem {
   key: ConversationKey;
   /** 工作流 id；单任务派发为 null。 */
   workflowId: string | null;
+  /**
+   * 派发活动面板里的活动 id（界面顶部活动条）。回执投递进对话后按它让活动退场：
+   * 结果那一下已经由对话里的回执卡承担，顶部不该再留一条同样的记录。
+   */
+  activityId: string | null;
   title: string;
   tasks: InboxTaskResult[];
   createdAt: string;

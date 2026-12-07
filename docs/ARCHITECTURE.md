@@ -158,17 +158,24 @@ workspaces/<id>/
 
 ```
 主 agent ──subagent_dispatch / workflow_dispatch──▶ WorkflowService（后台跑）
-   │                                                    │
-   │ 立刻返回 taskId，继续回答 / 做别的事                  │ hooks：onTaskStart / onTaskDone
-   │                                                    │        onTaskFailed / onWorkflowDone
-   ▼                                                    ▼
+   │ 立刻返回 taskId，继续回答 / 做别的事                 │ hooks：onTaskStart / onTaskProgress
+   │ 派发即登记活动（DispatchBoard，内存）                 │        onTaskDone / onTaskFailed
+   ▼                                                    ▼        onWorkflowDone
+渲染层对话顶部活动条 ◀── dispatch:event ── DispatchBoard ◀── 状态同步
+   │ 点开看逐任务详情（角色 / 标题 / 状态 / 工具进度）
+   ▼
 AgentRuntime ◀── steering.queue(回执) ◀── InboxStore（conversations/<key>.inbox.json）
    │ 那一轮还在跑：插进下一步
    │ 那一轮已结束：推 inbox:event
    ▼
-渲染层 useModuleChat：take() 认领 → 拼一条 data-inbox 消息续跑一轮
+渲染层 useModuleChat：take() 认领 → 拼一条 data-inbox 消息续跑一轮 → 活动退场
 ```
 
+- **派发活动**（`agent/dispatch-board.ts`）：派发一返回就登记一条活动，任务每变一次
+  状态推一次 `dispatch:event`，对话顶部立刻有东西可看——不必等结果回执。进度取子 agent
+  最近一次工具调用（`onToolExecutionStart`），翻成「正在读取简历」这种人话。回执带进
+  对话后活动退场，记录交给消息流里的回执卡，两处不重复记账。活动只活在内存里：退出时
+  后台任务已经不可能继续，没有可回放的活动。
 - **hooks**（`agent/workflow.ts` 的 `WorkflowHooks`）是唯一的回传通道。单任务在
   `onSubagentDone` 写一条回执；整条工作流在 `onWorkflowDone` 合成一条（逐个任务各发
   一条会把对话刷成收据）。失败与跳过同样写回执。

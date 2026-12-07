@@ -7,6 +7,7 @@ import { ToolLoopAgent } from "ai";
 import {
   MAX_WORKFLOW_TASKS,
   type ConversationKey,
+  type DispatchActivity,
   type InboxTaskResult,
   type SubagentRole,
   type SubagentStatus,
@@ -17,6 +18,7 @@ import {
 
 import { ensureDir, writeJsonFile, type WorkspacePaths } from "../workspace/paths";
 import type { AgentDeps } from "./deps";
+import type { DispatchBoard } from "./dispatch-board";
 import { buildInstructions } from "./instructions";
 import { createLanguageModel, requireActiveModel } from "./model-provider";
 import { scenarioOf } from "./skills";
@@ -74,6 +76,13 @@ export interface WorkflowHooks {
     workflowId: string;
     task: WorkflowTask;
     error: string;
+  }): void;
+  /** 子 agent 每调一个工具就报一次（原始工具名）：活动条靠它显示「正在读取简历」。 */
+  onTaskProgress?(event: {
+    key: ConversationKey;
+    workflowId: string;
+    taskId: string;
+    tool: string;
   }): void;
   /** 单任务后台派发结束（成功或失败都调一次）。工作流不走这里。 */
   onSubagentDone?(event: { key: ConversationKey; task: WorkflowTask }): void;
@@ -143,6 +152,8 @@ export class WorkflowService {
     workspace: WorkspacePaths,
     private readonly emit: (state: WorkflowState) => void,
     private readonly hooks: WorkflowHooks = {},
+    /** 派发活动面板（对话顶部的活动条）；不传时活动接口全部静默。 */
+    private readonly board: DispatchBoard | null = null,
   ) {
     this.dir = workspace.workflows;
   }
@@ -154,6 +165,8 @@ export class WorkflowService {
     // 旧工作区的工作流还在收尾：清掉 active，让它的 commit 认不出自己而跳过，
     // 避免把上一个工作区的状态写进新工作区。
     this.active.clear();
+    // 活动只在内存里且属于旧工作区：任务已被 abortAll 停掉，这里一并清空。
+    this.board?.clear();
   }
 
   /** 当前 GoodJob 对话的最近一次工作流；没有时返回 null。 */
@@ -235,8 +248,31 @@ export class WorkflowService {
       error: null,
     };
     // onTaskStart 由 runDetached 统一发：这里再发一次会让界面把同一次任务画两遍。
+    // 活动条要在派发返回的这一刻就出现，所以登记在启动之前。
+    this.board?.register({
+      key: input.key,
+      id: workflowId,
+      kind: "subagent",
+      title: task.title,
+      tasks: [task],
+    });
     void this.runDetached(input.key, workflowId, [task], input.touch);
     return { taskId: workflowId };
+  }
+
+  /** 活动退场：回执已经带进对话，记录改由回执卡承担。 */
+  dropActivity(key: ConversationKey, activityId: string): void {
+    this.board?.drop(key, activityId);
+  }
+
+  /** 一条对话的活动全部清掉（删除对话时）。 */
+  dropActivities(key: ConversationKey): void {
+    this.board?.remove(key);
+  }
+
+  /** 这条对话在跑的活动快照（界面挂载时补齐用）。 */
+  activities(key: ConversationKey): DispatchActivity[] {
+    return this.board?.list(key) ?? [];
   }
   /**
    * 后台派发一条工作流：立刻返回 workflowId，执行过程照旧推右侧流程图，
@@ -257,6 +293,13 @@ export class WorkflowService {
 
     const state = this.newState(input, tasks);
     this.active.set(input.key, state);
+    this.board?.register({
+      key: input.key,
+      id: state.id,
+      kind: "workflow",
+      title: state.title,
+      tasks,
+    });
     this.commit(state);
     void this.executeWorkflow(state, undefined, input.touch);
     return { workflowId: state.id, tasks: tasks.map((task) => ({ ...task })) };
@@ -279,6 +322,10 @@ export class WorkflowService {
         task.status = "running";
         task.startedAt = new Date().toISOString();
         this.hooks.onTaskStart?.({ key, workflowId, task });
+        this.board?.updateTask(key, workflowId, task.id, {
+          status: "running",
+          startedAt: task.startedAt,
+        });
         try {
           const summary = await this.executeSubagent(
             task.agent,
@@ -286,20 +333,43 @@ export class WorkflowService {
             task.instruction,
             link.signal,
             touch,
+            (tool) => {
+              this.hooks.onTaskProgress?.({ key, workflowId, taskId: task.id, tool });
+              this.board?.updateTask(key, workflowId, task.id, { progress: tool });
+            },
           );
           task.summary = summary;
           task.status = "done";
+          task.finishedAt = new Date().toISOString();
+          this.board?.updateTask(key, workflowId, task.id, {
+            status: "done",
+            summary,
+            finishedAt: task.finishedAt,
+          });
           this.hooks.onTaskDone?.({ key, workflowId, task, summary });
         } catch (error) {
           task.error = link.signal.aborted ? "任务被中止。" : errorMessage(error);
           task.status = "failed";
+          task.finishedAt = new Date().toISOString();
+          this.board?.updateTask(key, workflowId, task.id, {
+            status: "failed",
+            error: task.error,
+            finishedAt: task.finishedAt,
+          });
           this.hooks.onTaskFailed?.({ key, workflowId, task, error: task.error });
         } finally {
-          task.finishedAt = new Date().toISOString();
+          task.finishedAt ??= new Date().toISOString();
           this.hooks.onSubagentDone?.({ key, task });
         }
       }
     } finally {
+      // 循环没跑完就跳出（中止 / 提前退出）：没开跑的任务要落终态，否则活动条永远转圈。
+      // 正常跑完时这段是空操作——所有任务都已经是终态。
+      this.board?.closeActivity(
+        key,
+        workflowId,
+        link.signal.aborted ? "任务被中止。" : "任务未执行。",
+      );
       link.dispose();
     }
   }
@@ -352,6 +422,18 @@ export class WorkflowService {
   ): Promise<WorkflowRunResult> {
     const link = this.linkSignal(state.key, parentSignal, WORKFLOW_TIMEOUT_MS);
     const byId = new Map(state.tasks.map((task) => [task.id, task]));
+    // 活动条与工作流状态同步：进这一步时把当前快照推上去（含被跳过 / 中止的任务）。
+    const syncBoard = (): void => {
+      for (const task of state.tasks) {
+        this.board?.updateTask(state.key, state.id, task.id, {
+          status: task.status,
+          startedAt: task.startedAt,
+          finishedAt: task.finishedAt,
+          summary: task.summary,
+          error: task.error,
+        });
+      }
+    };
 
     try {
       while (true) {
@@ -369,6 +451,11 @@ export class WorkflowService {
             task.status = "blocked";
             task.error = "前置任务没有完成，已跳过。";
             task.finishedAt = new Date().toISOString();
+            this.board?.updateTask(state.key, state.id, task.id, {
+              status: "blocked",
+              error: task.error,
+              finishedAt: task.finishedAt,
+            });
             blocked = true;
             this.hooks.onTaskFailed?.({
               key: state.key,
@@ -392,6 +479,11 @@ export class WorkflowService {
             task.status = "blocked";
             task.error = link.signal.aborted ? "工作流已中止。" : "前置任务没有完成，已跳过。";
             task.finishedAt = new Date().toISOString();
+            this.board?.updateTask(state.key, state.id, task.id, {
+              status: "blocked",
+              error: task.error,
+              finishedAt: task.finishedAt,
+            });
             this.hooks.onTaskFailed?.({
               key: state.key,
               workflowId: state.id,
@@ -425,6 +517,11 @@ export class WorkflowService {
         task.status = "blocked";
         task.error = link.signal.aborted ? "工作流已中止。" : "前置任务没有完成，已跳过。";
         task.finishedAt = new Date().toISOString();
+        this.board?.updateTask(state.key, state.id, task.id, {
+          status: "blocked",
+          error: task.error,
+          finishedAt: task.finishedAt,
+        });
         this.hooks.onTaskFailed?.({
           key: state.key,
           workflowId: state.id,
@@ -434,6 +531,7 @@ export class WorkflowService {
       }
       state.status = state.tasks.every((task) => task.status === "done") ? "done" : "failed";
       this.active.delete(state.key);
+      syncBoard();
       this.commit(state);
       link.dispose();
     }
@@ -483,6 +581,10 @@ export class WorkflowService {
     task.status = "running";
     task.startedAt = new Date().toISOString();
     task.error = null;
+    this.board?.updateTask(state.key, state.id, task.id, {
+      status: "running",
+      startedAt: task.startedAt,
+    });
     this.commit(state);
     this.hooks.onTaskStart?.({ key: state.key, workflowId: state.id, task });
 
@@ -493,13 +595,34 @@ export class WorkflowService {
         task.instruction,
         signal,
         touch,
+        (tool) => {
+          this.hooks.onTaskProgress?.({
+            key: state.key,
+            workflowId: state.id,
+            taskId: task.id,
+            tool,
+          });
+          this.board?.updateTask(state.key, state.id, task.id, { progress: tool });
+        },
       );
       task.summary = summary;
       task.status = "done";
+      task.finishedAt = new Date().toISOString();
+      this.board?.updateTask(state.key, state.id, task.id, {
+        status: "done",
+        summary,
+        finishedAt: task.finishedAt,
+      });
       this.hooks.onTaskDone?.({ key: state.key, workflowId: state.id, task, summary });
     } catch (error) {
       task.status = "failed";
       task.error = signal.aborted ? "任务被中止。" : errorMessage(error);
+      task.finishedAt = new Date().toISOString();
+      this.board?.updateTask(state.key, state.id, task.id, {
+        status: "failed",
+        error: task.error,
+        finishedAt: task.finishedAt,
+      });
       this.hooks.onTaskFailed?.({
         key: state.key,
         workflowId: state.id,
@@ -507,7 +630,7 @@ export class WorkflowService {
         error: task.error,
       });
     } finally {
-      task.finishedAt = new Date().toISOString();
+      task.finishedAt ??= new Date().toISOString();
       this.commit(state);
     }
   }
@@ -518,6 +641,8 @@ export class WorkflowService {
     instruction: string,
     parentSignal?: AbortSignal,
     touch?: () => void,
+    /** 每调一个工具报一次（原始工具名）：活动条据此显示「正在读取简历」。只是通知。 */
+    onTool?: (tool: string) => void,
   ): Promise<string> {
     this.validateRole(role, targetId);
     if (instruction.trim() === "") throw new Error("子任务说明不能为空。");
@@ -544,6 +669,8 @@ export class WorkflowService {
         return true;
       },
       onStepFinish: () => touch?.(),
+      // 工具名就是进度：活动条把它翻成「正在读取简历」，用户就知道子 agent 在干什么。
+      onToolExecutionStart: (event) => onTool?.(event.toolCall.toolName),
     });
 
     const link = this.linkSignal(null, parentSignal, SUBAGENT_TIMEOUT_MS);
