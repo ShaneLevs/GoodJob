@@ -2,6 +2,7 @@ import fs from "node:fs";
 
 import { safeStorage } from "electron";
 
+import { isValidEmailAddress } from "@shared/types";
 import type {
   DigestKind,
   DigestSchedule,
@@ -104,17 +105,25 @@ export class NotifyStore {
 
   async save(draft: NotificationDraft): Promise<NotificationSettings> {
     if (draft.recipient !== undefined) {
+      // 只有「这次改成了另一个非法值」才拒绝：已经存盘的旧值原样再存一遍不拦，
+      // 免得一份历史配置里的手填内容把这张表单整体锁死（改日报时刻也存不了）。
+      requireEmailFormat(draft.recipient, this.doc.recipient, "接收邮箱");
       this.doc.recipient = draft.recipient.trim();
     }
     if (draft.fromAddress !== undefined) {
       this.doc.fromAddress = draft.fromAddress.trim();
     }
-    if (draft.smtp !== undefined) {
-      this.doc.smtp = mergeAccount(this.doc.smtp, draft.smtp, "SMTP");
+
+    // 先把两份账户的校验都跑完再落字段：SMTP 过了、IMAP 抛错时不留半份写入。
+    const smtp = draft.smtp === undefined ? null : mergeAccount(this.doc.smtp, draft.smtp, "SMTP");
+    const imap = draft.imap === undefined ? null : mergeAccount(this.doc.imap, draft.imap, "IMAP");
+
+    if (smtp !== null && draft.smtp !== undefined) {
+      this.doc.smtp = smtp;
       await this.encryptPassword(this.doc.smtp, draft.smtp.password);
     }
-    if (draft.imap !== undefined) {
-      this.doc.imap = mergeAccount(this.doc.imap, draft.imap, "IMAP");
+    if (imap !== null && draft.imap !== undefined) {
+      this.doc.imap = imap;
       await this.encryptPassword(this.doc.imap, draft.imap.password);
     }
     if (draft.digest?.daily !== undefined) {
@@ -316,13 +325,28 @@ function readAccount(input: unknown, fallbackPort: number): StoredMailAccount | 
 function mergeAccount(previous: StoredMailAccount, draft: NotifyMailAccountDraft, label: string): StoredMailAccount {
   const port = normalizePort(draft.port, previous.port);
   if (port === null) throw new Error(`${label}端口不合法（1–65535）：${String(draft.port)}`);
+  const user = typeof draft.user === "string" ? draft.user : previous.user;
+  requireEmailFormat(user, previous.user, `${label}账户`);
   return {
     host: typeof draft.host === "string" ? draft.host.trim() : previous.host,
     port,
     secure: draft.secure !== undefined ? draft.secure === true : previous.secure,
-    user: typeof draft.user === "string" ? draft.user.trim() : previous.user,
+    user: user.trim(),
     passwordEncrypted: previous.passwordEncrypted,
   };
+}
+
+/**
+ * 邮箱格式校验（main 侧兜底，渲染层已有同样的拦截）。
+ *
+ * 只拦「这次改成了一个非法的地址」：空值与「和已存值相同」都放行——历史配置里
+ * 可能存着手填的非标准地址，用户改别的字段时不该被它挡住，也不该被它悄悄改掉。
+ */
+function requireEmailFormat(next: string, stored: string, label: string): void {
+  if (next.trim() === "") return;
+  if (next.trim() === stored.trim()) return;
+  if (isValidEmailAddress(next)) return;
+  throw new Error(`${label}格式不对（应形如 you@example.com）：${next.trim()}`);
 }
 
 function mergeSchedule(previous: DigestSchedule, patch: Partial<DigestSchedule>): DigestSchedule {

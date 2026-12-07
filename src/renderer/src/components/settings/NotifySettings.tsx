@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CircleAlert, CircleCheck, LoaderCircle, Send } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle, Send, WandSparkles } from "lucide-react";
 
+import {
+  emailDomain,
+  isValidEmailAddress,
+  mailServerPreset,
+  type MailServerPreset,
+} from "@shared/types";
 import type {
   DigestKind,
   DigestSchedule,
@@ -23,16 +29,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { autofillServers, serverDraftFrom, serverDraftFromStored, type ServerDraft } from "@/lib/notify-mail";
 import { cn } from "@/lib/utils";
 
 import { useAutoSave } from "./use-autosave";
-
-/** 一个服务器端点（SMTP / IMAP 各一条）；账户与密码由发信邮箱共用。 */
-interface ServerDraft {
-  host: string;
-  port: string;
-  secure: boolean;
-}
 
 /** 发信邮箱：账户与密码只填一次，SMTP 发信 / IMAP 收信共用。 */
 interface MailboxDraft {
@@ -52,17 +52,36 @@ interface NotifySnapshot {
   weekly: DigestSchedule;
 }
 
+/** 输错过的字段：失焦之后才把格式提示放出来，别在打字中途报红。 */
+interface TouchedFields {
+  recipient: boolean;
+  account: boolean;
+}
+
+/** 打开表单时的值：判断「格式错误是这次新写的，还是历史配置本来就有的」。 */
+interface EmailBaseline {
+  recipient: string;
+  account: string;
+}
+
 /**
  * 通知设置（P3 M3）：发信邮箱（SMTP / IMAP 共用账户）+ 接收邮箱 + 日报 / 周报调度。
  * 密码与模型 API Key 同一纪律：不回显（只显示有没有已存），留空即保持原值。
  *
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），右上角只读状态。
  * 「测试连接」「立即生成」仍是显式动作，不随改动触发。
+ *
+ * 邮箱地址先过格式校验；格式不对时不落盘，也不清空已经填好的内容。发信邮箱
+ * 通过校验后，@ 后面的域名会带出常见服务商的 SMTP / IMAP 地址与端口——只填
+ * 用户没手动改过的端点，手填过的地址不会被覆盖。
  */
 export function NotifySettings() {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [form, setForm] = useState<NotifySnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [touched, setTouched] = useState<TouchedFields>({ recipient: false, account: false });
+  /** 打开时的邮箱值：和它一样的非法值来自历史配置，不拦保存。 */
+  const [baseline, setBaseline] = useState<EmailBaseline | null>(null);
 
   const [testing, setTesting] = useState<NotifyTestKind | null>(null);
   const [testResults, setTestResults] = useState<Partial<Record<NotifyTestKind, NotifyTestResult>>>({});
@@ -81,6 +100,10 @@ export function NotifySettings() {
         if (!alive) return;
         setSettings(next);
         setForm(fromSettings(next));
+        setBaseline({
+          recipient: next.recipient.trim(),
+          account: (next.smtp.user || next.imap.user).trim(),
+        });
       })
       .catch((cause: unknown) => {
         if (alive) setLoadError(cause instanceof Error ? cause.message : String(cause));
@@ -106,7 +129,8 @@ export function NotifySettings() {
   const autosave = useAutoSave(save);
 
   /**
-   * 改表单并排队保存。端口没填好（空 / 越界）时只改显示不落盘：main 会直接抛
+   * 改表单并排队保存。邮箱格式不对时只改显示不落盘：错误值不该写进配置，用户
+   * 已经填好的内容也一个都不清。端口没填好（空 / 越界）同理——main 会直接抛
    * 「端口不合法」，没必要为打字中途的临时值弹一次错误。
    */
   const update = (apply: (prev: NotifySnapshot) => NotifySnapshot): void => {
@@ -115,6 +139,7 @@ export function NotifySettings() {
     const next = apply(prev);
     formRef.current = next;
     setForm(next);
+    if (blockingEmailError(next, baseline) !== null) return;
     if (!isPortDraftValid(next.smtp.port) || !isPortDraftValid(next.imap.port)) return;
     autosave.schedule(next);
   };
@@ -141,7 +166,22 @@ export function NotifySettings() {
 
   const { mailbox, smtp, imap, daily, weekly } = form;
 
+  const accountEmail = mailbox.user.trim();
+  const accountDomain = emailDomain(accountEmail);
+  const preset = mailServerPreset(accountEmail);
+  const accountFormatError = accountError(form, baseline);
+  const recipientFormatError = recipientError(form, baseline);
+  const blocked = blockingEmailError(form, baseline);
+  /** 格式错误只在失焦之后才亮红：打字中途报红只会打断人。 */
+  const visibleError =
+    (touched.account && accountFormatError !== null) ||
+    (touched.recipient && recipientFormatError !== null);
+
   const test = async (kind: NotifyTestKind): Promise<void> => {
+    if (accountFormatError !== null) {
+      setTouched((prev) => ({ ...prev, account: true }));
+      return;
+    }
     const account = toAccountDraft(kind === "smtp" ? smtp : imap, mailbox);
     setTesting(kind);
     setTestResults((prev) => ({ ...prev, [kind]: undefined }));
@@ -159,6 +199,10 @@ export function NotifySettings() {
   };
 
   const runDigest = async (kind: DigestKind): Promise<void> => {
+    if (blocked !== null) {
+      setTouched({ recipient: true, account: true });
+      return;
+    }
     setDigestBusy(kind);
     setDigestNotice(null);
     try {
@@ -174,10 +218,45 @@ export function NotifySettings() {
     }
   };
 
+  /** 显式「按域名填写」：连手填过的端点也一起换成预设值。 */
+  const applyPreset = (): void => {
+    if (preset === null) return;
+    update((prev) => ({
+      ...prev,
+      smtp: serverDraftFrom(preset.smtp),
+      imap: serverDraftFrom(preset.imap),
+    }));
+  };
+
+  /** 改发信账户：先写值，再按域名带出两端服务器（手填过的不覆盖）。 */
+  const changeAccount = (value: string): void => {
+    update((prev) => {
+      const mailbox = { ...prev.mailbox, user: value };
+      const servers = autofillServers({ smtp: prev.smtp, imap: prev.imap }, value);
+      return { ...prev, mailbox, ...servers };
+    });
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 px-6 pt-6 pb-4">
+      <div className="flex shrink-0 items-baseline gap-2 px-6 pt-6 pb-4">
         <h1 className="text-lg font-semibold tracking-tight">通知</h1>
+        <span
+          className={cn(
+            "ml-auto text-[11px]",
+            visibleError ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {visibleError
+            ? "邮箱格式不对，未保存"
+            : blocked !== null
+              ? "未保存"
+              : autosave.state === "saving" || autosave.state === "pending"
+                ? "保存中…"
+                : autosave.state === "error"
+                  ? "未保存"
+                  : "已自动保存"}
+        </span>
       </div>
 
       {autosave.error !== null && (
@@ -205,13 +284,24 @@ export function NotifySettings() {
               spellCheck={false}
               value={form.recipient}
               placeholder="you@example.com"
+              aria-invalid={touched.recipient && recipientFormatError !== null}
+              aria-describedby={
+                touched.recipient && recipientFormatError !== null ? "notify-recipient-hint" : undefined
+              }
               onChange={(event) =>
                 update((prev) => ({ ...prev, recipient: event.target.value }))
               }
+              onBlur={() => setTouched((prev) => ({ ...prev, recipient: true }))}
             />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              通知、日报 / 周报、确认邮件都发到这里。确认时直接回复那封邮件即可，回信会到达下面的发信邮箱，由 IMAP 收取。留空时发到已配置的账户。
-            </p>
+            {touched.recipient && recipientFormatError !== null ? (
+              <p id="notify-recipient-hint" className="text-xs leading-relaxed text-destructive">
+                {recipientFormatError}
+              </p>
+            ) : (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                通知、日报 / 周报、确认邮件都发到这里。确认时直接回复那封邮件即可，回信会到达下面的发信邮箱，由 IMAP 收取。留空时发到已配置的账户。
+              </p>
+            )}
           </section>
 
           <section className="flex flex-col gap-1.5">
@@ -259,12 +349,12 @@ export function NotifySettings() {
                   spellCheck={false}
                   value={mailbox.user}
                   placeholder="me@example.com"
-                  onChange={(event) =>
-                    update((prev) => ({
-                      ...prev,
-                      mailbox: { ...prev.mailbox, user: event.target.value },
-                    }))
+                  aria-invalid={touched.account && accountFormatError !== null}
+                  aria-describedby={
+                    touched.account && accountFormatError !== null ? "notify-account-hint" : undefined
                   }
+                  onChange={(event) => changeAccount(event.target.value)}
+                  onBlur={() => setTouched((prev) => ({ ...prev, account: true }))}
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -316,6 +406,20 @@ export function NotifySettings() {
               </div>
             </div>
 
+            {accountFormatError !== null && touched.account ? (
+              <p id="notify-account-hint" className="text-xs leading-relaxed text-destructive">
+                {accountFormatError}
+              </p>
+            ) : (
+              <ServerPresetHint
+                preset={preset}
+                domain={accountDomain}
+                smtp={smtp}
+                imap={imap}
+                onApply={applyPreset}
+              />
+            )}
+
             <div className="flex flex-col gap-4 border-t pt-4">
               <ServerFields
                 kind="smtp"
@@ -323,6 +427,7 @@ export function NotifySettings() {
                 hint="发信：465 用直连 TLS，587 用 STARTTLS。"
                 hostPlaceholder="smtp.example.com"
                 draft={smtp}
+                preset={preset}
                 testResult={testResults.smtp}
                 testing={testing === "smtp"}
                 onChange={(apply) => update((prev) => ({ ...prev, smtp: apply(prev.smtp) }))}
@@ -334,6 +439,7 @@ export function NotifySettings() {
                 hint="收你的确认回信：993 用直连 TLS。各家 IDLE 行为不一，建议先点「测试连接」。"
                 hostPlaceholder="imap.example.com"
                 draft={imap}
+                preset={preset}
                 testResult={testResults.imap}
                 testing={testing === "imap"}
                 onChange={(apply) => update((prev) => ({ ...prev, imap: apply(prev.imap) }))}
@@ -475,28 +581,21 @@ const WEEKDAYS: { value: number; label: string }[] = [
   { value: 0, label: "每周日" },
 ];
 
-/** 服务器字段 → 表单快照（密码在邮箱层，回到「保持已存」状态）。 */
-function toServerDraft(account: { host: string; port: number; secure: boolean }): ServerDraft {
-  return {
-    host: account.host,
-    port: String(account.port),
-    secure: account.secure,
-  };
-}
-
 /** 主进程回传的配置 → 表单快照（密码不回显，刚存的也不会再显示）。 */
 function fromSettings(settings: NotificationSettings): NotifySnapshot {
+  // 账户与密码共用：优先 SMTP，旧配置只填了 IMAP 时也能读出来。
+  const user = settings.smtp.user || settings.imap.user;
+  const preset = mailServerPreset(user);
   return {
     recipient: settings.recipient,
     fromAddress: settings.fromAddress,
-    // 账户与密码共用：优先 SMTP，旧配置只填了 IMAP 时也能读出来。
     mailbox: {
-      user: settings.smtp.user || settings.imap.user,
+      user,
       password: undefined,
       hasPassword: settings.smtp.hasPassword || settings.imap.hasPassword,
     },
-    smtp: toServerDraft(settings.smtp),
-    imap: toServerDraft(settings.imap),
+    smtp: serverDraftFromStored(settings.smtp, preset?.smtp ?? null),
+    imap: serverDraftFromStored(settings.imap, preset?.imap ?? null),
     daily: settings.digest.daily,
     weekly: settings.digest.weekly,
   };
@@ -543,6 +642,49 @@ function isPortDraftValid(raw: string): boolean {
   return port >= 1 && port <= 65535;
 }
 
+/**
+ * 接收邮箱的格式提示；空着不算错（发送时回退到账户），打开时就有的历史值也不算。
+ */
+function recipientError(snapshot: NotifySnapshot, baseline: EmailBaseline | null): string | null {
+  return emailError(
+    snapshot.recipient,
+    baseline?.recipient ?? "",
+    "接收邮箱",
+    "you@example.com",
+  );
+}
+
+/** 发信账户的格式提示；空着不算错（可以先配 SMTP 再补账户）。 */
+function accountError(snapshot: NotifySnapshot, baseline: EmailBaseline | null): string | null {
+  return emailError(
+    snapshot.mailbox.user,
+    baseline?.account ?? "",
+    "发信邮箱",
+    "me@example.com",
+  );
+}
+
+/**
+ * 一个邮箱字段的格式提示。
+ *
+ * 空值放行；和打开表单时一样的值放行——历史配置里可能存着手填的非标准地址，
+ * 不该因为改别的字段就整张表单都存不了。用户改成了另一个非法值时才算错。
+ */
+function emailError(value: string, baseline: string, label: string, example: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed === baseline) return null;
+  if (isValidEmailAddress(trimmed)) return null;
+  return `${label}格式不对：应形如 ${example}（不能有空格，@ 后面要带域名）。`;
+}
+
+/** 有它就先不落盘：错误值不该写进配置。 */
+function blockingEmailError(
+  snapshot: NotifySnapshot,
+  baseline: EmailBaseline | null,
+): string | null {
+  return recipientError(snapshot, baseline) ?? accountError(snapshot, baseline);
+}
+
 /** 快照的稳定指纹：用来判断「保存期间用户有没有继续改」。 */
 function fingerprint(snapshot: NotifySnapshot): string {
   const server = (draft: ServerDraft): string =>
@@ -563,12 +705,59 @@ function fingerprint(snapshot: NotifySnapshot): string {
   ]);
 }
 
+/**
+ * 发信账户下面那行说明：识别到了哪个服务商 / 两端的值是不是自动填的 /
+ * 没有预设时提醒手填。绝不声称填了实际没填的东西。
+ */
+function ServerPresetHint({
+  preset,
+  domain,
+  smtp,
+  imap,
+  onApply,
+}: {
+  preset: MailServerPreset | null;
+  domain: string | null;
+  smtp: ServerDraft;
+  imap: ServerDraft;
+  onApply: () => void;
+}) {
+  if (preset === null) {
+    if (domain === null) return null;
+    return (
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        没有 {domain} 的内置服务器地址，请手动填写下面的 SMTP / IMAP 服务器；格式不对会挡住保存。
+      </p>
+    );
+  }
+  const smtpMatches = smtp.host === preset.smtp.host;
+  const imapMatches = imap.host === preset.imap.host;
+  const allMatched = smtpMatches && imapMatches;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-muted-foreground">
+      <span>
+        识别为 <strong className="font-medium text-foreground">{preset.label}</strong>（{domain}）：
+        {allMatched
+          ? "服务器地址已按域名填好，端口与加密方式一并给出。"
+          : "已填的服务器与它不符——改过的不再自动覆盖，可点右侧换回预设。"}
+      </span>
+      {!allMatched && (
+        <Button type="button" variant="outline" size="sm" onClick={onApply}>
+          <WandSparkles />
+          按域名填写
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function ServerFields({
   kind,
   label,
   hint,
   hostPlaceholder,
   draft,
+  preset,
   testResult,
   testing,
   onChange,
@@ -580,11 +769,14 @@ function ServerFields({
   /** 服务器输入框的示例域名：SMTP 给 smtp、IMAP 给 imap，避免误导。 */
   hostPlaceholder: string;
   draft: ServerDraft;
+  /** 发信邮箱域名对应的预设；没有预设 / 邮箱不合法时为 null。 */
+  preset: MailServerPreset | null;
   testResult?: NotifyTestResult;
   testing: boolean;
   onChange: (apply: (draft: ServerDraft) => ServerDraft) => void;
   onTest: () => void;
 }) {
+  const expected = preset === null ? null : kind === "smtp" ? preset.smtp : preset.imap;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -607,7 +799,14 @@ function ServerFields({
             spellCheck={false}
             value={draft.host}
             placeholder={hostPlaceholder}
-            onChange={(event) => onChange((prev) => ({ ...prev, host: event.target.value }))}
+            onChange={(event) =>
+              // 手改服务器地址：这个字段之后不再被域名预设覆盖。
+              onChange((prev) => ({
+                ...prev,
+                host: event.target.value,
+                manual: { ...prev.manual, host: true },
+              }))
+            }
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -618,7 +817,13 @@ function ServerFields({
             id={`notify-${kind}-port`}
             inputMode="numeric"
             value={draft.port}
-            onChange={(event) => onChange((prev) => ({ ...prev, port: event.target.value }))}
+            onChange={(event) =>
+              onChange((prev) => ({
+                ...prev,
+                port: event.target.value,
+                manual: { ...prev.manual, port: true },
+              }))
+            }
           />
         </div>
       </div>
@@ -626,10 +831,22 @@ function ServerFields({
         <Switch
           size="sm"
           checked={draft.secure}
-          onCheckedChange={(checked) => onChange((prev) => ({ ...prev, secure: checked }))}
+          onCheckedChange={(checked) =>
+            onChange((prev) => ({
+              ...prev,
+              secure: checked,
+              manual: { ...prev.manual, secure: true },
+            }))
+          }
         />
         直连 TLS（465 / 993 勾选；587 等 STARTTLS 取消勾选）
       </label>
+      {expected !== null && draft.host !== expected.host && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {preset?.label} 的 {label} 是 {expected.host} · {expected.port}（
+          {expected.secure ? "直连 TLS" : "STARTTLS"}），点上面「按域名填写」可换成它。
+        </p>
+      )}
       {testResult !== undefined && (
         <NoticeBar tone={testResult.ok ? "ok" : "error"} message={testResult.message} />
       )}

@@ -33,16 +33,34 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| 账户 | 发信邮箱地址 |
+| 账户 | 发信邮箱地址，必须是通过格式校验的完整地址（`me@example.com`） |
 | 密码 / 授权码 | 服务商提供的 SMTP / IMAP 密码或授权码。已保存时输入框显示「已保存，留空则不修改」；点「清除」会删除已存密码 |
 
 密码经系统钥匙串加密后只存在本机。系统钥匙串不可用时，页面会显示「钥匙串不可用，无法保存密码」，此时只能依赖已存密码或改用可用环境。
+
+**邮箱格式校验**：接收邮箱与发信账户都按「本地部分 @ 域名（带点）」校验。提示在失焦后才出现，输入框描红、下方给出说明，右上角显示「邮箱格式不对，未保存」；格式没通过时不会写盘，换到合法地址后立即恢复自动保存。打字过程中不会清空你已经填好的内容，也不会因为半截地址就报错。
+
+**服务器地址自动填充**：账户通过校验后，`@` 后面的域名会带出常见服务商的 SMTP / IMAP 服务器、端口与加密方式，不用手填：
+
+| 域名 | SMTP | IMAP |
+| --- | --- | --- |
+| qq.com / vip.qq.com / foxmail.com | smtp.qq.com : 465 TLS | imap.qq.com : 993 TLS |
+| 163.com / 126.com / yeah.net | smtp.163.com 等 : 465 TLS | imap.163.com 等 : 993 TLS |
+| gmail.com / googlemail.com | smtp.gmail.com : 465 TLS | imap.gmail.com : 993 TLS |
+| outlook.com / hotmail.com / live.com / msn.com | smtp-mail.outlook.com : 587 STARTTLS | outlook.office365.com : 993 TLS |
+| icloud.com / me.com / mac.com | smtp.mail.me.com : 587 STARTTLS | imap.mail.me.com : 993 TLS |
+| yahoo.com、sina.com、sohu.com、139.com、189.cn、zoho.com、fastmail.com、gmx.com 等 | 见映射表 | 见映射表 |
+
+- 只填**没手改过**的字段：你改过服务器、端口或 TLS 的那一头不再被覆盖；没改过的继续跟着域名走，换到另一个已知域名会更新到新地址。
+- 域名不在表里时不会乱填：自动填过的地址会被清空、端口回默认，并在账户下方提示「请手动填写」。你手填过的地址保持不变。
+- 两头都跟预设不一致时出现「按域名填写」按钮，点一下把手填的也收回预设值。
+- 映射表在 `src/shared/types/mail-server.ts`，加服务商只需加一行。
 
 ### 4. SMTP 服务器
 
 | 字段 | 说明 |
 | --- | --- |
-| 服务器 | 如 `smtp.example.com` |
+| 服务器 | 如 `smtp.example.com`；常见服务商自动填好 |
 | 端口 | 465（直连 TLS）或 587（STARTTLS） |
 | 直连 TLS | 465 / 993 勾选；587 等 STARTTLS 取消勾选 |
 
@@ -50,7 +68,7 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| 服务器 | 如 `imap.example.com` |
+| 服务器 | 如 `imap.example.com`；常见服务商自动填好 |
 | 端口 | 993（直连 TLS） |
 | 直连 TLS | 993 勾选 |
 
