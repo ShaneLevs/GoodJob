@@ -20,10 +20,7 @@ const PROD_CSP = [
   "connect-src 'self'",
 ].join("; ");
 
-/**
- * Locks down the app's own UI session. The embedded browser uses a separate
- * partition and deliberately gets no CSP override.
- */
+/** Locks down the app's own UI session. */
 export function hardenRendererSession(isDev: boolean): void {
   const uiSession = session.defaultSession;
 
@@ -41,10 +38,7 @@ export function hardenRendererSession(isDev: boolean): void {
   uiSession.setPermissionCheckHandler(() => false);
 }
 
-/**
- * Applied to the app window only. Never attach this to the embedded browser's
- * webContents, or every link click inside the panel gets cancelled.
- */
+/** Applied to the app window only. */
 export function hardenRendererWindow(win: BrowserWindow): void {
   const contents = win.webContents;
 

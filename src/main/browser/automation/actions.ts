@@ -2,25 +2,31 @@ import { z } from "zod";
 
 /**
  * 受控动作枚举（BROWSER-AGENT §3 / M3）：模型工具的 inputSchema 只接受这里的
- * 枚举值与 ref / 文本参数；argv 全部由 buildArgv 组装——模型永远拼不了 CLI 字符串。
+ * 枚举值与 ref / 文本参数；脚本全部由 main 生成——模型永远拼不了 CLI 字符串。
  *
  * 白名单 = BROWSER-AGENT §3 允许清单（open back forward reload tab snapshot click
  * dblclick fill type press hover focus check uncheck select scroll scrollintoview
  * wait get is find screenshot keyboard mouse）。禁止清单不靠逐条拒绝实现，而是
  * 「枚举之外无命令」：network route / cookies / storage / state / eval / pdf /
- * trace / profiler / dashboard / install / upgrade / close --all 在这个类型系统里
- * 根本构造不出来，--profile / --executable-path / --extension / --init-script
- * 等全局旗标也从不进 argv（全局旗标只有 agent-browser.ts 里的固定三个）。
+ * trace / profiler / dashboard / install / upgrade 在这个类型系统里
+ * 根本构造不出来。
  *
  * 本模块保持纯净（只依赖 zod），可以脱离 Electron 单测。
  */
 
+/** 一次工具调用的入参（main 侧的执行单元）。 */
+export interface ExecuteInput {
+  /** 工具名（审计动作名的前缀）。 */
+  tool: "browser_read" | "browser_act" | "browser_submit" | "browser_tab";
+  action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction;
+  /** 发起会话（ConversationKey）。 */
+  key: string;
+  signal?: AbortSignal;
+}
+
 /**
- * 快照 ref。两种后端的写法都要认，并在进 argv 之前归一成裸 ref：
- * - 内嵌 agent-browser：`@e12`
- * - EGO LITE：snapshot 里打印 `[ref=12]`，模型很可能连着括号一起抄
- *
- * 归一之后只留 `[A-Za-z0-9_-]`，防止它被当成旗标或路径注入。
+ * 快照 ref。EGO LITE 的 snapshot 里打印 `[ref=12]`，模型很可能连着括号一起抄；
+ * 这里归一成裸 ref，只留 `[A-Za-z0-9_-]`，防止它被当成旗标或路径注入。
  */
 const REF_INPUT = /^(?:\[ref=(\d+)\]|ref=(\d+)|@?([A-Za-z0-9_][A-Za-z0-9_-]{0,63}))$/;
 const refSchema = z
@@ -38,12 +44,12 @@ const refSchema = z
     const match = REF_INPUT.exec(value);
     return match?.[1] ?? match?.[2] ?? match?.[3] ?? value;
   });
-/** 只允许 http(s)（与内嵌面板 isHttpUrl 的边界一致）。 */
+/** 只允许 http(s)。 */
 const urlSchema = z
   .string()
   .max(2048)
   .refine((value) => /^https?:\/\/\S+$/i.test(value), "只允许 http(s) 链接");
-/** 位置参数文本：非空、限长、不以 - 开头（CLI 解析器会把 -x 当旗标）。 */
+/** 位置参数文本：非空、限长、不以 - 开头（脚本里的选择器 / 按键同样不吃 -x）。 */
 const textArg = (max: number) =>
   z
     .string()
@@ -149,16 +155,11 @@ export const browserSubmitActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("press"), key: keySchema }),
 ]);
 
-/** tab 是内部动作：只有 target.ts 用（列目标 + 锁定面板），不进模型工具面。 */
 /**
  * tab 工具面（多标签）：list / new / switch / close。
  *
- * 注意：new / close / switch **不**直接映射成 CLI 的 `tab new` / `tab close`——
- * 那会在同一个 Chromium 里造一个我们拿不到 WebContentsView 的页面（用户看不见，
- * 等于 Agent 在隐形页面里点按钮）。它们的 argv 只是审计用的标签，真正执行走
- * panel（BrowserPanel 的标签宿），见 agent/runner.ts 的 tab 分支。
- * list / switch 的目标只能是**我们自己的标签 id**（tab_xxx），不是 CDP targetId：
- * 模型看不到也不应该拼 CDP id。
+ * 标签的真实落点由 main 生成脚本时决定（见 ego.ts 的 pageAction），模型只能
+ * 使用 list 返回的标签 id（tab_xxx），拼不了 EGO 的 page label 或 CDP 概念。
  */
 export const tabActionSchema = z.discriminatedUnion("op", [
   z.object({ kind: z.literal("tab"), op: z.literal("list") }),
@@ -183,131 +184,6 @@ export type BrowserReadAction = z.infer<typeof browserReadActionSchema>;
 export type BrowserActAction = z.infer<typeof browserActActionSchema>;
 export type BrowserSubmitAction = z.infer<typeof browserSubmitActionSchema>;
 export type TabAction = z.infer<typeof tabActionSchema>;
-
-/** buildArgv 的可选上下文：screenshot 的落盘路径由 main 指定（工作区 cache/），模型指定不了。 */
-export interface ArgvContext {
-  screenshotPath?: string;
-}
-
-/** 受控动作 → agent-browser CLI argv（不含 --session / --cdp / --pin-tab 全局旗标）。 */
-export function buildArgv(action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction, context: ArgvContext = {}): string[] {
-  switch (action.kind) {
-    // —— 导航 ——
-    case "open":
-      return ["open", action.url];
-    case "back":
-      return ["back"];
-    case "forward":
-      return ["forward"];
-    case "reload":
-      return ["reload"];
-    case "tab":
-      // 仅供审计；真正的标签动作走 panel（见 agent/runner.ts 的 tab 分支）。
-      // 绝不让 CLI 自己 `tab new` / `tab close`：那会造 / 消一个用户看不见的页面。
-      switch (action.op) {
-        case "list":
-          return ["tab", "list"];
-        case "new":
-          return ["tab", "new", action.url ?? "about:blank"];
-        case "switch":
-          return ["tab", action.target];
-        case "close":
-          return ["tab", "close", action.target];
-      }
-      break;
-    // —— 观测 ——
-    case "snapshot": {
-      const argv = ["snapshot"];
-      if (action.interactive) argv.push("-i");
-      if (action.compact) argv.push("-c");
-      if (action.depth !== undefined) argv.push("-d", String(action.depth));
-      if (action.urls) argv.push("--urls");
-      if (action.selector !== undefined) argv.push("-s", action.selector);
-      return argv;
-    }
-    case "get": {
-      const argv = ["get", action.what];
-      if (action.ref !== undefined) argv.push(action.ref);
-      else if (action.selector !== undefined) argv.push(action.selector);
-      if (action.attr !== undefined) argv.push(action.attr);
-      return argv;
-    }
-    case "is":
-      return ["is", action.what, action.ref];
-    case "wait": {
-      if (action.ref !== undefined) return ["wait", action.ref];
-      if (action.ms !== undefined) return ["wait", String(action.ms)];
-      if (action.text !== undefined) return ["wait", "--text", action.text];
-      if (action.load !== undefined) return ["wait", "--load", action.load];
-      throw new Error("wait 需要 ref / ms / text / load 之一。");
-    }
-    case "screenshot": {
-      if (context.screenshotPath === undefined) {
-        throw new Error("screenshot 需要落盘路径（由系统指定到工作区 cache/）。");
-      }
-      return ["screenshot", context.screenshotPath];
-    }
-
-    // —— 滚动（读的辅助：把目标带进视口）——
-    case "scroll":
-      return action.px === undefined
-        ? ["scroll", action.direction]
-        : ["scroll", action.direction, String(action.px)];
-    case "scrollintoview":
-      return ["scrollintoview", action.ref];
-
-    // —— 写动作 ——
-    case "click":
-      // newTab 不在 CLI 执行：`click --new-tab` 会在 Chromium 里造一个我们拿不到
-      // WebContentsView 的隐形页面。runner 拦截 newTab：先 get attr href，
-      // 再在我们的面板里建一个用户看得见的标签。
-      return ["click", action.ref];
-    case "dblclick":
-      return ["dblclick", action.ref];
-    case "fill":
-      return ["fill", action.ref, action.text];
-    case "type":
-      return ["type", action.ref, action.text];
-    case "press":
-      return ["press", action.key];
-    case "hover":
-      return ["hover", action.ref];
-    case "focus":
-      return ["focus", action.ref];
-    case "check":
-      return ["check", action.ref];
-    case "uncheck":
-      return ["uncheck", action.ref];
-    case "select":
-      return ["select", action.ref, ...action.values];
-    case "keyboard": {
-      if (action.text === undefined) throw new Error("keyboard 需要 text。");
-      return ["keyboard", action.op, action.text];
-    }
-    case "mouse": {
-      switch (action.op) {
-        case "move":
-          if (action.x === undefined || action.y === undefined) throw new Error("mouse move 需要 x / y。");
-          return ["mouse", "move", String(action.x), String(action.y)];
-        case "down":
-        case "up":
-          return ["mouse", action.op];
-        case "wheel":
-          return ["mouse", "wheel", String(action.dy ?? 0), String(action.dx ?? 0)];
-      }
-      break;
-    }
-    case "find": {
-      const argv = ["find", action.strategy, action.value, action.action];
-      if (action.text !== undefined) argv.push(action.text);
-      if (action.name !== undefined) argv.push("--name", action.name);
-      if (action.exact) argv.push("--exact");
-      return argv;
-    }
-  }
-  // discriminatedUnion 已穷尽，这里只为让 TS 收窄通过。
-  throw new Error(`未知动作：${JSON.stringify(action)}`);
-}
 
 /** 提交类动作给审计 / 确认文案用的一句话描述。 */
 export function describeSubmitAction(action: BrowserSubmitAction): string {

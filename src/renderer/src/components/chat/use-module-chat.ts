@@ -23,30 +23,6 @@ import { createIpcChatTransport } from "./ipc-chat-transport";
 type MessageOutcome = NonNullable<MessageMeta["outcome"]>;
 
 /**
- * 浏览器面板工具条「让 Agent 接管」的落点（P4）：BrowserPanel 广播
- * `goodjob:agent-takeover`，挂了这个 hook 的会话（companies / jobs）
- * 用自己的 chat 发一条起手指令——等于在当前会话发起 browser 工具调用。
- */
-const AGENT_TAKEOVER_EVENT = "goodjob:agent-takeover";
-const AGENT_TAKEOVER_PROMPT =
-  "请接管内嵌浏览器面板：先 snapshot 看看当前打开的页面，简要告诉我这是什么页面，然后等我下一步指示。";
-
-/** 挂载后监听接管事件，触发时向本会话发送起手指令（组件卸载即注销）。 */
-export function useBrowserTakeover(
-  send: (text: string, uploads: UploadedFileMeta[]) => void,
-  enabled = true,
-): void {
-  const sendRef = useRef(send);
-  sendRef.current = send;
-  useEffect(() => {
-    if (!enabled) return;
-    const handler = (): void => sendRef.current(AGENT_TAKEOVER_PROMPT, []);
-    window.addEventListener(AGENT_TAKEOVER_EVENT, handler);
-    return () => window.removeEventListener(AGENT_TAKEOVER_EVENT, handler);
-  }, [enabled]);
-}
-
-/**
  * 挂载（或 key 变化）时从 main 取回该模块的滚动会话。
  * 返回 null 表示还在加载——父组件等它就绪再渲染会用到 useChat 的子树，
  * 这样 useChat 的初始 messages 一次性给准，避免"先空后补"的闪变。

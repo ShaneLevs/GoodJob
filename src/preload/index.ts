@@ -1,7 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 import type {
-  AgentPaneOpenEvent,
   AgentStepEvent,
   AppearanceSettings,
   AppInfo,
@@ -9,7 +8,6 @@ import type {
   BrowserAgentSettingsDraft,
   BrowserBackendStatus,
   BrowserGuardStatus,
-  BrowserState,
   ChatSendPayload,
   ChatStreamEvent,
   Company,
@@ -51,7 +49,6 @@ import type {
   PdfExportResult,
   PipelineConfig,
   PipelineDraft,
-  Rect,
   ResumeDoc,
   ResumeDocTarget,
   ResumeFileEvent,
@@ -91,23 +88,6 @@ const api: GoodjobApi = {
     info: () => ipcRenderer.invoke(IPC.appInfo) as Promise<AppInfo>,
     openExternal: (url: string) =>
       ipcRenderer.invoke(IPC.appOpenExternal, url) as Promise<void>,
-  },
-  browser: {
-    setBounds: (rect: Rect | null) => ipcRenderer.send(IPC.browserSetBounds, rect),
-    setVisible: (visible: boolean) => ipcRenderer.send(IPC.browserSetVisible, visible),
-    navigate: (url: string) => ipcRenderer.invoke(IPC.browserNavigate, url) as Promise<void>,
-    back: () => ipcRenderer.send(IPC.browserBack),
-    forward: () => ipcRenderer.send(IPC.browserForward),
-    reload: () => ipcRenderer.send(IPC.browserReload),
-    stop: () => ipcRenderer.send(IPC.browserStop),
-    toggleDevTools: () => ipcRenderer.send(IPC.browserToggleDevTools),
-    newTab: (url?: string) => ipcRenderer.invoke(IPC.browserNewTab, url) as Promise<string>,
-    closeTab: (id: string) => ipcRenderer.send(IPC.browserCloseTab, id),
-    activateTab: (id: string) => ipcRenderer.send(IPC.browserActivateTab, id),
-    getState: () => ipcRenderer.invoke(IPC.browserGetState) as Promise<BrowserState>,
-    onState: (listener: (state: BrowserState) => void) => subscribe(IPC.browserState, listener),
-    onRequestOpen: (listener: (event: AgentPaneOpenEvent) => void) =>
-      subscribe(IPC.agentPaneOpen, listener),
   },
   chat: {
     send: (payload: ChatSendPayload) =>

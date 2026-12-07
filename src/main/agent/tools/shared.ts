@@ -86,14 +86,14 @@ export function browserTools(
   return {
     browser_read: tool({
       description:
-        "在浏览器里执行一条只读动作（导航 / snapshot / get / is / wait / 滚动）。优先使用 EGO LITE，未安装时使用内嵌浏览器；结果里的 backend 表示实际后端，embedded 时访问 Boss 等风控站点要先提醒用户并建议安装 EGO LITE。先 snapshot 拿到 ref 才能操作元素；open 之后旧 ref 全部失效，必须重新 snapshot。导航（open / reload / 前进后退）按站点计入每日访问预算，超了会被拒绝。EGO LITE 后端下：get 只支持 selector（或 what=url / title），不支持 ref；is 与 scrollintoview 不可用（click / fill / hover 会自动滚入视口），别调这三个。",
+        "在浏览器里执行一条只读动作（导航 / snapshot / get / is / wait / 滚动）。浏览器任务在 EGO LITE 的独立窗口里执行；没检测到 EGO LITE 时任务会直接报错，引导用户去设置安装。先 snapshot 拿到 ref 才能操作元素；open 之后旧 ref 全部失效，必须重新 snapshot。导航（open / reload / 前进后退）按站点计入每日访问预算，超了会被拒绝。EGO LITE 后端下：get 只支持 selector（或 what=url / title），不支持 ref；is 与 scrollintoview 不可用（click / fill / hover 会自动滚入视口），别调这三个。",
       inputSchema: objectInputSchema(browserReadActionSchema),
       execute: async (action, { abortSignal }) =>
         deps.browser.execute({ tool: "browser_read", action, key, signal: abortSignal }),
     }),
     browser_tab: tool({
       description:
-        "管理浏览器标签（多标签）：list 列出全部标签（id / url / 标题 / 哪个当前）；new 新建一个标签并在其中打开 url（可省）；switch 切换当前操作的标签（target 用 tab list 返回的 id）；close 关闭一个标签（不能关当前那个）。优先使用 EGO LITE，未安装时使用内嵌浏览器。新 / 切标签后旧的 ref 全部失效，必须重新 snapshot。运行多个网站的长时间任务时，一个网站一个标签。",
+        "管理 EGO LITE 里的浏览器标签（多标签）：list 列出全部标签（id / url / 标题 / 哪个当前）；new 新建一个标签并在其中打开 url（可省）；switch 切换当前操作的标签（target 用 tab list 返回的 id）；close 关闭一个标签（不能关当前那个）。新 / 切标签后旧的 ref 全部失效，必须重新 snapshot。运行多个网站的长时间任务时，一个网站一个标签。",
       inputSchema: objectInputSchema(tabActionSchema),
       execute: async (action, { abortSignal }) =>
         deps.browser.execute({ tool: "browser_tab", action, key, signal: abortSignal }),
@@ -104,14 +104,14 @@ export function browserTools(
       : {
           browser_act: tool({
             description:
-              "在浏览器里执行一条写动作（点击 / 填写 / 勾选等）。优先使用 EGO LITE，未安装时使用内嵌浏览器。每一步都会弹界面审批，等用户批准才执行。动作前元素要在视口内；EGO LITE 会自动滚入视口，内嵌浏览器可先 scrollintoview 再重新 snapshot。想把链接开到新标签就用 click 的 newTab=true。",
+              "在 EGO LITE 里执行一条写动作（点击 / 填写 / 勾选等）。每一步都会弹界面审批，等用户批准才执行。EGO LITE 的 click / fill / hover 会自动把目标滚入视口，不用先滚。想把链接开到新标签就用 click 的 newTab=true。",
             inputSchema: objectInputSchema(browserActActionSchema),
             execute: async (action, { abortSignal }) =>
               deps.browser.execute({ tool: "browser_act", action, key, signal: abortSignal }),
           }),
           browser_submit: tool({
             description:
-              "提交浏览器里的表单 / 发送消息（投递、主动沟通这类对外副作用）。优先使用 EGO LITE，未安装时使用内嵌浏览器。必须先在回复里展示「将要提交的内容摘要」再调用。双重门：用户在场（默认）用 mode=\"interactive\" 走界面审批；只有用户明确说会离开、或已 10 分钟没有操作才可用 mode=\"offline\" 走邮件确认门——它返回超时就取消并在会话里说明，不要重试。提交受单站每日上限、发送时段与最小间隔限速；被拒绝时如实转告原因，不要换个入口绕。",
+              "提交 EGO LITE 里的表单 / 发送消息（投递、主动沟通这类对外副作用）。必须先在回复里展示「将要提交的内容摘要」再调用。双重门：用户在场（默认）用 mode=\"interactive\" 走界面审批；只有用户明确说会离开、或已 10 分钟没有操作才可用 mode=\"offline\" 走邮件确认门——它返回超时就取消并在会话里说明，不要重试。提交受单站每日上限、发送时段与最小间隔限速；被拒绝时如实转告原因，不要换个入口绕。",
             inputSchema: z.object({
               summary: z.string().min(1).max(2000).describe("将要提交的内容摘要：填了什么、提交到哪个页面（会展示给用户审批）"),
               mode: z.enum(["interactive", "offline"]).describe('interactive=用户在场走界面审批（默认）；offline=用户已离场走邮件确认门'),

@@ -6,7 +6,7 @@
 
 <p align="center">
   本地优先的求职全流程桌面 Agent。<br />
-  简历、岗位与投递、模拟面试与内嵌浏览器自动化，数据全部留在你的电脑上。
+  简历、岗位与投递、模拟面试与浏览器自动化（EGO LITE），数据全部留在你的电脑上。
 </p>
 
 <p align="center">
@@ -61,10 +61,10 @@ Windows 若出现 SmartScreen 提示，点「更多信息 → 仍要运行」。
 
 ## 这是什么
 
-GoodJob 是一个带内嵌浏览器的桌面求职工作台。左边是 GoodJob 首页与简历、岗位（含投递）、
+GoodJob 是一个本地优先的桌面求职工作台。左边是 GoodJob 首页与简历、岗位（含投递）、
 面试、公司等模块，右边是理解当前模块上下文的 Agent 对话：Agent 能编辑 Markdown 简历、
-维护岗位与投递状态、生成面试问题，也能在你批准后驱动内嵌浏览器抓取 JD、填写申请表单。
-所有会改变外部状态的动作都经过人工门控。
+维护岗位与投递状态、生成面试问题，也能在你批准后驱动本机的 EGO LITE 浏览器抓取 JD、
+填写申请表单。所有会改变外部状态的动作都经过人工门控。
 
 核心对象是**主简历**：一份人机共编的 Markdown，其余内容都从它派生。
 
@@ -86,9 +86,8 @@ GoodJob 是一个带内嵌浏览器的桌面求职工作台。左边是 GoodJob 
 | 模拟面试 | 追问式文本 / 语音面试，绑定岗位（JD + 定制简历），轮次自定，逐轮记录可回看，结束出四维总评 | Agent 对话 |
 | GoodJob 工作流 | 首页把分析、拆分、多角色任务派给子 Agent 或工作流，实时显示任务进度与交付摘要 | Agent 编排 |
 | 通知 | SMTP 日报 / 周报 / 岗位推荐；关键节点邮件确认（10 分钟内回信放行，超时提醒） | 封装为独立工具 |
-| 浏览器自动化 | 优先使用用户已安装的 [EGO LITE][ego-lite]（独立浏览器、Boss 直聘实测不触发保护程序）；未安装时回退内嵌 `WebContentsView` + [agent-browser]。支持调研、抓 JD、自动搜索、填表投递 | 后端自动检测与回退 + 白名单动作 + 审批门 + 限速 + 审计日志 |
+| 浏览器自动化 | 使用用户已安装的 [EGO LITE][ego-lite]（独立浏览器、Boss 直聘实测不触发保护程序）执行调研、抓 JD、自动搜索、填表投递 | 后端检测（未安装则不可用）+ 白名单动作 + 审批门 + 限速 + 审计日志 |
 
-[agent-browser]: https://github.com/vercel-labs/agent-browser
 [ego-lite]: https://lite.ego.app/
 
 ## 安全与隐私
@@ -99,7 +98,7 @@ GoodJob 是一个带内嵌浏览器的桌面求职工作台。左边是 GoodJob 
   加密落盘，渲染层只能看到「是否已配置」。
 - **渲染层不接触 Node**：`sandbox: true` + `contextIsolation: true` +
   `nodeIntegration: false`，新增能力一律走 main + preload 窄接口。
-- **浏览器自动化受约束**：优先使用 EGO LITE；回退内嵌浏览器时 CDP 只对锁定的标签生效。
+- **浏览器自动化受约束**：任务只在用户本机安装的 EGO LITE 里执行（未安装则不可用）。
   动作白名单禁用 `eval` / `cookies` / `storage` / 网络路由等；副作用动作优先走界面审批，
   离场走邮件确认；单站每日提交限速；逐步审计写入 `logs/agent.log`。
 - **不伪造回复**：模型未配置时明确返回 `llm_not_configured` 并引导去设置，
@@ -116,7 +115,7 @@ GoodJob 是一个带内嵌浏览器的桌面求职工作台。左边是 GoodJob 
 
 | 层 | 选型 |
 | --- | --- |
-| 桌面外壳 | Electron 44（`WebContentsView` 内嵌浏览器，独立 session 分区） |
+| 桌面外壳 | Electron 44 |
 | 构建 | electron-vite 6 + electron-builder 26 |
 | UI | React 19 + shadcn/ui（Radix 原语，源码入库）+ Tailwind CSS 4 |
 | AI 对话 | AI Elements pattern 组装 + Streamdown 流式渲染；`@ai-sdk/react` 的 `useChat` 经 IPC ChatTransport 桥接 |
@@ -124,7 +123,7 @@ GoodJob 是一个带内嵌浏览器的桌面求职工作台。左边是 GoodJob 
 | 模型调用 | Vercel AI SDK（`ai` 7.x，跑在 main 进程） |
 | 文档抽取 | unpdf / mammoth（PDF / DOCX → Markdown） |
 | 邮件 | nodemailer（SMTP 发）+ imapflow（IMAP 收，自动 IDLE） |
-| 浏览器控制 | EGO LITE `ego-browser`（优先）+ agent-browser（内嵌回退） |
+| 浏览器控制 | EGO LITE `ego-browser`（唯一执行路径） |
 | 语言 | TypeScript 5.9，三进程统一 |
 
 ## 本地开发

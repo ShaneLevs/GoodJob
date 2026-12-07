@@ -29,13 +29,11 @@ import { formatTime } from "@/lib/format";
 export function ScriptDialog({
   job,
   onClose,
-  onOverlayChange,
   onSaved,
   onGenerate,
 }: {
   job: Job | null;
   onClose: () => void;
-  onOverlayChange: (open: boolean) => void;
   /** 保存 / 定稿后让父级重拉话术列表（表格列状态要跟着变）。 */
   onSaved: () => void;
   /** 「生成初稿」：跳到该岗位的二级工作台并自动让 Agent 起草。 */
@@ -117,7 +115,6 @@ export function ScriptDialog({
     <Dialog
       open={job !== null}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >

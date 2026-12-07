@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { BrowserWindow } from "electron";
+import type { BrowserWindow } from "electron";
 
 import { IPC, type ConversationKey, type DispatchBoardState, type InboxState, type WorkflowTask } from "@shared/types";
 
@@ -9,12 +9,9 @@ import { DispatchBoard } from "../agent/dispatch-board";
 import { buildInboxItem, InboxStore } from "../agent/inbox";
 import { AgentRuntime } from "../agent/runtime";
 import { toInboxTask, WorkflowService } from "../agent/workflow";
-import { AgentBrowserCli, resolveAgentBrowserBinary } from "../browser/automation/cli";
 import { BrowserAutomationService } from "../browser/automation/controller";
 import { EgoBrowserService, EgoLiteDetector } from "../browser/automation/ego";
-import { BrowserAgentService } from "../browser/automation/runner";
 import { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
-import type { BrowserPanel } from "../browser/panel";
 import { NotifyService } from "../services/notify";
 import { TaskManager } from "../services/tasks";
 import { VoiceService } from "../services/voice";
@@ -65,17 +62,11 @@ export interface AppContext {
 }
 
 export interface AppContextOptions {
-  cdpPort: number;
   getWindow: () => BrowserWindow | null;
-  getPanel: () => BrowserPanel | null;
 }
 
 /** 构造所有跟随工作区的 store 与后台服务；窗口本身由 app/window.ts 负责。 */
-export function createAppContext({
-  cdpPort,
-  getWindow,
-  getPanel,
-}: AppContextOptions): AppContext {
+export function createAppContext({ getWindow }: AppContextOptions): AppContext {
   // 工作区必须先建：一个工作区就是一个文件夹，其余 store 的数据都挂在它下面。
   const workspaces = new WorkspacesStore();
   const preferences = new PreferencesStore();
@@ -140,51 +131,10 @@ export function createAppContext({
     },
   });
 
-  // 浏览器自动化（P4）：agent-browser CLI 宿主 + 设置（开关 / 限速）+ 任务执行器。
-  // CLI 只进 devDependencies，二进制在打包时由 extraResources 带进去。
-  const agentCli = new AgentBrowserCli(resolveAgentBrowserBinary(), cdpPort);
-  void agentCli.probeVersion().then((version) => {
-    console.log(`[agent] agent-browser ${version}（cdp 127.0.0.1:${cdpPort}，session goodjob）`);
-  });
+  // 浏览器自动化（P4 / P6）：用户本机安装的 EGO LITE 是唯一执行路径。
   const browserSettings = new BrowserAgentSettingsStore(workspaces.root);
-  const embeddedBrowser = new BrowserAgentService({
-    cli: agentCli,
-    // 面板懒访问：窗口没建 / 已销毁时返回空列表。target.ts 用 agentTabs()
-    // 把我们的标签翻译成 CDP targetId（每个 webContents 自己报 target id）。
-    // Agent 与用户看到的是同一套标签，不存在隐形页面。
-    panel: () => ({
-      tabs: () => getPanel()?.agentTabs() ?? [],
-      createTab: (url?: string) => getPanel()?.createAgentTab(url) ?? Promise.resolve(null),
-      closeTab: (id: string) => getPanel()?.closeTab(id),
-      activateTab: (id: string) => getPanel()?.activateTab(id),
-      markAgentTab: (id: string | null) => getPanel()?.markAgentTab(id),
-    }),
-    // 应用自身窗口排除集（M2）：面板是 WebContentsView 不是 BrowserWindow，所以
-    // 这里收集到的 URL / title 全是 UI 侧的（主窗 file://，dev 态 http://127.0.0.1:1420）。
-    ownWindows: () => {
-      const urls = new Set<string>();
-      const titles = new Set<string>();
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (win.isDestroyed()) continue;
-        const url = win.webContents.getURL();
-        if (url !== "") urls.add(url);
-        const title = win.webContents.getTitle();
-        if (title !== "") titles.add(title);
-      }
-      return { urls, titles };
-    },
-    settings: browserSettings,
-    logsDir: () => workspaces.currentPaths.logs,
-    cacheDir: () => workspaces.currentPaths.cache,
-    sendToUi: (channel, payload) => {
-      const win = getWindow();
-      if (win === null || win.isDestroyed()) return;
-      win.webContents.send(channel, payload);
-    },
-  });
   const egoDetector = new EgoLiteDetector();
   const browser = new BrowserAutomationService({
-    embedded: embeddedBrowser,
     detector: egoDetector,
     settings: browserSettings,
     createEgo: (info) =>
@@ -201,9 +151,9 @@ export function createAppContext({
   });
   void browser.backendStatus().then((status) => {
     console.log(
-      status.preferred === "ego-lite"
-        ? `[browser] 自动化后端：EGO LITE ${status.egoLite.version ?? "（版本未知）"}（${status.egoLite.command ?? ""}）`
-        : "[browser] 未检测到 EGO LITE，浏览器自动化回落到内嵌 WebContentsView。",
+      status.installed
+        ? `[browser] 自动化后端：EGO LITE ${status.version ?? "（版本未知）"}（${status.command ?? ""}）`
+        : "[browser] 未检测到 EGO LITE：浏览器任务不可用，设置页会给出安装入口。",
     );
   });
 

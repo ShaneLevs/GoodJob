@@ -7,8 +7,6 @@ import { app, BrowserWindow, nativeImage } from "electron";
 import { createAppContext, type AppContext } from "./app/context";
 import { hardenRendererSession } from "./app/security";
 import { createMainWindow } from "./app/window";
-import { resolveCdpPort } from "./browser/automation/cli";
-import type { BrowserPanel } from "./browser/panel";
 import { registerIpc } from "./ipc";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -28,24 +26,21 @@ if (instanceHome !== undefined && instanceHome.trim() !== "") {
 process.umask(0o077);
 
 let mainWindow: BrowserWindow | null = null;
-let browserPanel: BrowserPanel | null = null;
 let context: AppContext | null = null;
 
 function createWindow(): void {
-  const { win, panel } = createMainWindow({
+  const { win } = createMainWindow({
     isMac,
     rendererDevUrl,
     preloadPath: path.join(here, "../preload/index.cjs"),
     rendererFile: path.join(here, "../renderer/index.html"),
     onClosed: () => {
-      browserPanel = null;
       mainWindow = null;
       // 窗口关掉后（macOS 应用还活着）也必须停麦克风 / 断开语音连接。
       context?.voice.dispose();
     },
   });
   mainWindow = win;
-  browserPanel = panel;
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -57,14 +52,6 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  /*
-   * CDP 端口（BROWSER-AGENT §2）必须在 ready 之前写进 remote-debugging-port。
-   * Electron 的 ESM 主进程入口会等这里的 top-level await settle 才触发 ready
-   * （实测 appendSwitch 生效），所以模块顶层 await 一次即可；命令行已带
-   * --remote-debugging-port（测试脚本 / 手动调试）时直接沿用。
-   */
-  const cdpPort = await resolveCdpPort();
-
   app.whenReady().then(() => {
     hardenRendererSession(isDev);
 
@@ -75,15 +62,12 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     const appContext = createAppContext({
-      cdpPort,
       getWindow: () => mainWindow,
-      getPanel: () => browserPanel,
     });
     context = appContext;
 
     registerIpc({
       getWindow: () => mainWindow,
-      getPanel: () => browserPanel,
       ...appContext,
       appInfo: () => ({
         platform: process.platform,
@@ -112,7 +96,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on("before-quit", () => {
     context?.runtime.abortAll();
-    // 浏览器任务：杀命令进程 + 收 agent-browser daemon（close 失败按 pid 兜底）。
+    // 浏览器任务：结束 EGO LITE 任务空间（停放中的一并回收）。
     context?.browser.cleanup();
     // 后台任务不做断点续跑：退出即停（结果都已落库，重启后可重跑）。
     context?.tasks.stopAll();
@@ -120,6 +104,5 @@ if (!app.requestSingleInstanceLock()) {
     context?.notify.stopAll();
     // 语音：停麦克风 / 断连 / 销毁 AOQ 引擎（不等 Promise，退出流程不能挂住）。
     context?.voice.dispose();
-    browserPanel?.dispose();
   });
 }

@@ -23,7 +23,7 @@ const WORKFLOW_MIN_WIDTH = 320;
  */
 export function OrchestratorPage(props: ModulePageProps) {
   return (
-    <ConversationPane scope="orchestrator" onOverlayChange={props.onOverlayChange}>
+    <ConversationPane scope="orchestrator">
       {(chat, conversation) => (
         <OrchestratorSession chat={chat} conversation={conversation} {...props} />
       )}
@@ -53,8 +53,6 @@ function OrchestratorSession({
         placeholder="例如：把现有岗位按匹配度排个优先级，给前三个岗位各生成一份定制简历"
         onSelectModel={props.onSelectModel}
         onOpenModelSettings={props.onOpenModelSettings}
-        onOverlayChange={props.onOverlayChange}
-        onOpenBrowser={props.onOpenBrowser}
         onSend={chat.send}
         onStop={chat.stop}
         onApprovalResponse={chat.respondApproval}

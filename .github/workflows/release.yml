@@ -77,11 +77,6 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      # 一次打包两个架构：CI 机器架构不一定和用户一致，agent-browser 两个
-      # 原生二进制都带上，运行时按 process.arch 自己挑。
-      - name: Stage agent-browser binaries
-        run: node scripts/stage-agent-browser.mjs --arch x64,arm64
-
       - name: Build renderer / main / preload
         run: pnpm build
 
@@ -168,9 +163,6 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
-
-      - name: Stage agent-browser binary
-        run: node scripts/stage-agent-browser.mjs --arch x64
 
       - name: Build renderer / main / preload
         run: pnpm build

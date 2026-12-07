@@ -23,11 +23,6 @@ import { toolLabel } from "./ToolTrace";
  * 批准之后这里就消失（part 变成 approval-responded，重新变成一条工具行）。
  */
 
-/** 浏览器写动作：批准后要把面板打开，用户才看得见它点了什么、填了什么。 */
-export function isBrowserWriteTool(name: string): boolean {
-  return name === "browser_act" || name === "browser_submit";
-}
-
 function clamp(text: string, max = 140): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;

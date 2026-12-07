@@ -21,10 +21,6 @@ export interface ModulePageProps {
   onOpenModelSettings: () => void;
   /** 跳到「设置 → Agent 设置 → 语音模型」（语音面试没配好时的引导）。 */
   onOpenVoiceSettings: () => void;
-  /** 下拉浮层打开时，原生浏览器视图要让位。 */
-  onOverlayChange: (open: boolean) => void;
-  /** 把浏览器面板打开（批准浏览器写动作后自动调，让用户看见 Agent 在操作什么）。 */
-  onOpenBrowser: () => void;
 }
 
 export function ModuleLoadingCard() {

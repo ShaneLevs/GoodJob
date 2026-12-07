@@ -54,7 +54,6 @@ interface ComposerProps {
   onStop: () => void;
   onSelectModel: (selection: ModelSelection) => void;
   onOpenModelSettings: () => void;
-  onOverlayChange: (open: boolean) => void;
   /** 一次手动压缩成功落盘后通知外层，好在消息流里插入系统提示。 */
   onCompacted: () => void;
 }
@@ -95,7 +94,6 @@ export function Composer({
   onStop,
   onSelectModel,
   onOpenModelSettings,
-  onOverlayChange,
   onCompacted,
 }: ComposerProps) {
   const [draft, setDraft] = useState("");
@@ -274,7 +272,7 @@ export function Composer({
           )}
 
           {conversationKey !== undefined && usage.limit > 0 && (
-            <HoverCard openDelay={10} closeDelay={100} onOpenChange={onOverlayChange}>
+            <HoverCard openDelay={10} closeDelay={100}>
               <HoverCardTrigger asChild>
                 <InputGroupButton
                   size="sm"
@@ -333,7 +331,6 @@ export function Composer({
               open={modelOpen}
               onOpenChange={(open) => {
                 setModelOpen(open);
-                onOverlayChange(open);
               }}
             >
               <PopoverTrigger asChild>

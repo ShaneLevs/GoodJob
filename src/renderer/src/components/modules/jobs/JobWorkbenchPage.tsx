@@ -97,7 +97,6 @@ export function JobWorkbenchPage({
             <div className="h-full overflow-hidden rounded-2xl bg-card shadow-sm">
               <ConversationPane
                 scope={`job:${jobId}`}
-                onOverlayChange={props.onOverlayChange}
               >
                 {(chat, conversation) => (
                   <>
@@ -116,8 +115,6 @@ export function JobWorkbenchPage({
                       placeholder="例如：把项目经历按这个 JD 的要求重新排一下优先级"
                       onSelectModel={props.onSelectModel}
                       onOpenModelSettings={props.onOpenModelSettings}
-                      onOverlayChange={props.onOverlayChange}
-                      onOpenBrowser={props.onOpenBrowser}
                       onSend={chat.send}
                       onStop={chat.stop}
                       onApprovalResponse={chat.respondApproval}

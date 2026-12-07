@@ -33,7 +33,6 @@ export function InterviewStartDialog({
   job,
   hasTailored,
   onClose,
-  onOverlayChange,
   requireModel,
   onOpenJobWorkbench,
   onEditJob,
@@ -43,7 +42,6 @@ export function InterviewStartDialog({
   job: Job | null;
   hasTailored: boolean;
   onClose: () => void;
-  onOverlayChange: (open: boolean) => void;
   requireModel: (action: () => void) => void;
   onOpenJobWorkbench: (jobId: string) => void;
   onEditJob: (jobId: string) => void;
@@ -111,7 +109,6 @@ export function InterviewStartDialog({
     <Dialog
       open={job !== null}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >
@@ -202,11 +199,7 @@ export function InterviewStartDialog({
 
           <div className="grid gap-1.5">
             <Label>轮次</Label>
-            <Select
-              value={rounds}
-              onValueChange={setRounds}
-              onOpenChange={onOverlayChange}
-            >
+            <Select value={rounds} onValueChange={setRounds}>
               <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>

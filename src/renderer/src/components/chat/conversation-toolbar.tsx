@@ -9,22 +9,12 @@ import { cn } from "@/lib/utils";
 
 import type { ConversationControl } from "./conversation-pane";
 
-/**
- * 对话区左上角的历史记录 / 新建对话入口。
- * 打开历史时通知外层隐藏原生 WebContentsView，否则下拉会被浏览器视图盖住。
- */
-export function ConversationToolbar({
-  control,
-  onOverlayChange,
-}: {
-  control: ConversationControl;
-  onOverlayChange: (open: boolean) => void;
-}) {
+/** 对话区左上角的历史记录 / 新建对话入口。 */
+export function ConversationToolbar({ control }: { control: ConversationControl }) {
   const [open, setOpen] = useState(false);
 
   const changeOpen = (next: boolean): void => {
     setOpen(next);
-    onOverlayChange(next);
     if (next) control.onRefresh();
   };
 

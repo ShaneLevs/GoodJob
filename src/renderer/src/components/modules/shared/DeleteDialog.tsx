@@ -18,7 +18,6 @@ interface DeleteDialogProps {
   onClose: () => void;
   /** 删除成功后再关闭；失败时弹窗保持打开。 */
   onConfirm: () => Promise<void>;
-  onOverlayChange: (open: boolean) => void;
 }
 
 /** 三个模块共用的删除确认：等删除成功再收弹窗，失败保持打开。 */
@@ -28,7 +27,6 @@ export function DeleteDialog({
   description,
   onClose,
   onConfirm,
-  onOverlayChange,
 }: DeleteDialogProps) {
   const [saving, setSaving] = useState(false);
 
@@ -48,7 +46,6 @@ export function DeleteDialog({
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >

@@ -73,8 +73,14 @@ const assert = (cond, message) => {
 
 await send("Page.enable");
 await send("Runtime.enable");
-await send("Page.reload", { ignoreCache: true });
-await sleep(2500);
+// 不重载：隔离实例本来就是全新的，而 `Page.reload` 会把 CDP 会话挂到已销毁的渲染帧上
+// （重载后 Runtime.evaluate 永不返回，日志里刷 "Render frame was disposed"）。
+// 改成等应用挂载出输入框 / 左栏再继续。
+for (let i = 0; i < 40; i++) {
+  const ready = await evaluate(`Boolean(document.querySelector("textarea, nav"))`);
+  if (ready) break;
+  await sleep(500);
+}
 
 await evaluate(`(() => {
   const brand = [...document.querySelectorAll("button")].find((b) =>
@@ -146,12 +152,12 @@ assert(
 const dark = await (async () => {
   const started = Date.now();
   while (Date.now() - started < 20_000) {
-    if (!(await evaluate(`document.body.innerText.includes("agent 控制中")`))) return true;
+    if (!(await evaluate(`document.body.innerText.includes("执行中")`))) return true;
     await sleep(500);
   }
   return false;
 })();
-assert(dark, "子 agent 结束后「agent 控制中」熄灭（浏览器锁已释放）");
+assert(dark, "子 agent 结束后「执行中」熄灭（浏览器锁已释放）");
 
 console.log("\np6-subagent-browser-e2e: 全部通过");
 ws.close();

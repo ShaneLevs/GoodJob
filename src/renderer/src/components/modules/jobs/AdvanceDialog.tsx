@@ -28,14 +28,12 @@ export function AdvanceDialog({
   stageOf,
   onClose,
   onSaved,
-  onOverlayChange,
 }: {
   job: Job | null;
   pipeline: PipelineConfig | null;
   stageOf: (job: Job) => { name: string; index: number; final: boolean; at: string | null };
   onClose: () => void;
   onSaved: () => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
   const stages = pipeline?.stages ?? [];
   const current = job === null ? null : stageOf(job);
@@ -84,7 +82,6 @@ export function AdvanceDialog({
     <Dialog
       open={job !== null}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >
@@ -116,7 +113,7 @@ export function AdvanceDialog({
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label>推进到</Label>
-              <Select value={stage} onValueChange={setStage} onOpenChange={onOverlayChange}>
+              <Select value={stage} onValueChange={setStage}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="选择阶段" />
                 </SelectTrigger>

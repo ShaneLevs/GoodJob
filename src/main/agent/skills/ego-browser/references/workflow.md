@@ -55,13 +55,13 @@ EGO LITE 的 snapshot 会把可见 iframe 的内容一起打出来。ref 在那�
 ## 弹窗与对话框
 
 - 页面内的 DOM 弹层（同意条款、引导蒙层）：snapshot 里能看到，按普通节点处理（点关闭按钮）。
-- 浏览器原生对话框（`alert` / `confirm` / `prompt`）：会中断脚本，必须处理。内嵌后端不提供对话框工具——遇到时停下，把情况告诉用户。
+- 浏览器原生对话框（`alert` / `confirm` / `prompt`）：会中断脚本，必须处理。工具面没有对话框操作——遇到时停下，把情况告诉用户。
 - 新窗口 / 新标签：`browser_act` 的 `click` 传 `newTab: true` 会把链接开成我们的新标签，然后 `browser_tab` 的 `list` 确认。
 
 ## 滚动
 
 - 想读折叠以下的内容：`scroll` 向下，再 snapshot。
-- 想点折叠以下的元素：EGO LITE 的 `click` / `fill` / `hover` 会自动滚入视口，不用先滚。内嵌后端可能需要 `scrollintoview` 再重新 snapshot。
+- 想点折叠以下的元素：EGO LITE 的 `click` / `fill` / `hover` 会自动滚入视口，不用先滚。
 - snapshot 末尾出现「还有内容在视口下方」时，说明节点被省略了，不是没有。
 
 ## 多站点任务

@@ -19,19 +19,16 @@ export function ModelGateDialog({
   open,
   onClose,
   onOpenSettings,
-  onOverlayChange,
 }: {
   open: boolean;
   onClose: () => void;
   onOpenSettings: () => void;
-  /** 浮层开合要让位内嵌浏览器视图（硬约束 5）。 */
-  onOverlayChange: (open: boolean) => void;
+  
 }) {
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >

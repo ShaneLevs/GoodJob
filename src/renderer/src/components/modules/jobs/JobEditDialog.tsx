@@ -30,13 +30,11 @@ export function JobEditDialog({
   companies,
   onClose,
   onSaved,
-  onOverlayChange,
 }: {
   target: Job | "new" | null;
   companies: Company[];
   onClose: () => void;
   onSaved: () => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
   const isNew = target === "new";
   const [draft, setDraft] = useState({
@@ -129,7 +127,6 @@ export function JobEditDialog({
     <Dialog
       open={target !== null}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >
@@ -159,7 +156,6 @@ export function JobEditDialog({
               <Select
                 value={draft.companyId}
                 onValueChange={(value) => setDraft((prev) => ({ ...prev, companyId: value }))}
-                onOpenChange={onOverlayChange}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="选择公司" />

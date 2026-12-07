@@ -42,7 +42,7 @@ export function ResumePage(props: ModulePageProps) {
       <ResizablePanelGroup orientation="horizontal">
         <ResizablePanel minSize={CHAT_MIN_WIDTH} defaultSize="45%">
           <div className="h-full overflow-hidden rounded-2xl bg-card shadow-sm">
-            <ConversationPane scope="resume" onOverlayChange={props.onOverlayChange}>
+            <ConversationPane scope="resume">
               {(chat, conversation) => (
                 <ChatPanel
                   messages={chat.messages}
@@ -54,8 +54,6 @@ export function ResumePage(props: ModulePageProps) {
                   placeholder="例如：帮我润色项目经历的描述，突出量化结果"
                   onSelectModel={props.onSelectModel}
                   onOpenModelSettings={props.onOpenModelSettings}
-                  onOverlayChange={props.onOverlayChange}
-                  onOpenBrowser={props.onOpenBrowser}
                   onSend={chat.send}
                   onStop={chat.stop}
                   onApprovalResponse={chat.respondApproval}
@@ -81,7 +79,6 @@ export function ResumePage(props: ModulePageProps) {
       <ScorecardDialog
         target={report}
         onClose={() => setReport(null)}
-        onOverlayChange={props.onOverlayChange}
       />
     </>
   );

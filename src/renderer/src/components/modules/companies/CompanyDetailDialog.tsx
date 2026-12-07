@@ -1,5 +1,3 @@
-import { useEffect } from "react";
-
 import { BookOpenText, Pencil, Trash2 } from "lucide-react";
 
 import type { Company } from "@shared/types";
@@ -25,21 +23,14 @@ export function CompanyDetailDialog({
   onEdit,
   onResearch,
   onDelete,
-  onOverlayChange,
 }: {
   company: Company | null;
   onClose: () => void;
   onEdit: () => void;
   onResearch: () => void;
   onDelete: () => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
-  // 内嵌浏览器是原生视图，弹层用它自己的开关状态兜住程序化打开 / 关闭。
   const open = company !== null;
-  useEffect(() => {
-    onOverlayChange(open);
-    return () => onOverlayChange(false);
-  }, [open, onOverlayChange]);
 
   return (
     <Dialog

@@ -71,7 +71,6 @@ export function InterviewPage({
   onSelectModel,
   onOpenModelSettings,
   onOpenVoiceSettings,
-  onOverlayChange,
   focusId,
   onFocusConsumed,
 }: InterviewPageProps) {
@@ -215,7 +214,6 @@ export function InterviewPage({
             onSelectModel={onSelectModel}
             onOpenModelSettings={onOpenModelSettings}
             onOpenVoiceSettings={onOpenVoiceSettings}
-            onOverlayChange={onOverlayChange}
             onRequireModel={() => setGateOpen(true)}
             onChanged={reload}
           />
@@ -234,13 +232,11 @@ export function InterviewPage({
         interview={deleting}
         onClose={() => setDeleting(null)}
         onDeleted={() => deleting !== null && removeInterview(deleting)}
-        onOverlayChange={onOverlayChange}
       />
       <ModelGateDialog
         open={gateOpen}
         onClose={() => setGateOpen(false)}
         onOpenSettings={onOpenModelSettings}
-        onOverlayChange={onOverlayChange}
       />
     </ResizablePanelGroup>
   );
@@ -338,7 +334,6 @@ function InterviewChatCard({
   onSelectModel,
   onOpenModelSettings,
   onOpenVoiceSettings,
-  onOverlayChange,
   onRequireModel,
   onChanged,
 }: {
@@ -349,7 +344,6 @@ function InterviewChatCard({
   onSelectModel: ModulePageProps["onSelectModel"];
   onOpenModelSettings: () => void;
   onOpenVoiceSettings: () => void;
-  onOverlayChange: (open: boolean) => void;
   onRequireModel: () => void;
   onChanged: () => void;
 }) {
@@ -367,7 +361,6 @@ function InterviewChatCard({
       onSelectModel={onSelectModel}
       onOpenModelSettings={onOpenModelSettings}
       onOpenVoiceSettings={onOpenVoiceSettings}
-      onOverlayChange={onOverlayChange}
       onRequireModel={onRequireModel}
       onChanged={onChanged}
     />
@@ -383,7 +376,6 @@ function InterviewChatLoaded({
   onSelectModel,
   onOpenModelSettings,
   onOpenVoiceSettings,
-  onOverlayChange,
   onRequireModel,
   onChanged,
 }: {
@@ -480,7 +472,6 @@ function InterviewChatLoaded({
         placeholder="回答面试官的问题；想提前结束就点右上角「结束并出总评」"
         onSelectModel={onSelectModel}
         onOpenModelSettings={onOpenModelSettings}
-        onOverlayChange={onOverlayChange}
         onSend={chat.send}
         onStop={chat.stop}
         onApprovalResponse={chat.respondApproval}
@@ -587,18 +578,15 @@ function DeleteInterviewDialog({
   interview,
   onClose,
   onDeleted,
-  onOverlayChange,
 }: {
   interview: Interview | null;
   onClose: () => void;
   onDeleted: () => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
   return (
     <AlertDialog
       open={interview !== null}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >

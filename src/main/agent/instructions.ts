@@ -85,7 +85,7 @@ function hasBrowserTools(scope: ConversationScope): boolean {
  */
 const BROWSER_TOOLS_SECTION = `# 浏览器（browser_read / browser_act / browser_submit / browser_tab）
 
-设置 → 浏览器里开着就能用。首要后端是用户装的 EGO LITE（独立浏览器窗口，用他自己的登录态），没检测到才回落到应用内嵌浏览器（顶栏地球图标那块）。每条结果都带 backend，别猜。
+设置 → 浏览器里开着就能用。浏览器任务在用户装的 EGO LITE（独立浏览器窗口，用他自己的登录态）里执行；没检测到 EGO LITE 时任务会直接报错，引导用户去设置安装。
 
 需要打开网页、读页面内容、点按钮、填表、提交时：先 skill_read 读 ego-browser 技能的 SKILL.md，再按里面的循环做。要点：先 snapshot 拿 ref 再操作；导航 / 切标签之后旧 ref 全失效；一次一步，看完结果再决定下一步。
 
@@ -93,7 +93,7 @@ const BROWSER_TOOLS_SECTION = `# 浏览器（browser_read / browser_act / browse
 - 浏览器同一时刻只跑一个任务。撞上「另一个会话正在操作」就等，或让用户在浏览器工具条中止。
 - 写动作（点击 / 填写）每步弹审批；提交（browser_submit）还受发送时段、单站额度、最小间隔与失败熔断限制。被拒绝就把原因如实告诉用户，不要换入口重试。
 - 登录 / 扫码 / 验证码 / 实名认证一律交回用户，不要尝试绕过。
-- 后端是内嵌浏览器又要访问 BOSS 直聘这类站点时，先提醒风控风险并建议装 EGO LITE。
+- 没装 EGO LITE 时浏览器任务不可用：把安装入口告诉用户，不要假装完成了网页操作。
 - 用户拒绝过一次动作就停下说明原因，不要反复发起同一件事。`;
 function interviewInstructions(deps: AgentDeps, interviewId: string): string {
   const interview = deps.interviews.get(interviewId);
@@ -308,9 +308,9 @@ const COMPANIES_INSTRUCTIONS = `你是 GoodJob 的公司档案助手，帮用户
 
 浏览器调研（设置 → 浏览器里启用后可用）：
 - browser_read 打开公司官网 / 公开页，snapshot 后提炼要点，用 company_update 写进 research（标注来源 URL 与时间）。调研是只读的：不点登录、不提交任何表单、不点「投递 / 沟通 / 收藏」这类改变平台状态的按钮。
-- 浏览器任务会优先使用 EGO LITE（独立浏览器窗口）；只有未检测到 EGO LITE 时才回落到应用内嵌浏览器。遇到登录、扫码、验证码时，不要尝试自动化绕过：说明需要在 EGO LITE 窗口（或回落到内嵌浏览器时的地球图标面板）中人工完成，等用户确认后继续。
-- 坑清单：先 snapshot 拿到 @ref 再动作；元素在视口外时先 scrollintoview 再重新 snapshot（ref 可能变）；open 导航之后旧 ref 全部失效，必须重新 snapshot；一次只做一步，看完结果再决定下一步。
-- 浏览器默认在后台跑（顶栏地球图标会亮「agent 控制中」），不会自己摊到你脸上；写动作（点击 / 填写 / 提交）会弹确认卡片，你批准后浏览器才自动打开。需要用户自己登录 / 扫码 / 过验证码时，让他点顶栏地球图标打开浏览器操作，然后你在同一个标签上继续。
+- 浏览器任务在 EGO LITE（独立浏览器窗口）中执行。遇到登录、扫码、验证码时，不要尝试自动化绕过：说明需要在 EGO LITE 窗口人工完成，等用户确认后继续。
+- 坑清单：先 snapshot 拿到 ref 再动作；EGO LITE 的 click / fill / hover 会自动滚入视口；open 导航之后旧 ref 全部失效，必须重新 snapshot；一次只做一步，看完结果再决定下一步。
+- 浏览器任务在 EGO LITE 独立窗口里跑，顶栏胶囊会亮成「执行中」；写动作（点击 / 填写 / 提交）会弹确认卡片。需要用户自己登录 / 扫码 / 过验证码时，让他在 EGO LITE 窗口操作，然后你在同一个页面 / 标签上继续。
 - 用户拒绝了一次动作就停下说明原因，不要换个方式做同一件事，也不要反复重试同一个动作。
 - 页面要求登录 / 验证码 / 人机校验时立即停下，把情况告诉用户，交回人工。
 - 用户在这个会话里上传的参考资料落在本模块的 upload/ 目录（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
@@ -337,7 +337,7 @@ const JOBS_INSTRUCTIONS = `你是 GoodJob 的岗位与投递助手，帮用户�
 - 抓 JD：browser_read open 岗位链接 → snapshot（JD 长就分段 scroll + snapshot）→ 整理成 Markdown，用 job_update 存进 jd，补上来源 url，并把页面上的公司名一起传进 companyName。抓取是只读的：不点投递 / 沟通 / 收藏，不提交任何表单。
 - 自动搜索：在招聘站按用户给的条件搜索（填搜索框 / 点搜索是读的过程），snapshot 结果列表回填候选岗位（job_create）；每个候选标注来源 URL。只读列表页，绝不点进投递流程。
 - 结果去重由 main 保证（同平台同一岗位 / 同一链接会返回 created=false）：页面要求登录 / 验证码时立即停下交回用户。
-- 浏览器任务会优先使用 EGO LITE（独立浏览器窗口）；只有未检测到 EGO LITE 时才回落到应用内嵌浏览器。Boss 直聘等站点若未安装 EGO LITE，先如实提醒用户内嵌浏览器可能触发风控，并建议安装；用户明确坚持不安装时才继续。
+- 浏览器任务在 EGO LITE（独立浏览器窗口）中执行。没装 EGO LITE 时任务不可用：把安装入口告诉用户并停下，不要假装完成了网页操作。
 
 浏览器填表投递（设置 → 浏览器里启用后可用，M4 通用循环）：
 - 流程：browser_read open 岗位页 → snapshot 找到入口 → browser_act 逐步填表（每步都弹界面审批）→ 在回复里展示「将要提交的内容摘要」（填了什么、提交到哪、用哪份简历口径）→ 用户确认后才调 browser_submit。
@@ -345,8 +345,8 @@ const JOBS_INSTRUCTIONS = `你是 GoodJob 的岗位与投递助手，帮用户�
 - 提交后立刻 snapshot 确认结果（成功页 / 报错），失败就停下说明，不要盲目重试。提交成功后用 job_advance 把状态推进到「已投递」（或用户流水线里的对应阶段）。
 - 遇到验证码 / 扫码 / 人机校验立即停下交回用户。
 - 各平台的适配口径（入口、字段、禁忌）以「投递平台适配指令」一节为准；模板没写的平台按通用规则保守执行，拿不准的先问用户。
-- 坑清单：先 snapshot 拿到 @ref 再动作；元素在视口外先 scrollintoview 再重新 snapshot（ref 可能变）；open 导航后旧 ref 全部失效，必须重新 snapshot；一次一步，看完结果再动。
-- 使用 EGO LITE 时，它在独立浏览器窗口中执行；回落到内嵌浏览器时默认在后台跑（顶栏地球图标会亮「agent 控制中」），写动作（点击 / 填写 / 提交）会弹确认卡片，用户批准后浏览器才自动打开。需要用户自己登录 / 扫码 / 过验证码时，让他在对应浏览器窗口中操作，然后你在同一个页面 / 标签上继续。
+- 坑清单：先 snapshot 拿到 ref 再动作；EGO LITE 的 click / fill / hover 会自动滚入视口；open 导航后旧 ref 全部失效，必须重新 snapshot；一次一步，看完结果再动。
+- 浏览器任务在 EGO LITE 独立窗口中执行，顶栏胶囊会亮成「执行中」；写动作（点击 / 填写 / 提交）会弹确认卡片。需要用户自己登录 / 扫码 / 过验证码时，让他在 EGO LITE 窗口操作，然后你在同一个页面 / 标签上继续。
 - 用户拒绝了一次动作就停下说明原因，不要换个方式做同一件事，也不要反复重试同一个动作。
 - 用户在这个会话里上传的参考资料落在本模块的 upload/ 目录（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
 
