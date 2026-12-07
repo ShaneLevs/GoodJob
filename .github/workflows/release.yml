@@ -80,8 +80,9 @@ jobs:
       - name: Build renderer / main / preload
         run: pnpm build
 
-      # 只有配置了 CSC_LINK 才把证书与公证凭据写进后续步骤的环境变量。
-      # 空字符串不能直接传给 electron-builder，否则它会把工作目录当成证书路径。
+      # 配置签名：把 CSC_LINK（p12 的 base64 或路径）落成文件，再交给 electron-builder。
+      # 不把 base64 直接写进 GITHUB_ENV：多行值会破坏那个文件的格式，
+      # 而且后面信任步骤还要再解一次证书，落盘一次更省事。
       - name: Configure macOS signing
         if: env.HAS_CSC == 'true'
         shell: bash
@@ -92,8 +93,19 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD_VALUE: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID_VALUE: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
+          P12="$RUNNER_TEMP/codesign.p12"
+          if [ -f "$CSC_LINK_VALUE" ]; then
+            cp "$CSC_LINK_VALUE" "$P12"
+          else
+            # GitHub Secrets 只能存文本，所以 CSC_LINK 通常是 p12 的 base64。
+            # 先去掉所有空白：有的客户端/编辑器会在末尾补换行。
+            CSC_LINK_B64="$CSC_LINK_VALUE" node -e \
+              'process.stdout.write(Buffer.from(process.env.CSC_LINK_B64.replace(/\s/g, ""), "base64"))' \
+              > "$P12"
+          fi
           {
-            echo "CSC_LINK=$CSC_LINK_VALUE"
+            echo "CSC_LINK=$P12"
             echo "CSC_KEY_PASSWORD=$CSC_KEY_PASSWORD_VALUE"
             if [ -n "$APPLE_ID_VALUE" ]; then
               echo "APPLE_ID=$APPLE_ID_VALUE"
@@ -102,28 +114,91 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
 
+      # 自签证书必须先落进系统信任库，否则 electron-builder 找不到身份：
+      # app-builder-lib 用的是 `security find-identity -v -p codesigning`
+      # （注意 `-v`），未受信任的证书不算「有效身份」，构建会静默退回 ad-hoc 签名。
+      # 用户电脑不需要这条信任：Squirrel.Mac 只用旧包的 designated requirement
+      # 校验新包（SecStaticCodeCheckValidityWithErrors），不查系统信任链。
+      - name: Trust the signing certificate
+        if: env.HAS_CSC == 'true'
+        shell: bash
+        env:
+          CSC_KEY_PASSWORD_VALUE: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          PEM="$RUNNER_TEMP/codesign.pem"
+          # 只取叶子证书；自签时它就是证书链的全部。
+          # 固定用系统的 LibreSSL：PATH 里的 openssl 可能是 Homebrew 的 3.x，
+          # 它导出的 p12 默认算法 macOS 的 security 未必吃得下。
+          /usr/bin/openssl pkcs12 -in "$CSC_LINK" -nokeys -clcerts \
+            -passin "pass:$CSC_KEY_PASSWORD_VALUE" \
+            | /usr/bin/openssl x509 -out "$PEM"
+          # -d + sudo 写 System 信任库：CI 没有可交互的授权弹窗，用户域信任会卡住。
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+            -k /Library/Keychains/System.keychain "$PEM"
+          echo "== 已信任的签名身份"
+          security find-identity -v -p codesigning | grep -v "valid identities found" || true
+
       - name: Package
         shell: bash
+        env:
+          HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' }}
+          # 没有证书时不自动发现本机身份；ad-hoc 由下面的 identity=- 显式指定。
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ env.HAS_CSC == 'true' && 'true' || 'false' }}
         run: |
           if [ "$HAS_CSC" = "true" ]; then
-            pnpm exec electron-builder --mac --x64 --arm64 --publish never
+            if [ "$HAS_APPLE_ID" = "true" ]; then
+              # 真 Developer ID + 公证：保留 secure timestamp（公证的硬性要求）。
+              pnpm exec electron-builder --mac --x64 --arm64 --publish never
+            else
+              # 自签证书：关掉时间戳。@electron/osx-sign 对每个文件都加 --timestamp，
+              # 200+ 个 .pak 逐个向 Apple TSA 请求会把构建拖到十几分钟甚至卡住；
+              # Squirrel 校验的是 designated requirement，不需要时间戳。
+              # 走 extends 覆盖文件而不是命令行：`--config.mac.timestamp=none`
+              # 的解析结果依赖 CLI 的类型推断，而 osx-sign 只有拿到字符串 "none"
+              # 才会生成 --timestamp=none；拿不到就退回默认的 --timestamp。
+              OVERRIDE="$RUNNER_TEMP/codesign-override.yml"
+              cat > "$OVERRIDE" <<YAML
+          extends: $GITHUB_WORKSPACE/electron-builder.yml
+          mac:
+            timestamp: none
+          YAML
+              pnpm exec electron-builder --mac --x64 --arm64 --publish never \
+                --config "$OVERRIDE"
+            fi
           else
-            # 没有 Developer ID 时至少做 ad-hoc 签名。Apple Silicon 要求 .app 带
+            # 没有证书时至少做 ad-hoc 签名。Apple Silicon 要求 .app 带
             # 有效签名，完全未签名的包下载后会被 Gatekeeper 判成「已损坏」。
             pnpm exec electron-builder --mac --x64 --arm64 --publish never \
               --config.mac.identity=-
           fi
-        env:
-          # 没有证书时不自动发现本机身份；ad-hoc 由上面的 identity=- 显式指定。
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ env.HAS_CSC == 'true' && 'true' || 'false' }}
 
       - name: Verify macOS signature
         shell: bash
         run: |
+          set -euo pipefail
           for app in release/mac*/GoodJob.app; do
             echo "== $app"
             codesign --verify --deep --strict --verbose=2 "$app"
-            codesign -dv "$app" 2>&1 | grep -E "Identifier=|Signature=|Authority=" || true
+            # Authority 只有在 --verbose=2 以上才会打印，普通 -dv 看不到。
+            # 先落成变量再判断：`codesign ... | grep -q` 在 pipefail 下会因为
+            # grep 提前退出、codesign 吃 SIGPIPE 而误报失败。
+            SIGNATURE="$(codesign -dv --verbose=2 "$app" 2>&1 || true)"
+            printf '%s\n' "$SIGNATURE" | grep -E "Identifier=|Signature=|Authority=" || true
+            echo "-- designated requirement"
+            codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => //p' || true
+            if [ "$HAS_CSC" = "true" ]; then
+              # 配了证书却拿不到 Authority，说明静默退回 ad-hoc 了：那种包只能手动安装，
+              # 自动更新会在 Squirrel 校验时被拒，宁可在这里炸掉。
+              case "$SIGNATURE" in
+                *$'\n'Authority=*|Authority=*)
+                  ;;
+                *)
+                  echo "签名里没有 Authority（很可能退回了 ad-hoc），自动更新会失效。" >&2
+                  exit 1
+                  ;;
+              esac
+            fi
           done
 
       - name: Upload macOS artifacts

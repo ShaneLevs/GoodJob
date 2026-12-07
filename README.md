@@ -31,14 +31,17 @@
 | macOS · Intel | [GoodJob-0.2.0-x64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.0/GoodJob-0.2.0-x64.dmg) |
 | Windows · x64 | [GoodJob-0.2.0-x64-setup.exe](https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.0/GoodJob-0.2.0-x64-setup.exe) |
 
-安装包没有 Apple Developer ID 签名，CI 在没有证书时会补 ad-hoc 签名（v0.1.2 及更早的包
-完全没有签名）。macOS 首次打开可能提示「无法验证开发者」或「已损坏，无法打开」，
-先把它拖进「应用程序」，再执行：
+安装包没有 Apple Developer ID 签名，CI 用一张固定的自签证书签名（v0.1.2 及更早的包是
+ad-hoc 签名）。macOS 首次打开仍可能提示「无法验证开发者」或「已损坏，无法打开」——
+那是 Gatekeeper 对下载包的隔离检查，先把它拖进「应用程序」，再执行：
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/GoodJob.app
 open /Applications/GoodJob.app
 ```
+
+首次放行只需要做一次。之后版本就能自动更新：应用会自己检查 GitHub Releases、
+后台下载并在退出时替换安装（「关于」页也能手动重启安装）。
 
 也可以在「系统设置 → 隐私与安全性」里选择「仍要打开」。系统仍拒绝时，在本机补一个
 ad-hoc 签名再打开：

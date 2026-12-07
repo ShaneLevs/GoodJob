@@ -16,9 +16,19 @@ mac:
     - zip
   category: public.app-category.productivity
   # 本机没有证书时 electron-builder 自动跳过签名；GitHub Actions 用
-  # CSC_LINK / CSC_KEY_PASSWORD 注入 Developer ID，没有证书时改用 ad-hoc 签名
+  # CSC_LINK / CSC_KEY_PASSWORD 注入证书，没有证书时改用 ad-hoc 签名
   # （mac.identity=-），否则 Apple Silicon 上的未签名包会报「已损坏」。
-  # macOS 自动更新要求 Developer ID 签名。
+  #
+  # 自动更新要求「更新包满足旧包 embedded 的 designated requirement」：
+  # - ad-hoc 签名的 requirement 钉在 cdhash 上，换版本必然不匹配 → 只能手动装一次；
+  # - 用同一张证书（Developer ID 或长期自签）签名时，requirement 是
+  #   `identifier "..." and certificate root = H"..."`，跨版本稳定 → 可自动更新。
+  # 自签证书不解决首次下载的 Gatekeeper 拦截，但能让 Squirrel 正常替换并重启
+  # （Squirrel 只校验 requirement，不查系统信任链）。
+  #
+  # 时间戳不在这里关：公证要求 secure timestamp，配了 APPLE_ID 就必须保留。
+  # 自签（不公证）那条路由 release.yml 传 `--config.mac.timestamp=none`，
+  # 见那里的注释。
   hardenedRuntime: true
   gatekeeperAssess: false
   # 语音面试要采麦克风：用途说明 + audio-input entitlement（默认模板里没有）。

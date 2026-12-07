@@ -34,6 +34,40 @@
   `ego-browser` 并管理子进程生命周期，桌面壳 + 安全桥两件事都能满足。
 - 代价：安装包 ~100MB 起、内存占用高、macOS 需签名公证。
 
+## macOS 签名与自动更新
+
+自动更新由 `electron-updater` 驱动，macOS 上真正的替换动作交给系统自带的
+Squirrel.Mac / ShipIt。它对更新包的校验是：
+
+```
+旧包 embedded 的 designated requirement  ← 新包必须满足
+```
+
+所以能不能自动更新只看一件事：**新旧两版是否由同一身份签名**。
+
+- ad-hoc 签名（`identity: -`）的 requirement 是 `cdhash H"..."`，钉死在这一份
+  二进制的哈希上。换版本必然不匹配 → 更新器报 `Code signature at URL ... did not
+  pass validation`，只能手动下载安装。这就是「未签名无法自动更新」的真相。
+- 同一张证书签名的 requirement 是
+  `identifier "com.goodjob.desktop" and certificate root = H"..."`，跨版本稳定。
+  证书可以来自 Apple Developer ID，也可以是**长期自签**——Squirrel 用
+  `SecStaticCodeCheckValidityWithErrors(..., requirement, ...)` 只校验 requirement，
+  不做 Gatekeeper 评估（`spctl` 另算），用户电脑无需安装或信任该证书。
+
+CI 用 `CSC_LINK` / `CSC_KEY_PASSWORD` 注入证书。自签证书必须先在 runner 上写进
+系统信任库（`security add-trusted-cert -d -r trustRoot`），因为 electron-builder 用
+`security find-identity -v -p codesigning` 找身份，未受信任的证书不算有效身份；
+这条信任只影响构建机，不影响用户。
+
+自签不解决首次下载的 Gatekeeper 拦截（`spctl` 仍判 rejected），用户需要手动放行一次。
+要彻底消除那个提示只能买 Developer ID + 公证；两者对「之后的自动更新」效果相同。
+
+**证书是单点故障**：私钥丢失或换证书后，存量用户必须再手动装一次才能恢复自动更新。
+`.p12` 与密码要离线备份（GitHub Secrets 不可导出）。
+
+版本过渡：`0.2.1` 及更早的包是 ad-hoc 签名，无法自动升级到证书签名的版本，
+需要手动覆盖安装一次；从这一版往后自动更新才能闭环。
+
 ## 进程职责
 
 ```
@@ -101,7 +135,7 @@ renderer shadcn/ui + Tailwind 界面，不接触 node / 凭据
 pnpm dev        # electron-vite dev（Vite 8，端口 1420）
 pnpm build      # 产物写入 out/
 pnpm typecheck  # node + web 两份 tsconfig
-pnpm dist:mac   # electron-builder 打 dmg/zip（当前为未签名本地构建）
+pnpm dist:mac   # electron-builder 打 dmg/zip（签名取决于是否配了 CSC_LINK）
 ./dev.sh        # 带残留进程清理的 dev 入口
 
 # 隔离的测试实例（不碰真实 ~/.goodjob，macOS 可双击）

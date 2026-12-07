@@ -7,8 +7,12 @@
 #   ./scripts/dist-mac.sh --no-check  # 跳过类型检查，其余不变
 #
 # Electron 运行时与 electron-builder 二进制固定走 npmmirror 镜像下载
-# （直连 GitHub 容易超时）。产物在 release/，未签名（electron-builder.yml
-# 里 identity: null），对外分发前需 Developer ID 签名 + 公证。
+# （直连 GitHub 容易超时）。产物在 release/。
+#
+# 签名：设了 CSC_LINK / CSC_KEY_PASSWORD 就用那张证书；都没设时 electron-builder
+# 自动跳过签名。自动更新要求更新包满足旧包的 designated requirement，所以对外
+# 发版必须用「同一张」证书签名（CI 里是自签，见 .github/workflows/release.yml）。
+# 自签证书不解决首次下载的 Gatekeeper 拦截：那是另一件事，需要 Developer ID + 公证。
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,7 +20,7 @@ cd "$(dirname "$0")/.."
 TYPECHECK=1
 
 usage() {
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 for arg in "$@"; do

@@ -271,8 +271,8 @@ function friendlyError(message: string): string {
   if (/\b404\b/.test(message)) {
     return "读取不到发布信息：仓库需要保持公开，Release 里也要有 latest-mac.yml。";
   }
-  if (/code signature|code signing/i.test(message)) {
-    return "当前安装包未签名，macOS 不允许自动安装。请到 GitHub Releases 手动下载安装包。";
+  if (/code signature|code signing|code failed to satisfy/i.test(message)) {
+    return "更新包的签名与当前安装的版本对不上，macOS 拒绝了自动安装。请到 GitHub Releases 下载最新安装包覆盖安装一次，之后的版本就能自动更新了。";
   }
   if (/app-update\.yml|APPIMAGE env/i.test(message)) {
     return "当前运行方式不支持自动更新（开发模式或未打包产物）。";
