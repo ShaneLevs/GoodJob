@@ -37,7 +37,7 @@ GoodJob 是一个本地优先的求职工作台桌面应用。左栏切换「Goo
      open /Applications/GoodJob.app
      ```
 
-3. 安装包内嵌了浏览器自动化用的原生可执行文件，属于同一个应用包。请不要单独挪动或改名 `GoodJob.app` 内的文件。
+3. 浏览器自动化依赖你本机安装的 EGO LITE：装好 GoodJob 后去「设置 → 浏览器」按提示安装并重新检测。
 
 ## 安装 Windows 版本
 

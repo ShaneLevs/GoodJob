@@ -2,7 +2,6 @@ import { ipcMain } from "electron";
 
 import { IPC } from "@shared/types";
 
-import { registerBrowserIpc } from "./browser";
 import { registerChatIpc } from "./chat";
 import { registerDomainIpc } from "./domain";
 import type { IpcDeps, SendToUi } from "./deps";
@@ -23,7 +22,6 @@ export function registerIpc(deps: IpcDeps): void {
   };
 
   ipcMain.handle(IPC.appInfo, () => deps.appInfo());
-  registerBrowserIpc(deps);
   registerChatIpc(deps, sendToUi);
   registerResumeIpc(deps);
   registerDomainIpc(deps);

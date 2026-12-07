@@ -27,7 +27,7 @@ import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { AssistantMarkdown } from "./AssistantMarkdown";
-import { ApprovalCard, isBrowserWriteTool } from "./ApprovalCard";
+import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { ConversationToolbar } from "./conversation-toolbar";
 import type { ConversationControl } from "./conversation-pane";
@@ -45,8 +45,7 @@ interface ChatPanelProps {
   onSelectModel: (selection: ModelSelection) => void;
   /** 模型下拉里的「模型设置」跳转。 */
   onOpenModelSettings: () => void;
-  /** 下拉浮层打开时，原生浏览器视图要让位。 */
-  onOverlayChange: (open: boolean) => void;
+  
   /** 各模块的空状态文案。 */
   emptyTitle?: string;
   emptyDescription?: string;
@@ -61,8 +60,6 @@ interface ChatPanelProps {
    * 不传时等待态只显示状态、不给按钮。
    */
   onApprovalResponse?: (approvalId: string, approved: boolean) => void;
-  /** 批准浏览器写动作时把浏览器面板打开，让用户看得见 Agent 在点什么。 */
-  onOpenBrowser?: () => void;
   /** 会话 key：用来查上下文用量（用量只在 main 算，界面只展示 / 触发压缩）。 */
   conversationKey?: ConversationKey;
   /** 历史对话 / 新建对话入口；模拟面试保持单会话，不传。 */
@@ -191,13 +188,11 @@ export function ChatPanel({
   onStop,
   onSelectModel,
   onOpenModelSettings,
-  onOverlayChange,
   emptyTitle = "今天想找什么样的工作？",
   emptyDescription = "说说你的目标岗位、城市和年限，我来帮你梳理。",
   placeholder = "说说你想找什么岗位，或者直接问我",
   allowUpload = true,
   onApprovalResponse,
-  onOpenBrowser,
   conversationKey,
   conversation,
   initialDraft = null,
@@ -243,7 +238,7 @@ export function ChatPanel({
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-card">
       {conversation !== undefined && (
-        <ConversationToolbar control={conversation} onOverlayChange={onOverlayChange} />
+        <ConversationToolbar control={conversation} />
       )}
       {/*
         autoScroll 是必须的，不是可选装饰：消息行带 content-visibility:auto，
@@ -382,23 +377,7 @@ export function ChatPanel({
                                   toolName={name}
                                   input={part.input}
                                   requestReason={approval.requestReason}
-                                  onRespond={(approved) => {
-                                    void (async () => {
-                                      // 只有回落到内嵌浏览器时才自动摊开面板；EGO LITE 在独立窗口里。
-                                      if (approved && isBrowserWriteTool(name)) {
-                                        try {
-                                          const backend =
-                                            await window.goodjob.agent.getBackendStatus();
-                                          const activeBackend =
-                                            backend.activeTaskBackend ?? backend.preferred;
-                                          if (activeBackend === "embedded") onOpenBrowser?.();
-                                        } catch {
-                                          // 检测失败不挡审批本身。
-                                        }
-                                      }
-                                      onApprovalResponse?.(approval.id, approved);
-                                    })();
-                                  }}
+                                  onRespond={(approved) => onApprovalResponse?.(approval.id, approved)}
                                 />
                               );
                             })}
@@ -473,7 +452,6 @@ export function ChatPanel({
             onStop={onStop}
             onSelectModel={onSelectModel}
             onOpenModelSettings={onOpenModelSettings}
-            onOverlayChange={onOverlayChange}
             onCompacted={handleCompacted}
           />
         </div>

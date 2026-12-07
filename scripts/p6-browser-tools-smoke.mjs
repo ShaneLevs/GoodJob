@@ -269,7 +269,7 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
   // 只读面用同一套 ref（is / scrollintoview / get 的 selector 旁路不受影响）。
   const isOk = browserReadActionSchema.safeParse({ kind: "is", what: "visible", ref: "[ref=3]" });
   assert.ok(isOk.success && isOk.data.ref === "3", "browser_read 的 ref 也归一");
-  console.log("  ✓ ref 兼容 EGO LITE 的 [ref=12] 与内嵌的 @e12，且拒绝旗标注入");
+  console.log("  ✓ ref 兼容 EGO LITE 的 [ref=12] 与 @e12 写法，且拒绝旗标注入");
 }
 
 // ———————————————— 9. browser_tab 的 schema 能被构造且可校验 ————————————————

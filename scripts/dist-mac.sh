@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# 一键打包 macOS dmg：装依赖（如缺）→ stage agent-browser → 类型检查 →
-# 编译 → electron-builder 打 dmg/zip → 在 Finder 里定位产物。
+# 一键打包 macOS dmg：装依赖（如缺）→ 类型检查 → 编译 →
+# electron-builder 打 dmg/zip → 在 Finder 里定位产物。
 #
 #   ./scripts/dist-mac.sh             # 全流程
 #   ./scripts/dist-mac.sh --no-check  # 跳过类型检查，其余不变
@@ -39,9 +39,6 @@ if [ ! -d node_modules ]; then
   step "安装依赖"
   pnpm install
 fi
-
-step "Staging agent-browser 二进制"
-node scripts/stage-agent-browser.mjs
 
 if [ "$TYPECHECK" = 1 ]; then
   step "类型检查"

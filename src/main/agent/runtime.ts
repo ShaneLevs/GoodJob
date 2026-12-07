@@ -261,7 +261,7 @@ export class AgentRuntime {
             const input = toolCall.input as { mode?: unknown; summary?: unknown };
             if (input.mode === "offline") return undefined;
             const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary : undefined;
-            return { type: "user-approval", reason: summary ?? "即将在浏览器面板里执行提交动作。" };
+            return { type: "user-approval", reason: summary ?? "即将在 EGO LITE 里执行提交动作。" };
           }
           return undefined;
         },

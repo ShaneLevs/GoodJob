@@ -1,6 +1,6 @@
 # AGENTS.md
 
-GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `docs/STACK.md`。
+GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本机安装的 EGO LITE 执行。选型理由见 `docs/STACK.md`。
 
 ## 硬约束
 
@@ -22,20 +22,15 @@ GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `do
 3. **凭据只在 main。** API Key 用 `safeStorage` 加密存**配置目录的** `models.json`
    （目录 0700 / 文件 0600），不进渲染层、不进日志、不进仓库。
 4. **不伪造回复。** 未配置模型时返回 `llm_not_configured` 并引导去设置；不内置 mock provider。
-5. **内嵌浏览器是 `WebContentsView`（原生视图），多标签。** Dialog / Dropdown / Popover
-   打开前必须隐藏它，否则被它盖住；布局给浏览器留矩形区域，不要指望 CSS 裁剪。
-   标签池是 `main/browser/panel.ts` 的 `Map<tabId, WebContentsView>`，**只有活动标签的 view
-   挂在窗口上**，其余 detach 但 webContents 活着（页面状态保留）。Agent 建/关/切标签必须走
-   `PanelDescriptor`（构造进 `BrowserPanel`），**绝不直接调 CLI 的 `tab new`**——那会在同一个
-   Chromium 里造一个我们拿不到 view 的隐形页面。
+5. **应用里没有内嵌浏览器；浏览器任务只在 EGO LITE 里跑。** 旧的内嵌
+   `WebContentsView` + agent-browser（CDP 附着）路径已整体下线——招聘站点会识别那条 CDP
+   会话并触发风控。没有 `BrowserPanel` / `browser:set-bounds` / `Rect` 这些概念，
+   内容是纯 DOM 卡片。
 6. **preload 必须打成 CommonJS。** 沙箱化 preload 不支持 ESM，产物固定 `out/preload/index.cjs`。
-7. **浏览器自动化优先走 EGO LITE，未安装才回落 agent-browser；内嵌路径必须锁 tab。**
-   - 每次任务开始检测 `ego-browser`（PATH + 常见安装目录），检测到就路由到独立 EGO LITE
-     TaskSpace；未检测到才使用内嵌 `WebContentsView`。设置页必须显示当前检测结果，并推荐
-     未安装用户安装 EGO LITE。
-   - Boss 直聘等站点不要默认走内嵌 CDP 路径；未安装 EGO LITE 时先说明风控风险并建议安装，
-     用户明确坚持不安装才回退。
-   - EGO LITE 动作仍走同一套 `browser_read / browser_act / browser_submit / browser_tab`
+7. **浏览器自动化只走 EGO LITE。**
+   - 每次任务开始检测 `ego-browser`（PATH + 常见安装目录，只认能执行 `--version` 的路径）；
+     未检测到就报错并引导用户去设置安装——没有回退后端。设置页必须显示当前检测结果。
+   - EGO LITE 动作走同一套 `browser_read / browser_act / browser_submit / browser_tab`
      受控工具；main 生成固定脚本，模型不能拼 Node 代码或 CLI。
    - **工具面按场景注册**（`tools/index.ts` 的 `browserAllowed`）：`orchestrator` /
      `companies` / `jobs` 拿完整四件套；子 agent 只拿只读的 `browser_read` /
@@ -44,14 +39,8 @@ GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `do
    - **任务空间按会话停放**：一轮 run 结束（`endTask`）不关页面，`BrowserAutomationService`
      必须复用同一个 `EgoBrowserService` 实例（停放表在实例里）；退出 / 切工作区 / 超过
      10 分钟 TTL 才 `finish`。每次任务新建实例会让第二句话回到空白页。
-   - 内嵌回退路径里，CDP 端口会同时暴露我们自己的 UI 窗口：
-   只允许白名单动作，永远先 `tab list` 再显式 `tab <targetId>` 绑定；标签↔target 对账靠
-   `webContents.debugger` 的 `Target.getTargetInfo`（确定性，同站多标签也不串）。
-     ⚠️ **会话未绑定时第一条命令不能带 `--pin-tab`**：它会调 `Target.createTarget`，
-     Electron 不支持该 CDP 命令，直接报错。禁止 `eval` / `cookies` / `storage` / `state` /
-     `network route` / `install` / `upgrade`。**run 结束要断开会话**（`endTask` →
-     `cli.closeAsync()` + 停下锁定标签）：BOSS直聘这类站点一检测到 CDP 就自我重载，只有断开
-     daemon 才安静。细节见 `docs/BROWSER-AGENT.md`。
+   - 禁止 `eval` / `cookies` / `storage` / `state` / 网络劫持 / `install` / `upgrade`
+     这类能力。细节见 `docs/BROWSER-AGENT.md`。
 8. **AI 能力只走 AI SDK。** 模型调用、流式、工具循环、结构化输出、embedding、多模态、
    MCP 一律用 `ai`(7.x) + `@ai-sdk/*`(4.x) 的现成能力，不自拼 fetch/SSE、不自己写
    provider 适配层或 tool loop。
@@ -105,16 +94,13 @@ GoodJob：一个带内嵌浏览器的求职助手桌面端。选型理由见 `do
 - **顶栏是唯一放操作按钮的地方**：按钮永远在它控制的那一侧（左栏开关贴左，任务角标与
   浏览器入口贴右）。48px 高，`pl-[92px]` 让出 macOS 交通灯（实测 x 16–75 / y 19–30.5，
   中心 y≈24.5 落在中线上）。顶栏是 `drag` 区、body 是 `no-drag`；按钮 `variant` 用
-  `secondary` 表示"当前是展开的"。右侧浏览器入口按后端分态：装了 EGO LITE 时是只读
-  状态胶囊（任务在独立窗口跑，内嵌面板不是执行路径），未装才是地球按钮——见
-  `renderer/src/lib/browser-backend.ts`。
+  `secondary` 表示"当前是展开的"。右侧是 EGO LITE 只读状态胶囊（已就绪 /
+  执行中 / 未安装），没有可点击的浏览器入口——见 `renderer/src/lib/browser-backend.ts`。
 - **左栏不是卡片**：直接铺在 `bg-shell` 上，无描边无阴影——它属于窗口本身。选中项用
   `bg-foreground/[0.07]`（`bg-accent` 在这个底色上看不出来）。
 - **内容块是白色卡片**：`rounded-2xl bg-card shadow-sm`，不带描边（靠 `--shell` 与 `--card`
   的明度差区分），只有一块。
-- **浏览器是盖在内容块上的浮层**：`absolute inset-0` 铺满同一矩形（原生视图需要矩形落位），
-  模块页留在下层不卸载，否则会话与「让 Agent 接管」监听会断。**Agent 后台跑不弹面板**
-  （顶栏地球图标亮「agent 控制中」），只有用户批准了写动作（点击 / 填写 / 提交）才自动打开。
+- **应用里没有浏览器浮层**：浏览器任务在 EGO LITE 独立窗口执行，内容块只有模块页。
 - **模块页常驻**：第一次进入才挂载，之后切模块只改 `visible / invisible`。会话状态住在页面
   里的 `useChat` 上，卸载会 `stop()` → main abort，整轮对话就废了。
 - **不要往卡片里塞折叠把手**：收起/展开只在顶栏。对话内容列 `max-w-3xl` 居中，容器变窄只
@@ -128,7 +114,7 @@ docs/           PRODUCT.md（产品方案）、ARCHITECTURE.md（技术定案）
 src/main/       index.ts 入口；app/（window / security / context 装配）；
                 agent/（runtime / context / instructions / model-provider / workflow /
                   inbox + tools/ 按会话组装 + skills/ 内置技能，构建时 ?raw 内联）；
-                browser/（panel.ts 多标签池 + automation/ CLI·动作·tab 锁定·审计·设置）；
+                browser/（automation/ EGO LITE 检测·受控动作·护栏·审计·设置）；
                 stores/（json-collection 底座 + conversations/resumes/models/notify/
                   preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
                   岗位身份键 job-identity）；
@@ -192,8 +178,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 - 设置全在根下、所有工作区共用：字号 10–18px，主题 `system | light | dark`，简历主题存模板 id
   （`components/document/templates`：`mint` / `graphite` / `navy`，预览与 PDF 共用）。设置弹窗
   只分「基础设置 / Agent 设置」两组，不展示工作区。
-- **agent-browser 自己的状态目录是 `~/.agent-browser`**（daemon pid / socket / 会话恢复），
-  不在 `~/.goodjob` 里——既有约定的偏离，设置页已告知，不要试图改 HOME 迁移它。
+- EGO LITE 的浏览器资料（登录态、cookie）由它自己管理，`~/.goodjob/` 不保存也不迁移。
 - 首次启动索引为空时自动建「默认工作区」。旧版的根目录 `conversations`/`cache`/`logs` 迁进默认
   工作区；旧版放在工作区里的设置文件搬回根目录（不覆盖已有设置）。
 - 实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；引用存 id 不存内容，删除不级联

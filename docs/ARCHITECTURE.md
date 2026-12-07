@@ -9,7 +9,7 @@
 ## 1. 分层
 
 ```
-renderer   模块页（内嵌 Chat + 模块内容）· 浏览器浮层 · 模块菜单
+renderer   模块页（内嵌 Chat + 模块内容）· 模块菜单
 preload    window.goodjob 窄接口（新增 agent / file / notify 频道）
 main       app/context.ts（store / service 装配）
              ├─ agent/runtime.ts（ToolLoopAgent + 指令 + 压缩）
@@ -17,7 +17,7 @@ main       app/context.ts（store / service 装配）
              │        + agent/skills/*（内置技能：SKILL.md + references，按需加载）
              ├─ stores/*（conversations / resumes / models / … + domain/*）
              ├─ services/*（tasks / notify / pdf-export）✅ P3
-             └─ browser/automation/*（EGO LITE 优先 / agent-browser 回退，见 BROWSER-AGENT.md）
+             └─ browser/automation/*（EGO LITE，见 BROWSER-AGENT.md）
 ```
 
 ## 2. 定案
@@ -229,8 +229,8 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / …） |
 | 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
 | 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts` |
-| IPC | `src/main/ipc/index.ts` + `browser.ts` / `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `workspace.ts` |
-| 内嵌浏览器 | `src/main/browser/panel.ts` + `browser/automation/`（cli / actions / target / runner / settings-store） |
+| IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `workspace.ts` |
+| 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |
 | 工作区路径 / 上传 | `src/main/workspace/paths.ts`、`workspace/uploads.ts` |
 | 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
 | 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
@@ -294,18 +294,16 @@ NotifyService + 调度 + 确认门。
 > 工具（jobs 会话，notify 挂 toolApproval 界面审批）、ChatPanel 批准 / 拒绝按钮（P1 预留位兑现）、
 > 设置窗「通知」节与逐项测试连接。M2 语音等厂商清单；真邮箱联调待凭据。
 
-**P4 浏览器自动化 ✅（2026-10-25；EGO LITE 优先 2026-12-03）**：按 BROWSER-AGENT.md
-接入双后端。检测到 `ego-browser` 时在 EGO LITE TaskSpace 执行；未安装时回退 agent-browser
-（devDependencies 锁精确版本，打包 staging 单平台二进制 + extraResources）。
-`src/main/browser/automation/` 四件套：`cli.ts`（二进制定位 / `--version` 探测 / spawn 解析 /
-abort / close+pid 兜底）、`actions.ts`（受控动作枚举 + argv 组装，模型拼不了 CLI）、
-`target.ts`（每次任务按面板 URL/title 锁定 target，UI 窗口永不匹配）、`runner.ts`
-（任务包络 + 审计：每步命令与结果摘要写
-`<workspace>/logs/agent.log`，agent:step 事件推渲染层）。工具面：browser_read
+**P4 浏览器自动化 ✅（2026-10-25；EGO LITE 唯一后端 2026-12-07）**：按 BROWSER-AGENT.md
+接入 EGO LITE。任务走 `ego-browser` 命令行在用户本机的 EGO LITE TaskSpace 里执行；
+应用里没有内嵌浏览器，也没装 EGO LITE 时任务直接失败并引导安装。
+`src/main/browser/automation/`：`ego.ts`（检测 / TaskSpace 停放 / 固定脚本生成）、
+`controller.ts`（唯一入口 + 护栏执行点）、`actions.ts`（受控动作枚举，模型拼不了 CLI）、
+`settings-store.ts`（开关与限速）。
+每一轮完成写 `<workspace>/logs/agent.log`，agent:step 事件推渲染层。工具面：browser_read
 （只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门）/ browser_tab，
 注册进 orchestrator / companies / jobs 三个会话；子 agent 只拿只读的 browser_read
-与 browser_tab（P6-F）。设置页「浏览器」节管开关、护栏与今日用量；浏览器面板
-工具条有「让 Agent 接管」与红色「中止 Agent」。
+与 browser_tab（P6-F）。设置页「浏览器」节管开关、EGO LITE 检测、护栏与今日用量。
 场景：公司调研、链接抓 JD、自动搜索（只读）与 M4 填表投递（平台适配模板
 `~/.goodjob/browser-playbooks.md`，用户可编辑）。偏差与未做项见 `docs/plan/P4-browser-agent.md`
 头部实施记录。

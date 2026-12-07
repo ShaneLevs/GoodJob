@@ -22,17 +22,11 @@ const TYPE_LABELS: Record<TaskState["type"], string> = {
 };
 
 /**
- * 顶栏「任务」角标（右侧，浏览器开关左边）：后台任务进度汇总。
+ * 顶栏「任务」角标（右侧，浏览器胶囊左边）：后台任务进度汇总。
  * 运行中给转圈 + 数量；点开看每个任务的进度 / 结果，已结束的点击重跑
  * （重跑 = 新任务，同 type + target；未配置模型时错误直接显示在菜单里）。
  */
-export function TasksBadge({
-  tasks,
-  onOverlayChange,
-}: {
-  tasks: TaskState[];
-  onOverlayChange: (open: boolean) => void;
-}) {
+export function TasksBadge({ tasks }: { tasks: TaskState[] }) {
   const [error, setError] = useState<string | null>(null);
   const running = tasks.filter((task) => task.status === "running").length;
   const shown = tasks.slice(0, 8);
@@ -47,7 +41,7 @@ export function TasksBadge({
   };
 
   return (
-    <DropdownMenu onOpenChange={(open) => { setError(null); onOverlayChange(open); }}>
+    <DropdownMenu onOpenChange={() => setError(null)}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"

@@ -1,26 +1,7 @@
-# 打包相关的安装策略。
-#
-# agent-browser 0.45 起把原生二进制拆成平台包（@agent-browser/cli-<os>-<arch>），
-# 而 npm 包自己的 bin/ 只留本机架构那一份。Release 的 mac job 在一台机器上同时打
-# x64 与 arm64（scripts/stage-agent-browser.mjs --arch x64,arm64），所以要把
-# darwin-x64 的平台包一起装上；否则 staging 找不到源文件。
-#
-# 这里只放开 cpu 下的 x64，os 保持 current：mac arm64 上会装 darwin-arm64 +
-# darwin-x64；Windows / Linux 的 x64 runner 本来就只要自己的平台包，不会因此多装。
-# （发版 mac job 跑在 arm64 的 macos-latest 上；将来若换成 Intel runner，需要把
-#  cpu 里的 arm64 也加进来。）
-supportedArchitectures:
-  os:
-    - current
-  cpu:
-    - current
-    - x64
-
-# pnpm 11 的允许构建脚本清单（agent-browser 的 postinstall 负责链接本机二进制）。
+# pnpm 11 的允许构建脚本清单。
 allowBuilds:
   electron: true
   electron-winstaller: true
   esbuild: true
   "@swc/core": true
-  agent-browser: true
   aoq-electron-sdk: true

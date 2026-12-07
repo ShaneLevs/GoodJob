@@ -146,12 +146,12 @@ assert(
 const dark = await (async () => {
   const started = Date.now();
   while (Date.now() - started < 20_000) {
-    if (!(await evaluate(`document.body.innerText.includes("agent 控制中")`))) return true;
+    if (!(await evaluate(`document.body.innerText.includes("执行中")`))) return true;
     await sleep(500);
   }
   return false;
 })();
-assert(dark, "子 agent 结束后「agent 控制中」熄灭（浏览器锁已释放）");
+assert(dark, "子 agent 结束后「执行中」熄灭（浏览器锁已释放）");
 
 console.log("\np6-subagent-browser-e2e: 全部通过");
 ws.close();

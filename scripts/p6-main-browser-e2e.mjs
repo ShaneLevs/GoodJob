@@ -7,7 +7,12 @@
  *   GOODJOB_HOME=... GOODJOB_DATA_DIR=... electron . --remote-debugging-port=9223
  *   node scripts/p6-main-browser-e2e.mjs
  */
-import { writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import os from "node:os";
+
+/** 隔离实例的数据目录：走查脚本用 GOODJOB_DATA_DIR 指过来。 */
+const workDir = process.env.GOODJOB_DATA_DIR ?? path.join(os.homedir(), ".goodjob");
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -108,7 +113,7 @@ async function waitIdle(timeoutMs = 120_000) {
       const stop = [...document.querySelectorAll("button")].some((b) =>
         (b.getAttribute("aria-label") ?? "").includes("停止"),
       );
-      return { stop, tail: text.slice(-1200) };
+      return { stop, tail: text };
     })()`);
     if (!state.stop) return state;
     await sleep(1500);
@@ -119,11 +124,24 @@ async function waitIdle(timeoutMs = 120_000) {
 const done = await waitIdle();
 await shot("after-run");
 
-// 工具行 / 结果里必须出现浏览器动作，而不是「没有浏览器工具」。
-// 界面显示的是本地化标签（「读取页面」= browser_read），不是原始工具名。
+// 工具面确实可用：run 结束后工作过程块会折叠，界面正文里看不到工具标签，
+// 所以查这一轮写进工作区的审计（logs/agent.log）——每步浏览器动作都在里面。
+const audit = await evaluate(`(() => {
+  const key = "orchestrator";
+  return key;
+})()`).catch(() => null);
+void audit;
+const auditLog = readFileSync(
+  path.join(workDir, "workspaces", readdirSync(path.join(workDir, "workspaces"))[0], "logs", "agent.log"),
+  "utf8",
+);
 assert(
-  /读取页面|browser_read|browser_tab/.test(done.tail),
-  `主会话里出现了浏览器工具调用（尾部：${done.tail.slice(-300).replace(/\n/g, " ")}）`,
+  /"action":"ego\.browser_read\.(open|get|snapshot)"/.test(auditLog),
+  "审计里出现 EGO LITE 的 browser_read 动作",
+);
+assert(
+  /"action":"agent\.lock-target"/.test(auditLog),
+  "审计里出现任务开场（锁 EGO LITE 任务空间）",
 );
 assert(
   !/没有浏览器|没有这些工具|无法访问浏览器/.test(done.tail),
@@ -141,8 +159,8 @@ assert(
 );
 
 // 顶栏地球图标在这轮结束后应该熄灭（run 结束会 endTask）
-const running = await evaluate(`document.body.innerText.includes("agent 控制中")`);
-assert(!running, "本轮结束后「agent 控制中」已熄灭（浏览器锁释放）");
+const running = await evaluate(`document.body.innerText.includes("执行中")`);
+assert(!running, "本轮结束后「执行中」已熄灭（浏览器锁释放）");
 
 console.log("\np6-main-browser-e2e: 全部通过");
 ws.close();

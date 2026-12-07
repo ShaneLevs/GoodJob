@@ -6,7 +6,7 @@
 
 | 层 | 选型 | 版本 | 说明 |
 | --- | --- | --- | --- |
-| 桌面外壳 | Electron | 45.x | 必须有内嵌浏览器能力 |
+| 桌面外壳 | Electron | 45.x | 跨平台桌面壳 + main 侧子进程能力 |
 | 构建 | electron-vite + electron-builder | 6.x / 26.x | dev、build、打包 |
 | 语言 | TypeScript | 7.0 | 三个进程统一 |
 | UI 框架 | React | 19.x | |
@@ -23,22 +23,21 @@
 | 模型调用 | Vercel AI SDK（`ai` + `@ai-sdk/anthropic` / `@ai-sdk/google` / `@ai-sdk/openai`） | 7.x / 4.x | 跑在 main 进程 |
 | 邮件通知 | nodemailer + imapflow | 10.x / 2.x | SMTP 发送 + IMAP 收信监控（连接空闲自动进 IDLE）；纯 JS、无构建脚本，不占 `allowBuilds`；只跑在 main |
 | 包管理 | pnpm | 11.x | 构建脚本白名单已写入 `pnpm-workspace.yaml` |
-| 浏览器控制 | EGO LITE（优先）+ agent-browser（回退） | ego-browser 0.6.x / agent-browser 0.45.x | 每次任务先检测 EGO LITE；安装时走独立浏览器 TaskSpace，未安装才以 CDP 附着内嵌面板。详见 `docs/BROWSER-AGENT.md` |
+| 浏览器控制 | EGO LITE | ego-browser 0.6.x | 唯一执行路径：每次任务先检测 EGO LITE，走它自己的 TaskSpace / 独立浏览器窗口；未安装时浏览器任务不可用。详见 `docs/BROWSER-AGENT.md` |
 
 ## 为什么是 Electron 而不是 Tauri
 
-- 内嵌第三方页面只能靠 iframe 或真正的浏览器内核。主流招聘站点都带
-  `X-Frame-Options` / `frame-ancestors`，iframe 直接白屏。
-- Tauri 2 的 webview 能显示网页，但会话分区、CDP 调试协议、请求拦截、下载与
-  权限策略要么缺失、要么随 WKWebView / WebView2 / WebKitGTK 表现不一致。
-- Electron 的 `WebContents` 自带 session/partition、preload、`debugger`（CDP），
-  这正是"让 agent 读页面、填表单、截图"需要的底座。
+- 应用内展示第三方页面只能靠 iframe 或真正的浏览器内核。主流招聘站点都带
+  `X-Frame-Options` / `frame-ancestors`，iframe 直接白屏；Tauri 2 的 webview 在
+  会话隔离、下载与权限策略上又随平台各异。
+- Electron 的 `WebContents` 自带 session/partition 与 preload 隔离，主进程能 spawn
+  `ego-browser` 并管理子进程生命周期，桌面壳 + 安全桥两件事都能满足。
 - 代价：安装包 ~100MB 起、内存占用高、macOS 需签名公证。
 
 ## 进程职责
 
 ```
-main     窗口、WebContentsView、AI SDK 调用、配置与凭据、IPC 路由
+main     窗口、AI SDK 调用、配置与凭据、IPC 路由
 preload  contextBridge 暴露 window.goodjob（只做窄接口转发）
 renderer shadcn/ui + Tailwind 界面，不接触 node / 凭据
 ```
@@ -46,21 +45,15 @@ renderer shadcn/ui + Tailwind 界面，不接触 node / 凭据
 - 渲染层：`sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`。
 - preload 因沙箱限制必须打成 CommonJS，产物是 `out/preload/index.cjs`
   （即使 `package.json` 是 `"type": "module"`）。
-- 内嵌浏览器使用独立分区 `persist:browser`，与 UI 会话的 cookie/storage 完全隔离。
 - AI 调用固定在 main：API Key 经 `safeStorage`（macOS 走钥匙串）加密后存
   配置目录的 `models.json`（目录 0700、文件 0600），渲染层拿不到明文。
 
-## WebContentsView 的硬约束（务必记住）
+## 浏览器自动化在应用之外
 
-它是原生子视图，不是 DOM 节点：
-
-1. **永远画在 UI 之上**：shadcn/ui 的 Dialog / DropdownMenu / Popover 都盖不住它。
-   打开任何浮层前必须 `window.goodjob.browser.setVisible(false)`（`BrowserPanel` 的
-   `suspended` prop 就是干这个的）。
-2. **不能靠 CSS 裁剪**：圆角、透明、滚动容器都无效。布局必须给浏览器留一块矩形区域。
-3. **位置由渲染层上报**：`BrowserPanel` 用 `ResizeObserver` 量出占位 div 的矩形，
-   通过 `browser:set-bounds` 同步；窗口缩放、分栏拖动都会触发。
-4. 多标签页 = 多个 view 各自管理显隐，没有现成 tab 容器；目前只有浏览器一个原生视图。
+浏览器任务不再由应用内的 `WebContentsView` 承担：GoodJob 通过 `ego-browser` 命令行
+驱动用户本机安装的 EGO LITE（独立 Chromium 窗口、用户自己的登录态），应用窗口里没有
+原生浏览器视图。因此也不再有「浮层打开前隐藏原生视图」「渲染层上报矩形」这类约束，
+`Rect` / `browser:set-bounds` 等 IPC 一并下线。
 
 ## 数据与凭据
 
@@ -128,24 +121,19 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（当前为未签名本地构建�
 ┌ 48px 顶栏（pl-[92px] 让出交通灯；左栏开关贴左、任务角标与后端状态贴右）─────┐
 ├ 左栏 248px（铺在 bg-shell 上）┬ 内容卡（白色卡片）────────────────────────┤
 │ GoodJob / 工作区菜单 / 设置   │ 模块页：空态 / MessageScroller / 表格 …    │
-│                               │ 浏览器打开时作为浮层铺满同一矩形             │
 └───────────────────────────────┴───────────────────────────────────────┘
 ```
 
 - **顶栏是唯一放操作按钮的地方**：它 48px 高、整条是 `drag` 区，按钮自己 `no-drag`；
   左栏开关永远贴左，右边是「任务角标 + 后端状态」，中间留给以后新加的功能。
-- **顶栏右侧的浏览器入口按后端分态**（`renderer/src/lib/browser-backend.ts`）：检测到
-  EGO LITE 时是不可点击的状态胶囊（`EGO LITE · 已就绪` / `EGO LITE · 执行中`），因为任务
-  在 EGO LITE 独立窗口执行，内嵌面板不是执行路径；未检测到 EGO LITE 时才是打开内嵌
-  浏览器面板的地球按钮。真源是 main 的检测结果（`agent.getBackendStatus`）与
-  `agent:step` 的 `status.backend` 心跳——渲染层不自己猜后端。
+- **顶栏右侧是 EGO LITE 状态胶囊**（`renderer/src/lib/browser-backend.ts`）：只读，读作
+  `EGO LITE · 已就绪` / `EGO LITE · 执行中` / `EGO LITE · 未安装`。任务在 EGO LITE 独立窗口
+  执行，应用里没有可点击的浏览器入口。真源是 main 的检测结果（`agent.getBackendStatus`）
+  与 `agent:step` 的 `status` 心跳——渲染层不自己猜。
 - **左栏不是卡片**：直接铺在 `bg-shell` 上，无描边无阴影；选中项用 `bg-foreground/[0.07]`。
 - **内容块是白色卡片**：`rounded-2xl bg-card shadow-sm`，不带描边；对话内容列 `max-w-3xl` 居中。
   只有一块——模块页独占它。
-- **浏览器是盖在内容块上的浮层**（`absolute inset-0`，默认关闭）：顶栏地球按钮（只有未装
-  EGO LITE 时才有这个入口）、模块页的「让 Agent 接管」或 `agent:pane-open` 事件打开；
-  模块页留在下层不卸载（会话与「让 Agent 接管」监听要活着）。
-  原生视图必须拿到一块矩形，这是它不能做成并排收窄的唯一原因。
+- **应用里没有内嵌浏览器**：浏览器任务在 EGO LITE 独立窗口执行，内容块只放模块页。
 - **评分卡是弹层**（`ScorecardDialog`），不是常驻面板：岗位表的匹配度徽标、
   简历页的完整性按钮各自弹出自己的报告。完整性报告由后台任务产出整页 HTML，
   弹层内用 sandbox iframe 渲染（DOMPurify + CSP 双重清洗）。
@@ -163,10 +151,6 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（当前为未签名本地构建�
   凭据存储统一走 `isAsyncEncryptionAvailable` + `encryptStringAsync` / `decryptStringAsync`；
   解密结果 `shouldReEncrypt` 为 true 时重新加密并串行写盘。旧版密文可直接由异步 API 读取。
 - `session.setPreloads([])` 已弃用；分区根本不需要 preload 时不要再调用，直接省略。
-- 退出时不要在 `BrowserPanel.dispose()` 里调 `webContents.close()`：窗口的 `closed` 事件是在
-  销毁之后触发的，此时访问 `win.contentView` 会抛 `Object has been destroyed`；而在
-  `before-quit` 里调 `contents.close()` 会让 `app.quit()` 挂住不退出（实测）。窗口销毁时
-  Electron 会自动回收子视图，dispose 只负责标记状态 + 在窗口尚存时 detach。
 - 浏览器控制的安全边界、打包与验收清单单独成文：`docs/BROWSER-AGENT.md`。
 
 - `pnpm install` 需要允许 electron 的构建脚本；配置在 `pnpm-workspace.yaml` 的

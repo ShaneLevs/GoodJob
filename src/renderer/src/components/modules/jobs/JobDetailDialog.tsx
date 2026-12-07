@@ -1,5 +1,3 @@
-import { useEffect } from "react";
-
 import {
   FileText,
   LoaderCircle,
@@ -51,7 +49,6 @@ export function JobDetailDialog({
   onDelete,
   onOpenScorecard,
   onGreetingSaved,
-  onOverlayChange,
 }: {
   job: Job | null;
   company: { name: string; dangling: boolean } | null;
@@ -71,14 +68,8 @@ export function JobDetailDialog({
   onOpenScorecard: () => void;
   /** 招呼语保存 / 生成后重拉岗位（详情按 id 定位，重拉会刷新这里）。 */
   onGreetingSaved?: () => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
-  // 内嵌浏览器是原生视图，弹层用它自己的开关状态兜住程序化打开 / 关闭。
   const open = job !== null;
-  useEffect(() => {
-    onOverlayChange(open);
-    return () => onOverlayChange(false);
-  }, [open, onOverlayChange]);
 
   const stages = pipeline?.stages ?? [];
   const companyLabel =

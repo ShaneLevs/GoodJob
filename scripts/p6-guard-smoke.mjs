@@ -8,6 +8,8 @@
  * - 连续失败 60 / 120 / 1800 秒退避，第 3 次写 10 分钟锁
  * - 熔断锁与用量跨「重启」（重读磁盘）保留
  * - v1 文件（顶层 usage）升级到 v2 时额度不丢
+ * - 历史配置里已下线的后端字段（backend / preferred / embedded / brotherBrowser）
+ *   被安全忽略：不抛错、不影响读到的开关与护栏
  *
  * 运行：node scripts/p6-guard-smoke.mjs
  */
@@ -296,6 +298,41 @@ fs.mkdirSync(root.workspaces, { recursive: true, mode: 0o700 });
   assert.equal(status.rules.dailyLimitPerSite, 10, "旧文件没有 guard 时用默认规则");
 }
 
+// 旧配置里已下线的浏览器后端字段：安全忽略，不抛错
+{
+  const legacyRoot = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-guard-backend-"));
+  const paths = rootPaths(legacyRoot);
+  fs.mkdirSync(paths.workspaces, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(
+    paths.agentBrowser,
+    JSON.stringify({
+      version: 2,
+      enabled: false,
+      autoApprove: true,
+      backend: "embedded",
+      preferred: "embedded",
+      brotherBrowser: { binary: "/opt/agent-brother", cdpPort: 9222 },
+      embedded: { available: true },
+      submit: { dailyLimitPerSite: 7, minIntervalSeconds: 45 },
+    }),
+    { mode: 0o600 },
+  );
+  const store = new BrowserAgentSettingsStore(paths);
+  const settings = store.toPublic();
+  assert.equal(settings.enabled, false, "读回总开关");
+  assert.equal(settings.autoApprove, true, "读回自动通过");
+  // 护栏规则以 guard 一节为准；旧文件只有 submit.* 时用默认规则（10），不因旧字段报错。
+  assert.equal(settings.guard.rules.dailyLimitPerSite, 10, "旧字段不干扰护栏默认值");
+  // 已下线的字段不会出现在公开投影里。
+  assert.equal("backend" in settings, false, "投影里没有 backend 字段");
+  assert.equal("embedded" in settings, false, "投影里没有 embedded 字段");
+  // 写一次再读也正常（旧字段不会被写回）。
+  store.save({ enabled: true });
+  const reread = new BrowserAgentSettingsStore(paths).toPublic();
+  assert.equal(reread.enabled, true, "保存后重新读取正常");
+  assert.equal(reread.guard.rules.dailyLimitPerSite, 10, "旧字段不干扰护栏");
+}
+
 // 坏文件：不崩，回退默认
 {
   const brokenRoot = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-guard-broken-"));
@@ -308,4 +345,4 @@ fs.mkdirSync(root.workspaces, { recursive: true, mode: 0o700 });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("p6-guard-smoke: ok（时段 / 额度 / 导航 / 熔断 / 跨重启 / 升级 / 坏文件）");
+console.log("p6-guard-smoke: ok（时段 / 额度 / 导航 / 熔断 / 跨重启 / 升级 / 旧后端字段 / 坏文件）");

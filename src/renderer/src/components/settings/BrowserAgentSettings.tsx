@@ -41,9 +41,10 @@ interface AgentSnapshot {
 }
 
 /**
- * 浏览器自动化设置（P4）：启用开关 + 提交限速参数 + 风险告知。
- * 如实告知两件事：自动化操作招聘账号有封号风险；agent-browser 自己的状态
- * 目录在 `~/.agent-browser`（不在 `~/.goodjob` 里，会话恢复由它自己管理）。
+ * 浏览器自动化设置（P4 / P6）：启用开关 + EGO LITE 检测 + 提交限速参数 + 风险告知。
+ *
+ * 浏览器任务只在用户本机安装的 EGO LITE 里执行；未安装时这里给出安装入口，
+ * 任务不可用（没有内嵌浏览器回退路径）。
  *
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），右上角只读状态。
  */
@@ -225,10 +226,9 @@ export function BrowserAgentSettings() {
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 开启后，GoodJob 主对话与公司 / 岗位 / 投递对话里都会出现浏览器工具（browser_read /
                 browser_act / browser_submit），派给子 agent 的任务也能用只读的
-                browser_read 自己开网页。读取页面在后台静默进行，顶栏地球图标会亮成
-                「agent 控制中」；写动作（点击 / 填写 / 提交）逐条弹确认卡片，批准后浏览器
-                会显示操作页面让你看见它点了哪。检测到 EGO LITE 时在独立浏览器窗口执行，
-                未安装时回落到应用内嵌浏览器。每一步都会记进工作区 logs/agent.log。
+                browser_read 自己开网页。任务在 EGO LITE 的独立窗口里执行，顶栏胶囊会亮成
+                「执行中」；写动作（点击 / 填写 / 提交）逐条弹确认卡片。每一步都会记进
+                工作区 logs/agent.log。
               </p>
             </div>
             <Switch
@@ -241,10 +241,10 @@ export function BrowserAgentSettings() {
           <section className="flex flex-col gap-3 rounded-xl border p-4">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <Label className="text-sm font-medium">EGO LITE 浏览器后端</Label>
+                <Label className="text-sm font-medium">EGO LITE 检测</Label>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  浏览器任务优先在 EGO LITE 里执行，使用它自己的浏览器环境和登录态。
-                  未检测到 EGO LITE 时，会自动回落到当前的内嵌浏览器。
+                  浏览器任务只在 EGO LITE 里执行，使用它自己的浏览器环境和登录态。
+                  未检测到 EGO LITE 时浏览器任务不可用，需要先安装。
                 </p>
               </div>
               <Button
@@ -265,19 +265,19 @@ export function BrowserAgentSettings() {
               </div>
             ) : backend === null ? (
               <p className="text-xs text-muted-foreground">正在检测 EGO LITE…</p>
-            ) : backend.egoLite.installed ? (
+            ) : backend.installed ? (
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs leading-relaxed">
                 <div className="font-medium text-foreground">
                   已检测到 EGO LITE
-                  {backend.egoLite.version === null ? "" : ` ${backend.egoLite.version}`}
+                  {backend.version === null ? "" : ` ${backend.version}`}
                 </div>
                 <p className="mt-1 text-muted-foreground">
                   新的浏览器任务会自动使用 EGO LITE。遇到登录、验证码或扫码时，请直接在
                   EGO LITE 窗口完成，确认后 Agent 继续操作。
                 </p>
-                {backend.egoLite.command !== null && (
+                {backend.command !== null && (
                   <code className="mt-1 block break-all rounded bg-muted px-1.5 py-1 text-[11px] text-muted-foreground">
-                    {backend.egoLite.command}
+                    {backend.command}
                   </code>
                 )}
               </div>
@@ -285,15 +285,15 @@ export function BrowserAgentSettings() {
               <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed">
                 <div className="font-medium text-foreground">未检测到 EGO LITE</div>
                 <p className="mt-1 text-muted-foreground">
-                  当前会使用内嵌浏览器。Boss 直聘等站点可能识别它的自动化连接并触发风控，
-                  建议安装 EGO LITE 后再执行登录和投递任务。
+                  浏览器任务在安装前不可用。Boss 直聘等站点的登录、抓 JD 与投递都需要在
+                  EGO LITE 里执行——内嵌浏览器触发的自动化连接会被站点风控识别。
                 </p>
                 <Button
                   variant="outline"
                   size="sm"
                   className="mt-2 h-7 gap-1 text-xs"
                   onClick={() =>
-                    void window.goodjob.app.openExternal(backend.egoLite.installUrl).catch(() => {})
+                    void window.goodjob.app.openExternal(backend.installUrl).catch(() => {})
                   }
                 >
                   <Download className="size-3" />
@@ -308,8 +308,7 @@ export function BrowserAgentSettings() {
               <Label className="text-sm font-medium">自动通过所有请求</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 打开后，所有需要审批的动作（浏览器点击 / 填写 / 提交、外发邮件）不再弹确认
-                卡片，直接执行；浏览器也不会因为批准而自动打开。适合盯着的长任务，重要账号
-                不建议长期开着。
+                卡片，直接执行。适合盯着的长任务，重要账号不建议长期开着。
               </p>
             </div>
             <Switch
@@ -499,10 +498,8 @@ export function BrowserAgentSettings() {
                 ：请把提交量压在限速之内，重要账号的关键操作建议全程在场审批。
               </li>
               <li>
-                使用 EGO LITE 时，网页登录态与浏览数据由 EGO LITE 自己的浏览器资料管理；
-                只有回落到内嵌浏览器时，agent-browser 的会话状态目录才是{" "}
-                <code className="rounded bg-muted px-1 py-0.5">~/.agent-browser</code>
-                （不在 ~/.goodjob 工作区里），本应用不迁移也不清空它。
+                网页登录态与浏览数据由 EGO LITE 自己的浏览器资料管理，
+                GoodJob 不读取、不迁移也不清空它们。
               </li>
               <li>
                 命令白名单不含 cookies / 存储 / eval / 网络劫持等能力；每一步的完整命令都会写进工作区

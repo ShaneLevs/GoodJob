@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 
-import { Globe, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 import {
   DEFAULT_MARKDOWN_THEME_ID,
   type AppearanceSettings,
-  type BrowserAutomationBackend,
   type BrowserBackendStatus,
   type MarkdownSettings,
   type ModelSelection,
@@ -14,7 +13,6 @@ import {
   type WorkspacesState,
 } from "@shared/types";
 
-import { BrowserPanel } from "@/components/browser/BrowserPanel";
 import { MarkdownThemeProvider } from "@/components/document/MarkdownTheme";
 import { getDocumentTemplate } from "@/components/document/templates";
 import { SettingsModal, type SettingsSection } from "@/components/settings/SettingsModal";
@@ -34,7 +32,6 @@ import { OrchestratorPage } from "@/components/modules/orchestrator/Orchestrator
 import { ResumePage } from "@/components/modules/resume/ResumePage";
 import type { ModuleKey } from "@/config/modules";
 import {
-  backendLabel,
   resolveTopbarMode,
   statusLabel,
   type BrowserTopbarMode,
@@ -80,24 +77,15 @@ export function App() {
    * 模拟面试的一次性定位：从岗位页发起后跳到面试模块并选中这场面试，选中即清。
    */
   const [interviewFocus, setInterviewFocus] = useState<string | null>(null);
-  /*
-   * 内嵌浏览器铺满内容区（原生 WebContentsView）：默认关着。Agent 的浏览器任务
-   * 在后台跑不弹面板；只有用户批准了写动作（点击 / 填写 / 提交）或顶栏按钮才打开。
-   */
-  const [browserOpen, setBrowserOpen] = useState(false);
-  /** 是否有浏览器任务在跑（agent:step 的 status 事件）：顶栏图标据此显示「agent 控制中」。 */
+  /** 是否有浏览器任务在跑（agent:step 的 status 事件）：顶栏胶囊据此显示「执行中」。 */
   const [agentRunning, setAgentRunning] = useState(false);
   /**
-   * main 的浏览器后端检测结果（`agent.getBackendStatus`）：决定顶栏右侧是
-   * 内嵌浏览器按钮还是 EGO LITE 状态胶囊。null = 还没测出来 / 测失败。
+   * main 的 EGO LITE 检测结果（`agent.getBackendStatus`）：决定顶栏右侧胶囊
+   * 显示「已就绪 / 未安装」。null = 还没测出来 / 测失败。
    */
   const [backendStatus, setBackendStatus] = useState<BrowserBackendStatus | null>(null);
-  /** 最近一次 status 心跳的真实后端；没有任务时为 null。 */
-  const [runningBackend, setRunningBackend] = useState<BrowserAutomationBackend | null>(null);
   /** 后台任务注册表快照（顶栏「任务」角标汇总用）。 */
   const [tasks, setTasks] = useState<TaskState[]>([]);
-  /** 对话区里的浮层（模型下拉）打开期间为 true，原生浏览器视图要让位。 */
-  const [overlayOpen, setOverlayOpen] = useState(false);
 
   useEffect(() => {
     void window.goodjob.models.get().then(setModels);
@@ -179,19 +167,17 @@ export function App() {
 
   /*
    * 顶栏一条 48px：左边让出 macOS 交通灯（实测窗口 x 16–75 / y 19–30.5，中心 y≈24.5，
-   * 正好落在 48px 的中线上），右边是「任务角标 + 后端状态」——展开/收起留给左栏按钮。
+   * 正好落在 48px 的中线上），右边是「任务角标 + EGO LITE 状态」——展开/收起留给左栏按钮。
    * 内容区不再各自留位置，也不再往卡片里塞把手。
    *
-   * 右侧为什么不无条件放内嵌浏览器按钮：Agent 装了 EGO LITE 就只在 EGO LITE 的独立窗口
-   * 里跑任务，这颗按钮指向的内嵌面板根本不是执行路径，用户点开也等不到 Agent 的动作。
-   * 所以 EGO LITE 可用时改成一枚只读状态胶囊（显示真实运行后端与就绪 / 执行中），
-   * 未安装时内嵌浏览器是唯一可见路径，才保留地球按钮（见 lib/browser-backend.ts）。
+   * 右侧是一枚只读状态胶囊：浏览器任务只在用户本机安装的 EGO LITE 里执行，
+   * 应用里没有内嵌浏览器，所以这里没有可点击的入口（见 lib/browser-backend.ts）。
    *
    * 内容区不要加 no-drag：-webkit-app-region 会继承给后代，而 Blink 计算拖拽区域时
    * 不按滚动容器的裁剪处理。消息流往上滚后，内容的布局盒会伸进顶栏，整片 no-drag
    * 区域就在顶栏上挖出一个洞，表现为「对话上方的顶栏拖不动窗口」。
    */
-  const topbarMode = resolveTopbarMode({ status: backendStatus, runningBackend });
+  const topbarMode = resolveTopbarMode({ status: backendStatus, running: agentRunning });
   const topbar = (
     <div className="drag flex h-12 shrink-0 items-center gap-0.5 pr-2 pl-[92px]">
       <IconToggle
@@ -203,26 +189,11 @@ export function App() {
       </IconToggle>
       <div className="flex-1" />
       <div className="no-drag mr-1">
-        <TasksBadge tasks={tasks} onOverlayChange={setOverlayOpen} />
+        <TasksBadge tasks={tasks} />
       </div>
       {topbarMode.kind === "probing" && (
-        // 首次检测还没回来：留一块同高占位，别把地球按钮闪出来又换掉。
+        // 首次检测还没回来：留一块同高占位，别把「未安装」闪出来又换掉。
         <span className="no-drag h-7 w-24" aria-hidden />
-      )}
-      {topbarMode.kind === "embedded-entry" && (
-        <>
-          <IconToggle
-            label={browserOpen ? "收起浏览器" : "打开浏览器"}
-            active={browserOpen}
-            className={
-              agentRunning ? "bg-primary/10 text-primary hover:bg-primary/15" : undefined
-            }
-            onClick={() => setBrowserOpen(!browserOpen)}
-          >
-            <AgentGlobe running={agentRunning} />
-          </IconToggle>
-          {agentRunning && <AgentRunningHint />}
-        </>
       )}
       {topbarMode.kind === "pill" && <BackendPill mode={topbarMode} />}
     </div>
@@ -234,8 +205,6 @@ export function App() {
     onSelectModel: selectModel,
     onOpenModelSettings: () => openSettings("models"),
     onOpenVoiceSettings: () => openSettings("voice"),
-    onOverlayChange: setOverlayOpen,
-    onOpenBrowser: () => setBrowserOpen(true),
   };
 
   // 切工作区 = 换一整套数据：模块页按 workspaceId remount，会话和简历全部重载。
@@ -323,12 +292,9 @@ export function App() {
     ? mountedModules
     : [...mountedModules, activeModule];
 
-  // agent:pane-open 通道保留作为兜底；现在 Agent 在后台跑不会再请求弹面板。
-  useEffect(() => window.goodjob.browser.onRequestOpen(() => setBrowserOpen(true)), []);
-
-  // 浏览器后端：挂载测一次，窗口重新获得焦点再测一次（用户可能刚装完 EGO LITE
+  // EGO LITE 检测：挂载测一次，窗口重新获得焦点再测一次（用户可能刚装完 EGO LITE
   // 切回来）。main 侧有 30s 检测缓存，重取只是读缓存，不会真的重跑 `--version`。
-  // 失败按「没测出来」处理并停在 probing：宁可先不画入口，也不画一个指向错误后端的按钮。
+  // 失败按「没测出来」处理并停在 probing：宁可先不画胶囊，也不画一个「未安装」又换回来。
   useEffect(() => {
     let alive = true;
     const refresh = (): void => {
@@ -349,23 +315,15 @@ export function App() {
     };
   }, []);
 
-  // 浏览器任务在跑（agent:step 的 status）：顶栏据此亮运行态，并记住真实后端。
+  // 浏览器任务在跑（agent:step 的 status）：顶栏胶囊据此显示「执行中」。
   useEffect(
     () =>
       window.goodjob.agent.onStep((event) => {
-        if (event.type === "status") {
-          setAgentRunning(event.running);
-          setRunningBackend(event.running ? event.backend : null);
-        } else setAgentRunning(true);
+        if (event.type === "status") setAgentRunning(event.running);
+        else setAgentRunning(true);
       }),
     [],
   );
-
-  // 「让 Agent 接管」只在挂了 useBrowserTakeover 的会话里出现
-  // （companies / jobs；岗位二级工作台的 job:<id> 会话没有浏览器工具）。
-  const takeoverAvailable =
-    (activeModule === "companies" || activeModule === "jobs") &&
-    !(activeModule === "jobs" && jobWorkbench !== null);
 
   return (
     <MarkdownThemeProvider themeId={markdown.themeId} previewDark={previewDark}>
@@ -386,8 +344,6 @@ export function App() {
                   activeModule={activeModule}
                   onSelectModule={(key) => {
                     setActiveModule(key);
-                    // 浏览器是为当前模块打开的，换模块就收起来（否则它盖住新页面，看着像没反应）。
-                    setBrowserOpen(false);
                     // 离开岗位模块即退出二级工作台（回来落在岗位表）。
                     if (key !== "jobs") setJobWorkbench(null);
                   }}
@@ -420,23 +376,6 @@ export function App() {
                   </ModuleActiveContext.Provider>
                 </div>
               ))}
-              {/*
-               * 浏览器铺满整个内容块（原生 WebContentsView 停在其中留出的矩形上）。
-               * 模块页留在下层不卸载：它的会话与「让 Agent 接管」监听都要继续活着。
-               * z-20 显式压在模块层之上：原生视图是窗口级子视图，本来就盖住整个
-               * web 内容，DOM 里再冒出一层按钮就会「穿」到浏览器上。z-50 的弹层
-               * （Dialog / Popover / Tooltip）是 portal 到 body 的，仍在其上不受影响。
-               */}
-              {browserOpen && (
-                <div className="absolute inset-0 z-20 overflow-hidden rounded-2xl bg-card shadow-sm">
-                  <BrowserPanel
-                    active
-                    suspended={settingsOpen || overlayOpen}
-                    takeoverAvailable={takeoverAvailable}
-                    onClose={() => setBrowserOpen(false)}
-                  />
-                </div>
-              )}
             </main>
           </div>
         </div>
@@ -457,36 +396,8 @@ export function App() {
   );
 }
 
-/** 顶栏地球图标：Agent 在后台跑浏览器时亮起来（像任务栏的“工作中”）。 */
-function AgentGlobe({ running }: { running: boolean }) {
-  return (
-    <span className="relative inline-flex">
-      <Globe className={running ? "text-primary" : undefined} />
-      {running && (
-        <span className="absolute -top-0.5 -right-0.5 flex size-2">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
-          <span className="relative inline-flex size-2 rounded-full bg-primary" />
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** 「agent 控制中」字样：跟着地球图标出现，带一点流光，不抢内容区的空间。 */
-function AgentRunningHint() {
-  return (
-    <span
-      className="no-drag flex shrink-0 items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
-      aria-live="polite"
-    >
-      <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-      agent 控制中
-    </span>
-  );
-}
-
 /**
- * 顶栏的浏览器后端状态胶囊（EGO LITE 可用时替代地球按钮）。
+ * 顶栏的 EGO LITE 状态胶囊。
  *
  * 它是状态展示，不是入口：这里没有 onClick、没有 hover 背景、没有 pointer 手势，
  * 因为任务在 EGO LITE 自己的窗口里跑，点本窗口任何东西都到不了那个页面。
@@ -497,8 +408,8 @@ function BackendPill({
 }: {
   mode: Extract<BrowserTopbarMode, { kind: "pill" }>;
 }) {
-  const label = backendLabel(mode.backend);
-  const status = statusLabel(mode.running);
+  const status = mode.installed ? statusLabel(mode.running) : "未安装";
+  const label = "EGO LITE";
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -524,15 +435,15 @@ function BackendPill({
       <TooltipContent side="bottom" className="max-w-72">
         <div className="flex flex-col gap-1 text-left">
           <span className="font-medium">
-            {mode.version === null ? label : `${label} ${mode.version}`}
+            {mode.installed && mode.version !== null ? `${label} ${mode.version}` : label}
           </span>
-          {mode.command !== null && (
+          {mode.installed && mode.command !== null && (
             <span className="break-all text-[11px] text-background/70">{mode.command}</span>
           )}
           <span className="text-[11px] text-background/70">
-            {mode.backend === "ego-lite"
+            {mode.installed
               ? "浏览器任务在 EGO LITE 独立窗口执行，登录 / 验证码请在那个窗口完成"
-              : "任务在当前窗口的内嵌浏览器面板执行"}
+              : "未检测到 EGO LITE。请到 设置 → 浏览器 安装并重新检测；浏览器任务在安装前不可用"}
           </span>
         </div>
       </TooltipContent>

@@ -37,21 +37,14 @@ type Loaded =
 export function ScorecardDialog({
   target,
   onClose,
-  onOverlayChange,
 }: {
   /** null = 弹窗关闭；带定位即打开并读这份报告。 */
   target: ScorecardTarget | null;
   onClose: () => void;
-  /** 弹窗打开时告知 App 隐藏内嵌浏览器（原生视图会盖住 Dialog）。 */
-  onOverlayChange?: (open: boolean) => void;
 }) {
   const [report, setReport] = useState<Loaded | null>(null);
 
   const open = target !== null;
-  useEffect(() => {
-    onOverlayChange?.(open);
-    return () => onOverlayChange?.(false);
-  }, [open, onOverlayChange]);
 
   const load = useCallback(async (wanted: ScorecardTarget) => {
     if (wanted.kind === "job") {

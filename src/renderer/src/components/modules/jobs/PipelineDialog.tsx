@@ -22,13 +22,11 @@ export function PipelineDialog({
   config,
   onClose,
   onSaved,
-  onOverlayChange,
 }: {
   open: boolean;
   config: PipelineConfig | null;
   onClose: () => void;
   onSaved: (config: PipelineConfig) => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
   const [stages, setStages] = useState<PipelineStage[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +75,6 @@ export function PipelineDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >

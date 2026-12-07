@@ -3,9 +3,8 @@ import type {
   BrowserAgentSettingsDraft,
   BrowserBackendStatus,
   BrowserGuardStatus,
-  BrowserState,
 } from "./browser";
-import type { AgentPaneOpenEvent, AgentStepEvent } from "./browser";
+import type { AgentStepEvent } from "./browser";
 import type {
   ChatSendPayload,
   ChatStreamEvent,
@@ -17,7 +16,6 @@ import type {
   UploadedFileMeta,
   WireMessage,
 } from "./chat";
-import type { Rect } from "./common";
 import type { MarkdownSettings } from "./document";
 import type {
   Company,
@@ -75,19 +73,6 @@ import type { AppearanceSettings, AppInfo, WorkspacesState } from "./workspace";
 export const IPC = {
   appInfo: "app:info",
   appOpenExternal: "app:open-external",
-  browserSetBounds: "browser:set-bounds",
-  browserSetVisible: "browser:set-visible",
-  browserNavigate: "browser:navigate",
-  browserBack: "browser:back",
-  browserForward: "browser:forward",
-  browserReload: "browser:reload",
-  browserStop: "browser:stop",
-  browserToggleDevTools: "browser:toggle-devtools",
-  browserNewTab: "browser:new-tab",
-  browserCloseTab: "browser:close-tab",
-  browserActivateTab: "browser:activate-tab",
-  browserState: "browser:state",
-  browserGetState: "browser:get-state",
   chatSend: "chat:send",
   chatAbort: "chat:abort",
   chatChunk: "chat:chunk",
@@ -144,7 +129,6 @@ export const IPC = {
   inboxGet: "inbox:get",
   inboxEvent: "inbox:event",
   inboxTake: "inbox:take",
-  agentPaneOpen: "agent:pane-open",
   agentStepEvent: "agent:step",
   agentAbort: "agent:abort",
   agentSettingsGet: "agent:settings-get",
@@ -203,29 +187,6 @@ export interface GoodjobApi {
     info: () => Promise<AppInfo>;
     /** 只允许 https 外部链接（关于页的仓库 / Release 入口）。 */
     openExternal: (url: string) => Promise<void>;
-  };
-  browser: {
-    setBounds: (rect: Rect | null) => void;
-    setVisible: (visible: boolean) => void;
-    navigate: (url: string) => Promise<void>;
-    back: () => void;
-    forward: () => void;
-    reload: () => void;
-    stop: () => void;
-    toggleDevTools: () => void;
-    /** 新建标签（url 省略时开空白页）；返回新标签 id。 */
-    newTab: (url?: string) => Promise<string>;
-    /** 关闭标签；关掉最后一个时自动补一个空白页，面板不会空掉。 */
-    closeTab: (id: string) => void;
-    activateTab: (id: string) => void;
-    /** 当前状态快照：面板重新挂载时主动拉一次（main 只在变化时推送）。 */
-    getState: () => Promise<BrowserState>;
-    onState: (listener: (state: BrowserState) => void) => () => void;
-    /**
-     * main 侧请求把浏览器铺满内容区（agent:pane-open）。浏览器任务本身不再触发它：
-     * 面板只在用户批准浏览器写动作时由渲染层自己打开，这里保留给以后的主动请求。
-     */
-    onRequestOpen: (listener: (event: AgentPaneOpenEvent) => void) => () => void;
   };
   chat: {
     /** 发起一次 agent run；chunk 流从 onChunk 订阅（按 key + runId 过滤）。 */
@@ -394,17 +355,17 @@ export interface GoodjobApi {
     runDigest: (kind: DigestKind) => Promise<DigestRunResult>;
   };
   /**
-   * 浏览器自动化（P4）：审计日志读取与订阅、中止 / 单步重放（main 侧只重放
-   * 非提交类步骤），以及设置读写。命令组装全在 main，渲染层拼不了 CLI。
+   * 浏览器自动化（P4 / P6）：步骤订阅、中止、设置读写与后端检测。
+   * 命令组装全在 main，渲染层拼不了 CLI；执行路径只有 EGO LITE。
    */
   agent: {
     onStep: (listener: (event: AgentStepEvent) => void) => () => void;
     abort: () => void;
     getSettings: () => Promise<BrowserAgentSettings>;
     saveSettings: (draft: BrowserAgentSettingsDraft) => Promise<BrowserAgentSettings>;
-    /** 当前选中的浏览器自动化后端（EGO LITE 优先，未安装则内嵌浏览器）。 */
+    /** 本机 EGO LITE 的检测结果（安装 / 版本 / 命令路径）。 */
     getBackendStatus: () => Promise<BrowserBackendStatus>;
-    /** 重新探测 EGO LITE（用户刚安装 / 完成 onboarding 后调用）。 */
+    /** 重新探测 EGO LITE（用户刚安装后调用）。 */
     refreshBackendStatus: () => Promise<BrowserBackendStatus>;
     /** 护栏状态（可提交性 / 今日用量 / 熔断锁）；设置页打开时拉一次。 */
     getGuardStatus: () => Promise<BrowserGuardStatus>;

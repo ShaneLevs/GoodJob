@@ -110,8 +110,6 @@ export function JobsPage({
   onSelectModel,
   onOpenModelSettings,
   onOpenVoiceSettings,
-  onOverlayChange,
-  onOpenBrowser,
   onOpenJob,
   onOpenInterview,
 }: JobsPageProps) {
@@ -347,7 +345,7 @@ export function JobsPage({
     <ResizablePanelGroup orientation="horizontal">
       <ResizablePanel minSize={CHAT_MIN_WIDTH} defaultSize="42%">
         <div className="h-full overflow-hidden rounded-2xl bg-card shadow-sm">
-          <ConversationPane scope="jobs" takeover onOverlayChange={onOverlayChange}>
+          <ConversationPane scope="jobs">
             {(chat, conversation) => (
               <ChatPanel
                 messages={chat.messages}
@@ -359,8 +357,6 @@ export function JobsPage({
                 placeholder="例如：帮我记录一个岗位，JD 如下：…"
                 onSelectModel={onSelectModel}
                 onOpenModelSettings={onOpenModelSettings}
-                onOverlayChange={onOverlayChange}
-                onOpenBrowser={onOpenBrowser}
                 onSend={chat.send}
                 onStop={chat.stop}
                 onApprovalResponse={chat.respondApproval}
@@ -399,7 +395,7 @@ export function JobsPage({
                 <Settings2 />
                 流水线
               </Button>
-              <DropdownMenu onOpenChange={onOverlayChange}>
+              <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="sm" className="text-muted-foreground">
                     <Download />
@@ -615,19 +611,16 @@ export function JobsPage({
           detailJob !== null && fromDetail(() => setScorecard({ kind: "job", jobId: detailJob.id }))
         }
         onGreetingSaved={() => void window.goodjob.jobs.list().then(setJobs)}
-        onOverlayChange={onOverlayChange}
       />
       <JobEditDialog
         target={editing}
         companies={companies}
         onClose={() => setEditing(null)}
         onSaved={reload}
-        onOverlayChange={onOverlayChange}
       />
       <ScriptDialog
         job={scriptJob}
         onClose={() => setScriptJob(null)}
-        onOverlayChange={onOverlayChange}
         onSaved={() =>
           void window.goodjob.resume.scripts.list().then((docs) => setScripts(docs))
         }
@@ -641,7 +634,6 @@ export function JobsPage({
         job={interviewJob}
         hasTailored={interviewJob !== null && tailoredKeys.has(interviewJob.id)}
         onClose={() => setInterviewJob(null)}
-        onOverlayChange={onOverlayChange}
         requireModel={requireModel}
         onOpenJobWorkbench={(jobId) => onOpenJob(jobId, TAILORED_DRAFT_PROMPT)}
         onEditJob={(jobId) => {
@@ -658,14 +650,12 @@ export function JobsPage({
         stageOf={stageOf}
         onClose={() => setAdvancing(null)}
         onSaved={reload}
-        onOverlayChange={onOverlayChange}
       />
       <PipelineDialog
         open={pipelineOpen}
         config={pipeline}
         onClose={() => setPipelineOpen(false)}
         onSaved={setPipeline}
-        onOverlayChange={onOverlayChange}
       />
       <OfferCompareDialog
         open={compareOpen}
@@ -673,7 +663,6 @@ export function JobsPage({
         companies={companies}
         pipeline={pipeline}
         onClose={() => setCompareOpen(false)}
-        onOverlayChange={onOverlayChange}
       />
       <DeleteDialog
         open={deleting !== null}
@@ -690,18 +679,15 @@ export function JobsPage({
           });
           reload();
         }}
-        onOverlayChange={onOverlayChange}
       />
       <ModelGateDialog
         open={gateOpen}
         onClose={() => setGateOpen(false)}
         onOpenSettings={onOpenModelSettings}
-        onOverlayChange={onOverlayChange}
       />
       <ScorecardDialog
         target={scorecard}
         onClose={() => setScorecard(null)}
-        onOverlayChange={onOverlayChange}
       />
     </ResizablePanelGroup>
   );

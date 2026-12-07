@@ -7,7 +7,6 @@ import { spawn, type ChildProcess } from "node:child_process";
 import {
   IPC,
   type AgentStep,
-  type BrowserAutomationBackend,
   type BrowserBackendStatus,
 } from "@shared/types";
 
@@ -15,18 +14,17 @@ import type {
   BrowserActAction,
   BrowserReadAction,
   BrowserSubmitAction,
+  ExecuteInput,
   TabAction,
 } from "./actions";
 import type { BrowserAgentSettingsStore } from "./settings-store";
-import type { ExecuteInput } from "./runner";
 
 /**
- * EGO LITE 后端。
+ * EGO LITE 浏览器后端。
  *
  * EGO LITE 是本机独立安装的 Chromium 浏览器，通过 `ego-browser nodejs`
- * 提供 TaskSpace / Page API。它是当前首选后端：内嵌 WebContentsView 的 CDP
- * 会话容易被 Boss 直聘等站点识别，而 EGO LITE 没有把 GoodJob 自己的 UI
- * webContents 暴露给 Agent。
+ * 提供 TaskSpace / Page API。它也是唯一的执行路径：旧的内嵌 WebContentsView +
+ * agent-browser CDP 路径已下线（招聘站点会识别那条 CDP 会话并触发风控）。
  *
  * 这里不把脚本交给模型。模型仍然只能发 actions.ts 里的受控动作，main 生成
  * 固定脚本后再调用 CLI；脚本输入以 JSON 嵌入，模型无法拼 Node 代码。
@@ -132,15 +130,8 @@ export class EgoLiteDetector {
   async status(force = false): Promise<BrowserBackendStatus> {
     const info = await this.detect(force);
     return {
-      preferred: info.installed ? "ego-lite" : "embedded",
-      activeTaskBackend: null,
-      egoLite: {
-        ...info,
-        installUrl: EGO_LITE_INSTALL_URL,
-      },
-      embedded: {
-        available: true,
-      },
+      ...info,
+      installUrl: EGO_LITE_INSTALL_URL,
     };
   }
 }
@@ -327,7 +318,7 @@ export class EgoBrowserService {
     }
     if (!this.info.installed || this.info.command === null) {
       throw new Error(
-        `没有检测到 EGO LITE，无法使用首选浏览器后端。请安装 EGO LITE（${EGO_LITE_INSTALL_URL}）后在设置里重新检测；本次任务可以重试，GoodJob 会回落到内嵌浏览器。`,
+        `没有检测到 EGO LITE，浏览器任务无法执行。请安装 EGO LITE（${EGO_LITE_INSTALL_URL}）后在设置 → 浏览器里重新检测。`,
       );
     }
 
@@ -565,12 +556,10 @@ export class EgoBrowserService {
   }
 
   private pushStatus(): void {
-    // 后端名由这个 service 自己声明：只有被 BrowserAutomationService 选中的
-    // service 会 push，所以渲染层看到的永远是真实执行路径。
+    // 只有一个后端：这个 service 是浏览器任务的唯一执行方。
     this.deps.sendToUi(IPC.agentStepEvent, {
       type: "status",
       ...this.status(),
-      backend: "ego-lite" satisfies BrowserAutomationBackend,
     });
   }
 }

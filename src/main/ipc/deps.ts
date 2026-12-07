@@ -5,7 +5,6 @@ import type { InboxStore } from "../agent/inbox";
 import type { WorkflowService } from "../agent/workflow";
 import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
-import type { BrowserPanel } from "../browser/panel";
 import type { NotifyService } from "../services/notify";
 import type { TaskManager } from "../services/tasks";
 import type { VoiceService } from "../services/voice";
@@ -28,7 +27,6 @@ export type SendToUi = (channel: string, payload: unknown) => void;
 
 export interface IpcDeps {
   getWindow: () => BrowserWindow | null;
-  getPanel: () => BrowserPanel | null;
   runtime: AgentRuntime;
   workflow: WorkflowService;
   /** 子任务回执（后台派发的子 agent 结果）。 */

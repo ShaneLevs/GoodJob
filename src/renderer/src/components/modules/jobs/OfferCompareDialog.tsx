@@ -27,14 +27,12 @@ export function OfferCompareDialog({
   companies,
   pipeline,
   onClose,
-  onOverlayChange,
 }: {
   open: boolean;
   selected: Job[];
   companies: Company[];
   pipeline: PipelineConfig | null;
   onClose: () => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
   const rows = useMemo(
     () =>
@@ -72,7 +70,6 @@ export function OfferCompareDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >

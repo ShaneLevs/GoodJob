@@ -4,13 +4,8 @@
  * 1. 设置 → Skill 管理里出现 ego-browser，且能展开读到 SKILL.md 正文；
  * 2. GoodJob 主会话的系统提示确实注入了技能索引与浏览器说明（读 main 侧
  *    暴露不了的内部状态，只能从技能页与工具面侧证）；
- * 3. 顶栏浏览器入口能打开内嵌面板（地址栏可导航）；
- * 4. 浅色 + 深色两套 token 下技能卡片与浏览器工具条都可读。
- *
- * 后端要求：第 ② 段按后端分两态——未装 EGO LITE（`preferred = embedded`）时
- * 顶栏是「打开浏览器」地球按钮，本段点开它并验证地址栏；装了 EGO LITE 时顶栏
- * 是只读状态胶囊，本段验证胶囊存在，内嵌面板改由胶囊之外的兜底通道验证不到，
- * 因此跳过「点开面板」这一步。两种机器都能跑通。
+ * 3. 顶栏浏览器入口是 EGO LITE 状态胶囊（应用里没有内嵌浏览器，也没有地球按钮）；
+ * 4. 浅色 + 深色两套 token 下技能卡片与胶囊都可读。
  *
  * 用法（先起隔离实例，带固定 CDP 端口）：
  *   GOODJOB_HOME="$PWD/.tmp/test-home" GOODJOB_DATA_DIR="$PWD/.tmp/test-home/data" \
@@ -180,82 +175,49 @@ await evaluate(`(() => {
 })()`);
 await sleep(600);
 
-// ———————————————— ② 顶栏浏览器入口（按后端分态） ————————————————
+// ———————————————— ② 顶栏浏览器入口 ————————————————
 
 console.log("② 浏览器入口");
-// 装了 EGO LITE 的机器顶栏是只读状态胶囊，未装才是地球按钮；两态都算正常。
+// 浏览器任务只在 EGO LITE 里执行：顶栏是只读状态胶囊，没有「打开浏览器」按钮。
 const topbarMode = await evaluate(`(() => {
   const bar = document.querySelector("div.drag");
   if (!bar) return "missing";
-  const button = [...bar.querySelectorAll("button")].find((b) => {
-    const label = b.getAttribute("aria-label") ?? "";
-    return label === "打开浏览器" || label === "收起浏览器";
-  });
-  if (button) return "embedded";
   const pill = [...bar.querySelectorAll('[role="status"]')].find((node) =>
     (node.textContent ?? "").includes("EGO LITE"),
   );
   return pill ? "ego" : "missing";
 })()`);
-assert(topbarMode !== "missing", "顶栏有浏览器入口（地球按钮或 EGO LITE 胶囊）");
+assert(topbarMode === "ego", "顶栏有 EGO LITE 状态胶囊");
+assert(
+  !(await evaluate(`[...document.querySelectorAll("button")].some((b) => {
+    const label = b.getAttribute("aria-label") ?? "";
+    return label === "打开浏览器" || label === "收起浏览器";
+  })`)),
+  "顶栏没有内嵌浏览器开关",
+);
 
-if (topbarMode === "embedded") {
-  const openedBrowser = await evaluate(`(() => {
-    const button = [...document.querySelectorAll("button")].find((b) => {
-      const label = b.getAttribute("aria-label") ?? "";
-      return label === "打开浏览器" || label === "收起浏览器";
-    });
-    if (!button) return false;
-    if (button.getAttribute("aria-label") === "打开浏览器") button.click();
-    return true;
-  })()`);
-  assert(openedBrowser, "找到顶栏浏览器按钮");
-  await sleep(1500);
-
-  const hasAddressBar = await evaluate(
-    `Boolean(document.querySelector('input[placeholder*="输入网址"]'))`,
+const pillText = await evaluate(`(() => {
+  const bar = document.querySelector("div.drag");
+  const pill = [...bar.querySelectorAll('[role="status"]')].find((node) =>
+    (node.textContent ?? "").includes("EGO LITE"),
   );
-  assert(hasAddressBar, "浏览器工具条渲染（地址栏存在）");
-  await shot("browser");
-} else {
-  const pillText = await evaluate(`(() => {
-    const bar = document.querySelector("div.drag");
-    const pill = [...bar.querySelectorAll('[role="status"]')].find((node) =>
-      (node.textContent ?? "").includes("EGO LITE"),
-    );
-    return (pill?.innerText ?? "").replace(/\\s+/g, " ").trim();
-  })()`);
-  assert(pillText.includes("EGO LITE"), `顶栏显示 EGO LITE 状态胶囊（${pillText}）`);
-  assert(
-    !(await evaluate(
-      `Boolean(document.querySelector('input[placeholder*="输入网址"]'))`,
-    )),
-    "EGO LITE 后端下未自动打开内嵌面板",
-  );
-  await shot("browser-pill");
-}
+  return (pill?.innerText ?? "").replace(/\\s+/g, " ").trim();
+})()`);
+assert(pillText.includes("EGO LITE"), `顶栏显示 EGO LITE 状态胶囊（${pillText}）`);
+assert(
+  !(await evaluate(`Boolean(document.querySelector('input[placeholder*="输入网址"]'))`)),
+  "没有内嵌浏览器地址栏",
+);
+await shot("browser-pill");
 
-// 顶栏「agent 控制中」在没有任务时不应该亮
-const runningHint = await evaluate(`document.body.innerText.includes("agent 控制中")`);
-assert(!runningHint, "无浏览器任务时不显示「agent 控制中」");
+// 顶栏胶囊在没有任务时应该停在「已就绪」
+assert(pillText.includes("已就绪") || pillText.includes("未安装"), `无任务时胶囊显示就绪态（${pillText}）`);
+assert(!pillText.includes("执行中"), `无任务时胶囊不显示「执行中」（${pillText}）`);
 
 // ———————————————— ③ GoodJob 主会话仍是默认入口 ————————————————
 
 console.log("③ 主会话");
-if (topbarMode === "embedded") {
-  const closedBrowser = await evaluate(`(() => {
-    const button = [...document.querySelectorAll("button")].find(
-      (b) => (b.getAttribute("aria-label") ?? "") === "收起浏览器",
-    );
-    if (!button) return false;
-    button.click();
-    return true;
-  })()`);
-  assert(closedBrowser, "收起浏览器面板");
-  await sleep(700);
-} else {
-  console.log("  · EGO LITE 后端：顶栏没有内嵌面板开关，跳过收起步骤");
-}
+console.log("  · 应用里没有内嵌浏览器面板，无需收起");
 
 // 主会话可能是空状态，也可能已经有历史（同一实例跑过 e2e）：两种都算正常，
 // 关键是输入框在、且没有被浏览器面板盖住。

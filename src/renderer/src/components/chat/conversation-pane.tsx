@@ -10,12 +10,7 @@ import type {
 
 import { DeleteDialog } from "@/components/modules/shared/DeleteDialog";
 
-import {
-  useBrowserTakeover,
-  useConversationInitial,
-  useModuleChat,
-  type ModuleChat,
-} from "./use-module-chat";
+import { useConversationInitial, useModuleChat, type ModuleChat } from "./use-module-chat";
 
 /** 历史对话工具条需要的状态与动作（传给 ChatPanel）。 */
 export interface ConversationControl {
@@ -33,10 +28,7 @@ export interface ConversationControl {
 
 interface ConversationPaneProps {
   scope: ConversationScope;
-  /** 浏览器面板「让 Agent 接管」只挂在这几个会话上。 */
-  takeover?: boolean;
-  /** 删除确认弹窗打开时隐藏原生浏览器视图。 */
-  onOverlayChange: (open: boolean) => void;
+  
   children: (chat: ModuleChat, control: ConversationControl) => ReactNode;
 }
 
@@ -45,12 +37,7 @@ interface ConversationPaneProps {
  * 负责历史列表、当前对话选择与空对话创建；切换对话时只重挂聊天子树，
  * 页面右侧的表格 / 编辑器不会被卸载。
  */
-export function ConversationPane({
-  scope,
-  takeover = false,
-  onOverlayChange,
-  children,
-}: ConversationPaneProps) {
+export function ConversationPane({ scope, children }: ConversationPaneProps) {
   const [threads, setThreads] = useState<ConversationThreadSummary[] | null>(null);
   const [activeKey, setActiveKey] = useState<ConversationKey | null>(null);
   const [creating, setCreating] = useState(false);
@@ -144,40 +131,24 @@ export function ConversationPane({
     removingKey,
     onSelect: setActiveKey,
     onCreate: create,
-    onRequestRemove: (key) => {
-      // AlertDialog 是受控组件：从外部把 open 改成 true 时不会触发 onOpenChange，
-      // 所以这里主动让原生浏览器视图让位。
-      onOverlayChange(true);
-      setPendingRemove(key);
-    },
+    onRequestRemove: (key) => setPendingRemove(key),
     onRefresh: refresh,
   };
 
   return (
     <>
-      <ConversationThreadView
-        key={activeKey}
-        threadKey={activeKey}
-        takeover={takeover}
-        control={control}
-      >
+      <ConversationThreadView key={activeKey} threadKey={activeKey} control={control}>
         {children}
       </ConversationThreadView>
       <DeleteDialog
         open={pendingRemove !== null}
         title={`删除「${pendingTitle}」？`}
         description="这条对话和它的全部消息会从磁盘删除，无法恢复。"
-        onClose={() => {
-          setPendingRemove(null);
-          // 确认删除成功后 Dialog 只会走 onClose（不会再触发 onOpenChange），
-          // 这里补一次，避免原生浏览器视图一直处于让位状态。
-          onOverlayChange(false);
-        }}
+        onClose={() => setPendingRemove(null)}
         onConfirm={async () => {
           if (pendingRemove === null) return;
           await remove(pendingRemove);
         }}
-        onOverlayChange={onOverlayChange}
       />
     </>
   );
@@ -189,12 +160,10 @@ export function ConversationPane({
  */
 function ConversationThreadView({
   threadKey,
-  takeover,
   control,
   children,
 }: {
   threadKey: ConversationKey;
-  takeover: boolean;
   control: ConversationControl;
   children: ConversationPaneProps["children"];
 }) {
@@ -204,7 +173,6 @@ function ConversationThreadView({
     <ConversationThreadLoaded
       threadKey={threadKey}
       initialMessages={initial}
-      takeover={takeover}
       control={control}
     >
       {children}
@@ -215,18 +183,15 @@ function ConversationThreadView({
 function ConversationThreadLoaded({
   threadKey,
   initialMessages,
-  takeover,
   control,
   children,
 }: {
   threadKey: ConversationKey;
   initialMessages: Parameters<typeof useModuleChat>[1];
-  takeover: boolean;
   control: ConversationControl;
   children: ConversationPaneProps["children"];
 }) {
   const chat = useModuleChat(threadKey, initialMessages);
-  useBrowserTakeover(chat.send, takeover);
   return <>{children(chat, control)}</>;
 }
 

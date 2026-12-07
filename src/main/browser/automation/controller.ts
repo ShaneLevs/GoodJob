@@ -2,12 +2,10 @@ import type { BrowserBackendStatus } from "@shared/types";
 
 import { EgoBrowserService, EgoLiteDetector, type EgoLiteInfo } from "./ego";
 import { sleepWithAbort } from "./guard";
-import type { ExecuteInput } from "./runner";
-import { BrowserAgentService } from "./runner";
+import type { ExecuteInput } from "./actions";
 import type { BrowserAgentSettingsStore } from "./settings-store";
 
 export interface BrowserBackendDeps {
-  embedded: BrowserAgentService;
   detector: EgoLiteDetector;
   createEgo: (info: EgoLiteInfo) => EgoBrowserService;
   /** 护栏设置的唯一持有者：提交 / 导航的额度与熔断都在这里记账。 */
@@ -15,10 +13,11 @@ export interface BrowserBackendDeps {
 }
 
 /**
- * 浏览器自动化后端路由 + **唯一的护栏执行点**（P6-A）。
+ * 浏览器任务入口 + **唯一的护栏执行点**（P6-A）。
  *
- * 一个任务一旦选定后端，整个 run 都固定在该后端：EGO LITE 优先；未安装时
- * 回落到内嵌浏览器。运行中不自动切换，避免任务做到一半换了页面上下文。
+ * 执行路径只有一条：用户本机安装的 EGO LITE。旧的内嵌 WebContentsView +
+ * agent-browser（CDP 附着到应用自己的窗口）已整体下线——招聘站点能识别那条
+ * 连接并触发风控，未安装 EGO LITE 时任务直接失败并引导安装。
  *
  * 为什么护栏放在这一层而不是工具层：`browser_submit` 只是当前唯一的对外
  * 提交工具，以后加批投 / 招呼语 / 采集，都会从 `execute` 进来。limit 校验
@@ -32,34 +31,30 @@ export interface BrowserBackendDeps {
  * `EgoBrowserService` 实例里，所以这里必须复用实例，不能每次任务新建一个。
  */
 export class BrowserAutomationService {
-  private active: { backend: "ego-lite"; service: EgoBrowserService } | {
-    backend: "embedded";
-    service: BrowserAgentService;
-  } | null = null;
   /**
    * 复用的 EGO 服务实例：它按会话 key 停放任务空间（每轮 run 结束不关页面，
    * 下一句接着用）。每次任务新建一个实例会把停放表一起丢掉，用户第二句就
-   * 回到空白页。检测结果变化（重装 / 升级）时由 `createEgo` 的实现决定是否换。
+   * 回到空白页。换过一次安装（升级 / 重装到别处）才新建，旧实例先清理。
    */
   private ego: { command: string; service: EgoBrowserService } | null = null;
 
   constructor(private readonly deps: BrowserBackendDeps) {}
 
   isEnabled(): boolean {
-    return this.deps.embedded.isEnabled();
+    return this.deps.settings.isEnabled();
   }
 
   currentHost(): string {
-    return this.active?.service.currentHost() ?? "";
+    return this.ego?.service.currentHost() ?? "";
   }
 
   status(): { running: boolean; key: string | null } {
-    return this.active?.service.status() ?? { running: false, key: null };
+    return this.ego?.service.status() ?? { running: false, key: null };
   }
 
   async execute(input: ExecuteInput): Promise<Record<string, unknown>> {
     await this.enforceGuard(input);
-    const service = await this.pickService(input);
+    const service = await this.pickService();
     let result: Record<string, unknown>;
     try {
       result = await service.execute(input);
@@ -69,43 +64,30 @@ export class BrowserAutomationService {
       throw error;
     }
     if (input.tool === "browser_submit") this.deps.settings.recordGuardSuccess();
-    return {
-      ...result,
-      backend: this.active?.backend ?? "embedded",
-    };
+    return result;
   }
 
   endTask(key: string): void {
-    this.active?.service.endTask(key);
-    this.active = null;
+    this.ego?.service.endTask(key);
   }
 
   abort(): void {
-    this.active?.service.abort();
-    this.active = null;
+    this.ego?.service.abort();
   }
 
   cleanup(): void {
-    this.active?.service.cleanup();
-    this.active = null;
-    // 停放在 EGO 服务里的任务空间也要收掉（退出 / 换工作区）。
+    // 收掉任务空间（退出 / 换工作区）。
     this.ego?.service.cleanup();
     this.ego = null;
   }
 
   onWorkspaceSwitch(): void {
-    this.active?.service.onWorkspaceSwitch();
-    this.active = null;
     // 停放的属于上一个工作区，换工作区后不再认领。
     this.ego?.service.onWorkspaceSwitch();
   }
 
   async backendStatus(force = false): Promise<BrowserBackendStatus> {
-    const status = await this.deps.detector.status(force);
-    return {
-      ...status,
-      activeTaskBackend: this.active?.backend ?? null,
-    };
+    return this.deps.detector.status(force);
   }
 
   /**
@@ -137,27 +119,14 @@ export class BrowserAutomationService {
     this.deps.settings.recordNavigate(host, Date.now());
   }
 
-  private async pickService(
-    input: ExecuteInput,
-  ): Promise<EgoBrowserService | BrowserAgentService> {
-    if (this.active !== null) {
-      const activeKey = this.active.service.status().key;
-      if (activeKey !== null && activeKey !== input.key) {
-        throw new Error(
-          "另一个会话正在操作浏览器（一次只允许一个浏览器任务）。请等它完成或在浏览器工具条中止。",
-        );
-      }
-      return this.active.service;
-    }
-
+  private async pickService(): Promise<EgoBrowserService> {
     const info = await this.deps.detector.detect();
-    if (info.installed) {
-      const ego = this.egoFor(info);
-      this.active = { backend: "ego-lite", service: ego };
-      return ego;
+    if (!info.installed) {
+      throw new Error(
+        "没有检测到 EGO LITE，浏览器任务无法执行。请到设置 → 浏览器安装并重新检测。",
+      );
     }
-    this.active = { backend: "embedded", service: this.deps.embedded };
-    return this.deps.embedded;
+    return this.egoFor(info);
   }
 
   /**

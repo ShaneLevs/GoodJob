@@ -51,8 +51,6 @@ export function CompaniesPage({
   models,
   onSelectModel,
   onOpenModelSettings,
-  onOverlayChange,
-  onOpenBrowser,
 }: ModulePageProps) {
   const [companies, setCompanies] = useState<Company[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +116,7 @@ export function CompaniesPage({
     <ResizablePanelGroup orientation="horizontal">
       <ResizablePanel minSize={CHAT_MIN_WIDTH} defaultSize="45%">
         <div className="h-full overflow-hidden rounded-2xl bg-card shadow-sm">
-          <ConversationPane scope="companies" takeover onOverlayChange={onOverlayChange}>
+          <ConversationPane scope="companies">
             {(chat, conversation) => (
               <ChatPanel
                 messages={chat.messages}
@@ -130,8 +128,6 @@ export function CompaniesPage({
                 placeholder="例如：帮我记录一家公司：字节跳动，互联网，北京，官网 bytedance.com"
                 onSelectModel={onSelectModel}
                 onOpenModelSettings={onOpenModelSettings}
-                onOverlayChange={onOverlayChange}
-                onOpenBrowser={onOpenBrowser}
                 onSend={chat.send}
                 onStop={chat.stop}
                 onApprovalResponse={chat.respondApproval}
@@ -222,19 +218,16 @@ export function CompaniesPage({
         onEdit={() => detailCompany !== null && fromDetail(() => setEditing(detailCompany))}
         onResearch={() => detailCompany !== null && fromDetail(() => setResearchOf(detailCompany))}
         onDelete={() => detailCompany !== null && fromDetail(() => setDeleting(detailCompany))}
-        onOverlayChange={onOverlayChange}
       />
       <CompanyEditDialog
         target={editing}
         onClose={() => setEditing(null)}
         onSaved={reload}
-        onOverlayChange={onOverlayChange}
       />
       <ResearchDialog
         company={researchOf}
         onClose={() => setResearchOf(null)}
         onSaved={reload}
-        onOverlayChange={onOverlayChange}
       />
       <DeleteDialog
         open={deleting !== null}
@@ -246,7 +239,6 @@ export function CompaniesPage({
           await window.goodjob.companies.remove(deleting.id);
           reload();
         }}
-        onOverlayChange={onOverlayChange}
       />
     </ResizablePanelGroup>
   );
@@ -265,12 +257,10 @@ function CompanyEditDialog({
   target,
   onClose,
   onSaved,
-  onOverlayChange,
 }: {
   target: Company | "new" | null;
   onClose: () => void;
   onSaved: () => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
   const isNew = target === "new";
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -327,7 +317,6 @@ function CompanyEditDialog({
     <Dialog
       open={target !== null}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >
@@ -378,12 +367,10 @@ function ResearchDialog({
   company,
   onClose,
   onSaved,
-  onOverlayChange,
 }: {
   company: Company | null;
   onClose: () => void;
   onSaved: () => void;
-  onOverlayChange: (open: boolean) => void;
 }) {
   const [mode, setMode] = useState<"preview" | "edit">("preview");
   const [draft, setDraft] = useState("");
@@ -417,7 +404,6 @@ function ResearchDialog({
     <Dialog
       open={company !== null}
       onOpenChange={(next) => {
-        onOverlayChange(next);
         if (!next) onClose();
       }}
     >

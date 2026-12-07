@@ -1,57 +1,45 @@
-import type { BrowserAutomationBackend, BrowserBackendStatus } from "@shared/types";
+import type { BrowserBackendStatus } from "@shared/types";
 
 /**
  * 顶栏右侧的浏览器入口形态。
  *
- * 入口必须指向 Agent 真正会用的后端：EGO LITE 可用时它是一枚只读状态胶囊
- * （浏览器任务在 EGO LITE 独立窗口里执行，本窗口的面板不是执行路径），
- * 未安装时才是打开内嵌浏览器面板的地球按钮。
+ * 浏览器任务只在用户本机安装的 EGO LITE 里执行，所以这里是一枚**只读状态
+ * 胶囊**：告诉用户 EGO LITE 是就绪、执行中还是未安装。它永远不是「打开面板」
+ * 的入口——应用里没有内嵌浏览器了。
  */
 export type BrowserTopbarMode =
-  /** 首次检测还没回来：不画按钮也不画胶囊，避免闪出一个指向错误后端的入口。 */
+  /** 首次检测还没回来：不画胶囊，避免闪一个「未安装」再换成「已就绪」。 */
   | { kind: "probing" }
-  /** 未检测到 EGO LITE：内嵌浏览器是唯一可见路径，保留地球按钮。 */
-  | { kind: "embedded-entry" }
-  /** EGO LITE 可用：不可点击的状态胶囊；running 是当前任务真实使用的后端。 */
+  /** 已检测到 EGO LITE：显示版本与就绪 / 执行中。 */
   | {
       kind: "pill";
-      backend: BrowserAutomationBackend;
+      installed: true;
       running: boolean;
       version: string | null;
       command: string | null;
-    };
+    }
+  /** 未安装：显示「未安装」并引导去设置安装。 */
+  | { kind: "pill"; installed: false; running: boolean };
 
 /**
- * 由 main 的检测结果与 `agent:step status.backend` 推导顶栏形态。
+ * 由 main 的检测结果与 `agent:step status.running` 推导顶栏形态。
  *
  * 纯函数：状态矩阵固定，脚本可直接断言（scripts/p6-backend-badge-smoke.mjs）。
- * `runningBackend` 为 null 表示最近一次心跳是「没有任务」。
  */
 export function resolveTopbarMode(input: {
   status: BrowserBackendStatus | null;
-  runningBackend: BrowserAutomationBackend | null;
+  running: boolean;
 }): BrowserTopbarMode {
-  const { status, runningBackend } = input;
+  const { status, running } = input;
   if (status === null) return { kind: "probing" };
-  if (status.preferred === "embedded") return { kind: "embedded-entry" };
-
-  const running = runningBackend !== null;
-  // 不明来源的 runtime 按 ego-lite 处理（这是首选后端），但不能吞掉 running：
-  // 否则一个异常值会让胶囊在任务进行中退回「已就绪」。
-  const backend: BrowserAutomationBackend =
-    runningBackend === "embedded" ? "embedded" : "ego-lite";
+  if (!status.installed) return { kind: "pill", installed: false, running };
   return {
     kind: "pill",
-    backend,
+    installed: true,
     running,
-    version: status.egoLite.version ?? null,
-    command: status.egoLite.command ?? null,
+    version: status.version ?? null,
+    command: status.command ?? null,
   };
-}
-
-/** 胶囊里的后端名：`ego-lite` → EGO LITE，`embedded` → 内嵌浏览器。 */
-export function backendLabel(backend: BrowserAutomationBackend): string {
-  return backend === "embedded" ? "内嵌浏览器" : "EGO LITE";
 }
 
 /** 胶囊里的运行态：运行中 → 执行中，否则 → 已就绪。 */
