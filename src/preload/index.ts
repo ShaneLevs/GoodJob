@@ -31,6 +31,7 @@ import type {
   JobPatch,
   JobSearchPreferences,
   JobSearchPreferencesDraft,
+  PreferenceOperations,
   MarkdownSettings,
   ModelSelection,
   ModelProbeResult,
@@ -178,6 +179,10 @@ const api: GoodjobApi = {
     get: () => ipcRenderer.invoke(IPC.jobSearchGet) as Promise<JobSearchPreferences>,
     save: (draft: JobSearchPreferencesDraft) =>
       ipcRenderer.invoke(IPC.jobSearchSave, draft) as Promise<JobSearchPreferences>,
+    apply: (ops: PreferenceOperations) =>
+      ipcRenderer.invoke(IPC.jobSearchApply, ops) as Promise<JobSearchPreferences>,
+    onChanged: (listener: (prefs: JobSearchPreferences) => void) =>
+      subscribe(IPC.jobSearchChanged, listener),
   },
   jobGreeting: {
     save: (jobId: string, draft: GreetingDraft) =>

@@ -48,6 +48,18 @@ export function JobSearchPage() {
 
   const formRef = useRef<PrefForm | null>(null);
   formRef.current = form;
+  /** 最近一次由本页保存（或从 main 拿到的初始值）的偏好，用来识别「自己的写入回声」。 */
+  const seenRef = useRef<string>("");
+  /** 用户正在改、还没落盘时收到的外部改动：等这次保存完再回填，避免吞掉用户的输入。 */
+  const deferredRef = useRef<JobSearchPreferences | null>(null);
+
+  const adopt = useCallback((next: JobSearchPreferences): void => {
+    seenRef.current = JSON.stringify(next);
+    setPrefs(next);
+    const fresh = formFrom(next);
+    formRef.current = fresh;
+    setForm(fresh);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -55,8 +67,7 @@ export function JobSearchPage() {
       .get()
       .then((next) => {
         if (!alive) return;
-        setPrefs(next);
-        setForm(formFrom(next));
+        adopt(next);
       })
       .catch((cause: unknown) => {
         if (alive) setLoadError(cause instanceof Error ? cause.message : String(cause));
@@ -64,36 +75,64 @@ export function JobSearchPage() {
     return () => {
       alive = false;
     };
-  }, []);
-
-  const save = useCallback(async (snapshot: JobSearchPreferencesDraft): Promise<void> => {
-    const next = await window.goodjob.jobSearch.save(snapshot);
-    setPrefs(next);
-    // 数组被 main 去重 / 截断过：只有在用户没继续改这一项时才回填。
-    const current = formRef.current;
-    if (current === null) return;
-    const fresh = formFrom(next);
-    const patched = reconcile(current, snapshot, fresh);
-    if (patched === null) return;
-    formRef.current = patched;
-    setForm(patched);
-  }, []);
-
-  const autosave = useAutoSave<JobSearchPreferencesDraft>(save);
+  }, [adopt]);
 
   /**
-   * 改表单并排队保存；数字框非法时只改显示，不落盘。
-   * touch 拿到的 next 是**应用这次改动之后**的表单，避免读闭包里的旧值。
+   * 落盘：送整份表单，main 返回清洗后的配置；把被夹取 / 去重过的值同步回表单。
+   *
+   * `snapshot` 是排队时的表单，用来判断「用户在这之后有没有继续改这一项」——
+   * 改过就不回填，免得把正在输入的内容吃掉。
    */
-  const update = (apply: (prev: PrefForm) => PrefForm, touch: (next: PrefForm) => DraftFor): void => {
+  const save = useCallback(
+    async (snapshot: PrefForm): Promise<void> => {
+      const next = await window.goodjob.jobSearch.save(draftOf(snapshot));
+      seenRef.current = JSON.stringify(next);
+      setPrefs(next);
+      const current = formRef.current;
+      if (current !== null) {
+        const patched = reconcile(current, snapshot, formFrom(next));
+        if (patched !== null) {
+          formRef.current = patched;
+          setForm(patched);
+        }
+      }
+      // 保存期间 Agent / 别的界面改过偏好：现在把它的结果补回来（本页的改动已经落盘）。
+      const deferred = deferredRef.current;
+      deferredRef.current = null;
+      if (deferred !== null && JSON.stringify(deferred) !== JSON.stringify(next)) adopt(deferred);
+    },
+    [adopt],
+  );
+
+  const autosave = useAutoSave<PrefForm>(save);
+  // 外部写入（Agent 工具、别的界面）广播过来：用户没有待落盘的改动时直接回填。
+  const pendingRef = useRef(false);
+  pendingRef.current = autosave.state === "pending" || autosave.state === "saving";
+  useEffect(
+    () =>
+      window.goodjob.jobSearch.onChanged((next) => {
+        if (JSON.stringify(next) === seenRef.current) return;
+        if (pendingRef.current) {
+          deferredRef.current = next;
+          return;
+        }
+        adopt(next);
+      }),
+    [adopt],
+  );
+
+  /**
+   * 改表单并排队保存：先落显示，再判断数字框是否还在输入中途——非法时只改显示，不落盘。
+   * 整份表单一起送（filters + scoring），避免两次快速改动落在不同分区时互相覆盖。
+   */
+  const update = (apply: (prev: PrefForm) => PrefForm): void => {
     const prev = formRef.current;
     if (prev === null) return;
     const next = apply(prev);
     formRef.current = next;
     setForm(next);
-    const draft = touch(next);
-    if (hasInvalidNumber(draft)) return;
-    autosave.schedule(draft);
+    if (hasInvalidNumber(next)) return;
+    autosave.schedule(next);
   };
 
   if (loadError !== null) {
@@ -138,8 +177,9 @@ export function JobSearchPage() {
             <div className="min-w-0">
               <Label className="text-sm font-medium">薪资期望（月薪，单位 K）</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                岗位上限低于期望下限、或岗位下限超过期望上限 1.5 倍的，会被跳过。
+                岗位上限低于期望下限、或岗位下限高于期望上限 1.5 倍的，会被跳过。
                 日薪 / 周薪 / 时薪无法与月薪比较，按「无法解析」处理。
+                只填一边时，另一边不设限。
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -153,12 +193,7 @@ export function JobSearchPage() {
                   placeholder="如 25"
                   value={form.minSalary}
                   onChange={(event) =>
-                    update(
-                      (prev) => ({ ...prev, minSalary: event.target.value }),
-                      (next) => ({
-                        filters: { ...filtersOf(next), salary: salaryFrom(next.minSalary, next.maxSalary) },
-                      }),
-                    )
+                    update((prev) => ({ ...prev, minSalary: event.target.value }))
                   }
                 />
               </div>
@@ -172,12 +207,7 @@ export function JobSearchPage() {
                   placeholder="如 40"
                   value={form.maxSalary}
                   onChange={(event) =>
-                    update(
-                      (prev) => ({ ...prev, maxSalary: event.target.value }),
-                      (next) => ({
-                        filters: { ...filtersOf(next), salary: salaryFrom(next.minSalary, next.maxSalary) },
-                      }),
-                    )
+                    update((prev) => ({ ...prev, maxSalary: event.target.value }))
                   }
                 />
               </div>
@@ -187,10 +217,7 @@ export function JobSearchPage() {
               description="面议、日薪、写法不规范的岗位照常评估；关掉则一律跳过。"
               checked={form.allowUnparsedSalary}
               onChange={(checked) =>
-                update(
-                  (prev) => ({ ...prev, allowUnparsedSalary: checked }),
-                  (next) => ({ filters: { ...filtersOf(next), allowUnparsedSalary: checked } }),
-                )
+                update((prev) => ({ ...prev, allowUnparsedSalary: checked }))
               }
             />
           </section>
@@ -208,10 +235,7 @@ export function JobSearchPage() {
               description="关闭后，标题含「实习 / intern / 管培」的岗位会被跳过。"
               checked={form.allowInternship}
               onChange={(checked) =>
-                update(
-                  (prev) => ({ ...prev, allowInternship: checked }),
-                  (next) => ({ filters: { ...filtersOf(next), allowInternship: checked } }),
-                )
+                update((prev) => ({ ...prev, allowInternship: checked }))
               }
             />
             <ToggleRow
@@ -219,10 +243,7 @@ export function JobSearchPage() {
               description="关闭后，疑似外包岗位会被跳过（可能有误判，拿不准就先开着）。"
               checked={form.allowOutsourcing}
               onChange={(checked) =>
-                update(
-                  (prev) => ({ ...prev, allowOutsourcing: checked }),
-                  (next) => ({ filters: { ...filtersOf(next), allowOutsourcing: checked } }),
-                )
+                update((prev) => ({ ...prev, allowOutsourcing: checked }))
               }
             />
           </section>
@@ -240,36 +261,21 @@ export function JobSearchPage() {
               label="屏蔽公司"
               placeholder="输入公司名，回车添加"
               values={form.excludeCompanies}
-              onChange={(values) =>
-                update(
-                  (prev) => ({ ...prev, excludeCompanies: values }),
-                  (next) => ({ filters: { ...filtersOf(next), excludeCompanies: values } }),
-                )
-              }
+              onChange={(values) => update((prev) => ({ ...prev, excludeCompanies: values }))}
             />
             <TagList
               id="pref-exclude-title"
               label="标题排除词"
               placeholder="如：销售、外包，回车添加"
               values={form.excludeTitleWords}
-              onChange={(values) =>
-                update(
-                  (prev) => ({ ...prev, excludeTitleWords: values }),
-                  (next) => ({ filters: { ...filtersOf(next), excludeTitleWords: values } }),
-                )
-              }
+              onChange={(values) => update((prev) => ({ ...prev, excludeTitleWords: values }))}
             />
             <TagList
               id="pref-exclude-jd"
               label="JD 排除词"
               placeholder="如：长期出差，回车添加"
               values={form.excludeJdWords}
-              onChange={(values) =>
-                update(
-                  (prev) => ({ ...prev, excludeJdWords: values }),
-                  (next) => ({ filters: { ...filtersOf(next), excludeJdWords: values } }),
-                )
-              }
+              onChange={(values) => update((prev) => ({ ...prev, excludeJdWords: values }))}
             />
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="pref-hr-active" className="text-xs text-muted-foreground">
@@ -281,16 +287,11 @@ export function JobSearchPage() {
                 placeholder="如 30"
                 value={form.hrActiveMaxDays}
                 onChange={(event) =>
-                  update(
-                    (prev) => ({ ...prev, hrActiveMaxDays: event.target.value }),
-                    (next) => ({
-                      filters: { ...filtersOf(next), hrActiveMaxDays: wholeOrNull(next.hrActiveMaxDays) },
-                    }),
-                  )
+                  update((prev) => ({ ...prev, hrActiveMaxDays: event.target.value }))
                 }
               />
               <p className="text-xs text-muted-foreground">
-                只对抓取到的岗位生效（需要页面上的「N 日内活跃」文案）；手工录入的岗位没有这项数据。
+                只对抓取到的岗位生效：需要岗位记录里有页面上的「N 日内活跃」文案。手工录入的岗位没有这项数据，不会被这条规则跳过。
               </p>
             </div>
           </section>
@@ -299,7 +300,7 @@ export function JobSearchPage() {
             <div className="min-w-0">
               <Label className="text-sm font-medium">评分</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                两周设置只影响展示与复核，不改变评分口径本身。
+                这两项只影响展示与复核，不改变评分口径本身。
               </p>
             </div>
             <div className="flex flex-col gap-1.5">
@@ -312,12 +313,7 @@ export function JobSearchPage() {
                 placeholder="如 60"
                 value={form.minMatchScore}
                 onChange={(event) =>
-                  update(
-                    (prev) => ({ ...prev, minMatchScore: event.target.value }),
-                    (next) => ({
-                      scoring: { ...next, minMatchScore: wholeOrNull(next.minMatchScore) },
-                    }),
-                  )
+                  update((prev) => ({ ...prev, minMatchScore: event.target.value }))
                 }
               />
             </div>
@@ -325,12 +321,7 @@ export function JobSearchPage() {
               label="临界分二次复核"
               description="总分落在 68–79 时再评一次并合并结果，减少「刚好卡在边界」的误判。每次评估会多一次模型调用。"
               checked={form.secondReview}
-              onChange={(checked) =>
-                update(
-                  (prev) => ({ ...prev, secondReview: checked }),
-                  () => ({ scoring: { secondReview: checked } }),
-                )
-              }
+              onChange={(checked) => update((prev) => ({ ...prev, secondReview: checked }))}
             />
           </section>
 
@@ -338,7 +329,7 @@ export function JobSearchPage() {
             <div className="min-w-0">
               <Label className="text-sm font-medium">搜索条件</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                给自动搜索准备的字段，目前不会触发自动搜索；填了会在生成招呼语时作为关注点带出。
+                不会触发自动搜索。关键词会在生成招呼语时作为关注点带给模型；城市目前只保存。
               </p>
             </div>
             <TagList
@@ -346,29 +337,19 @@ export function JobSearchPage() {
               label="关键词"
               placeholder="如：TypeScript、支付，回车添加"
               values={form.keywords}
-              onChange={(values) =>
-                update(
-                  (prev) => ({ ...prev, keywords: values }),
-                  (next) => ({ filters: { ...filtersOf(next), keywords: values } }),
-                )
-              }
+              onChange={(values) => update((prev) => ({ ...prev, keywords: values }))}
             />
             <TagList
               id="pref-cities"
               label="城市"
               placeholder="如：上海，回车添加"
               values={form.cities}
-              onChange={(values) =>
-                update(
-                  (prev) => ({ ...prev, cities: values }),
-                  (next) => ({ filters: { ...filtersOf(next), cities: values } }),
-                )
-              }
+              onChange={(values) => update((prev) => ({ ...prev, cities: values }))}
             />
           </section>
 
           <p className="pb-2 text-xs text-muted-foreground">
-            条件全部留空时不会跳过任何岗位；改动会自动保存。
+            留空的条件不参与判断；改动会自动保存。「匿名公司」是内置规则，不随这里关闭。
           </p>
         </div>
       </div>
@@ -386,6 +367,10 @@ function PageHeader() {
       <p className="text-xs text-muted-foreground">
         这些条件在这个工作区生效：命中硬筛的岗位会直接跳过模型评估（不花 token），
         并在岗位表上写明原因。留空 / 关闭的项不参与判断。
+      </p>
+      <p className="text-xs text-muted-foreground">
+        这是 Agent 可以直接编辑的独立配置文件：在对话里说「以后别推外包」「薪资至少 25-40」
+        这类要求，它改的就是这里，改动会实时出现在本页。
       </p>
     </div>
   );
@@ -494,9 +479,10 @@ function TagList({
 }
 
 function formFrom(prefs: JobSearchPreferences): PrefForm {
+  const salary = prefs.filters.salary;
   return {
-    minSalary: prefs.filters.salary === null ? "" : String(prefs.filters.salary.min),
-    maxSalary: prefs.filters.salary === null ? "" : String(prefs.filters.salary.max),
+    minSalary: salary?.min === null || salary?.min === undefined ? "" : String(salary.min),
+    maxSalary: salary?.max === null || salary?.max === undefined ? "" : String(salary.max),
     allowUnparsedSalary: prefs.filters.allowUnparsedSalary,
     allowInternship: prefs.filters.allowInternship,
     allowOutsourcing: prefs.filters.allowOutsourcing,
@@ -527,16 +513,36 @@ function filtersOf(form: PrefForm): JobSearchFilters {
   };
 }
 
-/** 两个薪资框 → 区间；任一为空或非法就返回 null（= 不限）。 */
-function salaryFrom(min: string, max: string): { min: number; max: number } | null {
+/**
+ * 整份快照：filters 与 scoring 一起送。
+ *
+ * 分区快照（只送改过的那一块）会被自动保存的队列吞掉——400ms 内先后改
+ * 「评分」和「排除条件」时，队列只留最后一份，前一处永远不落盘。
+ */
+function draftOf(form: PrefForm): DraftFor {
+  return {
+    filters: filtersOf(form),
+    scoring: {
+      minMatchScore: wholeOrNull(form.minMatchScore),
+      secondReview: form.secondReview,
+    },
+  };
+}
+
+/**
+ * 两个薪资框 → 区间。单边留空 = 那一边不限（只填下限就是「至少这么多」）；
+ * 两边都空 = 不限（null）。区间顺序写反时自动交换。
+ */
+function salaryFrom(min: string, max: string): { min: number | null; max: number | null } | null {
   const low = Number(min.trim());
   const high = Number(max.trim());
-  const hasLow = min.trim() !== "" && Number.isFinite(low);
-  const hasHigh = max.trim() !== "" && Number.isFinite(high);
+  const hasLow = min.trim() !== "" && Number.isFinite(low) && low > 0;
+  const hasHigh = max.trim() !== "" && Number.isFinite(high) && high > 0;
   if (!hasLow && !hasHigh) return null;
-  const a = hasLow ? low : 0;
-  const b = hasHigh ? high : a;
-  return { min: Math.max(0, Math.min(a, b)), max: Math.max(a, b) };
+  if (hasLow && hasHigh) {
+    return low <= high ? { min: low, max: high } : { min: high, max: low };
+  }
+  return hasLow ? { min: low, max: null } : { min: null, max: high };
 }
 
 function wholeOrNull(raw: string): number | null {
@@ -545,53 +551,75 @@ function wholeOrNull(raw: string): number | null {
   return Number(text);
 }
 
-/** 数字框里正打着非法值（如小数点后还没输完）时先不落盘。 */
-function hasInvalidNumber(draft: DraftFor): boolean {
-  const f = draft.filters ?? {};
-  if (f.salary !== undefined && f.salary !== null) {
-    if (!Number.isFinite(f.salary.min) || !Number.isFinite(f.salary.max)) return true;
-  }
-  if (f.hrActiveMaxDays !== undefined && f.hrActiveMaxDays !== null) {
-    if (!Number.isFinite(f.hrActiveMaxDays)) return true;
-  }
-  const s = draft.scoring ?? {};
-  if (s.minMatchScore !== undefined && s.minMatchScore !== null) {
-    if (!Number.isFinite(s.minMatchScore)) return true;
-  }
-  return false;
+/**
+ * 数字框里正在打「还解析不出数」的内容时先不落盘：
+ * 表单里的数字一律存字符串，正则过不了（空串除外）就说明还在输入中途。
+ * 空串是合法值（= 不限），允许立即落盘。
+ */
+function hasInvalidNumber(form: PrefForm): boolean {
+  return (
+    !isNumberOrBlank(form.minSalary) ||
+    !isNumberOrBlank(form.maxSalary) ||
+    !isWholeOrBlank(form.hrActiveMaxDays) ||
+    !isWholeOrBlank(form.minMatchScore)
+  );
 }
 
-/** main 回填：只替换本次保存之后用户没继续改的字段。 */
-function reconcile(current: PrefForm, sent: DraftFor, fresh: PrefForm): PrefForm | null {
+/** 允许「25」「25.」「25.5」这类输入中途的形态；没有数字（如「.」）算非法。 */
+function isNumberOrBlank(raw: string): boolean {
+  const text = raw.trim();
+  if (text === "") return true;
+  return /^\d*\.?\d*$/.test(text) && /\d/.test(text);
+}
+
+function isWholeOrBlank(raw: string): boolean {
+  const text = raw.trim();
+  return text === "" || /^\d+$/.test(text);
+}
+
+/**
+ * main 回填：把保存后被清洗 / 夹取过的值同步回表单。
+ *
+ * 逐字段比较「排队时的表单」与「当前表单」：不一致说明用户在这之后又改了这一项，
+ * 不回填；一致则采纳 main 的规范化结果（去重后的数组、夹到合法范围的数字）。
+ *
+ * 只回填会被 main 改写语义的字段：数组（去重 / 截断）、两个有范围的数字
+ * （最低分 0–100、活跃度 0–3650）。薪资不在这里回填——main 只会在上下限写反时
+ * 交换两个值，打字中途把两个框互换比暂时不整齐更难用。
+ */
+function reconcile(current: PrefForm, sent: PrefForm, fresh: PrefForm): PrefForm | null {
   const next: PrefForm = { ...current };
   let changed = false;
+  const adopt = <K extends keyof PrefForm>(key: K): void => {
+    if (!sameValue(current[key], sent[key])) return;
+    if (sameValue(next[key], fresh[key])) return;
+    next[key] = fresh[key];
+    changed = true;
+  };
 
-  if (sent.filters?.keywords !== undefined && current.keywords === sent.filters.keywords) {
-    next.keywords = fresh.keywords;
-    changed = true;
-  }
-  if (sent.filters?.cities !== undefined && current.cities === sent.filters.cities) {
-    next.cities = fresh.cities;
-    changed = true;
-  }
-  if (
-    sent.filters?.excludeCompanies !== undefined &&
-    current.excludeCompanies === sent.filters.excludeCompanies
-  ) {
-    next.excludeCompanies = fresh.excludeCompanies;
-    changed = true;
-  }
-  if (
-    sent.filters?.excludeTitleWords !== undefined &&
-    current.excludeTitleWords === sent.filters.excludeTitleWords
-  ) {
-    next.excludeTitleWords = fresh.excludeTitleWords;
-    changed = true;
-  }
-  if (sent.filters?.excludeJdWords !== undefined && current.excludeJdWords === sent.filters.excludeJdWords) {
-    next.excludeJdWords = fresh.excludeJdWords;
-    changed = true;
-  }
-
+  for (const key of RECONCILE_KEYS) adopt(key);
   return changed ? next : null;
 }
+
+/** 逐字段引用 / 值比较：数组按元素比，字符串与布尔直接比。 */
+function sameValue(left: PrefForm[keyof PrefForm], right: PrefForm[keyof PrefForm]): boolean {
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => item === right[index]);
+  }
+  return left === right;
+}
+
+/** 需要回填的字段：main 会改写这些值（去重 / 截断 / 夹到范围）。 */
+const RECONCILE_KEYS: (keyof PrefForm)[] = [
+  "allowUnparsedSalary",
+  "allowInternship",
+  "allowOutsourcing",
+  "excludeCompanies",
+  "excludeTitleWords",
+  "excludeJdWords",
+  "hrActiveMaxDays",
+  "minMatchScore",
+  "secondReview",
+  "keywords",
+  "cities",
+];

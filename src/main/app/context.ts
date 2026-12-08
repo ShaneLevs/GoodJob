@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { BrowserWindow } from "electron";
 
-import { IPC, type ConversationKey, type DispatchBoardState, type InboxState, type WorkflowTask } from "@shared/types";
+import { IPC, type ConversationKey, type DispatchBoardState, type DomainEntity, type InboxState, type WorkflowTask } from "@shared/types";
 
 import type { AgentDeps } from "../agent/deps";
 import { DispatchBoard } from "../agent/dispatch-board";
@@ -26,7 +26,7 @@ import { MemoryStore } from "../stores/memory";
 import { ModelsStore } from "../stores/models";
 import { NotifyStore } from "../stores/notify";
 import { PreferencesStore } from "../stores/preferences";
-import { JobSearchStore } from "../stores/job-search";
+import { JobSearchStore, onJobSearchChanged } from "../stores/job-search";
 import { ResumeStore } from "../stores/resumes";
 import { VoiceSettingsStore } from "../stores/voice";
 import { WorkspacesStore } from "../stores/workspaces";
@@ -89,15 +89,25 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
   const pipeline = new PipelineStore(workspaces.currentPaths);
   // 领域集合写入广播：Agent 工具与 IPC 走同一套 store，所以在这里注册一次就够——
   // 页面表格不必等切模块重挂载才看到 Agent 刚建的岗位 / 公司。
-  onCollectionChanged((entity) => {
+  const broadcastDomain = (entity: DomainEntity): void => {
     const win = getWindow();
     if (win === null || win.isDestroyed()) return;
     win.webContents.send(IPC.domainChanged, { entity });
-  });
+  };
+  onCollectionChanged((entity) => broadcastDomain(entity));
   const companies = new CompaniesStore(workspaces.currentPaths);
   const jobs = new JobsStore(workspaces.currentPaths, companies, pipeline);
-  // 求职偏好（P6-C）：工作区级单例，预筛与评分开关都读它。
+  // 求职偏好（P6-C）：工作区级单例，预筛与评分开关都读它；Agent 可编辑的独立配置文件。
   const jobSearch = new JobSearchStore(workspaces.currentPaths);
+  // 偏好写入（用户界面 / Agent 工具）广播给渲染层：
+  // - 专用通道带整份配置，偏好页与岗位表据此直接更新；
+  // - 同一份事实也走 `domain:changed`，让订阅集合名的页面（岗位表 / 漏斗）统一重拉。
+  onJobSearchChanged((prefs) => {
+    broadcastDomain("job-search");
+    const win = getWindow();
+    if (win === null || win.isDestroyed()) return;
+    win.webContents.send(IPC.jobSearchChanged, prefs);
+  });
 
   // 简历文件变化直接推给渲染层编辑器（Agent 写入 / 用户保存都会触发）。
   const resumes = new ResumeStore(workspaces.currentPaths, (event) => {

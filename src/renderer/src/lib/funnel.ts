@@ -1,4 +1,4 @@
-import type { Job, JobSearchPreferences, PipelineConfig } from "@shared/types";
+import type { Job, PipelineConfig } from "@shared/types";
 
 /**
  * 求职漏斗（P6 §9）：由 timeline + 匹配度报告纯函数派生，不加持久化字段。
@@ -23,18 +23,12 @@ export interface FunnelStage {
 
 export interface FunnelSummary {
   stages: FunnelStage[];
-  /** 最低匹配分以下但已经投递的数量（用来说明「分数不是门槛」）。 */
-  lowScoreApplied: number;
 }
 
 const INTERVIEW_RE = /面试|interview/i;
 const OFFER_RE = /offer|录用|意向/i;
 
-export function buildFunnel(
-  jobs: Job[],
-  pipeline: PipelineConfig | null,
-  prefs: JobSearchPreferences | null,
-): FunnelSummary {
+export function buildFunnel(jobs: Job[], pipeline: PipelineConfig | null): FunnelSummary {
   const stages = pipeline?.stages ?? [];
   const startIndex = 0;
 
@@ -42,15 +36,10 @@ export function buildFunnel(
   let replied = 0;
   let interviewed = 0;
   let offered = 0;
-  let lowScoreApplied = 0;
-  const minScore = prefs?.scoring.minMatchScore ?? null;
 
   for (const job of jobs) {
     if (job.timeline.length === 0) continue;
     applied += 1;
-    if (minScore !== null && job.matchReport !== null && job.matchReport.score < minScore) {
-      lowScoreApplied += 1;
-    }
 
     const indexes = job.timeline.map((entry) => stageIndexOf(stages, entry.stage));
     const furthest = Math.max(...indexes.map((index) => (index < 0 ? 0 : index)));
@@ -77,7 +66,7 @@ export function buildFunnel(
     { key: "interview", label: "面试", count: interviewed, rate: ratio(interviewed, replied) },
     { key: "offer", label: "Offer", count: offered, rate: ratio(offered, interviewed) },
   ];
-  return { stages: rows, lowScoreApplied };
+  return { stages: rows };
 }
 
 /** 阶段在流水线里的下标；不在流水线里（用户删了阶段）返回 -1。 */

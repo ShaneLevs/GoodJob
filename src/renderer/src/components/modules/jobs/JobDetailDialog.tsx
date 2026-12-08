@@ -113,6 +113,13 @@ export function JobDetailDialog({
                       job.salaryBand
                     )}
                   </DetailItem>
+                  <DetailItem label="Base地">
+                    {job.baseLocation === "" ? (
+                      <span className="text-muted-foreground">—</span>
+                    ) : (
+                      job.baseLocation
+                    )}
+                  </DetailItem>
                   <DetailItem label="匹配度">
                     {evaluating ? (
                       <Badge variant="secondary" className="gap-1">
@@ -181,6 +188,11 @@ export function JobDetailDialog({
                       <ExternalLink href={job.url} />
                     )}
                   </DetailItem>
+                  {job.hrActive !== "" && (
+                    <DetailItem label="招聘者活跃度">
+                      <span className="text-muted-foreground">{job.hrActive}</span>
+                    </DetailItem>
+                  )}
                 </DetailGrid>
               </DetailSection>
 

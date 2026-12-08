@@ -1,6 +1,9 @@
 import { COMPONENT_LIMITS } from "./rules";
 import { parseSalaryRange } from "./salary";
 
+/** 期望区间（K/月，允许单边为空）。 */
+export type ExpectedSalary = { min: number | null; max: number | null } | null;
+
 /**
  * 实算的「实际条件」分（P6-C）：把薪资区间的算术从模型手里拿走。
  *
@@ -25,7 +28,7 @@ export interface SalaryFitSummary {
  */
 export function salaryFitSummary(
   jobRange: { min: number; max: number } | null,
-  expected: { min: number; max: number } | null,
+  expected: ExpectedSalary,
 ): SalaryFitSummary {
   if (jobRange === null) {
     return {
@@ -34,34 +37,45 @@ export function salaryFitSummary(
     };
   }
   const job = `岗位薪资约 ${formatK(jobRange.min)}–${formatK(jobRange.max)}K/月`;
-  if (expected === null) {
+  const low = expected?.min ?? null;
+  const high = expected?.max ?? null;
+  if (low === null && high === null) {
     return {
       text: `薪资：${job}（用户没有设置期望区间，不作扣分依据）。`,
       capScore: COMPONENT_LIMITS.practicalFit,
     };
   }
 
-  const lo = Math.max(jobRange.min, expected.min);
-  const hi = Math.min(jobRange.max, expected.max);
+  const expectedLabel =
+    low !== null && high !== null
+      ? `${formatK(low)}–${formatK(high)}K`
+      : low !== null
+        ? `不低于 ${formatK(low)}K`
+        : `不高于 ${formatK(high!)}K`;
+
+  const lo = Math.max(jobRange.min, low ?? 0);
+  const hi = Math.min(jobRange.max, high ?? Number.POSITIVE_INFINITY);
   if (lo <= hi) {
+    const overlapLabel =
+      Number.isFinite(hi) ? `${formatK(lo)}–${formatK(hi)}K` : `${formatK(lo)}K 以上`;
     return {
-      text: `薪资：${job}，与期望 ${formatK(expected.min)}–${formatK(expected.max)}K 有交集（${formatK(lo)}–${formatK(hi)}K），视为匹配。`,
+      text: `薪资：${job}，与期望 ${expectedLabel} 有交集（${overlapLabel}），视为匹配。`,
       capScore: COMPONENT_LIMITS.practicalFit,
     };
   }
 
-  if (jobRange.max < expected.min) {
-    const gap = expected.min - jobRange.max;
+  if (low !== null && jobRange.max < low) {
+    const gap = low - jobRange.max;
     // 差得越多扣得越狠：1K 内几乎不扣，5K 以上扣掉一半。
     const capScore = gap <= 1 ? 8 : gap <= 3 ? 5 : 3;
     return {
-      text: `薪资：${job} 低于期望 ${formatK(expected.min)}–${formatK(expected.max)}K，上限比期望下限低 ${formatK(gap)}K。这是明确的缺口，实际条件分建议不超过 ${capScore}/10。`,
+      text: `薪资：${job} 低于期望 ${expectedLabel}，上限比期望下限低 ${formatK(gap)}K。这是明确的缺口，实际条件分建议不超过 ${capScore}/10。`,
       capScore,
     };
   }
 
   return {
-    text: `薪资：${job} 高于期望 ${formatK(expected.min)}–${formatK(expected.max)}K。薪资不是缺口，实际条件分按其他条件判断，不要因为“太高”扣分。`,
+    text: `薪资：${job} 高于期望 ${expectedLabel}。薪资不是缺口，实际条件分按其他条件判断，不要因为“太高”扣分。`,
     capScore: COMPONENT_LIMITS.practicalFit,
   };
 }
@@ -69,7 +83,7 @@ export function salaryFitSummary(
 /** 把实算结果拼进提示词的一段（没有期望区间时也照样注入，免得模型乱猜）。 */
 export function salaryFitPromptSection(
   jobSalaryBand: string,
-  expected: { min: number; max: number } | null,
+  expected: ExpectedSalary,
 ): string {
   const summary = salaryFitSummary(parseSalaryRange(jobSalaryBand), expected);
   const lines = ["【薪资（程序实算，直接作为事实使用）】", summary.text];

@@ -102,7 +102,7 @@ export function matchPrompt(
   return [
     "你是资深招聘官，请逐条对照下面的岗位 JD 与候选人简历，评估这份简历投这个岗位的匹配度。",
     "",
-    `【岗位】${job.title}${job.salaryBand === "" ? "" : `（薪资：${job.salaryBand}）`}`,
+    `【岗位】${job.title}${job.salaryBand === "" ? "" : `（薪资：${job.salaryBand}）`}${(job.baseLocation ?? "") === "" ? "" : `（Base地：${job.baseLocation}）`}`,
     "【JD】",
     job.jd.trim(),
     "",

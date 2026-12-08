@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { AgentDeps } from "../deps";
 import { jobSummaries } from "../instructions";
+import { preferenceTools } from "./preferences";
 
 export function companyTools(deps: AgentDeps): ToolSet {
   const { companies } = deps;
@@ -71,12 +72,13 @@ export function companyTools(deps: AgentDeps): ToolSet {
 }
 
 export function jobTools(deps: AgentDeps): ToolSet {
-  const { jobs, pipeline, tasks, jobSearch } = deps;
+  const { jobs, pipeline, tasks } = deps;
 
   return {
+    ...preferenceTools(deps),
     job_list: tool({
       description:
-        "列出全部岗位（id / 标题 / 公司 / 薪资带 / 匹配度 / 当前投递状态 / Offer / 更新时间）。" +
+        "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 匹配度 / 当前投递状态 / Offer / 更新时间）。" +
         "岗位与投递是同一条记录：timeline 为空表示还没投。",
       inputSchema: z.object({}),
       execute: () => jobSummaries(deps),
@@ -95,6 +97,7 @@ export function jobTools(deps: AgentDeps): ToolSet {
         "新建岗位（标题必填）。用户粘贴的 JD 整理成 Markdown 存 jd。" +
         "公司优先用 companyName 传你从 JD / 页面识别出的公司名：main 会按名字去重关联，" +
         "公司库里没有就自动建一条（返回里会说明是新建还是关联）。companyId 只在已经确定要关联哪条档案时用。" +
+        "从招聘页面抓的岗位要一并传 hrActive（页面上「N 日内活跃」这类文案），求职偏好的活跃度筛选要用。" +
         "传了 url 时 main 会按平台 + 平台内 id（或归一化链接）判重：同一岗位已建档就返回原记录（created=false），" +
         "这时要如实告诉用户「这个岗位已经在库里了」，不要再建一条。" +
         "建完要记录投递时，接着用 job_advance 追加第一个阶段。",
@@ -104,7 +107,10 @@ export function jobTools(deps: AgentDeps): ToolSet {
         companyId: z.string().optional(),
         url: z.string().optional(),
         salaryBand: z.string().optional(),
+        baseLocation: z.string().optional(),
         jd: z.string().optional(),
+        /** 岗位页上的招聘者活跃度文案（如「3 日内活跃」），抓取时一并带上。 */
+        hrActive: z.string().optional(),
         note: z.string().optional(),
       }),
       execute: ({ companyName, ...patch }) => {
@@ -126,7 +132,10 @@ export function jobTools(deps: AgentDeps): ToolSet {
         title: z.string().optional(),
         url: z.string().optional(),
         salaryBand: z.string().optional(),
+        baseLocation: z.string().optional(),
         jd: z.string().optional(),
+        /** 招聘者活跃度文案（如「3 日内活跃」）；抓取到就补上，硬筛会用。 */
+        hrActive: z.string().optional(),
         note: z.string().optional(),
         offer: z
           .object({ salary: z.string(), equity: z.string(), note: z.string() })
@@ -162,13 +171,6 @@ export function jobTools(deps: AgentDeps): ToolSet {
       description: "查看这个工作区的状态流水线（有序阶段 + 终态标记）。推进状态前先查这里。",
       inputSchema: z.object({}),
       execute: () => pipeline.get(),
-    }),
-    job_search_preferences: tool({
-      description:
-        "查看这个工作区的求职偏好（硬筛条件 / 薪资期望 / 最低匹配分 / 二次复核开关）。" +
-        "用户问「为什么这个岗位被跳过」或让你判断某个岗位值不值得投时先读这里。",
-      inputSchema: z.object({}),
-      execute: () => jobSearch.get(),
     }),
     job_greeting_generate: tool({
       description:

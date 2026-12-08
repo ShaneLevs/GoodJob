@@ -15,6 +15,7 @@ import { companyTools, jobTools } from "./domain";
 import { interviewSessionTools } from "./interview";
 import { jobWorkbenchTools } from "./job";
 import { orchestratorTools } from "./orchestrator";
+import { preferenceTools } from "./preferences";
 import { resumeTools, skillTools } from "./resume";
 import { browserTools, memoryTools, notifyTools, uploadTools, uploadToolsAt } from "./shared";
 import { skillLibraryTools, subagentSkillTools } from "./skills";
@@ -54,7 +55,7 @@ export function toolsFor(
   // 也一样——「帮我打开这个链接看看」是最常见的入口，不能一上来就派给子 agent。
   const browser = browserAllowed(scope) ? browserTools(deps, key, lastActivityAt) : {};
 
-  // GoodJob 负责分析 / 拆分 / 派发，也能自己动手（浏览器、上传、会话查询）。
+  // GoodJob 负责分析 / 拆分 / 派发，也能自己动手（浏览器、上传、会话查询、求职偏好）。
   if (scope === "orchestrator") {
     return {
       ...conversation,
@@ -62,6 +63,7 @@ export function toolsFor(
       ...skills,
       ...browser,
       ...orchestratorTools(deps, key, touch),
+      ...preferenceTools(deps),
     };
   }
 
@@ -111,6 +113,7 @@ export function toolsFor(
       };
     default:
       // resume：简历协作工具（P1）+ 话术 + 评分技能（后台任务）+ 技能库。
+      // 求职偏好也在这里：每次改完简历都要主动回看偏好是否需要跟着改（见简历指令）。
       return {
         ...conversation,
         ...memory,
@@ -118,6 +121,7 @@ export function toolsFor(
         ...skills,
         ...resumeTools(deps),
         ...skillTools(deps),
+        ...preferenceTools(deps),
       };
   }
 }
@@ -150,13 +154,13 @@ export function subagentToolsFor(
   };
   switch (role) {
     case "job":
-      return { ...jobWorkbenchTools(deps, targetId!), ...common };
+      return { ...jobWorkbenchTools(deps, targetId!), ...preferenceTools(deps), ...common };
     case "companies":
       return { ...companyTools(deps), ...common };
     case "jobs":
       return { ...jobTools(deps), ...common };
     case "resume":
-      return { ...resumeTools(deps), ...skillTools(deps), ...common };
+      return { ...resumeTools(deps), ...skillTools(deps), ...preferenceTools(deps), ...common };
   }
 }
 

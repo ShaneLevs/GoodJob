@@ -136,23 +136,27 @@ function finish(low: number, high: number): SalaryRangeK {
  * - 岗位下限 > 期望上限 × 1.5 → 远超期望，拦（报价已经比心理上限高 50% 以上，
  *   多半是级别不匹配，投了也聊不下去）；
  * - 其余（有交集、或略高于期望上限）→ 通过。
+ *
+ * 期望区间允许单边为空（只填下限 = 至少这么多，只填上限 = 至多这么多）。
  */
 export function salaryRangesOverlap(
   job: SalaryRangeK,
-  expected: { min: number; max: number },
+  expected: { min: number | null; max: number | null },
 ): { pass: boolean; reason: string | null } {
-  if (expected.max <= 0 && expected.min <= 0) return { pass: true, reason: null };
-  const ceiling = expected.max > 0 ? expected.max * 1.5 : expected.min * 1.5;
-  if (expected.min > 0 && job.max < expected.min) {
+  const low = expected.min ?? 0;
+  const high = expected.max ?? 0;
+  if (low <= 0 && high <= 0) return { pass: true, reason: null };
+  const ceiling = high > 0 ? high * 1.5 : 0;
+  if (low > 0 && job.max < low) {
     return {
       pass: false,
-      reason: `薪资低于期望：岗位上限 ${formatK(job.max)}K < 期望下限 ${formatK(expected.min)}K`,
+      reason: `薪资低于期望：岗位上限 ${formatK(job.max)}K < 期望下限 ${formatK(low)}K`,
     };
   }
   if (ceiling > 0 && job.min > ceiling) {
     return {
       pass: false,
-      reason: `薪资远超期望：岗位下限 ${formatK(job.min)}K > 期望上限 ${formatK(expected.max)}K × 1.5`,
+      reason: `薪资远超期望：岗位下限 ${formatK(job.min)}K > 期望上限 ${formatK(high)}K × 1.5`,
     };
   }
   return { pass: true, reason: null };

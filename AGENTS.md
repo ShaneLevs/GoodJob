@@ -157,12 +157,14 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   tailored/<jobId>.md 与 history / scripts 话术含定稿
                                   sidecar / reports 评分报告 / upload 参考文件）
       companies/            0700  一个公司一个 <id>.json（含调研快照）+ upload/
-      jobs/                 0700  一个岗位一个 <id>.json（JD + 匹配度 + 预筛跳过 + 招呼语 +
-                                  投递时间线 / Offer / 备注，含来源平台与平台内 id）+
+      jobs/                 0700  一个岗位一个 <id>.json（JD + 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
+                                  招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）+
                                   upload/、upload/<jobId>/（岗位工作台）
       pipeline.json         0600  投递状态流水线（工作区级：有序阶段 + 终态）
       job-search.json       0600  求职偏好（工作区级：硬筛条件 / 薪资期望 / 关键词城市 /
-                                  最低匹配分 / 二次复核开关），评估前先过它
+                                  最低匹配分 / 二次复核开关），评估前先过它；
+                                  **Agent 可直接编辑的独立配置文件**（工具
+                                  job_search_preferences / _update，简历会话同样挂载）
       interviews/           0700  一场 <id>.json（config + 逐轮记录 + 总评；问答本体在
                                   conversations/ 的 interview:<id> 会话）+ upload/<id>/
       workflows/            0700  GoodJob 工作流快照：一个对话一个 <key>.json
@@ -213,3 +215,6 @@ pnpm build                      # 必须无警告级错误
   「工作区」一节与 `src/main/workspace/paths.ts` 的注释。
 - 子任务链路改完跑 `node scripts/p6-inbox-dispatch-smoke.mjs`：它覆盖收件箱落盘 / 原子认领 /
   hooks 收尾（包括失败也写回执）。
+- 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级）与
+  `node scripts/p6-prefs-fix-smoke.mjs light|dark`（隔离实例 + CDP：单边薪资、数字框
+  非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新）。

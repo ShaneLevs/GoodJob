@@ -33,7 +33,7 @@
         upload/                      岗位会话的上传
         upload/<jobId>/              岗位二级工作台的上传
       pipeline.json                  投递状态流水线
-      job-search.json                求职偏好
+      job-search.json                求职偏好（Agent 可直接编辑）
       interviews/                    一场面试一个 <id>.json
         upload/<interviewId>/        该场面试的上传
       workflows/                     一条 GoodJob 对话一个工作流快照
