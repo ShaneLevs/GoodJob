@@ -38,9 +38,9 @@ export const MODULES: ModuleMeta[] = [
   },
   { key: "resume", label: "简历", icon: <FileText /> },
   { key: "jobs", label: "岗位", icon: <Briefcase /> },
-  { key: "jobSearch", label: "求职偏好", icon: <SlidersHorizontal /> },
   { key: "interview", label: "面试", icon: <Users /> },
   { key: "companies", label: "公司", icon: <Building2 /> },
+  { key: "jobSearch", label: "求职偏好", icon: <SlidersHorizontal /> },
 ];
 
 export const MODULE_BY_KEY: Record<ModuleKey, ModuleMeta> = Object.fromEntries(

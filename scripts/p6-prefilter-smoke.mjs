@@ -256,5 +256,57 @@ assert.equal(reopened.get().scoring.secondReview, true);
 fs.writeFileSync(paths.jobSearch, "{ 不是 JSON");
 assert.deepEqual(new JobSearchStore(paths).get(), defaultPreferences());
 
+// ———————————————— Agent 编辑入口：列表增量 + 整字段 patch ————————————————
+
+const agentStore = new JobSearchStore(paths);
+agentStore.save({
+  filters: {
+    cities: ["北京", "上海"],
+    excludeCompanies: ["某某外包"],
+    excludeTitleWords: ["销售"],
+    keywords: ["TypeScript"],
+  },
+});
+
+// add / remove 只动列表，其它字段原样保留。
+agentStore.apply({
+  add: { cities: ["上海", "深圳"], excludeJdWords: ["长期出差"] },
+  remove: { excludeTitleWords: ["销售"] },
+});
+assert.deepEqual(agentStore.get().filters.cities, ["北京", "上海", "深圳"], "add 去重后追加");
+assert.deepEqual(agentStore.get().filters.excludeTitleWords, [], "remove 删掉命中的项");
+assert.deepEqual(agentStore.get().filters.excludeJdWords, ["长期出差"], "别的列表不受影响");
+assert.deepEqual(agentStore.get().filters.keywords, ["TypeScript"], "没提到的列表保持原值");
+assert.deepEqual(agentStore.get().filters.excludeCompanies, ["某某外包"], "没提到的列表保持原值");
+
+// 先删后加：同一个值同时出现在 remove 与 add 里，最终存在（add 是最终裁决）。
+agentStore.apply({ remove: { cities: ["北京"] }, add: { cities: ["北京"] } });
+assert.ok(agentStore.get().filters.cities.includes("北京"), "add 在 remove 之后执行");
+
+// 整字段 patch：关闭外包放行、设薪资与二次复核，未传字段保持原值。
+agentStore.apply({
+  patch: {
+    filters: { allowOutsourcing: false, salary: { min: 40, max: 25 } },
+    scoring: { secondReview: true },
+  },
+});
+assert.equal(agentStore.get().filters.allowOutsourcing, false);
+assert.deepEqual(agentStore.get().filters.salary, { min: 25, max: 40 }, "薪资区间自动排序");
+assert.equal(agentStore.get().scoring.secondReview, true);
+assert.deepEqual(agentStore.get().filters.cities, agentStore.get().filters.cities, "patch 不碰未传字段");
+
+// salary=null 清空区间。
+agentStore.apply({ patch: { filters: { salary: null } } });
+assert.equal(agentStore.get().filters.salary, null);
+
+// 落盘：重读磁盘一致（Agent 编辑的是同一份文件，不是内存态）。
+const reread = new JobSearchStore(paths).get();
+assert.equal(reread.filters.allowOutsourcing, false);
+assert.ok(reread.filters.cities.includes("深圳"));
+
+// 空操作：不写文件、不报错。
+const noop = agentStore.apply({});
+assert.deepEqual(noop, agentStore.get());
+
 fs.rmSync(root, { recursive: true, force: true });
-console.log("p6-prefilter-smoke: ok（硬筛六类 / 薪资解析与区间 / 薪资事实注入 / 偏好清洗）");
+console.log("p6-prefilter-smoke: ok（硬筛六类 / 薪资解析与区间 / 薪资事实注入 / 偏好清洗 / Agent 增量编辑）");

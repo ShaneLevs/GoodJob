@@ -34,6 +34,7 @@ import type {
   GreetingDraft,
   JobSearchPreferences,
   JobSearchPreferencesDraft,
+  PreferenceOperations,
 } from "./job-search";
 import type { ModelProbeResult, ModelSelection, ModelsConfig, ModelsDraft, RemoteModelInfo } from "./models";
 import type {
@@ -114,6 +115,8 @@ export const IPC = {
   jobsExport: "jobs:export",
   jobSearchGet: "job-search:get",
   jobSearchSave: "job-search:save",
+  jobSearchApply: "job-search:apply",
+  jobSearchChanged: "job-search:changed",
   jobGreetingSave: "job-greeting:save",
   pipelineGet: "pipeline:get",
   pipelineSave: "pipeline:save",
@@ -286,6 +289,10 @@ export interface GoodjobApi {
   jobSearch: {
     get: () => Promise<JobSearchPreferences>;
     save: (draft: JobSearchPreferencesDraft) => Promise<JobSearchPreferences>;
+    /** Agent 的增量更新入口（列表 add / remove + 整字段 patch），界面「对话改偏好」也走它。 */
+    apply: (ops: PreferenceOperations) => Promise<JobSearchPreferences>;
+    /** 订阅偏好变化（Agent 与界面写入都会触发），返回取消函数。 */
+    onChanged: (listener: (prefs: JobSearchPreferences) => void) => () => void;
   };
   /** 招呼语（P6-E）：编辑 / 确认走这里；生成走 Agent 任务。 */
   jobGreeting: {

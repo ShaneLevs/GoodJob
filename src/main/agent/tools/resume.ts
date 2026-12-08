@@ -86,7 +86,7 @@ export function skillTools(deps: AgentDeps): ToolSet {
       },
     }),
     job_list: tool({
-      description: "列出全部岗位（id / 标题 / 公司 / 薪资带 / 匹配度），用于把用户说的岗位对应到 jobId。",
+      description: "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 匹配度），用于把用户说的岗位对应到 jobId。",
       inputSchema: z.object({}),
       execute: () => jobSummaries(deps),
     }),

@@ -4,6 +4,10 @@
  * 工作区级单例 `<workspace>/job-search.json`（0600）：不同求职方向应该是不同工作区，
  * 所以不跟机器级设置放一起（对齐 `pipeline.json` 的口径）。
  *
+ * 这是**一份可被 Agent 直接编辑的独立配置文件**：左栏「求职偏好」页与 Agent
+ * （`job_search_preferences` 读 / `job_search_preferences_update` 写）读写同一份
+ * 归一化结果，不会出现「界面一套、对话一套」的漂移。
+ *
  * 这份偏好只被「预筛 + 评分」读取：硬筛在调模型之前完成，零模型成本；
  * 关键词 / 城市是给自动搜索留的字段（本期只存不用）。
  */
@@ -58,6 +62,34 @@ export interface JobSearchPreferences {
 export interface JobSearchPreferencesDraft {
   filters?: Partial<JobSearchFilters>;
   scoring?: Partial<JobSearchScoring>;
+}
+
+/*
+ * —— Agent 编辑偏好 ——
+ *
+ * 求职偏好是 Agent 能直接编辑的独立配置文件：读用 `job_search_preferences`，
+ * 写用 `job_search_preferences_update`。写入口分两层：
+ * - `patch`：整字段替换（与设置页保存同语义），适合「把期望薪资改成 30-45」；
+ * - `add` / `remove`：列表增量，适合「以后别给我推外包」「把这几个城市加上」，
+ *   不必先把整份数组读出来再写回去（少一次覆盖别人改动的手滑）。
+ * 两者可以一起传：先 remove → add，再叠加 patch（patch 里的同名字段最终裁决）。
+ */
+
+/** 偏好里的五个自由列表。 */
+export type PreferenceListKey =
+  | "keywords"
+  | "cities"
+  | "excludeCompanies"
+  | "excludeTitleWords"
+  | "excludeJdWords";
+
+export interface PreferenceOperations {
+  /** 整字段替换。 */
+  patch?: JobSearchPreferencesDraft;
+  /** 列表增量：去重后追加。 */
+  add?: Partial<Record<PreferenceListKey, string[]>>;
+  /** 列表增量：按归一化后的值删除（先删后加）。 */
+  remove?: Partial<Record<PreferenceListKey, string[]>>;
 }
 
 /** 预筛结果（纯函数回执；reason 只在 pass=false 时有值）。 */

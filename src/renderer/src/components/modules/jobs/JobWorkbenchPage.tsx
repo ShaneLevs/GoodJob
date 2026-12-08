@@ -38,7 +38,7 @@ export interface JobWorkbenchPageProps extends ModulePageProps {
  * 岗位二级工作台（定制简历）：参数化复用简历页的「Chat | 编辑器」结构。
  * 左边是 `job:<jobId>` 独立会话（上下文 = JD + 锁定该岗位的定制稿/话术工具），
  * 右边编辑器加载 tailored/<jobId>.md（与主简历同一份编辑器卡，含 PDF 导出）。
- * 顶部一条返回栏：岗位标题 / 公司 / 薪资带都来自岗位档案，不重复维护。
+ * 顶部一条返回栏：岗位标题 / 公司 / 薪资带 / Base地都来自岗位档案，不重复维护。
  */
 export function JobWorkbenchPage({
   jobId,
@@ -87,6 +87,9 @@ export function JobWorkbenchPage({
         )}
         {job !== null && job.salaryBand !== "" && (
           <Badge variant="secondary">{job.salaryBand}</Badge>
+        )}
+        {job !== null && job.baseLocation !== "" && (
+          <Badge variant="secondary">{job.baseLocation}</Badge>
         )}
         {job === null && <span className="text-xs text-warning">岗位可能已被删除（悬空引用）</span>}
       </div>

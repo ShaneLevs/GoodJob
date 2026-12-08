@@ -26,7 +26,7 @@ import { MemoryStore } from "../stores/memory";
 import { ModelsStore } from "../stores/models";
 import { NotifyStore } from "../stores/notify";
 import { PreferencesStore } from "../stores/preferences";
-import { JobSearchStore } from "../stores/job-search";
+import { JobSearchStore, onJobSearchChanged } from "../stores/job-search";
 import { ResumeStore } from "../stores/resumes";
 import { VoiceSettingsStore } from "../stores/voice";
 import { WorkspacesStore } from "../stores/workspaces";
@@ -96,8 +96,14 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
   });
   const companies = new CompaniesStore(workspaces.currentPaths);
   const jobs = new JobsStore(workspaces.currentPaths, companies, pipeline);
-  // 求职偏好（P6-C）：工作区级单例，预筛与评分开关都读它。
+  // 求职偏好（P6-C）：工作区级单例，预筛与评分开关都读它；Agent 可编辑的独立配置文件。
   const jobSearch = new JobSearchStore(workspaces.currentPaths);
+  // 偏好写入（用户界面 / Agent 工具）广播给渲染层：求职偏好页与岗位表据此重拉。
+  onJobSearchChanged(() => {
+    const win = getWindow();
+    if (win === null || win.isDestroyed()) return;
+    win.webContents.send(IPC.jobSearchChanged, jobSearch.get());
+  });
 
   // 简历文件变化直接推给渲染层编辑器（Agent 写入 / 用户保存都会触发）。
   const resumes = new ResumeStore(workspaces.currentPaths, (event) => {

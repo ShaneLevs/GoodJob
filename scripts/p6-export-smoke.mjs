@@ -91,7 +91,7 @@ const csv = fs.readFileSync(targetFile, "utf8");
 assert.ok(csv.startsWith("\ufeff"), "CSV 带 BOM（Excel 打开中文不乱码）");
 const lines = csv.slice(1).trimEnd().split("\r\n");
 assert.equal(lines.length, 2, "表头 + 1 行数据");
-assert.match(lines[0], /^标题,公司,薪资带,匹配度,当前阶段/);
+assert.match(lines[0], /^标题,公司,薪资带,Base地,匹配度,当前阶段/);
 assert.ok(
   lines[1].startsWith(`"'=HYPERLINK(""http://evil"")"`),
   `公式注入被转义且整体加引号：${lines[1].slice(0, 40)}`,

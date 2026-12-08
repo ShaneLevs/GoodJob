@@ -93,6 +93,7 @@ export class JobsStore {
       jd: patch.jd ?? "",
       url,
       salaryBand: (patch.salaryBand ?? "").trim(),
+      baseLocation: (patch.baseLocation ?? "").trim(),
       sourcePlatform: (patch.sourcePlatform ?? "").trim() || derived.sourcePlatform,
       sourceJobId: (patch.sourceJobId ?? "").trim() || derived.sourceJobId,
       matchReport: null,
@@ -132,6 +133,7 @@ export class JobsStore {
     if ((patch.sourcePlatform ?? "").trim() !== "") next.sourcePlatform = patch.sourcePlatform!.trim();
     if ((patch.sourceJobId ?? "").trim() !== "") next.sourceJobId = patch.sourceJobId!.trim();
     if (patch.salaryBand !== undefined) next.salaryBand = patch.salaryBand.trim();
+    if (patch.baseLocation !== undefined) next.baseLocation = patch.baseLocation.trim();
     if (patch.timeline !== undefined) {
       next.timeline = this.normalizeTimeline(patch.timeline, current.timeline);
     }
@@ -292,6 +294,7 @@ function reviveJob(raw: unknown, file: string): Job | null {
     jd: str(raw.jd),
     url,
     salaryBand: str(raw.salaryBand),
+    baseLocation: str(raw.baseLocation),
     sourcePlatform: str(raw.sourcePlatform).trim() || derived.sourcePlatform,
     sourceJobId: str(raw.sourceJobId).trim() || derived.sourceJobId,
     matchReport: report,

@@ -48,6 +48,18 @@ export function JobSearchPage() {
 
   const formRef = useRef<PrefForm | null>(null);
   formRef.current = form;
+  /** 最近一次由本页保存（或从 main 拿到的初始值）的偏好，用来识别「自己的写入回声」。 */
+  const seenRef = useRef<string>("");
+  /** 用户正在改、还没落盘时收到的外部改动：等这次保存完再回填，避免吞掉用户的输入。 */
+  const deferredRef = useRef<JobSearchPreferences | null>(null);
+
+  const adopt = useCallback((next: JobSearchPreferences): void => {
+    seenRef.current = JSON.stringify(next);
+    setPrefs(next);
+    const fresh = formFrom(next);
+    formRef.current = fresh;
+    setForm(fresh);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -55,8 +67,7 @@ export function JobSearchPage() {
       .get()
       .then((next) => {
         if (!alive) return;
-        setPrefs(next);
-        setForm(formFrom(next));
+        adopt(next);
       })
       .catch((cause: unknown) => {
         if (alive) setLoadError(cause instanceof Error ? cause.message : String(cause));
@@ -64,22 +75,47 @@ export function JobSearchPage() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [adopt]);
 
-  const save = useCallback(async (snapshot: JobSearchPreferencesDraft): Promise<void> => {
-    const next = await window.goodjob.jobSearch.save(snapshot);
-    setPrefs(next);
-    // 数组被 main 去重 / 截断过：只有在用户没继续改这一项时才回填。
-    const current = formRef.current;
-    if (current === null) return;
-    const fresh = formFrom(next);
-    const patched = reconcile(current, snapshot, fresh);
-    if (patched === null) return;
-    formRef.current = patched;
-    setForm(patched);
-  }, []);
+  const save = useCallback(
+    async (snapshot: JobSearchPreferencesDraft): Promise<void> => {
+      const next = await window.goodjob.jobSearch.save(snapshot);
+      seenRef.current = JSON.stringify(next);
+      setPrefs(next);
+      // 数组被 main 去重 / 截断过：只有在用户没继续改这一项时才回填。
+      const current = formRef.current;
+      if (current !== null) {
+        const fresh = formFrom(next);
+        const patched = reconcile(current, snapshot, fresh);
+        if (patched !== null) {
+          formRef.current = patched;
+          setForm(patched);
+        }
+      }
+      // 保存期间 Agent / 别的界面改过偏好：现在把它的结果补回来（本页的改动已经落盘）。
+      const deferred = deferredRef.current;
+      deferredRef.current = null;
+      if (deferred !== null && JSON.stringify(deferred) !== JSON.stringify(next)) adopt(deferred);
+    },
+    [adopt],
+  );
 
   const autosave = useAutoSave<JobSearchPreferencesDraft>(save);
+  // 外部写入（Agent 工具、别的界面）广播过来：用户没有待落盘的改动时直接回填。
+  const pendingRef = useRef(false);
+  pendingRef.current = autosave.state === "pending" || autosave.state === "saving";
+  useEffect(
+    () =>
+      window.goodjob.jobSearch.onChanged((next) => {
+        if (JSON.stringify(next) === seenRef.current) return;
+        if (pendingRef.current) {
+          deferredRef.current = next;
+          return;
+        }
+        adopt(next);
+      }),
+    [adopt],
+  );
 
   /**
    * 改表单并排队保存；数字框非法时只改显示，不落盘。
@@ -386,6 +422,10 @@ function PageHeader() {
       <p className="text-xs text-muted-foreground">
         这些条件在这个工作区生效：命中硬筛的岗位会直接跳过模型评估（不花 token），
         并在岗位表上写明原因。留空 / 关闭的项不参与判断。
+      </p>
+      <p className="text-xs text-muted-foreground">
+        这是 Agent 可以直接编辑的独立配置文件：在对话里说「以后别推外包」「薪资至少 25-40」
+        这类要求，它改的就是这里，改动会实时出现在本页。
       </p>
     </div>
   );

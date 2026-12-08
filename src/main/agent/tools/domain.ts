@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { AgentDeps } from "../deps";
 import { jobSummaries } from "../instructions";
+import { preferenceTools } from "./preferences";
 
 export function companyTools(deps: AgentDeps): ToolSet {
   const { companies } = deps;
@@ -71,12 +72,13 @@ export function companyTools(deps: AgentDeps): ToolSet {
 }
 
 export function jobTools(deps: AgentDeps): ToolSet {
-  const { jobs, pipeline, tasks, jobSearch } = deps;
+  const { jobs, pipeline, tasks } = deps;
 
   return {
+    ...preferenceTools(deps),
     job_list: tool({
       description:
-        "列出全部岗位（id / 标题 / 公司 / 薪资带 / 匹配度 / 当前投递状态 / Offer / 更新时间）。" +
+        "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 匹配度 / 当前投递状态 / Offer / 更新时间）。" +
         "岗位与投递是同一条记录：timeline 为空表示还没投。",
       inputSchema: z.object({}),
       execute: () => jobSummaries(deps),
@@ -104,6 +106,7 @@ export function jobTools(deps: AgentDeps): ToolSet {
         companyId: z.string().optional(),
         url: z.string().optional(),
         salaryBand: z.string().optional(),
+        baseLocation: z.string().optional(),
         jd: z.string().optional(),
         note: z.string().optional(),
       }),
@@ -126,6 +129,7 @@ export function jobTools(deps: AgentDeps): ToolSet {
         title: z.string().optional(),
         url: z.string().optional(),
         salaryBand: z.string().optional(),
+        baseLocation: z.string().optional(),
         jd: z.string().optional(),
         note: z.string().optional(),
         offer: z
@@ -162,13 +166,6 @@ export function jobTools(deps: AgentDeps): ToolSet {
       description: "查看这个工作区的状态流水线（有序阶段 + 终态标记）。推进状态前先查这里。",
       inputSchema: z.object({}),
       execute: () => pipeline.get(),
-    }),
-    job_search_preferences: tool({
-      description:
-        "查看这个工作区的求职偏好（硬筛条件 / 薪资期望 / 最低匹配分 / 二次复核开关）。" +
-        "用户问「为什么这个岗位被跳过」或让你判断某个岗位值不值得投时先读这里。",
-      inputSchema: z.object({}),
-      execute: () => jobSearch.get(),
     }),
     job_greeting_generate: tool({
       description:

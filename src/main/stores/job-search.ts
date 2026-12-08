@@ -13,8 +13,50 @@ import { isRecord } from "./json-collection";
 /* ————————————————————————— 求职偏好 ————————————————————————— */
 
 /**
+ * 偏好变化广播：Agent 工具与 IPC 写的是同一个 store，装配时注册一次，
+ * 页面（求职偏好 / 岗位表）据此重拉，不用等切模块重挂载。
+ * 与 `json-collection` 的集合广播同一个套路：模块级监听，省得每个构造点传回调。
+ */
+let changeListener: (() => void) | null = null;
+
+export function onJobSearchChanged(listener: (() => void) | null): void {
+  changeListener = listener;
+}
+
+function notifyChanged(): void {
+  try {
+    changeListener?.();
+  } catch {
+    // 广播失败不影响这次写入本身。
+  }
+}
+
+/** 偏好里的五个自由列表（Agent 的 add / remove 只动它们）。 */
+export type PreferenceListKey =
+  | "keywords"
+  | "cities"
+  | "excludeCompanies"
+  | "excludeTitleWords"
+  | "excludeJdWords";
+
+export type PreferenceListOperations = Partial<Record<PreferenceListKey, string[]>>;
+
+export interface PreferenceOperations {
+  /** 整字段替换（与设置页保存同语义）：数组整体替换，标量直接覆盖。 */
+  patch?: JobSearchPreferencesDraft;
+  /** 优先于 patch 之前的增量：去重后追加。 */
+  add?: PreferenceListOperations;
+  /** 与 add 一起生效：先删后加。 */
+  remove?: PreferenceListOperations;
+}
+
+/**
  * 求职偏好（`<workspace>/job-search.json`，0600）：跟着工作区走。
  * 不同求职方向（后端 / 产品 / 换城市）应该是不同工作区，共用一份偏好会互相打架。
+ *
+ * 这是 Agent 可直接编辑的**独立配置文件**：Agent 通过 `job_search_preferences` /
+ * `job_search_preferences_update` 读写它，用户通过左栏「求职偏好」页读写它，
+ * 两侧始终落在同一个文件、同一套归一化规则上。
  *
  * 读取永远给一份完整、合法的配置：文件缺失 / 坏了就回默认值（全放行），
  * 不主动落盘覆盖——用户可能有半份手写配置等着修。
@@ -37,6 +79,7 @@ export class JobSearchStore {
     return this.doc;
   }
 
+  /** 整字段保存（设置页走这里）：省略 = 保持原值，数组整体替换。 */
   save(draft: JobSearchPreferencesDraft): JobSearchPreferences {
     this.doc = normalizePreferences({
       version: 1,
@@ -44,6 +87,15 @@ export class JobSearchStore {
       scoring: { ...this.doc.scoring, ...(draft.scoring ?? {}) },
     });
     writeJsonFile(this.file(), this.doc);
+    notifyChanged();
+    return this.doc;
+  }
+
+  /** Agent 的增量更新：先删后加的列表操作，再叠加整字段 patch。 */
+  apply(ops: PreferenceOperations): JobSearchPreferences {
+    this.doc = applyPreferenceOperations(this.doc, ops);
+    writeJsonFile(this.file(), this.doc);
+    notifyChanged();
     return this.doc;
   }
 
@@ -64,6 +116,43 @@ export class JobSearchStore {
       return defaultPreferences();
     }
   }
+}
+
+const LIST_KEYS: readonly PreferenceListKey[] = [
+  "keywords",
+  "cities",
+  "excludeCompanies",
+  "excludeTitleWords",
+  "excludeJdWords",
+];
+
+/**
+ * 把「补几条 / 删几条 / 整体替换」合到当前偏好上（纯函数，冒烟可直跑）。
+ * remove 先执行、add 后执行，最后才应用 patch——patch 里的同名字段是最终裁决。
+ */
+export function applyPreferenceOperations(
+  current: JobSearchPreferences,
+  ops: PreferenceOperations,
+): JobSearchPreferences {
+  const filters: JobSearchFilters = { ...current.filters };
+
+  for (const key of LIST_KEYS) {
+    let list = filters[key];
+    const drop = ops.remove?.[key];
+    if (drop !== undefined && drop.length > 0) {
+      const blocked = new Set(drop.map((item) => item.trim().toLowerCase()).filter((item) => item !== ""));
+      if (blocked.size > 0) list = list.filter((item) => !blocked.has(item.trim().toLowerCase()));
+    }
+    const add = ops.add?.[key];
+    if (add !== undefined && add.length > 0) list = [...list, ...add];
+    filters[key] = list;
+  }
+
+  return normalizePreferences({
+    version: 1,
+    filters: { ...filters, ...(ops.patch?.filters ?? {}) },
+    scoring: { ...current.scoring, ...(ops.patch?.scoring ?? {}) },
+  });
 }
 
 /** 默认：所有硬筛关闭（不误杀任何已有岗位），二次复核关闭（多一次模型调用）。 */

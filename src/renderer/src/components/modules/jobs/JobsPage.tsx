@@ -74,7 +74,7 @@ import { formatTime } from "@/lib/format";
 const CHAT_MIN_WIDTH = 380;
 const TABLE_MIN_WIDTH = 560;
 
-type JobField = "title" | "company" | "salaryBand" | "match" | "script" | "stage" | "updatedAt";
+type JobField = "title" | "company" | "salaryBand" | "baseLocation" | "match" | "script" | "stage" | "updatedAt";
 
 /** 无定制稿时「生成简历」进二级页后自动发给岗位 Agent 的起草指令。 */
 const TAILORED_DRAFT_PROMPT =
@@ -102,7 +102,7 @@ export interface JobsPageProps extends ModulePageProps {
 
 /**
  * 「岗位」模块页（操作枢纽）：左边岗位会话，右边岗位表（岗位 + 投递同一条记录）。
- * 列：标题 / 公司 / 薪资带 / 匹配度 / 话术 / 投递状态 / 更新时间。整行点开详情弹层，
+ * 列：标题 / 公司 / 薪资带 / Base地 / 匹配度 / 话术 / 投递状态 / 更新时间。整行点开详情弹层，
  * 行菜单里的动作（生成简历、简历评估、话术、模拟面试、推进 / 编辑 / 删除）都在弹层底部。
  */
 export function JobsPage({
@@ -173,6 +173,14 @@ export function JobsPage({
   useEffect(() => reload(), [reload]);
   // Agent 在同一页右边建档 / 推进：写完就刷新表格 / 公司名 / 定制稿标记，不用切模块。
   useDomainChange(["jobs", "companies"], reload);
+  // 求职偏好被 Agent 改了（对话里说「以后别推外包」）：漏斗最低分与预筛提示跟着刷新。
+  useEffect(
+    () =>
+      window.goodjob.jobSearch.onChanged((next) => {
+        setPrefs(next);
+      }),
+    [],
+  );
   // Agent 在岗位工作台里写定制稿 / 话术：文件变化直接推过来，表格标记实时更新。
   useEffect(
     () =>
@@ -252,6 +260,8 @@ export function JobsPage({
         }
         case "salaryBand":
           return asc ? cmpText(a.salaryBand, b.salaryBand) : cmpText(b.salaryBand, a.salaryBand);
+        case "baseLocation":
+          return asc ? cmpText(a.baseLocation, b.baseLocation) : cmpText(b.baseLocation, a.baseLocation);
         case "match":
           return cmpNumber(a.matchReport?.score ?? null, b.matchReport?.score ?? null, sort.direction);
         case "script":
@@ -445,6 +455,7 @@ export function JobsPage({
                     <SortableHead label="标题" sortKey="title" table={sort} />
                     <SortableHead label="公司" sortKey="company" table={sort} />
                     <SortableHead label="薪资带" sortKey="salaryBand" table={sort} />
+                    <SortableHead label="Base地" sortKey="baseLocation" table={sort} />
                     <SortableHead label="匹配度" sortKey="match" table={sort} />
                     <SortableHead label="话术" sortKey="script" table={sort} />
                     <SortableHead label="投递" sortKey="stage" table={sort} />
@@ -489,6 +500,9 @@ export function JobsPage({
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {job.salaryBand === "" ? "—" : job.salaryBand}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {job.baseLocation === "" ? "—" : job.baseLocation}
                         </TableCell>
                         <TableCell>
                           {task !== null ? (

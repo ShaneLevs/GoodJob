@@ -170,6 +170,8 @@ export interface Job {
   url: string;
   /** 薪资带（自由文本，如「25-40k·16 薪」）。 */
   salaryBand: string;
+  /** Base地（工作城市，自由文本，如「杭州·余杭」；界面叫「Base地」）。 */
+  baseLocation: string;
   /**
    * 来源平台（zhipin / liepin / 51job / zhaopin / …）：由岗位链接的 host 推出，
    * 手工录入为空。与 sourceJobId 一起构成跨会话不变的岗位身份（P6-B）。
@@ -218,6 +220,8 @@ export interface JobPatch {
   jd?: string;
   url?: string;
   salaryBand?: string;
+  /** Base地（工作城市，自由文本；Agent 建档时可从 JD 或页面抄录）。 */
+  baseLocation?: string;
   /** 来源平台 / 平台内 id：通常由链接推出，只在调用方已经确知时传。 */
   sourcePlatform?: string;
   sourceJobId?: string;

@@ -64,7 +64,8 @@ workspaces/<id>/
                                          预筛跳过标记 + 招呼语 + 投递时间线 + Offer + 备注）
   pipeline.json                          工作区级状态流水线：有序阶段 + 终态标记（可增删改名）
   job-search.json                        工作区级求职偏好：硬筛条件 / 薪资期望 / 关键词城市 /
-                                         最低匹配分 / 二次复核开关
+                                         最低匹配分 / 二次复核开关（Agent 可直接编辑的独立
+                                         配置文件：工具 job_search_preferences(+_update)）
   interviews/<id>.json                   模拟面试（P3 M1）：config { rounds, mode } + 结构化
                                          逐轮记录 + 总评；问答消息本体在 conversations/ 的
                                          interview:<id> 会话里

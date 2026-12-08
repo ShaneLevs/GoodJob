@@ -42,6 +42,7 @@ export function JobEditDialog({
     companyId: "none",
     url: "",
     salaryBand: "",
+    baseLocation: "",
     jd: "",
     note: "",
   });
@@ -57,7 +58,7 @@ export function JobEditDialog({
     setError(null);
     setExisting(null);
     if (isNew) {
-      setDraft({ title: "", companyId: "none", url: "", salaryBand: "", jd: "", note: "" });
+      setDraft({ title: "", companyId: "none", url: "", salaryBand: "", baseLocation: "", jd: "", note: "" });
       setHasOffer(false);
       setOffer({ salary: "", equity: "", note: "" });
       return;
@@ -67,6 +68,7 @@ export function JobEditDialog({
       companyId: target.companyId ?? "none",
       url: target.url,
       salaryBand: target.salaryBand,
+      baseLocation: target.baseLocation,
       jd: target.jd,
       note: target.note,
     });
@@ -90,6 +92,7 @@ export function JobEditDialog({
       companyId: draft.companyId === "none" ? null : draft.companyId,
       url: draft.url.trim(),
       salaryBand: draft.salaryBand.trim(),
+      baseLocation: draft.baseLocation.trim(),
       jd: draft.jd,
       note: draft.note.trim(),
       offer: hasOffer
@@ -179,6 +182,15 @@ export function JobEditDialog({
                 onChange={(event) => setDraft((prev) => ({ ...prev, salaryBand: event.target.value }))}
               />
             </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="job-base-location">Base地</Label>
+            <Input
+              id="job-base-location"
+              value={draft.baseLocation}
+              placeholder="如：杭州·余杭"
+              onChange={(event) => setDraft((prev) => ({ ...prev, baseLocation: event.target.value }))}
+            />
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="job-url">链接</Label>

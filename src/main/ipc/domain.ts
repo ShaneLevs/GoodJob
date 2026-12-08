@@ -10,6 +10,7 @@ import {
   type JobPatch,
   type JobSearchPreferencesDraft,
   type PipelineDraft,
+  type PreferenceOperations,
 } from "@shared/types";
 
 import { exportJobs } from "../services/job-export";
@@ -56,6 +57,8 @@ export function registerDomainIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.jobSearchSave, (_event, draft: JobSearchPreferencesDraft) =>
     jobSearch.save(draft),
   );
+  // Agent 的增量更新（列表 add / remove + 整字段 patch）也开放给界面，走同一套归一化。
+  ipcMain.handle(IPC.jobSearchApply, (_event, ops: PreferenceOperations) => jobSearch.apply(ops));
 
   // —— 招呼语（P6-E）：编辑 / 确认；生成走 Agent 的 job_greeting_generate 工具 ——
   ipcMain.handle(IPC.jobGreetingSave, (_event, jobId: string, draft: GreetingDraft) =>

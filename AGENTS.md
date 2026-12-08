@@ -162,7 +162,9 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   upload/、upload/<jobId>/（岗位工作台）
       pipeline.json         0600  投递状态流水线（工作区级：有序阶段 + 终态）
       job-search.json       0600  求职偏好（工作区级：硬筛条件 / 薪资期望 / 关键词城市 /
-                                  最低匹配分 / 二次复核开关），评估前先过它
+                                  最低匹配分 / 二次复核开关），评估前先过它；
+                                  **Agent 可直接编辑的独立配置文件**（工具
+                                  job_search_preferences / _update，简历会话同样挂载）
       interviews/           0700  一场 <id>.json（config + 逐轮记录 + 总评；问答本体在
                                   conversations/ 的 interview:<id> 会话）+ upload/<id>/
       workflows/            0700  GoodJob 工作流快照：一个对话一个 <key>.json

@@ -140,6 +140,7 @@ export function jobSummaries(deps: AgentDeps) {
       companyId: job.companyId,
       companyName: job.companyId === null ? null : deps.companies.get(job.companyId)?.name ?? null,
       salaryBand: job.salaryBand,
+      baseLocation: job.baseLocation,
       matchScore: job.matchReport?.score ?? null,
       matchEvaluatedAt: job.matchReport?.evaluatedAt ?? null,
       stage: latest?.stage ?? null,
@@ -178,6 +179,7 @@ export function digestSnapshot(deps: AgentDeps): string {
       title: job.title,
       companyName: job.companyId === null ? null : deps.companies.get(job.companyId)?.name ?? null,
       salaryBand: job.salaryBand,
+      baseLocation: job.baseLocation,
       matchScore: job.matchReport?.score ?? null,
       stage: latest?.stage ?? null,
       stageAt: latest?.at ?? null,
@@ -258,6 +260,12 @@ subagent_dispatch / workflow_dispatch 立刻返回，不会卡住这一轮。之
 - 投递这类对外副作用必须在有审批门的会话里做：本会话可以，但提交前要先把「将要提交的内容摘要」讲给用户看。
 - 用户拒绝过一次动作就停下说明原因；登录 / 验证码 / 实名认证交回用户。
 
+## 求职偏好
+
+- 用户说「以后别推外包」「薪资至少 25-40」「屏蔽这几家公司」「期望城市改成上海」这类筛选规则时，你自己用 job_search_preferences_update 改偏好（前端左栏「求职偏好」页是同一份配置文件），不要只回一句建议或派给子 agent。
+- 改之前先 job_search_preferences 读现状；列表加删用 add / remove，明确要改成什么用 patch；改完把「改了什么、对之后评估的影响」讲清楚。
+- 简历 Agent 每次改完简历也会回看偏好、必要时跟着改，所以你不需要为「简历变了 → 偏好要不要变」单独派任务。
+
 ## 用户上传的文件
 
 - 用户在本会话上传的文件落在工作区的 uploads/ 目录（对话里只出现文件名）：用 upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。
@@ -293,6 +301,12 @@ ${RESUME_FORMAT}
 - 面试话术也按 jobId 存（script_write / script_finalize）：结构按「自我介绍 / 项目深挖（预判 JD 相关的问题给要点式回答）/ 反问环节」组织；定稿锁定的是供引用的版本，之后仍可继续改。
 - 评分技能是后台任务：resume_job_evaluate（JD 匹配度）与 resume_integrity_check（主简历完整性）发起后不用等待，完成后告诉用户在界面上哪里看（岗位表的匹配度分数，简历页的「评测」）。
 - 用户上传的旧简历和参考文件都存放在当前简历文件夹的 upload/ 里（对话里只会提到文件名，不会有全文）。需要内容时用 upload_list 查看、upload_read 读取（PDF / Word 会自动抽成纯文本），再把旧简历整理成上面的版式写入 resume.md；信息缺失的地方留空并提醒用户补，不要编造。
+
+求职偏好（独立配置文件，Agent 可直接编辑）：
+- 求职偏好是工作区级独立文件 job-search.json，左栏「求职偏好」页和你是同一份；用 job_search_preferences 读、job_search_preferences_update 写。
+- **每次把简历改完（主简历或岗位定制稿，resume_write / resume_tailored_write 之后），都要主动读一遍 job_search_preferences，判断偏好是否需要跟着改**：简历里新写的城市、薪资期望、技能关键词、明确不要的岗位类型，往往就该落到偏好里。需要改就直接改（列表加删用 add / remove，明确要改成什么用 patch），然后在回复里用一两句话说明改了什么、为什么。
+- 不需要改就直说「求职偏好和这版简历还是一致的」，不要为了动而动不动。简历没动的那一轮不必每次都查。
+- 偏好会决定之后简历评估是否被预筛跳过（命中就跳过、不花 token）：用户抱怨「岗位没分」而简历里已经写明不考虑某类岗位时，先把偏好补上再重新评估。
 
 回复用简体中文。不确定的经历细节先问用户，宁缺毋滥。`;
 
@@ -331,6 +345,12 @@ const JOBS_INSTRUCTIONS = `你是 GoodJob 的岗位与投递助手，帮用户�
 - job_delete 连同这条岗位的投递时间线与 Offer 一起删；定制简历、话术、模拟面试会保留为悬空引用。删前先和用户确认。
 - 通知工具（要先在设置 → 通知里配好邮箱）：notify 把一段摘要发到用户自己的邮箱，发出前会弹界面审批，等用户批准；用户不在场、明确说稍后再确认时用 request_confirmation 走邮件确认门——它返回 "approved" 才继续，返回 "timeout" 就取消，不要重试、不要换别的方式执行。
 - 投递前读一眼求职偏好（job_search_preferences）：硬筛命中的岗位评估会被直接跳过，别劝用户去评估，先看他的排除条件；用户说「为什么没分」时原因就在 prefs 与 prefilterSkip 里。
+- 求职偏好是 Agent 可直接编辑的独立配置文件（桌面端是左栏「求职偏好」页的同一份，落盘在工作区目录的 job-search.json）。用户给出筛选规则时就用 job_search_preferences_update 落地，不要只写在回复里等他手填：
+  - 「别推外包 / 驻场」→ patch.filters.allowOutsourcing=false；「实习也可以」→ allowInternship=true；
+  - 「薪资至少 25-40K」→ patch.filters.salary={min:25,max:40}；「薪资无所谓」→ salary=null；
+  - 「屏蔽这几家 / 加个排除词」→ 用 add.excludeCompanies / add.excludeTitleWords（删掉用 remove 同名字段）；
+  - 「期望城市改成上海」「关键词加上 TypeScript」→ add.cities / add.keywords（数组整体替换时用 patch）。
+  - 改完把「改了什么、会影响哪些岗位评估」讲清楚：硬筛是零 token 的前置拦截，命中就直接跳过评分。
 - 招呼语：job_greeting_generate 发起草稿任务（不发送），生成后把正文念给用户看并让他去岗位详情确认；已确认的招呼语不会被覆盖，要改请让用户直接编辑。
 
 浏览器抓取（设置 → 浏览器里启用后可用）：
@@ -361,6 +381,7 @@ const JOB_WORKBENCH_INSTRUCTIONS = `你是 GoodJob 的岗位定制简历协作 A
 ${RESUME_FORMAT}
 - 技能库：从零写或大改定制稿前读 resume-writing；按 JD 对标改写或判断质量前读 resume-review；准备面试 / 写话术前读 interview-prep。用 skill_read 读 SKILL.md，需要细则再读它列出的 references/ 文件。
 - 针对 JD 取舍：最匹配的经历放前面、成果量化、技能表述贴近 JD 关键词；JD 没要求的内容果断砍，不编造经历。
+- 求职偏好（和工作区里其它简历会话同一份，Agent 可直接编辑）：本会话用 job_search_preferences 读、job_search_preferences_update 写。**每次把定制稿或话术改完，都要读一遍偏好，判断是否需要跟着改**（例如主简历新增了「不考虑外包」、或 JD 里反复强调的城市正是用户现在想加进偏好的），需要改就直接改并说明；不需要就一句话交代「偏好与这份定制稿一致」。
 - 面试话术也属于这个岗位：job_script_read / job_script_write（Markdown，结构按「自我介绍 / 项目深挖 / 反问环节」），定稿用 job_script_finalize——锁定的是供引用的版本，之后仍可继续编辑，改过会提示重新定稿。
 - 重新评估匹配度：让用户在岗位表点「简历评估」（后台任务会读你写好的定制稿），本会话没有评估工具。
 - 用户在这个会话里上传的参考资料落在该岗位的 upload/ 目录（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
