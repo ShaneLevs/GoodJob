@@ -54,7 +54,6 @@ assert.deepEqual(parseSalaryRange("2万"), { min: 20, max: 20 });
   assert.ok(Math.abs(yearly.min - 16.7) < 0.2, "年薪 ÷12");
   assert.ok(Math.abs(yearly.max - 25) < 0.2);
 }
-
 // 真实坑：日薪 / 周薪 / 时薪一律无法解析（否则「200-300 元/天」会变成 0.2K 误杀）。
 for (const text of [
   "300-500元/天",
@@ -80,6 +79,28 @@ assert.equal(
   salaryRangesOverlap({ min: 45, max: 60 }, { min: 25, max: 40 }).pass,
   true,
   "略高于期望上限（未到 1.5 倍）仍放行",
+);
+
+// 单边期望：只填下限 = 至少这么多；只填上限 = 至多这么多。
+assert.equal(
+  salaryRangesOverlap({ min: 30, max: 50 }, { min: 25, max: null }).pass,
+  true,
+  "只填下限：高于下限放行",
+);
+assert.equal(
+  salaryRangesOverlap({ min: 10, max: 18 }, { min: 25, max: null }).pass,
+  false,
+  "只填下限：低于下限拦",
+);
+assert.equal(
+  salaryRangesOverlap({ min: 25, max: 40 }, { min: null, max: 40 }).pass,
+  true,
+  "只填上限：不设下限时不因「太低」拦",
+);
+assert.equal(
+  salaryRangesOverlap({ min: 70, max: 90 }, { min: null, max: 40 }).pass,
+  false,
+  "只填上限：超过上限 1.5 倍仍拦",
 );
 
 // ———————————————— 薪资事实注入（P6-C） ————————————————
@@ -115,6 +136,16 @@ assert.equal(
   assert.match(section, /不超过 3/);
   const noCapSection = salaryFitPromptSection("30-45K", { min: 25, max: 40 });
   assert.doesNotMatch(noCapSection, /不超过/, "不扣分时不要给出上限要求");
+
+  // 单边期望：只填下限时也能实算缺口；只填上限时高于上限不算缺口。
+  const lowerOnly = salaryFitSummary({ min: 10, max: 15 }, { min: 25, max: null });
+  assert.equal(lowerOnly.capScore, 3, "只填下限：差 10K，扣到 3");
+  assert.match(lowerOnly.text, /不低于 25K/);
+  const upperOnly = salaryFitSummary({ min: 50, max: 70 }, { min: null, max: 40 });
+  assert.equal(upperOnly.capScore, 10, "只填上限：高于上限不是缺口");
+  const lowerMeet = salaryFitSummary({ min: 30, max: 50 }, { min: 25, max: null });
+  assert.equal(lowerMeet.capScore, 10, "只填下限：满足下限即匹配");
+  assert.match(salaryFitPromptSection("30-50K", { min: 25, max: null }), /不低于 25K/);
 }
 
 // ———————————————— 公司名归一化 / HR 活跃度 ————————————————
@@ -206,9 +237,30 @@ assert.equal(
 assert.equal(prefilter(job({ title: "实习生" }), defaultPreferences().filters).pass, true);
 assert.equal(prefilter(job({ companyName: "某科技公司" }), defaultPreferences().filters).pass, false);
 
+// HR 活跃度：岗位记录里的活跃度原文才参与判断（抓取时带进来，手工录入为空）。
+{
+  const withActive = { ...filters, allowInternship: true, allowOutsourcing: true, salary: null };
+  assert.equal(
+    prefilter(job({ hrActive: "3月内活跃" }), withActive).pass,
+    false,
+    "岗位活跃度 90 天 > 上限 30 天 → 跳过",
+  );
+  assert.equal(
+    prefilter(job({ hrActive: "" }), withActive).pass,
+    true,
+    "没有活跃度原文的岗位不因这条规则跳过",
+  );
+}
+
 // 输入投影 + 落库标记
-const input = prefilterInput({ title: "实习生", jd: "", salaryBand: "" }, "某科技公司");
+const input = prefilterInput({ title: "实习生", jd: "", salaryBand: "", hrActive: "今日活跃" }, "某科技公司");
 assert.equal(input.companyName, "某科技公司");
+assert.equal(input.hrActive, "今日活跃", "活跃度原文经投影进入预筛");
+assert.equal(
+  prefilterInput({ title: "x", jd: "", salaryBand: "", hrActive: "" }, null).hrActive,
+  "",
+  "手工录入的岗位没有活跃度",
+);
 assert.equal(prefilterSkip({ pass: true, reason: null }), null, "通过时标记为 null");
 const skip = prefilterSkip({ pass: false, reason: "测试" }, Date.parse("2026-12-03T10:00:00Z"));
 assert.equal(skip.reason, "测试");
@@ -227,11 +279,28 @@ assert.equal(skip.at, "2026-12-03T10:00:00.000Z");
     scoring: { minMatchScore: 999, secondReview: "yes" },
   });
   assert.deepEqual(normalized.filters.keywords, ["TypeScript", "React"], "去空、去重（忽略大小写）、丢弃非字符串");
-  assert.deepEqual(normalized.filters.salary, { min: 20, max: 40 }, "薪资区间自动排序");
+  assert.deepEqual(normalized.filters.salary, { min: 20, max: 40 }, "薪资上下限写反时自动交换");
   assert.equal(normalized.filters.hrActiveMaxDays, 0, "负数夹到 0");
   assert.equal(normalized.scoring.minMatchScore, 100, "分数夹到 100");
   assert.equal(normalized.scoring.secondReview, false, "非布尔值回退默认");
   assert.equal(normalized.filters.allowInternship, true, "默认接受实习");
+
+  // 单边薪资：只填下限 / 只填上限都保留，缺的一边为 null。
+  assert.deepEqual(
+    normalizePreferences({ filters: { salary: { min: 25, max: null } } }).filters.salary,
+    { min: 25, max: null },
+    "只填下限",
+  );
+  assert.deepEqual(
+    normalizePreferences({ filters: { salary: { min: null, max: 40 } } }).filters.salary,
+    { min: null, max: 40 },
+    "只填上限",
+  );
+  assert.equal(
+    normalizePreferences({ filters: { salary: { min: 0, max: 0 } } }).filters.salary,
+    null,
+    "0/0 视作不限",
+  );
 }
 
 // ———————————————— Store：读写与坏文件回退 ————————————————
@@ -251,6 +320,26 @@ assert.equal(store.get().scoring.secondReview, true);
 const reopened = new JobSearchStore(paths);
 assert.deepEqual(reopened.get().filters.excludeCompanies, ["某某外包"]);
 assert.equal(reopened.get().scoring.secondReview, true);
+
+// 保存后广播：岗位表读这份偏好，必须能被通知到。
+{
+  const broadcasts = [];
+  reopened.onChange = (prefs) => broadcasts.push(prefs);
+  reopened.save({ scoring: { minMatchScore: 70 } });
+  assert.equal(broadcasts.length, 1, "保存后广播一次");
+  assert.equal(broadcasts[0].scoring.minMatchScore, 70, "广播的是保存后的整份配置");
+}
+
+// 单边薪资经过 store 落盘后仍保留（不能把 null 的一边补成 0）。
+{
+  const single = new JobSearchStore(paths);
+  single.save({ filters: { salary: { min: 30, max: null } } });
+  assert.deepEqual(
+    new JobSearchStore(paths).get().filters.salary,
+    { min: 30, max: null },
+    "只填下限的区间跨重启保留",
+  );
+}
 
 // 坏文件：退回默认，不抛错
 fs.writeFileSync(paths.jobSearch, "{ 不是 JSON");

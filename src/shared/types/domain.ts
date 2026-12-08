@@ -6,8 +6,13 @@
  * 排序 / 过滤在渲染层做（内存排序），store 只保证数据可排：list 原样返回全量。
  */
 
-/** 会被 Agent 工具 / IPC 写入的领域集合（变更事件按集合名广播）。 */
-export type DomainEntity = "companies" | "jobs" | "interviews";
+/**
+ * 会被 Agent 工具 / IPC 写入、需要让表格类页面重拉的集合。
+ *
+ * `job-search` 不是实体集合，但偏好保存后岗位表的最低分警示与漏斗要跟着变，
+ * 所以复用它做「偏好已变更」的广播名——渲染层订阅方只关心「要不要重拉」。
+ */
+export type DomainEntity = "companies" | "jobs" | "interviews" | "job-search";
 
 /**
  * 领域集合变更事件：main 在任意一次写入（用户操作或 Agent 工具）之后广播，
@@ -177,6 +182,8 @@ export interface Job {
   sourcePlatform: string;
   /** 平台内的岗位 id（能从链接提取才有）；与 sourcePlatform 一起判重。 */
   sourceJobId: string;
+  /** 岗位内的招聘者活跃度原文（如「3 日内活跃」）：抓取时带上，供「招聘者活跃度上限」硬筛使用。 */
+  hrActive: string;
   /** 匹配度报告；从未评估过为 null。 */
   matchReport: JobMatchReport | null;
   /** 预筛跳过（P6-C）；null = 没有跳过记录。 */
@@ -221,6 +228,8 @@ export interface JobPatch {
   /** 来源平台 / 平台内 id：通常由链接推出，只在调用方已经确知时传。 */
   sourcePlatform?: string;
   sourceJobId?: string;
+  /** 招聘者活跃度原文（如「3 日内活跃」）：抓取岗位页时一并带上。 */
+  hrActive?: string;
   timeline?: JobTimelineEntry[];
   offer?: OfferInfo | null;
   note?: string;

@@ -22,6 +22,11 @@ import { isRecord } from "./json-collection";
 export class JobSearchStore {
   private workspace: WorkspacePaths;
   private doc: JobSearchPreferences;
+  /**
+   * 保存后的广播出口：装配时由 main/app/context 接到 `domain:changed`。
+   * 岗位表的最低分警示、漏斗都读这份偏好，保存后要让那些页面重拉。
+   */
+  onChange: ((prefs: JobSearchPreferences) => void) | null = null;
 
   constructor(workspace: WorkspacePaths) {
     this.workspace = workspace;
@@ -44,6 +49,7 @@ export class JobSearchStore {
       scoring: { ...this.doc.scoring, ...(draft.scoring ?? {}) },
     });
     writeJsonFile(this.file(), this.doc);
+    this.onChange?.(this.doc);
     return this.doc;
   }
 
@@ -123,17 +129,17 @@ export function normalizePreferences(input: {
   };
 }
 
+/** 区间读取：允许单边为空（只填下限 / 只填上限）；两边都没有时记作 null（不限）。 */
 function readSalary(value: unknown): JobSearchPreferences["filters"]["salary"] {
   if (!isRecord(value)) return null;
-  const min = typeof value.min === "number" && Number.isFinite(value.min) ? Math.round(value.min) : null;
-  const max = typeof value.max === "number" && Number.isFinite(value.max) ? Math.round(value.max) : null;
+  const min = typeof value.min === "number" && Number.isFinite(value.min) ? Math.max(0, Math.round(value.min)) : null;
+  const max = typeof value.max === "number" && Number.isFinite(value.max) ? Math.max(0, Math.round(value.max)) : null;
   if (min === null && max === null) return null;
-  const a = Math.max(0, min ?? max ?? 0);
-  const b = Math.max(0, max ?? min ?? 0);
-  const low = Math.min(a, b);
-  const high = Math.max(a, b);
-  if (low === 0 && high === 0) return null;
-  return { min: low, max: high };
+  // 上下限写反了：交换回来（上限为 null 时不需要交换）。
+  if (min !== null && max !== null && min > max) return { min: max, max: min };
+  // 0 等于「不限」：只填了一个 0 时按未设置处理。
+  if ((min ?? 0) === 0 && (max ?? 0) === 0) return null;
+  return { min: min === 0 ? null : min, max: max === 0 ? null : max };
 }
 
 function readOptionalInt(value: unknown, min: number, max: number): number | null {

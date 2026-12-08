@@ -103,16 +103,15 @@ export function prefilterSkip(
 
 /** 预筛的输入投影：从 Job + 公司名取，调用方不用重复拼字段。 */
 export function prefilterInput(
-  job: Pick<Job, "title" | "jd" | "salaryBand">,
+  job: Pick<Job, "title" | "jd" | "salaryBand" | "hrActive">,
   companyName: string | null,
-  hrActive = "",
 ): Parameters<typeof prefilter>[0] {
   return {
     title: job.title,
     jd: job.jd,
     salaryBand: job.salaryBand,
     companyName,
-    hrActive,
+    hrActive: job.hrActive,
   };
 }
 

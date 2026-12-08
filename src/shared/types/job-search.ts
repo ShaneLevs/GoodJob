@@ -8,10 +8,15 @@
  * 关键词 / 城市是给自动搜索留的字段（本期只存不用）。
  */
 
-/** 月薪区间（单位 K）。null = 不限。 */
+/**
+ * 月薪区间（单位 K）。null = 不限。
+ *
+ * 单边留空表示「那一边不限」：只填下限 = 至少这么多，只填上限 = 至多这么多。
+ * 两边都为空时整个 salary 记作 null（用户没有薪资要求）。
+ */
 export interface SalaryRange {
-  min: number;
-  max: number;
+  min: number | null;
+  max: number | null;
 }
 
 /**
