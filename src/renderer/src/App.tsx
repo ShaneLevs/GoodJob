@@ -1,35 +1,36 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react";
 
 import {
   DEFAULT_MARKDOWN_THEME_ID,
+  defaultWorkspaceUi,
+  MAX_PANEL_WIDTH,
+  MIN_PANEL_WIDTH,
   type AppearanceSettings,
   type BrowserBackendStatus,
   type MarkdownSettings,
   type ModelSelection,
   type ModelsConfig,
   type TaskState,
+  type WorkspaceUiState,
   type WorkspacesState,
 } from "@shared/types";
 
 import { MarkdownThemeProvider } from "@/components/document/MarkdownTheme";
 import { getDocumentTemplate } from "@/components/document/templates";
 import { SettingsModal, type SettingsSection } from "@/components/settings/SettingsModal";
+import { PanelDock } from "@/components/shell/PanelDock";
 import { Sidebar } from "@/components/shell/Sidebar";
-import { ModuleActiveContext } from "@/components/modules/shared/module-page";
 import { TasksBadge } from "@/components/shell/TasksBadge";
 import { ThemeApplier } from "@/components/shell/ThemeApplier";
+import { ModuleActiveContext } from "@/components/modules/shared/module-page";
+import { InterviewPage } from "@/components/modules/interview/InterviewPage";
+import { JobSearchPage } from "@/components/modules/job-search/JobSearchPage";
+import { AgentPage } from "@/components/modules/orchestrator/AgentPage";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { CompaniesPage } from "@/components/modules/companies/CompaniesPage";
-import { InterviewPage } from "@/components/modules/interview/InterviewPage";
-import { JobWorkbenchPage } from "@/components/modules/jobs/JobWorkbenchPage";
-import { JobsPage } from "@/components/modules/jobs/JobsPage";
-import { JobSearchPage } from "@/components/modules/job-search/JobSearchPage";
-import { OrchestratorPage } from "@/components/modules/orchestrator/OrchestratorPage";
-import { ResumePage } from "@/components/modules/resume/ResumePage";
 import type { ModuleKey } from "@/config/modules";
 import {
   resolveTopbarMode,
@@ -37,6 +38,14 @@ import {
   type BrowserTopbarMode,
 } from "@/lib/browser-backend";
 import { resolveDark } from "@/lib/theme";
+
+const UI_SAVE_DELAY_MS = 250;
+
+/**
+ * 三栏布局的宽度门槛：左栏 248 + 对话 380 + 右栏 600 + 间距 ≈ 1250。
+ * 窗口窄于这个值时右栏改成浮层抽屉，不挤压对话列（见渲染层的 `narrow` 分支）。
+ */
+const NARROW_LAYOUT_WIDTH = 1280;
 
 export function App() {
   const [models, setModels] = useState<ModelsConfig | null>(null);
@@ -56,27 +65,21 @@ export function App() {
   /** 设置弹窗落点：侧边栏进来是外观，对话区的模型菜单进来直接看模型。 */
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [activeModule, setActiveModule] = useState<ModuleKey>("orchestrator");
+  /** 右栏页签状态：main 是唯一的落盘方，这里是它的编辑器（改动节流回写）。 */
+  const [ui, setUi] = useState<WorkspaceUiState>(() => defaultWorkspaceUi());
+  const uiSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** 当前模块：`agent`（唯一对话入口）/ `interview` / `jobSearch`。 */
+  const [activeModule, setActiveModule] = useState<ModuleKey>("agent");
   /*
    * 模块页常驻（懒挂载一次，之后只切可见性）：会话状态住在页面里的 useChat 实例上，
    * 卸载一次就等于把这个会话的流打断、消息丢在内存里——切模块不该有这种副作用。
-   * 所以只有第一次进入才挂载，之后一直留着，切模块只改 visible / invisible。
    */
-  const [mountedModules, setMountedModules] = useState<ModuleKey[]>(() => ["orchestrator"]);
-  /*
-   * 岗位二级工作台（定制简历）：有值时「岗位」模块渲染 JobWorkbenchPage。
-   * autoPrompt 是进入时立刻发送的起草指令；prefillPrompt 只填输入框，等用户确认。
-   */
-  const [jobWorkbench, setJobWorkbench] = useState<{
-    jobId: string;
-    autoPrompt: string | null;
-    prefillPrompt: string | null;
-  } | null>(null);
-  /*
-   * 模拟面试的一次性定位：从岗位页发起后跳到面试模块并选中这场面试，选中即清。
-   */
+  const [mountedModules, setMountedModules] = useState<ModuleKey[]>(() => ["agent"]);
+  /** 面试模块的一次性定位：从岗位面板发起后跳过去并选中这场面试，选中即清。 */
   const [interviewFocus, setInterviewFocus] = useState<string | null>(null);
+  /** 填进主对话输入框的提示词（不自动发送）；由 AgentPage 消费一次。 */
+  const [chatDraft, setChatDraft] = useState<string | null>(null);
   /** 是否有浏览器任务在跑（agent:step 的 status 事件）：顶栏胶囊据此显示「执行中」。 */
   const [agentRunning, setAgentRunning] = useState(false);
   /**
@@ -86,6 +89,19 @@ export function App() {
   const [backendStatus, setBackendStatus] = useState<BrowserBackendStatus | null>(null);
   /** 后台任务注册表快照（顶栏「任务」角标汇总用）。 */
   const [tasks, setTasks] = useState<TaskState[]>([]);
+  /**
+   * 窗口是否窄于三栏门槛：窄窗时右栏改成浮层抽屉，不挤压对话列。
+   * 读 `innerWidth` 而不是 `devicePixelRatio` 缩放前的主区宽度——主区宽度会跟着
+   * 左栏开合与面板宽度变，而浮动抽屉的判据应该只跟"窗口本身装不装得下三栏"有关。
+   */
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < NARROW_LAYOUT_WIDTH,
+  );
+  /**
+   * 右栏属于主 Agent：求职偏好与模拟面试是独立页面，不展示数据面板。
+   * 页签状态照旧留在 `ui` 里，切回 GoodJob 时原样恢复。
+   */
+  const panelsVisible = ui.panelOpen && activeModule === "agent";
 
   useEffect(() => {
     void window.goodjob.models.get().then(setModels);
@@ -100,6 +116,17 @@ export function App() {
         void window.goodjob.markdown.save({ themeId }).then(setMarkdown);
       }
     });
+    void window.goodjob.ui.get().then(setUi);
+  }, []);
+
+  // 页签状态写回：整份覆写 + 节流（拖宽度时每一帧都写一次没必要）。
+  const changeUi = useCallback((next: WorkspaceUiState): void => {
+    setUi(next);
+    if (uiSaveTimer.current !== null) clearTimeout(uiSaveTimer.current);
+    uiSaveTimer.current = setTimeout(() => {
+      uiSaveTimer.current = null;
+      void window.goodjob.ui.save(next);
+    }, UI_SAVE_DELAY_MS);
   }, []);
 
   // 后台任务：挂载取一次注册表，事件增量更新（任务只在内存，切工作区会清空重取）。
@@ -118,16 +145,37 @@ export function App() {
     return () => query.removeEventListener("change", listener);
   }, []);
 
+  // 窄窗判据跟着窗口尺寸走：拉宽到 1280 以上自动回到三栏，拖窄立刻改浮层抽屉。
+  useEffect(() => {
+    const onResize = (): void => setNarrow(window.innerWidth < NARROW_LAYOUT_WIDTH);
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // 浮层抽屉（窄窗）与三栏模式都用 Esc 收起右栏（只看主 Agent 页面时才管用）。
+  useEffect(() => {
+    if (!panelsVisible) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") changeUi({ ...ui, panelOpen: false });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [panelsVisible, ui, changeUi]);
+
   // 工作区切换由 main 广播：重读模型配置与任务注册表；模块页通过 remount key 换整套数据。
-  // 岗位工作台与面试定位指向的是旧工作区的数据，一并退出。
+  // 页签指向的是旧工作区的数据，一并重读该工作区的 ui.json。
   useEffect(
     () =>
       window.goodjob.workspace.onChanged((state) => {
         setWorkspaces(state);
-        setJobWorkbench(null);
+        // 新工作区的页签指向旧工作区数据：切模块时重挂，先回到主 Agent 页。
+        setActiveModule("agent");
         setInterviewFocus(null);
+        setChatDraft(null);
         void window.goodjob.models.get().then(setModels);
         void window.goodjob.tasks.list().then(setTasks);
+        void window.goodjob.ui.get().then(setUi);
       }),
     [],
   );
@@ -161,17 +209,23 @@ export function App() {
     setSettingsOpen(true);
   };
 
+  /*
+   * 放大：右栏占满主区，中栏对话用 invisible 藏着（不卸载）——
+   * 滚动锚定、流式中的消息都还在，缩回来是原样。开关在顶栏，和面板开关并排。
+   */
+  const expanded = panelsVisible && ui.panelExpanded;
+
   const dark = resolveDark(appearance.themeMode, systemDark);
   /** 文档预览只在深色界面下才换深色纸面；开关关着时保持模板的浅色排版。 */
   const previewDark = dark && appearance.markdownPreviewDark;
 
   /*
    * 顶栏一条 48px：左边让出 macOS 交通灯（实测窗口 x 16–75 / y 19–30.5，中心 y≈24.5，
-   * 正好落在 48px 的中线上），右边是「任务角标 + EGO LITE 状态」——展开/收起留给左栏按钮。
-   * 内容区不再各自留位置，也不再往卡片里塞把手。
+   * 正好落在 48px 的中线上），右边是「任务角标 + EGO LITE 状态」。
+   * 两侧的开合按钮各贴自己控制的那一侧：左栏开关在最左，右栏开关在最右。
    *
    * 右侧是一枚只读状态胶囊：浏览器任务只在用户本机安装的 EGO LITE 里执行，
-   * 应用里没有内嵌浏览器，所以这里没有可点击的入口（见 lib/browser-backend.ts）。
+   * 应用里没有内嵌浏览器，所以那里没有可点击的入口（见 lib/browser-backend.ts）。
    *
    * 内容区不要加 no-drag：-webkit-app-region 会继承给后代，而 Blink 计算拖拽区域时
    * 不按滚动容器的裁剪处理。消息流往上滚后，内容的布局盒会伸进顶栏，整片 no-drag
@@ -181,11 +235,11 @@ export function App() {
   const topbar = (
     <div className="drag flex h-12 shrink-0 items-center gap-0.5 pr-2 pl-[92px]">
       <IconToggle
-        label={sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
-        active={sidebarOpen}
-        onClick={() => setSidebarOpen(!sidebarOpen)}
+        label={ui.sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
+        active={ui.sidebarOpen}
+        onClick={() => changeUi({ ...ui, sidebarOpen: !ui.sidebarOpen })}
       >
-        {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+        {ui.sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
       </IconToggle>
       <div className="flex-1" />
       <div className="no-drag mr-1">
@@ -196,6 +250,36 @@ export function App() {
         <span className="no-drag h-7 w-24" aria-hidden />
       )}
       {topbarMode.kind === "pill" && <BackendPill mode={topbarMode} />}
+      {/* 右栏只属于主 Agent：其它模块页不展示面板，顶栏也不给这块按钮。
+          放大 / 退出放大也放在这里，和面板开关并排——页签条上不再有第二个开关。 */}
+      {activeModule === "agent" && (
+        <>
+          {ui.panelOpen && !narrow && (
+            <IconToggle
+              label={expanded ? "退出放大" : "放大面板"}
+              active={expanded}
+              onClick={() => changeUi({ ...ui, panelExpanded: !ui.panelExpanded })}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </IconToggle>
+          )}
+          <IconToggle
+            label={
+              ui.panelOpen
+                ? narrow
+                  ? "收起数据面板（浮层）"
+                  : "收起数据面板"
+                : narrow
+                  ? "展开数据面板（浮层）"
+                  : "展开数据面板"
+            }
+            active={ui.panelOpen}
+            onClick={() => changeUi({ ...ui, panelOpen: !ui.panelOpen })}
+          >
+            <PanelRight />
+          </IconToggle>
+        </>
+      )}
     </div>
   );
 
@@ -211,59 +295,16 @@ export function App() {
   const workspaceVersion = workspaces?.currentId ?? "loading";
   const renderModule = (key: ModuleKey) => {
     switch (key) {
-      case "orchestrator":
-        return <OrchestratorPage key={workspaceVersion} {...moduleProps} />;
-      case "resume":
-        return <ResumePage key={workspaceVersion} {...moduleProps} />;
-      case "companies":
-        return <CompaniesPage key={workspaceVersion} {...moduleProps} />;
-      case "jobs": {
-        // 岗位表与二级工作台都常驻：从表格钻进某个岗位时，表格那边正在跑的对话
-        // 不该被卸载打断（它的会话就在表格页里）。返回时工作台卸载，表格复现。
-        const workbenchOpen = jobWorkbench !== null;
+      case "agent":
         return (
-          <>
-            <div
-              className={cn("absolute inset-0", workbenchOpen && "invisible pointer-events-none")}
-              aria-hidden={workbenchOpen}
-            >
-              <JobsPage
-                key={workspaceVersion}
-                onOpenJob={(jobId, autoPrompt, prefillPrompt = null) =>
-                  setJobWorkbench({ jobId, autoPrompt, prefillPrompt })
-                }
-                onOpenInterview={(interviewId) => {
-                  setInterviewFocus(interviewId);
-                  setActiveModule("interview");
-                }}
-                {...moduleProps}
-              />
-            </div>
-            {jobWorkbench !== null && (
-              <div className="absolute inset-0">
-                <JobWorkbenchPage
-                  key={`${workspaceVersion}:${jobWorkbench.jobId}`}
-                  jobId={jobWorkbench.jobId}
-                  autoPrompt={jobWorkbench.autoPrompt}
-                  prefillPrompt={jobWorkbench.prefillPrompt}
-                  onAutoPromptSent={() =>
-                    setJobWorkbench((prev) =>
-                      prev === null ? prev : { ...prev, autoPrompt: null },
-                    )
-                  }
-                  onPrefillConsumed={() =>
-                    setJobWorkbench((prev) =>
-                      prev === null ? prev : { ...prev, prefillPrompt: null },
-                    )
-                  }
-                  onBack={() => setJobWorkbench(null)}
-                  {...moduleProps}
-                />
-              </div>
-            )}
-          </>
+          <AgentPage
+            key={workspaceVersion}
+            {...moduleProps}
+            ui={ui}
+            draftPrompt={chatDraft}
+            onDraftConsumed={() => setChatDraft(null)}
+          />
         );
-      }
       case "jobSearch":
         return <JobSearchPage key={workspaceVersion} />;
       case "interview":
@@ -325,28 +366,44 @@ export function App() {
     [],
   );
 
+  /** 面板里发起模拟面试成功：跳到面试模块并选中这场面试。 */
+  const openInterview = (interviewId: string): void => {
+    setInterviewFocus(interviewId);
+    setActiveModule("interview");
+  };
+
+  const modelReady = models?.activeModel?.ready === true;
+
+  /** 面板内部的钩子：父级提供对话输入框 / 面试跳转 / 模型门禁入口，`onCloseSelf` 由 PanelDock 补。 */
+  const panelHost = {
+    onPromptDraft: (text: string): void => {
+      setChatDraft(text);
+      setActiveModule("agent");
+    },
+    onOpenInterview: openInterview,
+    modelReady,
+    onOpenModelSettings: () => openSettings("models"),
+    onOpenVoiceSettings: () => openSettings("voice"),
+  };
+
   return (
     <MarkdownThemeProvider themeId={markdown.themeId} previewDark={previewDark}>
       <TooltipProvider delayDuration={300}>
         <ThemeApplier dark={dark} fontSize={appearance.fontSize} />
         {/*
          * 窗口 = 48px 顶栏（交通灯 + 我们的操作按钮）+ 下面分块的内容。
-         * 左栏直接铺在窗口底色上（没有卡片、没有描边），只有内容块是白色卡片，
-         * 层级因此是：窗口底 → 侧栏（导航）→ 内容卡（模块页 / 浏览器面板）。
+         * 左栏直接铺在窗口底色上（没有卡片、没有描边）；中栏是对话卡，右栏是数据面板卡，
+         * 两块都是白色卡片。层级因此是：窗口底 → 侧栏（导航）→ 内容卡。
          */}
         <div className="flex h-screen flex-col overflow-hidden bg-shell text-foreground">
           {topbar}
 
           <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2">
-            {sidebarOpen && (
+            {ui.sidebarOpen && (
               <div className="w-[248px] shrink-0 overflow-hidden">
                 <Sidebar
                   activeModule={activeModule}
-                  onSelectModule={(key) => {
-                    setActiveModule(key);
-                    // 离开岗位模块即退出二级工作台（回来落在岗位表）。
-                    if (key !== "jobs") setJobWorkbench(null);
-                  }}
+                  onSelectModule={setActiveModule}
                   workspaces={workspaces?.items ?? []}
                   currentWorkspace={
                     workspaces?.items.find((item) => item.id === workspaces.currentId) ?? null
@@ -357,26 +414,75 @@ export function App() {
               </div>
             )}
 
-            <main className="relative min-h-0 min-w-0 flex-1">
-              {renderedModules.map((key) => (
+            {/*
+              中栏对话 + 右栏面板共处一个定位上下文：放大时面板是 absolute inset-0，
+              对话只隐身不缩宽——布局宽度、滚动锚定、流式中的消息都原样等着缩回来。
+              这个上下文也是模块层的边界：模块层是 absolute inset-0，少一层 relative
+              就会逃到 body，以整窗尺寸盖上左栏。
+            */}
+            <div className="relative flex min-h-0 min-w-0 flex-1 gap-2">
+              <main
+                className={cn(
+                  "relative min-h-0 min-w-0 flex-1",
+                  expanded && "invisible pointer-events-none",
+                )}
+                aria-hidden={expanded}
+              >
+                {renderedModules.map((key) => (
+                  <div
+                    key={`${workspaceVersion}:${key}`}
+                    // 非活动模块只隐身不卸载：visibility 会保留布局，滚动位置与
+                    // 消息滚动锚定都还在；invisible 同时也是不可聚焦的。
+                    // 活动模块不能写 visible：那会把上层 main 的 invisible 重新打开。
+                    // isolate：模块内部的 z-10（对话区左上角的历史 / 新建）关在这一层里。
+                    className={cn(
+                      "absolute inset-0 isolate",
+                      key !== activeModule && "invisible pointer-events-none",
+                    )}
+                    aria-hidden={key !== activeModule}
+                  >
+                    <ModuleActiveContext.Provider value={key === activeModule}>
+                      {renderModule(key)}
+                    </ModuleActiveContext.Provider>
+                  </div>
+                ))}
+              </main>
+
+              {panelsVisible && !narrow && (
                 <div
-                  key={`${workspaceVersion}:${key}`}
-                  // 非活动模块只隐身不卸载：visibility 会保留布局，滚动位置与
-                  // 消息滚动锚定都还在；invisible 同时也是不可聚焦的。
-                  // isolate：模块内部的 z-10（对话区左上角的历史 / 新建）、z-20（滚动条）
-                  // 都关在这一层里，不能逃出来盖住浏览器浮层。
-                  className={cn(
-                    "absolute inset-0 isolate",
-                    key === activeModule ? "visible" : "invisible pointer-events-none",
-                  )}
-                  aria-hidden={key !== activeModule}
+                  className={cn("min-h-0 shrink-0", expanded && "absolute inset-0")}
+                  style={{ width: expanded ? undefined : ui.panelWidth }}
                 >
-                  <ModuleActiveContext.Provider value={key === activeModule}>
-                    {renderModule(key)}
-                  </ModuleActiveContext.Provider>
+                  <PanelDock state={ui} onChange={changeUi} host={panelHost} narrow={false} />
                 </div>
-              ))}
-            </main>
+              )}
+
+              {/*
+                窄窗（< 1280）：右栏不再挤压对话列，改成盖在主区上的浮层抽屉。
+                底下对话照旧挂载，关掉抽屉就回到原样（不卸载、不打断流式）。
+              */}
+              {panelsVisible && narrow && (
+                <div className="absolute inset-0 z-20 flex justify-end">
+                  <button
+                    type="button"
+                    aria-label="关闭数据面板"
+                    className="absolute inset-0 cursor-default bg-foreground/25 outline-none"
+                    onClick={() => changeUi({ ...ui, panelOpen: false })}
+                  />
+                  <div
+                    className="relative flex h-full min-w-0 flex-col"
+                    style={{
+                      width: Math.min(
+                        MAX_PANEL_WIDTH,
+                        Math.max(MIN_PANEL_WIDTH, window.innerWidth - 32),
+                      ),
+                    }}
+                  >
+                    <PanelDock state={ui} onChange={changeUi} host={panelHost} narrow />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -417,12 +523,11 @@ function BackendPill({
           role="status"
           aria-live="polite"
           tabIndex={0}
-          className={cn(
-            "no-drag inline-flex shrink-0 cursor-default items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30",
+          className={
             mode.running
-              ? "bg-primary/10 text-primary"
-              : "bg-foreground/[0.06] text-muted-foreground",
-          )}
+              ? "no-drag inline-flex shrink-0 cursor-default items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+              : "no-drag inline-flex shrink-0 cursor-default items-center gap-1.5 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+          }
         >
           {mode.running && (
             <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />

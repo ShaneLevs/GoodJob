@@ -180,13 +180,13 @@ export function Composer({
     inputRef.current?.focus();
   };
 
-  // 「+」上传：文件选择与落盘都在 main 侧完成（落这个会话所属模块的 upload/），
-  // 这里只把回执挂成待发附件。文件存到哪由 main 的 uploadDirFor 按 key 决定。
+  // 「+」上传：文件选择与落盘都在 main 侧完成（落工作区的 uploads/，唯一落点），
+  // 这里只把回执挂成待发附件。
   const uploadFiles = (): void => {
-    if (!allowUpload || conversationKey === undefined || busy) return;
+    if (!allowUpload || busy) return;
     setUploadError(null);
     window.goodjob.chat
-      .upload(conversationKey)
+      .upload()
       .then((uploaded) => {
         if (uploaded !== null) setPendingUploads((prev) => [...prev, ...uploaded]);
       })
@@ -234,7 +234,6 @@ export function Composer({
               <UploadAttachment
                 key={file.fileName}
                 file={file}
-                conversationKey={conversationKey}
                 onRemove={() =>
                   setPendingUploads((prev) =>
                     prev.filter((item) => item.fileName !== file.fileName),
@@ -258,7 +257,7 @@ export function Composer({
           }}
         />
         <InputGroupAddon align="block-end" className="gap-1.5">
-          {allowUpload && conversationKey !== undefined && (
+          {allowUpload && (
             <InputGroupButton
               size="icon-sm"
               variant="ghost"

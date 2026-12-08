@@ -1,4 +1,4 @@
-import type { ConversationKey } from "@shared/types";
+import type { PanelRef } from "@shared/types";
 
 import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
@@ -36,10 +36,20 @@ export interface AgentDeps {
   browserSettings: BrowserAgentSettingsStore;
   /** 诊断日志目录（`<workspace>/logs`）：每次 run 的收发痕迹写 chat.log。 */
   logsDir: () => string;
-  /** 会话对应的上传目录（按 key 落到各自模块的 upload/，见 workspace/uploads.ts）。 */
-  uploadDir: (key: ConversationKey) => string;
+  /**
+   * 上传目录（工作区级 `uploads/`，唯一落点）。只有一个对话入口之后，主 Agent、
+   * 子 agent 与面试会话读写的都是这一份，所以不需要按会话 key 分流。
+   */
+  uploadDir: () => string;
   /** GoodJob agent 的子任务调度与工作流状态（单 agent 派发也走它）。 */
   workflow: WorkflowService;
   /** 子任务回执收件箱：后台派发的子 agent 跑完后写这里，等投递给主会话。 */
   inbox: InboxStore;
+  /**
+   * 让渲染层打开一个右栏面板（`panel_open` 工具的唯一出口）。
+   * 只是广播，不改焦点：用户正在打字时不会被切走。
+   */
+  openPanel: (panel: PanelRef) => void;
+  /** 让渲染层关掉一个右栏面板（不关当前聚焦那个）。 */
+  closePanel: (panel: PanelRef) => void;
 }

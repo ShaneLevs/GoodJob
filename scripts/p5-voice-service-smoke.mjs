@@ -34,8 +34,8 @@ const root = rootPaths(tmp);
 fs.mkdirSync(root.workspaces, { recursive: true });
 
 let checks = 0;
-function check(name, fn) {
-  fn();
+async function check(name, fn) {
+  await fn();
   checks += 1;
   console.log(`  ✓ ${name}`);
 }
@@ -168,12 +168,12 @@ await assert.rejects(
   () => service.startListening(),
   (error) => error.code === "voice_not_configured" && /语音识别/.test(error.message),
 );
-check("未配置时 speak / startListening 抛 voice_not_configured（未建引擎）", () => {
+await check("未配置时 speak / startListening 抛 voice_not_configured（未建引擎）", () => {
   assert.equal(fakes.length, 0);
   assert.equal(service.getState().phase, "idle");
 });
 
-settings.save({
+await settings.save({
   tts: { apiKey: "sk-tts", endpoint: "trial.cn-beijing.maas.aliyuncs.com" },
   asr: { apiKey: "sk-asr", endpoint: "trial.cn-beijing.maas.aliyuncs.com" },
 });
@@ -193,7 +193,7 @@ await assert.rejects(
   () => micDeniedService.startListening(),
   (error) => error.code === "voice_microphone_failed" && /权限/.test(error.message),
 );
-check("麦克风被拒绝：startListening 直接给可操作错误，不建引擎", () => {
+await check("麦克风被拒绝：startListening 直接给可操作错误，不建引擎", () => {
   assert.equal(micDeniedFake.calls.length, 0);
 });
 
@@ -213,7 +213,7 @@ await assert.rejects(
   () => micUndeterminedService.startListening(),
   (error) => error.code === "voice_microphone_failed",
 );
-check("麦克风未询问：先弹权限申请，被拒后报错", () => {
+await check("麦克风未询问：先弹权限申请，被拒后报错", () => {
   assert.equal(micAsked, 1);
 });
 
@@ -230,7 +230,7 @@ await assert.rejects(
   () => micTimeoutService.startListening(),
   (error) => error.code === "voice_microphone_failed" && /超时/.test(error.message),
 );
-check("麦克风授权框没人理：超时后报错，不会一直挂着", () => {});
+await check("麦克风授权框没人理：超时后报错，不会一直挂着", () => {});
 
 // —— 1. ASR：建连 → run-task → 上行开关 → 识别 → finish ——
 
@@ -296,7 +296,7 @@ fake.setSendHandler((event) => {
 });
 
 await asrService.startListening();
-check("ASR：建连后发布 Audio+Data、订阅 Data，并等 task-started 才开上行", () => {
+await check("ASR：建连后发布 Audio+Data、订阅 Data，并等 task-started 才开上行", () => {
   const connect = fake.calls.find((call) => call.name === "connect");
   assert.ok(connect, "connect 未被调用");
   assert.deepEqual(
@@ -328,13 +328,13 @@ check("ASR：建连后发布 Audio+Data、订阅 Data，并等 task-started 才�
 // 识别结果已进状态（上面微任务里已经推过）。
 await sleep(50);
 const listeningState = asrService.getState();
-check("ASR：中间态与定稿按 sentence_id 合并进状态", () => {
+await check("ASR：中间态与定稿按 sentence_id 合并进状态", () => {
   assert.equal(listeningState.transcript, "我做过三年 B 端产品。负责过知识库。");
   assert.match(listeningState.interim, /我做过三年 B 端产品。/);
 });
 
 const result = await asrService.stopListening();
-check("ASR：finish-task 后返回定稿文本（含没等到 sentence_end 的半句），状态回 idle", () => {
+await check("ASR：finish-task 后返回定稿文本（含没等到 sentence_end 的半句），状态回 idle", () => {
   assert.equal(result.text, "我做过三年 B 端产品。负责过知识库。最后半句也要留下");
   const finish = fake.sent.find((event) => event.header.action === "finish-task");
   assert.ok(finish, "没有发 finish-task");
@@ -375,7 +375,7 @@ const longText = `## 第 1 轮\n\n**主问题：** ${"请先做个自我介绍�
 await ttsService.speak(longText);
 const ttsElapsed = Date.now() - ttsStarted;
 
-check("TTS：解码器 / 播放器 / 订阅 Audio，continue-task 按句切，结束后回 idle", () => {
+await check("TTS：解码器 / 播放器 / 订阅 Audio，continue-task 按句切，结束后回 idle", () => {
   const decoder = ttsFake.calls.find((call) => call.name === "setAudioDecoderConfig");
   assert.equal(decoder.payload.sampleRate, 24000);
   assert.equal(decoder.payload.codecType, 2);
@@ -446,7 +446,7 @@ tailFake.setSendHandler((event) => {
 await tailService.speak("你好，我是你的面试官。");
 const tailElapsed = Date.now() - tailStarted;
 clearInterval(tailTimer);
-check("TTS：播放帧持续回流静音帧时，音频放完就结束（不等 20 秒兜底）", () => {
+await check("TTS：播放帧持续回流静音帧时，音频放完就结束（不等 20 秒兜底）", () => {
   assert.ok(tailElapsed < 5000, `实际 ${tailElapsed}ms`);
   assert.equal(tailService.getState().phase, "idle");
 });
@@ -475,12 +475,12 @@ await assert.rejects(
   () => busyService.speak("你好。"),
   (error) => error.code === "voice_busy",
 );
-check("并发保护：聆听中再 speak 抛 voice_busy", () => {
+await check("并发保护：聆听中再 speak 抛 voice_busy", () => {
   assert.equal(busyService.getState().phase, "listening");
 });
 
 await busyService.stopAll();
-check("stopAll：断开连接 + 销毁引擎 + 状态回 idle", () => {
+await check("stopAll：断开连接 + 销毁引擎 + 状态回 idle", () => {
   assert.ok(busyFake.calls.some((call) => call.name === "disconnect"));
   assert.ok(busyFake.calls.some((call) => call.name === "destroy"));
   const state = busyService.getState();
@@ -515,7 +515,7 @@ await assert.rejects(
   () => silentService.speak("你好。"),
   (error) => error.code === "voice_task_failed" && /没有返回音频数据/.test(error.message),
 );
-check("TTS 一帧音频都没有时显式失败（不会假装播放成功）", () => {
+await check("TTS 一帧音频都没有时显式失败（不会假装播放成功）", () => {
   assert.equal(silentService.getState().phase, "error");
   assert.match(silentService.getState().error, /音频数据/);
 });
@@ -539,7 +539,7 @@ stuckFake.setSendHandler((event) => {
 });
 await stuckService.startListening();
 await stuckService.stopAll();
-check("采集停在 RecordStarting 时 stopAll 跳过 destroy（原生 destroy 会卡主线程）", () => {
+await check("采集停在 RecordStarting 时 stopAll 跳过 destroy（原生 destroy 会卡主线程）", () => {
   assert.equal(stuckFake.calls.some((call) => call.name === "destroy"), false);
   assert.equal(stuckService.getState().phase, "idle");
 });
@@ -560,7 +560,7 @@ stuckFake.setSendHandler((event) => {
   }
 });
 await stuckService.speak("继续。");
-check("跳过 destroy 后下一次朗读复用同一个原生引擎（createEngine 只调一次）", () => {
+await check("跳过 destroy 后下一次朗读复用同一个原生引擎（createEngine 只调一次）", () => {
   assert.equal(stuckFake.calls.filter((call) => call.name === "createEngine").length, 1);
 });
 
@@ -583,7 +583,7 @@ disposeFake.setSendHandler((event) => {
 });
 await disposeService.startListening();
 disposeService.dispose();
-check("dispose：采集正常时停采集并销毁引擎，状态回 idle", () => {
+await check("dispose：采集正常时停采集并销毁引擎，状态回 idle", () => {
   assert.ok(disposeFake.calls.some((call) => call.name === "stopAudioCapture"));
   assert.ok(disposeFake.calls.some((call) => call.name === "destroy"));
   assert.equal(disposeService.getState().phase, "idle");
@@ -606,7 +606,7 @@ stuckDisposeFake.setSendHandler((event) => {
 });
 await stuckDisposeService.startListening();
 stuckDisposeService.dispose();
-check("dispose：采集卡在 RecordStarting 时不销毁（避免关窗 / 退出卡死），状态回 idle", () => {
+await check("dispose：采集卡在 RecordStarting 时不销毁（避免关窗 / 退出卡死），状态回 idle", () => {
   assert.equal(stuckDisposeFake.calls.some((call) => call.name === "destroy"), false);
   assert.equal(stuckDisposeService.getState().phase, "idle");
 });
@@ -637,7 +637,7 @@ reFake.setSendHandler((event) => {
 await reService.speak("继续。");
 await reService.stopAll();
 await reService.speak("再说一句。");
-check("stopAll 后可重新建引擎朗读（createEngine 两次）", () => {
+await check("stopAll 后可重新建引擎朗读（createEngine 两次）", () => {
   const creates = reFake.calls.filter((call) => call.name === "createEngine");
   assert.equal(creates.length, 2);
 });

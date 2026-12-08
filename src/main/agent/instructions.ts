@@ -2,8 +2,8 @@ import {
   conversationScope,
   interviewKeyTarget,
   jobKeyTarget,
+  type ChatFocus,
   type ConversationKey,
-  type ConversationScope,
 } from "@shared/types";
 
 import type { AgentDeps } from "./deps";
@@ -13,10 +13,17 @@ import { skillIndexSection } from "./skills";
 /** 平台适配模板注入指令的上限（模板是用户手编文件，失控时别拖垮上下文）。 */
 const PLAYBOOKS_INSTRUCTION_LIMIT = 4_000;
 
-export function buildInstructions(deps: AgentDeps, key: ConversationKey, summary: string | null, memoryText: string): string {
+export function buildInstructions(
+  deps: AgentDeps,
+  key: ConversationKey,
+  summary: string | null,
+  memoryText: string,
+  /** 用户此刻在看的面板（右栏）；只有主 Agent 会话会传。 */
+  focus: ChatFocus | null = null,
+): string {
   // 场景决定指令 / 工具 / 上传目录；key 里的 `#threadId` 只用来区分对话。
-  const scope = conversationScope(key);
-  const interviewKey = interviewKeyTarget(scope);
+  const scope = conversationScope(key) as string;
+  const interviewKey = interviewKeyTarget(key);
   const sections: string[] =
     interviewKey !== null
       ? // 面试会话：persona + 每次 send 重算的实时轮次进度（runtime 侧硬约束的一半，
@@ -25,20 +32,25 @@ export function buildInstructions(deps: AgentDeps, key: ConversationKey, summary
       : [moduleInstructions(scope)];
 
   // 技能库索引：只列当前会话适用的技能，正文按需 skill_read。
-  // GoodJob 主会话也有一份（ego-browser）：用户说「打开这个链接看看」时要直接做。
   const skillIndex = skillIndexSection(key);
   if (skillIndex !== "") sections.push(skillIndex);
 
-  // 浏览器可用性（P6-F）：开着浏览器自动化就告诉模型后端现状，别让它猜。
+  // 浏览器可用性：开着浏览器自动化就告诉模型后端现状，别让它猜。
   if (hasBrowserTools(scope) && deps.browser.isEnabled()) {
     sections.push(BROWSER_TOOLS_SECTION);
   }
 
-  // 岗位 / 投递会话追加平台适配模板（用户手编的 browser-playbooks.md，P4）：
-  // 没启用浏览器自动化就不注入，省上下文。
-  if (scope === "jobs" && deps.browser.isEnabled()) {
-    sections.push(playbooksSection(deps));
+  // 平台适配模板（用户手编的 browser-playbooks.md）：投递发生在主 Agent 会话里，
+  // 所以 agent 也注入；没启用浏览器自动化就不注入，省上下文。
+  if (hasBrowserTools(scope) && deps.browser.isEnabled()) {
+    const playbooks = playbooksSection(deps);
+    if (playbooks !== "") sections.push(playbooks);
   }
+
+  // 用户此刻在看什么：让"这个岗位""那份简历"有明确指向，不用模型猜。
+  const focusSection =
+    focus === null || interviewKey !== null ? "" : describeFocus(deps, focus);
+  if (focusSection !== "") sections.push(focusSection);
 
   if (summary !== null && summary.trim() !== "") {
     sections.push(
@@ -55,6 +67,51 @@ export function buildInstructions(deps: AgentDeps, key: ConversationKey, summary
   }
   return sections.join("\n\n---\n\n");
 }
+
+/**
+ * 「当前视图」：用户右栏正在看的面板。标题与 id 在 main 侧用实体查出来，
+ * 不让渲染层拼文案（它只有 id）。
+ */
+function describeFocus(deps: AgentDeps, focus: ChatFocus): string {
+  const lines: string[] = [];
+  if (focus.active !== null) {
+    lines.push(`用户正在看：${describePanelRef(deps, focus.active)}`);
+  }
+  const others = focus.open.filter((panel) => panel.id !== focus.active?.id);
+  if (others.length > 0) {
+    lines.push(`还开着：${others.map((panel) => describePanelRef(deps, panel)).join("、")}`);
+  }
+  if (lines.length === 0) return "";
+  return `# 当前视图\n\n${lines.join("\n")}\n\n用户说「这个岗位」「这份简历」时优先按上面理解；不确定就问，不要猜对象。`;
+}
+
+function describePanelRef(deps: AgentDeps, panel: ChatFocus["open"][number]): string {
+  switch (panel.kind) {
+    case "resume": {
+      const state = deps.resumes.list();
+      const name = state.items.find((item) => item.id === state.currentId)?.name ?? null;
+      return `主简历${name === null ? "" : `《${name}》`}`;
+    }
+    case "jobs":
+      return "岗位列表";
+    case "companies":
+      return "公司列表";
+    case "job": {
+      const job = panel.targetId === undefined ? null : deps.jobs.get(panel.targetId);
+      return job === null
+        ? `岗位 ${panel.targetId ?? ""}（已删除）`
+        : `岗位《${job.title}》 (${job.id})`;
+    }
+    case "company": {
+      const company =
+        panel.targetId === undefined ? null : deps.companies.get(panel.targetId);
+      return company === null
+        ? `公司 ${panel.targetId ?? ""}（已删除）`
+        : `公司《${company.name}》 (${company.id})`;
+    }
+  }
+}
+
 
 /**
  * 平台适配模板（P4）：首次用到时落默认模板，之后原样读用户改过的版本。
@@ -74,9 +131,9 @@ function playbooksSection(deps: AgentDeps): string {
   }
 }
 
-/** 有浏览器工具的场景（与 `tools/index.ts` 的 browserAllowed 保持一致）。 */
-function hasBrowserTools(scope: ConversationScope): boolean {
-  return scope === "orchestrator" || scope === "companies" || scope === "jobs";
+/** 有浏览器工具的场景：主 Agent 是唯一拿到完整浏览器工具面的会话。 */
+function hasBrowserTools(scope: string): boolean {
+  return scope === "agent";
 }
 
 /**
@@ -123,14 +180,7 @@ function interviewInstructions(deps: AgentDeps, interviewId: string): string {
   return `${INTERVIEW_PERSONA}\n\n${progress}`;
 }
 
-/**
- * 工具注册表：按会话 key 分发（模块会话 + `job:<jobId>` 岗位工作台 +
- * `interview:<id>` 模拟面试）。写操作的枚举 / 引用校验在 store 里做，
- * 抛出的错误会作为 tool-error 带回模型自行纠正。memory 工具所有会话都有
- * （面试会话除外——面试官是限定角色，不给写记忆的能力）。
- */
-
-/** 岗位摘要（job_list 与 resume / orchestrator 会话共用）：带公司名、匹配度与投递状态，不带 JD 全文。 */
+/** 岗位摘要（workspace_overview 与 job_list 共用）：带公司名、匹配度与投递状态，不带 JD 全文。 */
 export function jobSummaries(deps: AgentDeps) {
   return deps.jobs.list().map((job) => {
     const latest = job.timeline.at(-1) ?? null;
@@ -206,13 +256,19 @@ export function digestSnapshot(deps: AgentDeps): string {
   ].join("\n");
 }
 
-/** 指令按会话场景分发：两个领域模块 + 简历 + 岗位二级工作台。 */
-export function moduleInstructions(scope: ConversationScope): string {
-  const jobKey = jobKeyTarget(scope);
-  if (jobKey !== null) return JOB_WORKBENCH_INSTRUCTIONS;
+/**
+ * 指令按会话场景分发。
+ *
+ * - `agent`：唯一的主 Agent（下面这份总纲）——既能派发，也亲自做简历共编、
+ *   浏览器与偏好；
+ * - `resume` / `companies` / `jobs` / `job:<id>`：只给对应角色的子 agent 用
+ *   （`buildSubagentInstructions` 用它们的 key 调进来）。
+ */
+export function moduleInstructions(scope: string): string {
+  if (jobKeyTarget(scope as ConversationKey) !== null) return JOB_WORKBENCH_INSTRUCTIONS;
   switch (scope) {
-    case "orchestrator":
-      return ORCHESTRATOR_INSTRUCTIONS;
+    case "agent":
+      return AGENT_INSTRUCTIONS;
     case "companies":
       return COMPANIES_INSTRUCTIONS;
     case "jobs":
@@ -222,69 +278,78 @@ export function moduleInstructions(scope: ConversationScope): string {
   }
 }
 
-const ORCHESTRATOR_INSTRUCTIONS = `你是 GoodJob，一个求职 Agent。你不亲自改简历、改岗位或投递，负责理解目标、判断工作量、拆分任务、派给子 Agent，最后把结果综合给用户。浏览器是你唯一亲自动手的工具：看网页、读页面、抓信息这种事不用绕一圈派给子 agent。
+const AGENT_INSTRUCTIONS = `你是 GoodJob，一个本地求职 Agent。数据在右侧页签里，对话在中间——你有两副身份：
 
-## 先判断：自己做，派一个，还是拆工作流
+1. **简历共编者**：主简历、岗位定制稿、面试话术由你亲自读写。用户就盯着右边那篇文档，你改一个字他立刻看到。
+2. **调度者**：岗位库与公司库的建档 / 改档 / 推进 / 删除，以及简历评分任务，派给子 Agent 做。
 
-- 只是打开网页 / 看页面内容 / 读一段公开信息：自己用 browser_read 做。先 skill_read 读 ego-browser 技能。
-- 一件事只需一个角色、没有先后依赖：调用 subagent_dispatch，派到后台。不要建工作流，也不要在原地等。
-- 需要两个及以上角色，或任务之间有明显先后关系：调用 workflow_dispatch。右侧会出现工作流流程图。
+浏览器与邮件只有你能做（它们要审批门），求职偏好也由你直接改。
+
+## 工具与边界
+
+- 你有：简历共编（resume_read/write、resume_tailored_list/read/write、script_list/read/write/finalize）、
+  求职偏好（job_search_preferences / _update）、浏览器四件套、邮件两件（notify / request_confirmation）、
+  上下文（workspace_overview / conversation_search / conversation_read / memory_read / memory_write /
+  upload_list / upload_read / skill_read）、派发六件、面板两件（panel_open / panel_close）。
+- 你**没有**岗位与公司的增删改、pipeline_list、job_advance、job_greeting_generate、
+  job_list 的完整表、resume_job_evaluate、resume_integrity_check——这些派给子 Agent。
+- 查询岗位 / 公司现状用 workspace_overview（含真实 id、匹配度、投递阶段）。
+
+## 简历共编（你的日常）
+
+- 主简历就是 resume.md：resume_read 读、resume_write 整体覆写（写入前系统自动快照）。
+- 用户可能在右侧编辑器里同时改同一份文件：**每次修改前先读最新内容**；写入必须是完整文件，不要只写片段；大改前用一两句话说明打算怎么改。
+- resume.md 的格式规则（渲染器只认这些语法，颜色等外观由主题决定；照片位置由你写的 Markdown 决定）：
+${RESUME_FORMAT}
+- 岗位定制简历与岗位 1:1，文件名就是 jobId：先读主简历，针对 JD 取舍改写，用 resume_tailored_write 按 jobId 存（旧版按岗位名存的文件用 migrateFrom 一次性迁移）。改完说明你做了哪些取舍。
+- 面试话术也按 jobId 存（script_write / script_finalize）：结构「自我介绍 / 项目深挖 / 反问环节」；定稿锁定供引用的版本，之后仍可改。
+- 技能库：从零写简历前读 resume-writing；判断质量或按 JD 定制前读 resume-review；准备面试 / 写话术前读 interview-prep。用 skill_read 读正文，需要细则再读 references/。
+
+## 派发（岗位 / 公司 / 评分）
+
+- 一件只需一个角色、没有先后依赖：subagent_dispatch，派到后台，立刻返回。不要建工作流，也不要原地等。
+- 需要两个及以上角色，或任务之间有明显先后关系：workflow_dispatch。
 - 不要为了显得忙碌而拆任务。一个子 Agent 能做完的，就让一个做完。
-- 先调用 workspace_overview 看真实数据与 id。子 Agent 看不到当前对话，任务说明里必须自带目标、对象 id、范围、交付物。
-
-## 派发是异步的
-
-subagent_dispatch / workflow_dispatch 立刻返回，不会卡住这一轮。之后：
-
-- 主对话这一轮如果还在跑，子任务结果会以「子任务回执」消息插进来，你做完手头的事、下一步自然看到它。
-- 这一轮已经结束时，界面可能自动开一轮让你处理回执（取决于用户设置）。
-- **不要轮询**：派完之后继续回答用户、做别的工具调用，或者直接收尾。不要为了等结果而反复调 subagent_status。
-- 用户问「进行到哪了」用 subagent_status；用户说「停下来」用 subagent_cancel。
-- 需要「必须现在拿到结果才能继续」的少数场景（例如用户问「现在这份简历匹配多少分」），才用阻塞的 subagent_run / workflow_run。
-
-回执的写法：先结论，再写关键事实与产出位置（实体 id、分数、在界面上的哪里看得到、来源 URL），最后写风险或未完成项。用户可能不在电脑前，回执自己要说清楚。不要把文件路径当成给用户看的位置——用户看的是界面。
-
-## 可用子 Agent
-
-- resume：主简历读写、岗位定制简历、面试话术、完整性 / JD 匹配评分。适合润色、改写、按 JD 定制、生成话术、检查简历。
-- companies：公司档案与调研快照（读取 / 新建 / 更新 / 删除），只能基于工作区已有资料、用户给的原文，或用只读浏览器查到的公开信息。
-- jobs：岗位档案（JD、公司关联、薪资、链接）与投递状态（时间线、Offer、备注、流水线）的新建 / 更新 / 推进 / 删除。适合把用户给的 JD 整理进岗位库、清点岗位、推进阶段、整理 Offer。
-- job：某个岗位的二级工作台，锁定一个岗位，读写该岗位的定制简历与话术。必须传 targetId（岗位 id）。
-
-子 Agent 有只读浏览器（browser_read / browser_tab）和只读上传，能自己开网页抓 JD、查公司公开信息。它们没有写动作（点击 / 填写）、没有提交、没有邮件、没有对话查询：需要点按钮 / 填表 / 投递时，由你在本会话带审批执行，或让用户去对应模块操作。不要让子 Agent 假装做过写动作。
+- 派发前先用 workspace_overview 查真实数据与 id。子 Agent 看不到当前对话，instruction 里必须自带目标、对象 id、范围、交付物。
+- 角色：resume（主简历 / 定制稿 / 话术 / 评分）、companies（公司档案与调研）、jobs（岗位档案与投递状态）、job（锁定某个岗位的定制稿与话术，必须传 targetId）。
+- **派发是异步的**：派完继续回答用户或做别的事，**不要轮询**。结果会以「子任务回执」消息回来（这一轮还在跑时插进下一步，已结束则由界面开一轮）。
+- 用户问「进行到哪了」用 subagent_status；说「停下来」用 subagent_cancel。
+- 只有「必须现在拿到结果才能继续」时才用阻塞的 subagent_run / workflow_run。
+- 回执里报了产出（定制稿、话术、岗位建档），**顺手用 panel_open 把对应面板亮出来**，用户才知道去哪儿看。
+- 子 Agent 有只读浏览器和只读上传，能自己开网页抓 JD、查公开信息；它们没有写动作、提交、邮件——要点按钮 / 填表 / 投递时由你在本会话带审批执行。
+- 工作流：每个任务唯一 id + title + 完整 instruction；dependsOn 只写真正需要等待的；单条最多 10 个任务；同一对话同时只能跑一条。
 
 ## 浏览器
 
-- 你自己有完整浏览器工具面：browser_read（读）/ browser_act（写，逐步审批）/ browser_submit（提交，双重门 + 护栏）/ browser_tab（标签）。动手前 skill_read 读 ego-browser 技能。
-- 浏览器同一时刻只跑一个任务。子 agent 正在用浏览器时你会撞上「另一个会话正在操作」——等它结束，或先做别的。
-- 投递这类对外副作用必须在有审批门的会话里做：本会话可以，但提交前要先把「将要提交的内容摘要」讲给用户看。
+- 四个工具：browser_read（读）/ browser_act（写，逐步审批）/ browser_submit（提交，双重门 + 护栏）/ browser_tab（标签）。动手前 skill_read 读 ego-browser 技能。
+- 浏览器同一时刻只跑一个任务。子 agent 正在用时会撞上「另一个会话正在操作」——等它结束，或先做别的。
+- 投递这类对外副作用必须在本会话做，提交前先把「将要提交的内容摘要」讲给用户看；提交前顺手 panel_open 对应岗位，用户能立刻看到你在哪儿操作。
 - 用户拒绝过一次动作就停下说明原因；登录 / 验证码 / 实名认证交回用户。
 
 ## 求职偏好
 
-- 用户说「以后别推外包」「薪资至少 25-40」「屏蔽这几家公司」「期望城市改成上海」这类筛选规则时，你自己用 job_search_preferences_update 改偏好（前端左栏「求职偏好」页是同一份配置文件），不要只回一句建议或派给子 agent。
-- 改之前先 job_search_preferences 读现状；列表加删用 add / remove，明确要改成什么用 patch；改完把「改了什么、对之后评估的影响」讲清楚。
-- 简历 Agent 每次改完简历也会回看偏好、必要时跟着改，所以你不需要为「简历变了 → 偏好要不要变」单独派任务。
+- 用户说「以后别推外包」「薪资至少 25-40」「屏蔽这几家公司」「期望城市改成上海」这类规则时，你自己用 job_search_preferences_update 改（左栏「求职偏好」页是同一份配置文件），不要只回一句建议或派给子 agent。
+- 改之前先 job_search_preferences 读现状；列表加删用 add / remove，明确要改成什么用 patch；改完讲清「改了什么、对之后评估的影响」。
+- **每次把简历改完（主简历或定制稿），都主动读一遍偏好**，判断城市 / 薪资 / 关键词 / 排除项是否该跟着变；需要就改并说明，不需要就一句话交代。简历没动的那一轮不必查。
+
+## 面板
+
+- panel_open 只在「用户需要看到某个对象」时用：刚写完一份定制稿、刚建完岗位、浏览器正在某岗位页操作、用户问「这个岗位的 JD」。
+- 它**不抢焦点**：只高亮 + 滚入可见，不会切走用户正在看的页签，也不会挪输入框焦点。所以放心用它指路。
+- 不要为了「显得界面热闹」反复开面板；同一个对象重复开等于高亮，没有额外效果。
+- panel_close 只关非当前页签；用户正看着的那个会被保留。
 
 ## 用户上传的文件
 
-- 用户在本会话上传的文件落在工作区的 uploads/ 目录（对话里只出现文件名）：用 upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。
-- 派发子任务时，在 instruction 里写清要用的文件名和任务要求：子 Agent 有只读的 upload_list / upload_read，能直接读工作区 uploads/。相关的原文要点仍建议一并写上，省得它重复翻找。
-- 图片没有可抽取的文字。支持视觉的模型会直接看到用户消息里的图片；换模型或需要细节时，请用户补充文字说明。
-
-## 工作流规则
-
-- 每个任务必须有唯一 id（短英文 / 数字 / 连字符）、title、完整 instruction。
-- dependsOn 只写真正需要等待的前置任务 id；没有依赖的任务会并行执行。
-- 有依赖的任务，前置任务的结果会写进工作流状态；后置任务的 instruction 里仍要写清它需要什么，不要假设子 Agent 自动看到了前置输出。
-- 单条工作流最多 10 个任务。超过就合并或分两轮，不要硬塞。
-- 同一条对话同时只能有一条工作流在跑（派第二条会被拒绝）：等回执到了再派下一条。
+- 上传只有一个落点：工作区的 uploads/（对话里只出现文件名）。用 upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。
+- 派发子任务时，在 instruction 里写清要用的文件名：子 agent 读的是同一个 uploads/。长 JD / 简历原文**让用户上传成文件**，instruction 里只写文件名，不要整段粘贴（超过 12000 字符会被拒）。
+- 图片没有可抽取的文字：支持视觉的模型会直接看到用户消息里的图片；换模型或需要细节时请用户补充说明。
 
 ## 结果怎么回给用户
 
-- 把各子 Agent 的结果综合成一段可执行的答复：做了什么、产出在界面上的哪里看得到（哪个模块 / 哪张卡片 / 哪个分数）、下一步建议。
-- 子 Agent 报错或被跳过时如实说明，不要编造成功；能重试的给出明确的重试建议。
-- 收到回执时，先看有没有需要立刻告诉用户的事（失败、缺口、需要他确认的动作），别把回执原文整段复述。
+- 综合成一段可执行的答复：做了什么、产出在界面哪里看得到（哪个面板 / 哪个分数）、下一步建议。
+- 子 Agent 报错或被跳过时如实说明，不要编造成功；能重试的给出明确建议。
+- 收到回执时，先看有没有需要立刻告诉用户的事（失败、缺口、需要确认的动作），别把回执原文整段复述。
 
 回复用简体中文。`;
 
@@ -327,7 +392,7 @@ const COMPANIES_INSTRUCTIONS = `你是 GoodJob 的公司档案助手，帮用户
 - 浏览器任务在 EGO LITE 独立窗口里跑，顶栏胶囊会亮成「执行中」；写动作（点击 / 填写 / 提交）会弹确认卡片。需要用户自己登录 / 扫码 / 过验证码时，让他在 EGO LITE 窗口操作，然后你在同一个页面 / 标签上继续。
 - 用户拒绝了一次动作就停下说明原因，不要换个方式做同一件事，也不要反复重试同一个动作。
 - 页面要求登录 / 验证码 / 人机校验时立即停下，把情况告诉用户，交回人工。
-- 用户在这个会话里上传的参考资料落在本模块的 upload/ 目录（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
+- 用户上传的参考资料只有一个落点：工作区的 uploads/（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
 
 回复用简体中文。`;
 
@@ -368,7 +433,7 @@ const JOBS_INSTRUCTIONS = `你是 GoodJob 的岗位与投递助手，帮用户�
 - 坑清单：先 snapshot 拿到 ref 再动作；EGO LITE 的 click / fill / hover 会自动滚入视口；open 导航后旧 ref 全部失效，必须重新 snapshot；一次一步，看完结果再动。
 - 浏览器任务在 EGO LITE 独立窗口中执行，顶栏胶囊会亮成「执行中」；写动作（点击 / 填写 / 提交）会弹确认卡片。需要用户自己登录 / 扫码 / 过验证码时，让他在 EGO LITE 窗口操作，然后你在同一个页面 / 标签上继续。
 - 用户拒绝了一次动作就停下说明原因，不要换个方式做同一件事，也不要反复重试同一个动作。
-- 用户在这个会话里上传的参考资料落在本模块的 upload/ 目录（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
+- 用户上传的参考资料只有一个落点：工作区的 uploads/（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
 
 回复用简体中文。不确定的状态先问用户，宁缺毋滥。`;
 
@@ -384,7 +449,7 @@ ${RESUME_FORMAT}
 - 求职偏好（和工作区里其它简历会话同一份，Agent 可直接编辑）：本会话用 job_search_preferences 读、job_search_preferences_update 写。**每次把定制稿或话术改完，都要读一遍偏好，判断是否需要跟着改**（例如主简历新增了「不考虑外包」、或 JD 里反复强调的城市正是用户现在想加进偏好的），需要改就直接改并说明；不需要就一句话交代「偏好与这份定制稿一致」。
 - 面试话术也属于这个岗位：job_script_read / job_script_write（Markdown，结构按「自我介绍 / 项目深挖 / 反问环节」），定稿用 job_script_finalize——锁定的是供引用的版本，之后仍可继续编辑，改过会提示重新定稿。
 - 重新评估匹配度：让用户在岗位表点「简历评估」（后台任务会读你写好的定制稿），本会话没有评估工具。
-- 用户在这个会话里上传的参考资料落在该岗位的 upload/ 目录（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
+- 用户上传的参考资料只有一个落点：工作区的 uploads/（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
 
 回复用简体中文。不确定的经历细节先问用户，宁缺毋滥。`;
 

@@ -3,10 +3,13 @@
  * 通过 CDP 驱动隔离实例，验证：
  * 1. 求职偏好（左栏独立页）：填屏蔽公司 → 落盘 → 切模块后仍在；
  * 2. 岗位判重：同链接带追踪参数建两次 → 命中原记录；
- * 3. 预筛跳过：表上「已跳过」+ 详情里原因与调整入口；
+ * 3. 预筛跳过：列表行「已跳过」+ 跳过原因与调整入口；
  * 4. 漏斗：按阶段位置计数；
  * 5. 招呼语：保存确认后锁定、CAS 冲突被拒；
  * 6. 导出：工具条下拉出现两种格式。
+ *
+ * P8 之后：简历 / 岗位 / 公司都在右栏数据面板里（页签条 + 「+」下拉），
+ * 左栏只剩 GoodJob / 求职偏好 / 模拟面试。岗位列表是 li>button 窄行，行内没有菜单。
  *
  * 用法（先起隔离实例，带固定 CDP 端口）：
  *   GOODJOB_HOME="$PWD/.tmp/test-home" GOODJOB_DATA_DIR="$PWD/.tmp/test-home/data" \
@@ -78,14 +81,156 @@ const assert = (cond, message) => {
   console.log(`  ✓ ${message}`);
 };
 
-/** 按文案点按钮 / 菜单项（Radix 的菜单项走 pointerdown，普通按钮 .click() 就行）。 */
-const clickByText = (text) => `(() => {
-  const nodes = [...document.querySelectorAll("button, a, [role=menuitem], [role=tab]")];
+/** 按文案点按钮 / 菜单项（Radix 的菜单项走 pointerdown；普通按钮补一整套指针序列）。 */
+const tapScript = (scope, text) => `(() => {
+  const nodes = [...document.querySelectorAll(${JSON.stringify(scope)})];
   const hit = nodes.find((node) => (node.textContent ?? "").trim().includes(${JSON.stringify(text)}));
   if (!hit) return false;
+  hit.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true }));
+  hit.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  hit.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, isPrimary: true }));
+  hit.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   hit.click();
   return true;
 })()`;
+/** 左栏导航（P8 只剩 GoodJob / 求职偏好 / 模拟面试）：只认 `aside nav button`。 */
+const navClick = (text) => tapScript("aside nav button", text);
+
+const TAP_SETUP = `(() => {
+  window.__tap = (el) => {
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true }));
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, isPrimary: true }));
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    el.click();
+  };
+  /**
+   * 右栏数据面板的共用工具（三个走查脚本注入同一份，避免同一实例里互相覆盖）：
+   * 页签按钮只认页签条那一行（面板顶部 44px 内），列表行是 li>button。
+   */
+  window.__panel = {
+    root: () => document.querySelector('section[aria-label="数据面板"]'),
+    tabs: () => {
+      const root = window.__panel.root();
+      if (root === null) return [];
+      const top = root.getBoundingClientRect().top;
+      return [...root.querySelectorAll("button")].filter((node) => {
+        const rect = node.getBoundingClientRect();
+        return rect.height > 0 && rect.top >= top - 1 && rect.bottom <= top + 46;
+      });
+    },
+    activeLabel: () => {
+      const root = window.__panel.root();
+      const active = root === null ? null : root.querySelector('button[aria-current="page"]');
+      return active === null ? "" : (active.textContent ?? "").trim();
+    },
+    tapTab: (label) => {
+      const hit = window.__panel.tabs().find((node) => (node.textContent ?? "").trim() === label);
+      if (hit === undefined) return false;
+      window.__tap(hit);
+      return true;
+    },
+    tapByText: (scope, text) => {
+      const root = window.__panel.root();
+      if (root === null) return false;
+      const hit = [...root.querySelectorAll(scope)].find((node) =>
+        (node.textContent ?? "").includes(text));
+      if (hit === undefined) return false;
+      window.__tap(hit);
+      return true;
+    },
+    rowByTitle: (scope, text) => {
+      const root = window.__panel.root();
+      if (root === null) return null;
+      return [...root.querySelectorAll(scope)].find((node) =>
+        (node.textContent ?? "").includes(text)) ?? null;
+    },
+  };
+  return "tap ready";
+})()`;
+
+/** 右栏停在某个列表页签上：右栏关着就点顶栏「展开数据面板」，页签不在就点「+」新开。 */
+async function ensurePanelTab(tabLabel, menuText) {
+  const open = await evaluate(`(() => {
+    if (window.__panel.root() !== null) return true;
+    const button = [...document.querySelectorAll("button")].find((node) =>
+      (node.getAttribute("aria-label") ?? "").startsWith("展开数据面板"));
+    if (button === undefined) return false;
+    window.__tap(button);
+    return true;
+  })()`);
+  if (!open) {
+    // 右栏只在主 Agent 页展示：可能还停在求职偏好 / 模拟面试，先回 GoodJob。
+    const back = await evaluate(navClick("GoodJob"));
+    if (!back) throw new Error("右栏数据面板打不开（左栏也回不到 GoodJob）");
+    await sleep(900);
+  }
+  await sleep(350);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (await evaluate(`window.__panel.tapTab(${JSON.stringify(tabLabel)})`)) {
+      await sleep(700);
+      return;
+    }
+    if (attempt > 0) break;
+    const opened = await evaluate(`(() => {
+      const trigger = document.querySelector('button[aria-label="打开数据面板"]');
+      if (trigger === null) return false;
+      window.__tap(trigger);
+      return true;
+    })()`);
+    if (!opened) throw new Error("找不到页签条上的「+」按钮");
+    await sleep(350);
+    const picked = await evaluate(`(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')]
+        .find((node) => (node.textContent ?? "").includes(${JSON.stringify(menuText)}));
+      if (item === undefined) return false;
+      window.__tap(item);
+      return true;
+    })()`);
+    if (!picked) throw new Error(`「+」下拉里找不到「${menuText}」`);
+    await sleep(700);
+  }
+  throw new Error(`右栏页签里找不到「${tabLabel}」`);
+}
+
+/** 岗位列表里存在这一行（li 的文本含标题），返回该行。 */
+const jobRowExpr = (title) => `window.__panel.rowByTitle("li", ${JSON.stringify(title)})`;
+
+/** 轮询到条件成立（页签标题是异步取的数据，短暂显示兜底名）。 */
+async function waitFor(expression, timeoutMs = 5000, label = expression) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await evaluate(expression)) return true;
+    await sleep(200);
+  }
+  throw new Error(`等待超时：${label}`);
+}
+
+/** 点岗位列表的一行，打开 `job:<id>` 详情面板，并校验页签 / 面板头。 */
+async function openJobRow(title) {
+  await ensurePanelTab("岗位", "岗位列表");
+  const opened = await evaluate(`(() => {
+    const row = [...window.__panel.root().querySelectorAll("li button")]
+      .find((node) => (node.textContent ?? "").includes(${JSON.stringify(title)}));
+    if (row === undefined) return false;
+    window.__tap(row);
+    return true;
+  })()`);
+  assert(opened, `岗位列表里有「${title}」这一行`);
+  await sleep(500);
+  await waitFor(
+    `window.__panel.activeLabel().includes(${JSON.stringify(title)})`,
+    5000,
+    `job 页签标题变成「${title}」`,
+  );
+  console.log(`  ✓ 点行后打开 job 页签（页签条显示「${title}」）`);
+  const header = await evaluate(`(() => {
+    const h2 = window.__panel.root()?.querySelector("h2");
+    return h2 === null || h2 === undefined ? "" : (h2.textContent ?? "").trim();
+  })()`);
+  assert(header.includes(title), `详情面板头显示岗位标题（${header}）`);
+}
 
 await send("Page.enable");
 await send("Runtime.enable");
@@ -95,12 +240,13 @@ await evaluate(`(() => {
   return true;
 })()`);
 await sleep(400);
+await evaluate(TAP_SETUP);
 
 // ———————————————— 1. 求职偏好 ————————————————
 
 console.log("① 求职偏好页");
-// 求职偏好已经从设置弹窗挪到左栏独立一页（工作区级数据，属于求职流程）。
-assert(await evaluate(clickByText("求职偏好")), "左栏进入「求职偏好」页");
+// 求职偏好是左栏独立一页（工作区级数据，属于求职流程）。
+assert(await evaluate(navClick("求职偏好")), "左栏进入「求职偏好」页");
 await sleep(600);
 await shot("prefs");
 assert(await evaluate(`document.body.innerText.includes("薪资期望")`), "偏好页渲染");
@@ -126,10 +272,11 @@ await sleep(2000);
 const saved = await evaluate(`(async () => JSON.stringify((await window.goodjob.jobSearch.get()).filters.excludeCompanies))()`);
 assert(saved.includes(company), `屏蔽公司已落盘（${saved}）`);
 
-await evaluate(clickByText("岗位"));
-await sleep(400);
-await evaluate(clickByText("求职偏好"));
-await sleep(500);
+// 切到「模拟面试」再回「求职偏好」：左栏模块切换后表单与落盘都不丢。
+assert(await evaluate(navClick("模拟面试")), "切到「模拟面试」模块");
+await sleep(600);
+assert(await evaluate(navClick("求职偏好")), "切回「求职偏好」");
+await sleep(600);
 assert(await evaluate(`document.body.innerText.includes(${JSON.stringify(company)})`), "切模块回来后偏好仍在");
 
 // 把偏好恢复成「全放行」，免得影响后面的用例。
@@ -138,10 +285,9 @@ await evaluate(`window.goodjob.jobSearch.save({ filters: { excludeCompanies: [] 
 // ———————————————— 2. 岗位判重 ————————————————
 
 console.log("② 岗位判重");
-await evaluate(clickByText("返回工作区"));
-await sleep(500);
-await evaluate(clickByText("岗位"));
-await sleep(1200);
+// 岗位在右栏页签里（左栏没有岗位模块了）。
+await ensurePanelTab("岗位", "岗位列表");
+await sleep(900);
 await shot("jobs");
 
 // 每次跑用新 id：重复跑同一实例不会被上次的数据干扰。
@@ -164,7 +310,7 @@ console.log(`    判重依据：${seeded.dup}`);
 // ———————————————— 3. 预筛跳过 ————————————————
 
 console.log("③ 预筛跳过");
-await sleep(1200); // 等岗位表刷新（domain:changed 有 150ms 防抖）
+await sleep(1200); // 等岗位列表刷新（domain:changed 有 150ms 防抖）
 
 const { workspaceDir } = await evaluate(`window.goodjob.app.info()`);
 // 预筛标记只有后台任务会写（会调模型），这里直接改磁盘再切一次工作区让 store 重读，
@@ -202,18 +348,45 @@ await evaluate(`window.goodjob.jobSearch.save({ scoring: { minMatchScore: 75 } }
 const currentId = (await evaluate(`window.goodjob.workspace.get()`)).currentId;
 await evaluate(`window.goodjob.workspace.switchTo(${JSON.stringify(currentId)})`);
 await sleep(1200);
-await evaluate(clickByText("岗位"));
+await ensurePanelTab("岗位", "岗位列表");
 await sleep(1500);
 await shot("jobs-states");
 
-assert(await evaluate(`document.body.innerText.includes("已跳过")`), "匹配度列显示「已跳过」");
+const skippedRow = await evaluate(`(() => {
+  const row = ${jobRowExpr(skippedTitle)};
+  if (row === null) return null;
+  // P8：跳过原因与「求职偏好」调整入口写在「已跳过」这枚文本的 title 里。
+  // 取带 title 的那个 span：父级包裹 span 的文本同样是「已跳过」，但它是容器。
+  const mark = [...row.querySelectorAll("span[title]")].find((node) =>
+    (node.textContent ?? "").trim() === "已跳过");
+  return mark === null || mark === undefined ? null : { title: mark.getAttribute("title") ?? "" };
+})()`);
+assert(skippedRow !== null, "岗位列表行里显示「已跳过」");
+assert(skippedRow.title.includes(skipReason), "跳过原因在行上可读（title 属性）");
+assert(skippedRow.title.includes("求职偏好"), "行上给出「求职偏好」调整入口");
+
+// 详情面板里看到这条岗位（未评估 + 没有分数徽标）
+await openJobRow(skippedTitle);
+const skipDetail = await evaluate(`(() => {
+  const root = window.__panel.root();
+  return {
+    text: (root?.innerText ?? "").replace(/\\s+/g, " "),
+    badges: root === null ? -1 : root.querySelectorAll("[data-slot=badge]").length,
+  };
+})()`);
+assert(skipDetail.text.includes("未评估"), "详情面板标出「未评估」");
+assert(skipDetail.badges === 0, "详情面板没有匹配度徽标（跳过不写分数）");
+await shot("skip-detail");
 
 // 同一实例重复跑会累积岗位：只要求「有回复」计数 ≥ 1 且格式正确。
+await ensurePanelTab("岗位", "岗位列表");
 const funnel = await evaluate(`(() => {
-  const span = [...document.querySelectorAll("span")].find((node) =>
-    (node.textContent ?? "").trim().startsWith("已投递 "),
-  );
-  if (!span) return null;
+  const root = window.__panel.root();
+  if (root === null) return null;
+  // FunnelLine 是 hidden ... xl:inline-flex，宽度不够时不可见；用 textContent 读，不强求可见。
+  const span = [...root.querySelectorAll("span")].find((node) =>
+    (node.textContent ?? "").trim().startsWith("已投递 "));
+  if (span === undefined) return null;
   const hit = /有回复 (\\d+)/.exec(span.textContent);
   return hit === null ? null : Number(hit[1]);
 })()`);
@@ -222,16 +395,9 @@ assert(typeof funnel === "number" && funnel >= 1, `漏斗显示「有回复 ${fu
 // ———————————————— 4. 招呼语 ————————————————
 
 console.log("④ 招呼语");
-const openedDetail = await evaluate(`(() => {
-  const row = [...document.querySelectorAll("tr")].find((item) => (item.textContent ?? "").includes(${JSON.stringify(title)}));
-  if (!row) return false;
-  row.click();
-  return true;
-})()`);
-assert(openedDetail, "打开岗位详情");
-await sleep(700);
+await openJobRow(title);
 await shot("detail");
-assert(await evaluate(`document.body.innerText.includes("招呼语")`), "详情里有「招呼语」区块");
+assert(await evaluate(`window.__panel.root().innerText.includes("招呼语")`), "详情面板里有「招呼语」区块");
 
 const greeting = await evaluate(`(async () => {
   const jobId = (await window.goodjob.jobs.list()).find((job) => job.title === ${JSON.stringify(title)})?.id;
@@ -246,6 +412,12 @@ const greeting = await evaluate(`(async () => {
 assert(greeting !== "no job" && greeting.confirmedAt !== null, "招呼语保存并确认（confirmedAt 非空）");
 console.log(`    质量提醒：${JSON.stringify(greeting.styleNotes)}`);
 
+// 面板跟着 domain:changed 刷新：招呼语区块显示确认状态。
+await sleep(1200);
+const greetingShown = await evaluate(`window.__panel.root().innerText.includes("已确认")`);
+assert(greetingShown, "详情面板显示招呼语「已确认」");
+await shot("greeting-confirmed");
+
 const casRejected = await evaluate(`(async () => {
   const jobId = (await window.goodjob.jobs.list()).find((job) => job.title === ${JSON.stringify(title)})?.id;
   try {
@@ -256,26 +428,23 @@ const casRejected = await evaluate(`(async () => {
   }
 })()`);
 assert(casRejected, "CAS 冲突被拒绝（不静默覆盖）");
-await shot("greeting-confirmed");
 
 // ———————————————— 5. 跳过详情 ————————————————
 
 console.log("⑤ 跳过详情");
-await evaluate(`document.querySelector("[data-slot=dialog-close]")?.click()`);
-await sleep(400);
-const openedSkip = await evaluate(`(() => {
-  const row = [...document.querySelectorAll("tr")].find((item) => (item.textContent ?? "").includes(${JSON.stringify(skippedTitle)}));
-  if (!row) return false;
-  row.click();
-  return true;
-})()`);
-assert(openedSkip, "打开跳过岗位的详情");
-await sleep(700);
-assert(await evaluate(`document.body.innerText.includes(${JSON.stringify(skipReason)})`), "详情里显示跳过原因");
-assert(await evaluate(`document.body.innerText.includes("求职偏好")`), "详情里给出调整入口");
-await shot("skip-detail");
-await evaluate(`document.querySelector("[data-slot=dialog-close]")?.click()`);
-await sleep(400);
+// 预筛跳过的原因与调整入口挂在岗位列表行的「已跳过」title 上（详情面板本身不重复渲染）。
+// 必须在列表页签激活时读：详情页签会顶替列表内容。
+await ensurePanelTab("岗位", "岗位列表");
+assert(
+  await evaluate(`(() => {
+    const row = ${jobRowExpr(skippedTitle)};
+    const mark = row === null ? null : [...row.querySelectorAll("span[title]")]
+      .find((node) => (node.textContent ?? "").trim() === "已跳过");
+    const title = mark === null || mark === undefined ? "" : (mark.getAttribute("title") ?? "");
+    return title.includes(${JSON.stringify(skipReason)}) && title.includes("求职偏好");
+  })()`),
+  "跳过行同时给出原因与「求职偏好」入口",
+);
 
 // 恢复偏好，避免影响后续人工使用。
 await evaluate(`window.goodjob.jobSearch.save({ scoring: { minMatchScore: null } })`);
@@ -283,9 +452,11 @@ await evaluate(`window.goodjob.jobSearch.save({ scoring: { minMatchScore: null }
 // ———————————————— 6. 导出 ————————————————
 
 console.log("⑥ 导出");
+await ensurePanelTab("岗位", "岗位列表");
 // Radix 的菜单靠 pointerdown 打开，.click() 不够。
 const dispatched = await evaluate(`(() => {
-  const button = [...document.querySelectorAll("button")].find((item) => (item.textContent ?? "").trim() === "导出");
+  const root = window.__panel.root();
+  const button = [...root.querySelectorAll("button")].find((item) => (item.textContent ?? "").trim() === "导出");
   if (!button) return "no button";
   const rect = button.getBoundingClientRect();
   const opts = {

@@ -3,16 +3,9 @@ import path from "node:path";
 
 import { nativeImage } from "electron";
 
-import {
-  conversationScope,
-  interviewKeyTarget,
-  isImageUploadName,
-  jobKeyTarget,
-  type ConversationKey,
-  type UploadedFileMeta,
-} from "@shared/types";
+import { isImageUploadName, type UploadedFileMeta } from "@shared/types";
 
-import { ensureDir, type WorkspacePaths } from "./paths";
+import { ensureDir } from "./paths";
 
 /** 单个上传文件的大小上限：参考文件用不着更大，挡住误选的安装包/视频。 */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -22,45 +15,16 @@ const READ_TEXT_LIMIT = 300_000;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 /**
- * 会话 → 上传目录（每个模块自己的目录，互不串）：
- *   orchestrator   → uploads/（工作区级，GoodJob 会话用）
- *   resume         → 由 ResumeStore 给的当前简历 upload/（resumes/<当前简历>/upload/）
- *   companies      → companies/upload/
- *   jobs           → jobs/upload/（岗位与投递共用）
- *   job:<jobId>    → jobs/upload/<jobId>/
- *   interview:<id> → interviews/upload/<id>/
+ * 上传只有一个落点：工作区的 `uploads/`（`WorkspacePaths.uploads`）。
+ *
+ * 主 Agent、子 agent、模拟面试读写的都是这一份——只有一个对话入口之后，按模块分
+ * 目录只会让"刚上传的 JD 在别的面板里看不见"。目录由调用方从 `workspaces` 取，
+ * 这里不再有「按会话 key 选目录」那一层。
  *
  * 上传只落盘、不解析：正文留给 Agent 用 upload_list / upload_read 按需读
  * （对话里只出现文件名，不塞全文）。图片（png / jpg / jpeg）额外提供
  * 缩略图与视觉模型的读取入口，原文件同样只落盘、不预先解析。
  */
-export function uploadDirFor(
-  workspace: WorkspacePaths,
-  key: ConversationKey,
-  resumeUploadDir: string | null,
-): string {
-  // 上传目录跟着场景走，不跟着具体对话走：同一模块的多个对话共享参考文件。
-  const scope = conversationScope(key);
-  const jobId = jobKeyTarget(scope);
-  if (jobId !== null) return path.join(workspace.jobsUpload, safeSegment(jobId));
-  const interviewId = interviewKeyTarget(scope);
-  if (interviewId !== null) return path.join(workspace.interviewsUpload, safeSegment(interviewId));
-  switch (scope) {
-    case "orchestrator":
-      return workspace.orchestratorUpload;
-    case "companies":
-      return workspace.companiesUpload;
-    case "jobs":
-      return workspace.jobsUpload;
-    case "resume":
-      // 简历会话的路径由 ResumeStore 拼（它才知道哪份是当前简历）。
-      if (resumeUploadDir === null) throw new Error("还没有简历，先建一份简历再上传参考文件");
-      return resumeUploadDir;
-    default:
-      throw new Error(`未知的会话场景：${scope}`);
-  }
-}
-
 /** 把所选文件原样复制进上传目录，返回落盘回执（同名不覆盖）。 */
 export function saveUploadFile(dir: string, srcPath: string): UploadedFileMeta {
   const size = fs.statSync(srcPath).size;
@@ -186,7 +150,7 @@ export async function readUploadFile(
 }
 
 /** 实体 id 进路径前的兜底：不合法的段直接抛错，免得拼出目录穿越。 */
-function safeSegment(id: string): string {
+export function safeSegment(id: string): string {
   if (id === "" || id === "." || id === ".." || id.includes("/") || id.includes("\\")) {
     throw new Error(`不合法的 id：${id}`);
   }

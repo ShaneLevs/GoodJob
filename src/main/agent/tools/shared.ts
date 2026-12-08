@@ -41,10 +41,7 @@ function objectInputSchema<T>(schema: z.ZodType<T>) {
   );
 }
 
-/**
- * 只读的上传文件工具：列目录 + 读正文。调用方给定目录与描述里的落点，
- * 模块会话与 GoodJob 派发的子 agent 共用这一套。
- */
+/** 只读的上传文件工具：列目录 + 读正文。目录由调用方给（只有一个落点：工作区 uploads/）。 */
 export function uploadToolsAt(dir: string, where: string): ToolSet {
   return {
     upload_list: tool({
@@ -61,8 +58,9 @@ export function uploadToolsAt(dir: string, where: string): ToolSet {
   };
 }
 
-export function uploadTools(deps: AgentDeps, key: ConversationKey): ToolSet {
-  return uploadToolsAt(deps.uploadDir(key), "当前模块 upload/ 目录");
+/** 上传工具（主 Agent / 子 agent / 面试共用）：都读工作区的 uploads/。 */
+export function uploadTools(deps: AgentDeps): ToolSet {
+  return uploadToolsAt(deps.uploadDir(), "工作区 uploads/ 目录");
 }
 
 /**
@@ -72,7 +70,7 @@ export function uploadTools(deps: AgentDeps, key: ConversationKey): ToolSet {
  *
  * `mode: "read-only"` 给子 agent：它们跑在 AI SDK 的 generate 里，没有
  * `toolApproval`，写动作进来会绕过界面审批（AGENTS.md 硬约束 7）。只读面保留
- * 导航 / 观察 / 标签管理，够抓 JD、查公司、看页面；写动作由 GoodJob 在拿到
+ * 导航 / 观察 / 标签管理，够抓 JD、查公司、看页面；写动作由主 Agent 在拿到
  * 结果后自己执行，那里有审批门。
  */
 export function browserTools(

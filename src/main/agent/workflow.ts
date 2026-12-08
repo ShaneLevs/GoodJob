@@ -858,7 +858,7 @@ function buildSubagentInstructions(deps: AgentDeps, key: ConversationKey): strin
 
 硬规则：
 - 只完成本次任务，不要向用户提问，也不要等待用户确认。信息不足时按已有资料保守完成，并在结果里列出缺口。
-- 上传文件只有只读的 upload_list / upload_read，读的是 GoodJob 会话的 uploads/ 目录；下文模块指令里提到的模块 upload/ 目录你没有工具访问。需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
+- 上传文件只有只读的 upload_list / upload_read，读的是工作区的 uploads/（和主 Agent 同一份，只有一个落点）；需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
 - 浏览器只有只读面：browser_read（打开 / snapshot / get / wait / 滚动）与 browser_tab（list / new / switch / close）。先读系统提示里的「技能库 → ego-browser」。点击、填写、提交一律没有工具——需要写动作时在结果里写清「要在哪一步点什么 / 填什么」，交给 GoodJob 回到会话里带审批执行。
 - 浏览器同时只允许一个任务，撞上「另一个会话正在操作浏览器」就停下，把这件事写进结果，不要重试。
 - 下载 / 上传文件、发邮件、查当前对话都没有工具。

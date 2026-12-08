@@ -22,6 +22,7 @@ import type { ModelsStore } from "../stores/models";
 import type { NotifyStore } from "../stores/notify";
 import type { PreferencesStore } from "../stores/preferences";
 import type { ResumeStore } from "../stores/resumes";
+import type { UiStore } from "../stores/ui";
 import type { VoiceSettingsStore } from "../stores/voice";
 import type { WorkspacesStore } from "../stores/workspaces";
 
@@ -56,6 +57,8 @@ export interface IpcDeps {
   /** 浏览器自动化（P4）：审计日志 / 中止 / 重放 + 设置读写。 */
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
+  /** 右栏页签 / 宽度 / 开合（工作区级 `ui.json`）。 */
+  ui: UiStore;
   updates: UpdateService;
   appInfo: () => { platform: string; version: string; dataDir: string; workspaceDir: string };
 }

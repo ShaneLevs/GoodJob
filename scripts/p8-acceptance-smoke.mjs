@@ -1,0 +1,242 @@
+/**
+ * P8 收尾验收（纯函数级，jiti 直跑 main 侧 TS，不启动 Electron、不调模型）。
+ *
+ * 覆盖 P8 §15 里两条没法靠界面走查客观断言、但可以在 main 侧验的验收项：
+ *
+ * 1. **上传只有单一落点**：`saveUploadFile` 把文件落进 `uploads/`，`listUploadFiles` /
+ *    `readUploadFile` 读的是同一份清单（主 / 子 agent 与面试共用）；
+ * 2. **长 JD 走上传文件**：`subagent_dispatch` 的 instruction 上限是 12000 字符——
+ *    12000 以内接受、超过就拒绝，避免把整段 JD 塞进 instruction；
+ * 3. **简历配图两级查找**：`ResumeStore.readPhotoDataUrl` 先找 `resumes/<id>/upload/`，
+ *    再找工作区 `uploads/`；两级都做 realpath 越界校验，正文写法的 `upload/<name>`
+ *    一个字符不改。图片解码由 `p3-smoke-electron-stub.mjs` 的 `nativeImage` 桩代替
+ *    （同步读文件、判空、走 320px 收缩分支），断言到 data URL 的字节来源。
+ *
+ * 运行：node scripts/p8-acceptance-smoke.mjs
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createJiti } from "../node_modules/.pnpm/jiti@2.7.0/node_modules/jiti/lib/jiti.mjs";
+
+const here = new URL(".", import.meta.url).pathname;
+const raw = path.join(here, "p3-smoke-raw-stub.mjs");
+
+const jiti = createJiti(here, {
+  alias: {
+    electron: path.join(here, "p3-smoke-electron-stub.mjs"),
+    "@shared": path.join(here, "..", "src", "shared"),
+    "./SKILL.md?raw": raw,
+    "./references/workflow.md?raw": raw,
+    "./references/troubleshooting.md?raw": raw,
+    "./references/interview-strategy.md?raw": raw,
+    "./references/section-checklist.md?raw": raw,
+    "./references/jd-analysis.md?raw": raw,
+    "./references/matching-diagnosis.md?raw": raw,
+    "./references/scoring-rubric.md?raw": raw,
+    "./references/writing-standards.md?raw": raw,
+  },
+});
+
+let passed = 0;
+const check = (label, fn) => {
+  fn();
+  passed += 1;
+  console.log(`  ✓ ${label}`);
+};
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-p8-accept-"));
+const { workspacePaths } = await jiti.import("../src/main/workspace/paths.ts");
+const { saveUploadFile, listUploadFiles, readUploadFile } = await jiti.import(
+  "../src/main/workspace/uploads.ts",
+);
+const paths = workspacePaths(tmp, "ws_p8accept000");
+fs.mkdirSync(paths.uploads, { recursive: true });
+
+console.log("P8 收尾验收（纯函数级）");
+
+// ———————————————— 1. 上传单一落点 ————————————————
+
+console.log("① 上传只有单一落点");
+{
+  const src = path.join(tmp, "长 JD.txt");
+  const jd = `## 岗位职责\n${"负责核心交易链路的设计与实现，推动跨团队协作落地。\n".repeat(600)}`;
+  fs.writeFileSync(src, `${jd}\n## 任职要求\n- 8 年以上后端经验\n`);
+
+  const saved = saveUploadFile(paths.uploads, src);
+  check("文件落进工作区 uploads/", () => {
+    assert(fs.existsSync(path.join(paths.uploads, saved.fileName)), "落盘文件名是 saved.fileName");
+    assert.equal(saved.size, fs.statSync(path.join(paths.uploads, saved.fileName)).size);
+  });
+
+  const readBack = await readUploadFile(paths.uploads, saved.fileName);
+  check("写入的正文超过 12000 字符（长 JD 场景）", () => {
+    assert.equal(readBack.kind, "text");
+    assert(readBack.text.length > 12_000, `实际 ${readBack.text.length} 字符`);
+    assert(readBack.text.includes("任职要求"), "读回的是原文");
+  });
+
+  check("upload_list 看到的就是这一份清单", () => {
+    const names = listUploadFiles(paths.uploads).map((entry) => entry.fileName);
+    assert(names.includes(saved.fileName), `清单：${names.join(", ")}`);
+  });
+
+  check("工作区里没有第二个上传目录被创建", () => {
+    for (const gone of ["companies/upload", "jobs/upload", "interviews/upload"]) {
+      assert(!fs.existsSync(path.join(tmp, gone)), `${gone} 不该存在`);
+    }
+  });
+}
+
+// ———————————————— 2. instruction 上限 12000 ————————————————
+
+console.log("② 子任务 instruction 上限");
+{
+  const { toolsFor } = await jiti.import("../src/main/agent/tools/index.ts");
+  const deps = {
+    models: {},
+    conversations: { get: () => ({ messages: [], summarizedFrom: 0, summary: null }) },
+    resumes: { list: () => ({ items: [], currentId: null }), listTailoredNames: () => [] },
+    memory: { read: () => "" },
+    companies: { list: () => [] },
+    jobs: { list: () => [], get: () => null },
+    jobSearch: { get: () => null },
+    pipeline: {},
+    interviews: { list: () => [] },
+    tasks: {},
+    notify: {},
+    browser: {
+      isEnabled: () => true,
+      currentHost: () => "",
+      status: () => ({ running: false, key: null }),
+      execute: async () => {},
+      endTask: () => {},
+    },
+    browserSettings: { isAutoApprove: () => false, ensurePlaybooks: () => "" },
+    logsDir: () => tmp,
+    uploadDir: () => paths.uploads,
+    workflow: { dispatchSubagent: async () => "t", dispatchWorkflow: async () => "w" },
+    openPanel: () => {},
+    closePanel: () => {},
+  };
+
+  const dispatch = toolsFor(deps, "agent", () => Date.now()).subagent_dispatch;
+  const dispatchAgain = toolsFor(deps, "agent", () => Date.now()).workflow_dispatch;
+
+  // AI SDK v7 的 inputSchema 在 jiti 下是 zod v4 的原始 schema（`def.shape`）：
+  // 直接看字段在 12000 边界上的接受 / 拒绝，比去读 `.max()` 的 checks 更稳。
+  const shapeOf = (schema) => schema?.def?.shape ?? schema?._def?.shape ?? {};
+  const capAt = (schema, limit) => {
+    assert.equal(schema.safeParse("a".repeat(limit)).success, true, `${limit} 字符应接受`);
+    assert.equal(schema.safeParse("a".repeat(limit + 1)).success, false, `${limit + 1} 字符应拒绝`);
+  };
+
+  const dispatchShape = shapeOf(dispatch.inputSchema);
+  const workflowShape = shapeOf(dispatchAgain.inputSchema);
+
+  check("subagent_dispatch 的 instruction 上限是 12000 字符", () => {
+    capAt(dispatchShape.instruction, 12_000);
+  });
+  check("workflow_dispatch 的任务 instruction 同口径", () => {
+    const tasks = workflowShape.tasks;
+    const item = tasks?.def?.element ?? tasks?._def?.element;
+    assert(item !== undefined, "tasks 是数组，元素 schema 在 def.element");
+    capAt(shapeOf(item).instruction, 12_000);
+  });
+}
+
+// ———————————————— 3. 简历配图两级查找 ————————————————
+
+console.log("③ 简历配图两级查找");
+{
+  const { ResumeStore } = await jiti.import("../src/main/stores/resumes.ts");
+  const store = new ResumeStore(paths, () => {});
+  store.useWorkspace(paths);
+
+  // 新建一份主简历，拿到它的 id 与目录。
+  store.create("走查简历");
+  const currentId = store.list().currentId;
+  check("拿到当前主简历 id", () => assert(typeof currentId === "string" && currentId !== ""));
+
+  const resumeUpload = path.join(paths.resumes, currentId, "upload");
+  fs.mkdirSync(resumeUpload, { recursive: true });
+
+  // 只写 1x1 PNG 的字节；nativeImage 在桩里不解码像素，但会读文件、判空、
+  // 走 320px 收缩分支，所以这里验的是"找文件 + 出 data URL"这一层。
+  const pngBytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  fs.writeFileSync(path.join(resumeUpload, "旧照片.png"), pngBytes);
+  fs.writeFileSync(path.join(paths.uploads, "新照片.png"), pngBytes);
+
+  const decoded = (dataUrl) => Buffer.from(dataUrl.split(",")[1], "base64");
+
+  check("第一级：resumes/<id>/upload/ 命中", () => {
+    const url = store.readPhotoDataUrl("upload/旧照片.png");
+    assert(typeof url === "string" && url.startsWith("data:image/png;base64,"), String(url));
+    assert.deepEqual(decoded(url), pngBytes, "读到的就是第一级目录里的那张图");
+  });
+  check("第二级：工作区 uploads/ 命中", () => {
+    const url = store.readPhotoDataUrl("upload/新照片.png");
+    assert(typeof url === "string" && url.startsWith("data:image/png;base64,"), String(url));
+    assert.deepEqual(decoded(url), pngBytes);
+  });
+  check("正文写法不变：只认 upload/<name>", () => {
+    assert.equal(store.readPhotoDataUrl("旧照片.png"), null, "缺 upload/ 前缀不认");
+    assert.equal(store.readPhotoDataUrl("upload/a/b.png"), null, "带子目录不认");
+    assert.equal(store.readPhotoDataUrl("upload/../secret.png"), null, "越界写法不认");
+    assert.equal(store.readPhotoDataUrl("upload/不存在.png"), null, "两级都找不到返回 null");
+  });
+  check("非 PNG / JPEG 后缀不送解码", () => {
+    fs.writeFileSync(path.join(paths.uploads, "伪装.txt"), pngBytes);
+    assert.equal(store.readPhotoDataUrl("upload/伪装.txt"), null);
+  });
+  check("两级目录同时存在同名文件时第一级优先", () => {
+    const localBytes = Buffer.concat([pngBytes, Buffer.from("local")]);
+    const workspaceBytes = Buffer.concat([pngBytes, Buffer.from("workspace")]);
+    fs.writeFileSync(path.join(resumeUpload, "两处都有.png"), localBytes);
+    fs.writeFileSync(path.join(paths.uploads, "两处都有.png"), workspaceBytes);
+    const url = store.readPhotoDataUrl("upload/两处都有.png");
+    assert.deepEqual(decoded(url), localBytes, "命中的是 resumes/<id>/upload/ 版本");
+  });
+  check("符号链接指到目录外被拒", () => {
+    const outside = path.join(tmp, "outside.png");
+    fs.writeFileSync(outside, pngBytes);
+    const link = path.join(paths.uploads, "外链.png");
+    fs.symlinkSync(outside, link);
+    assert.equal(store.readPhotoDataUrl("upload/外链.png"), null);
+  });
+}
+
+// ———————————————— 4. 旧模块页已下线 ————————————————
+
+console.log("④ 旧模块页下线");
+{
+  const root = path.join(here, "..", "src", "renderer", "src", "components", "modules");
+  for (const gone of [
+    "resume/ResumePage.tsx",
+    "jobs/JobsPage.tsx",
+    "jobs/JobWorkbenchPage.tsx",
+    "jobs/JobDetailDialog.tsx",
+    "companies/CompaniesPage.tsx",
+    "companies/CompanyDetailDialog.tsx",
+    "orchestrator/OrchestratorPage.tsx",
+  ]) {
+    check(`${gone} 已删除`, () => assert(!fs.existsSync(path.join(root, gone))));
+  }
+  for (const present of [
+    "resume/ResumePanel.tsx",
+    "jobs/JobsPanel.tsx",
+    "jobs/JobPanel.tsx",
+    "companies/CompaniesPanel.tsx",
+    "orchestrator/AgentPage.tsx",
+  ]) {
+    check(`${present} 存在`, () => assert(fs.existsSync(path.join(root, present))));
+  }
+}
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`\np8-acceptance-smoke: 全部通过（${passed} 项）`);
+process.exit(0);

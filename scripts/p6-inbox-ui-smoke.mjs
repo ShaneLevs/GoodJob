@@ -35,7 +35,7 @@ function seedReceipt(id) {
   const dir = conversationsDir();
   const item = {
     id,
-    key: "orchestrator",
+    key: "agent",
     workflowId: null,
     title: "整理岗位库",
     tasks: [
@@ -60,7 +60,7 @@ function seedReceipt(id) {
     deliveredAt: null,
     delivery: null,
   };
-  const file = path.join(dir, "orchestrator.inbox.json");
+  const file = path.join(dir, "agent.inbox.json");
   writeFileSync(file, `${JSON.stringify([item], null, 2)}\n`);
   return file;
 }
@@ -73,7 +73,7 @@ if (process.argv[2] === "prepare") {
   // 可选：往会话里放一条「run 期间插进来的回执」——AI SDK 的 steering message。
   // 它出现在 assistant 消息的 parts 里，界面应当把它画进「工作过程」。
   if (withSteering) {
-    const convFile = path.join(conversationsDir(), "orchestrator.json");
+    const convFile = path.join(conversationsDir(), "agent.json");
     const doc = JSON.parse(readFileSync(convFile, "utf8"));
     doc.messages = [
       { id: "u1", role: "user", parts: [{ type: "text", text: "帮我整理一下岗位库" }] },
@@ -183,7 +183,7 @@ await sleep(400);
 // 自动续跑路径的断言（AUTOCONTINUE_CASE=1 时跑；steering 用例不需要）。
 if (process.env.AUTOCONTINUE_CASE !== "0") {
   console.log("① 回执到达后自动续跑");
-  const inboxFile = path.join(conversationsDir(), "orchestrator.inbox.json");
+  const inboxFile = path.join(conversationsDir(), "agent.inbox.json");
   const deadline = Date.now() + 25_000;
   let body = "";
   while (Date.now() < deadline) {

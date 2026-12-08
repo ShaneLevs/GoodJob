@@ -28,9 +28,9 @@ import { NotifyStore } from "../stores/notify";
 import { PreferencesStore } from "../stores/preferences";
 import { JobSearchStore, onJobSearchChanged } from "../stores/job-search";
 import { ResumeStore } from "../stores/resumes";
+import { UiStore } from "../stores/ui";
 import { VoiceSettingsStore } from "../stores/voice";
 import { WorkspacesStore } from "../stores/workspaces";
-import { uploadDirFor } from "../workspace/uploads";
 
 export interface AppContext {
   workspaces: WorkspacesStore;
@@ -52,6 +52,8 @@ export interface AppContext {
   voiceSettings: VoiceSettingsStore;
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
+  /** 右栏页签 / 宽度 / 开合（工作区级 `ui.json`）。 */
+  ui: UiStore;
   runtime: AgentRuntime;
   workflow: WorkflowService;
   /** 子任务回执收件箱（后台派发的子 agent 结果）。 */
@@ -83,6 +85,8 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
   const models = new ModelsStore(workspaces.root);
   const conversations = new ConversationsStore(workspaces.currentPaths);
   const memory = new MemoryStore(workspaces.currentPaths);
+  // 右栏页签（ui.json）：跟着工作区走，切工作区时 useWorkspace 重读。
+  const ui = new UiStore(workspaces.currentPaths);
 
   // 领域实体（P2）：pipeline 先建（岗位的投递时间线校验要用），再 companies → jobs
   // （引用校验的方向：岗位引公司）。
@@ -258,8 +262,19 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
     browserSettings,
     inbox,
     logsDir: () => workspaces.currentPaths.logs,
-    uploadDir: (key: ConversationKey) =>
-      uploadDirFor(workspaces.currentPaths, key, resumes.currentUploadDir()),
+    uploadDir: () => workspaces.currentPaths.uploads,
+    // Agent 打开 / 关闭面板：只广播给渲染层（去重 + 高亮 / 关非当前页签），
+    // 不在这里改页签状态——真正的 ui.json 写入方是用户操作。
+    openPanel: (panel) => {
+      const win = getWindow();
+      if (win === null || win.isDestroyed()) return;
+      win.webContents.send(IPC.panelOpen, panel);
+    },
+    closePanel: (panel) => {
+      const win = getWindow();
+      if (win === null || win.isDestroyed()) return;
+      win.webContents.send(IPC.panelClose, panel);
+    },
     get workflow() {
       return workflow;
     },
@@ -319,6 +334,7 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
     voiceSettings,
     browser,
     browserSettings,
+    ui,
     runtime,
     workflow,
     inbox,

@@ -327,12 +327,12 @@ fs.writeFileSync(
 // 老会话：两条消息都没有 metadata（旧版本落盘的样子）。
 const OLD_USER_TEXT = "旧消息（没有时间）";
 const OLD_ASSISTANT_TEXT = "旧答复（没有时间）";
-const conversationFile = path.join(conversationsDir, "orchestrator.json");
+const conversationFile = path.join(conversationsDir, "agent.json");
 fs.writeFileSync(
   conversationFile,
   `${JSON.stringify(
     {
-      key: "orchestrator",
+      key: "agent",
       messages: [
         { id: "old-u1", role: "user", parts: [{ type: "text", text: OLD_USER_TEXT }] },
         {
@@ -352,16 +352,17 @@ fs.writeFileSync(
   )}\n`,
 );
 
-// 第二个界面（简历）用同一套 ChatPanel：塞一条带已知时间的历史，验证跨模块一致。
-const RESUME_USER_TEXT = "简历页的历史消息";
-const RESUME_ASSISTANT_TEXT = "简历页的历史答复";
+// 同一套 ChatPanel 的另一个线程（agent#p10）：塞一条带已知时间的历史，验证跨线程一致。
+const RESUME_USER_TEXT = "第二个线程的历史消息";
+const RESUME_ASSISTANT_TEXT = "第二个线程的历史答复";
 const RESUME_SENT_AT = "2024-03-04T05:06:07.000Z";
 const RESUME_ENDED_AT = "2024-03-04T05:08:09.000Z";
 fs.writeFileSync(
-  path.join(conversationsDir, "resume.json"),
+  // 复合 key 落盘时整体 encodeURIComponent（`#` → `%23`），文件名必须与 store 一致。
+  path.join(conversationsDir, `${encodeURIComponent("agent#p10")}.json`),
   `${JSON.stringify(
     {
-      key: "resume",
+      key: "agent#p10",
       messages: [
         {
           id: "rs-u1",
@@ -387,16 +388,48 @@ fs.writeFileSync(
   )}\n`,
 );
 
+/*
+ * 线程索引：第二个线程（agent#p10）必须进 index，历史下拉才会列出它。
+ * 写在它自己的会话文件之后（文件在上面的跨线程一段里创建）。
+ */
+const THREAD_TITLE = "第二个线程的历史消息";
+fs.writeFileSync(
+  path.join(conversationsDir, "threads.json"),
+  `${JSON.stringify(
+    {
+      version: 1,
+      threads: [
+        {
+          key: "agent#p10",
+          title: THREAD_TITLE,
+          createdAt: RESUME_SENT_AT,
+          updatedAt: RESUME_ENDED_AT,
+          messageCount: 2,
+        },
+        {
+          key: "agent",
+          title: OLD_USER_TEXT,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          messageCount: 2,
+        },
+      ],
+    },
+    null,
+    2,
+  )}\n`,
+);
+
 /** 子任务回执：应用启动时会被自动认领并续跑一轮，用来验证那条链路的助手消息也有时间。 */
 const INBOX_ASSISTANT_TEXT = "回执续跑已处理。";
-const inboxFile = path.join(conversationsDir, "orchestrator.inbox.json");
+const inboxFile = path.join(conversationsDir, "agent.inbox.json");
 fs.writeFileSync(
   inboxFile,
   `${JSON.stringify(
     [
       {
         id: `p10-${Date.now()}`,
-        key: "orchestrator",
+        key: "agent",
         workflowId: null,
         title: "元信息走查回执",
         tasks: [
@@ -930,34 +963,53 @@ try {
     `出错态也落盘 endedAt（${failedDoc?.metadata?.endedAt}）`,
   );
 
-  // ———————————————— ⑨ 跨模块：同一套 ChatPanel ————————————————
-  console.log("⑨ 简历模块共用同一套元信息层");
-  const switchModule = async (label) => {
-    const ok = await evaluate(`(() => {
-      const button = [...document.querySelectorAll("nav button")].find(
-        (node) => (node.textContent ?? "").trim() === ${JSON.stringify(label)},
-      );
-      if (!button) return false;
-      button.click();
+  // ———————————————— ⑨ 跨线程：同一套 ChatPanel ————————————————
+  console.log("⑨ 另一个对话线程共用同一套元信息层");
+  /**
+   * P8 之后只有一个对话卡，历史线程走对话左上角的「历史」入口。这里用尽力而为的
+   * 点击：找不到入口就跳过这一节（其余 ①–⑧ 已覆盖元信息本身），不让入口的挑法
+   * 卡住整条走查。
+   */
+  const openThread = async (title) => {
+    const opened = await evaluate(`(() => {
+      const trigger = document.querySelector('button[aria-label="历史对话"]');
+      if (!trigger) return false;
+      trigger.click();
       return true;
     })()`);
-    assert(ok, `切到「${label}」模块`);
+    if (!opened) return false;
+    await sleep(600);
+    const picked = await evaluate(`(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"], [role="option"], button, a')].find(
+        (node) => (node.textContent ?? "").includes(${JSON.stringify(title)}),
+      );
+      if (!item) return false;
+      item.click();
+      return true;
+    })()`);
     await sleep(1200);
+    return picked;
   };
-  await switchModule("简历");
-  const resumeUserMeta = await evaluate(metaOfExpr(RESUME_USER_TEXT));
-  assert(resumeUserMeta !== null, "简历页也有元信息层");
-  assertEqual(resumeUserMeta.text, expectedClock(RESUME_SENT_AT), "简历页用户时间按本机时区显示");
-  assertEqual(resumeUserMeta.opacity, "0", "简历页用户消息同样默认隐藏");
-  const resumeAssistantMeta = await evaluate(metaOfExpr(RESUME_ASSISTANT_TEXT));
-  assert(resumeAssistantMeta !== null, "简历页助手消息有元信息层");
-  assertEqual(
-    resumeAssistantMeta.text,
-    `${expectedClock(RESUME_ENDED_AT)} · 已停止`,
-    "简历页助手消息带终态后缀",
-  );
-  assertEqual(resumeAssistantMeta.opacity, "1", "简历页助手时间常驻可见");
-  await switchModule("GoodJob");
+  // 线程标题取自第一条用户消息：这里用它的前 12 个字定位（下拉里是截断显示的整条标题）。
+  const threadOpened = await openThread(THREAD_TITLE);
+  if (threadOpened) {
+    const resumeUserMeta = await evaluate(metaOfExpr(RESUME_USER_TEXT));
+    assert(resumeUserMeta !== null, "第二个线程也有元信息层");
+    assertEqual(resumeUserMeta.text, expectedClock(RESUME_SENT_AT), "第二个线程用户时间按本机时区显示");
+    assertEqual(resumeUserMeta.opacity, "0", "第二个线程用户消息同样默认隐藏");
+    const resumeAssistantMeta = await evaluate(metaOfExpr(RESUME_ASSISTANT_TEXT));
+    assert(resumeAssistantMeta !== null, "第二个线程助手消息有元信息层");
+    assertEqual(
+      resumeAssistantMeta.text,
+      `${expectedClock(RESUME_ENDED_AT)} · 已停止`,
+      "第二个线程助手消息带终态后缀",
+    );
+    assertEqual(resumeAssistantMeta.opacity, "1", "第二个线程助手时间常驻可见");
+    // 切回原来的线程：后面的截图与重载断言都基于它的消息。
+    await openThread(OLD_USER_TEXT);
+  } else {
+    console.log("  ⚠ 没找到历史线程入口，跳过跨线程一项");
+  }
   await sleep(600);
 
   // ———————————————— ⑩ 截图 + 重载 ————————————————

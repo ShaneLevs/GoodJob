@@ -92,23 +92,27 @@ workspaces/<id>/
 
 ## 4. AgentRuntime
 
-- **GoodJob（orchestrator）**：`ConversationScope` 新增 `orchestrator`，是左栏第一个菜单
-  （品牌位：`🐝 GoodJob` 那一行，点它回到 Agent 首页）。
-  GoodJob 只做分析 / 拆分 / 派发：`subagent_dispatch` 处理单角色任务（不建工作流），
-  `workflow_dispatch` 处理多角色或有依赖的任务；两者**立刻返回**，不阻塞当前这一轮。
-  `subagent_run` / `workflow_run` 是同步变体，只留给「必须现在拿到结果才能继续」的场景。
-  子 agent 复用各模块的 `buildInstructions` /
-  `toolsFor`，但不给浏览器 / 通知 / 会话工具（AI SDK 的 subagent 不支持 `toolApproval`，
-  放进去会绕过审批门）；上传只给只读的 `upload_list` / `upload_read`，固定读 GoodJob
-  会话的 `<workspace>/uploads/`。工作流状态存 `<workspace>/workflows/`，经
-  `workflow:event` 实时推给右侧栏；单 agent 任务不产生流程图。
+- **GoodJob（主 Agent，`agent`）**：`ConversationScope` 只有 `agent` 与 `interview:<id>`。
+  GoodJob 是左栏第一个菜单（品牌位：`🐝 GoodJob` 那一行，点它回到 Agent 首页），也是
+  唯一从渲染层可达的对话入口。它既做**简历共编**（主简历 / 定制稿 / 话术直接读写，
+  因为 `ResumeEditorCard` 是为人机共编设计的），也做**调度**：`subagent_dispatch` 处理
+  单角色任务（不建工作流），`workflow_dispatch` 处理多角色或有依赖的任务；两者**立刻返回**，
+  不阻塞当前这一轮。`subagent_run` / `workflow_run` 是同步变体，只留给「必须现在拿到结果
+  才能继续」的场景。主 Agent 工具面共 33 个（派发 6 / 面板 2 / 上下文 8 / 偏好 2 /
+  审批类 6 / 简历共编 9）；岗位与公司 CRUD、流水线、招呼语、评分任务全部派给子 agent。
+  子 agent 复用各角色的 `buildInstructions` / `subagentToolsFor`，但不给通知 / 会话工具
+  （AI SDK 的 subagent 不支持 `toolApproval`，放进去会绕过审批门）；浏览器只给只读的
+  `browser_read` / `browser_tab`；上传与主 Agent 读同一份工作区 `uploads/`。工作流状态存
+  `<workspace>/workflows/`，经 `workflow:event` 实时推给右侧栏；单 agent 任务不产生流程图。
 - `agent/runtime.ts` 承载 AgentRuntime：自定义 `ChatEvent` 通道迁移为 AI SDK UIMessage
   part 流（硬约束 8）；渲染层消费 `text` / `tool-*` / `data-*` part，工具执行过程同时就是
   浏览器工具条与 `logs/agent.log` 审计的数据源。
-- 会话类型：`ConversationScope` = `"resume" | "companies" | "jobs" | \`job:${jobId}\` | \`interview:${id}\``，
-  `ConversationKey` = scope 或 `scope#threadId`。场景决定指令 / 工具 / 上传目录，线程 id 只区分对话；
-  旧版不带 `#` 的 key 继续作为默认对话。没有独立「对话」页——产品决策：所有 LLM 交互都发生在
-  具体模块里。UIMessage[] 与元数据持久化到 `conversations/`，列表元数据在 `threads.json`。
+- 会话类型：`ConversationScope` = `"agent" | \`interview:${string}\``，
+  `ConversationKey` = scope 或 `scope#threadId`（多线程只在 `agent` 上）。
+  `resume` / `companies` / `jobs` / `job:<id>` 只是**子 agent 内部 key**
+  （`subagentConversationKey()` 产出），渲染层拼不出来；旧 scope 的对话文件留在磁盘不读取。
+  没有独立「对话」页——产品决策：所有 LLM 交互都发生在 GoodJob 这一条对话（与面试）里。
+  UIMessage[] 与元数据持久化到 `conversations/`，列表元数据在 `threads.json`。
 - 会话落盘节奏（`renderer/components/chat/use-module-chat.ts`）：空闲时消息一变就写，
   run 进行中按 600ms **节流**写（不是防抖——token 连续到达时防抖会被一直取消，永远不落盘）。
   以前只在 run 结束（ready / error）时 sync，于是「刚发出 / 流到一半」的消息只在内存里，
@@ -122,8 +126,10 @@ workspaces/<id>/
   复制取正文（助手是 Markdown 原文），成功经 `aria-live` 播报。
 - 模块页常驻（`App.tsx` 的 `mountedModules`）：会话状态住在页面里的 `useChat` 实例上，
   `useChat` 卸载时会 `chat.stop()` → transport cancel → main `abort`，那一轮就废了。
-  所以模块页第一次进入才挂载，之后只切 `visible / invisible`（保留布局，滚动锚定不丢）；
-  岗位表与二级工作台同时挂载，钻进某个岗位不打断表格那边的对话。
+  所以模块页第一次进入才挂载，之后只切 `visible / invisible`（保留布局，滚动锚定不丢）。
+  右栏数据面板（`shell/PanelDock.tsx`）与对话卡解耦：切页签、开合、放大都只换右栏
+  内容，对话卡不动；放大时对话 `invisible` 不卸载。右栏只在 `agent` 页展示，
+  放大 / 开合按钮都在顶栏。
 - 工具注册表按域分组（file / domain / task / notify / browser / skill），入口在
   `agent/tools/index.ts` 的 `toolsFor(key)`，各域工厂在 `agent/tools/` 下按会话类型组装：领域会话拿类型化 CRUD（写操作的枚举 / 引用校验在 store，错误以 tool-error 带回
   模型）；`job:<jobId>` 会话的工具全部锁定该岗位（定制稿 / 话术无 id 参数）；
@@ -140,9 +146,10 @@ workspaces/<id>/
   `ego-browser`（GoodJob 主会话 + 公司 + 岗位与投递；子 agent 经 `subagentSkills`
   显式追加，因为它们的角色 key 与模块会话重名但工具集不同）。
   同一份注册表经 `skills:list` 暴露给设置 → Skill 管理（只读查看元数据与全部文件正文）。
-- 浏览器工具面（P6-F）：`browser_read` / `browser_act` / `browser_submit` / `browser_tab`
-  在 `orchestrator` / `companies` / `jobs` 三个场景注册，与 `skills/ego-browser` 的
-  `scenarios` 一一对应；`job:<jobId>` 与 `interview:<id>` 不给浏览器。子 agent 只拿
+- 浏览器工具面（P6-F，P8 收敛）：只有主 Agent（`agent`）拿完整的
+  `browser_read` / `browser_act` / `browser_submit` / `browser_tab`，与
+  `skills/ego-browser` 的 `scenarios: ["agent"]` 一一对应；`interview:<id>` 与其它残留 key
+  不给浏览器（`toolsFor` 对非 `agent` 的 scope 退化成只读上下文）。子 agent 只拿
   `browserTools(..., "read-only")`——AI SDK 的子 agent 没有 `toolApproval`，写动作进来
   会绕过审批门（决策 9）。子 agent 的浏览器任务 key 是 `subagentBrowserKey(...)`，
   与模块会话分开，避免用户自己在浏览时被判成「另一个会话在操作」。
@@ -245,7 +252,8 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
 | 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
 | 文档渲染 | `components/document/`（DocumentPreview / render / icons / templates） |
-| 模块页 | `components/modules/{resume,companies,jobs,job-search,interview}/` + `modules/shared/` |
+| 模块页 | `components/modules/{orchestrator,interview,job-search}/` + `modules/shared/` |
+| 右栏数据面板 | `components/shell/PanelDock.tsx` + `modules/resume/ResumePanel`、`modules/jobs/{JobsPanel,JobPanel}`、`modules/companies/{CompaniesPanel,CompanyPanel}` |
 
 ## 8. 分期任务
 
@@ -256,16 +264,15 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 > 组件 `DocumentPreview`（marked + `==高亮==`、`#### A | B | C` 扩展语法 + DOMPurify +
 > 模板 CSS，`src/renderer/src/components/document/`；简历之外的其他文档展示也复用它），
 > 参考「阿杆的 Markdown 简历模板」（Typora mint 主题）。
-> **上传与对话反馈改造（2026-10-25，2026-01 推广到全模块）**：上传不再抽文本直发消息，
-> 而是把文件原样落盘到**当前会话所属模块的 upload/ 目录**（`chat:upload` IPC 带会话 key，
-> main 侧系统选择框 + `src/main/workspace/uploads.ts` 的 `uploadDirFor` 选目录：简历落
-> `resumes/<id>/upload/`，公司 / 岗位落各自集合下的 `upload/`，`job:<id>` 与
-> `interview:<id>` 再下一层，GoodJob 落工作区级 `uploads/`），消息只附 `data-upload` part
-> 展示文件名 / 图片缩略图，内容由 Agent 用 `upload_list` / `upload_read` 两个通用工具
-> 按需抽取（unpdf / mammoth 在工具里跑）；图片（png / jpg / jpeg）例外——勾了「视觉输入」
-> 的模型会在 `convertToModelMessages` 的 `convertDataPart` 里拿到缩到 1024px 的图片
-> file part，没勾时仍只落盘。所有会话（含 GoodJob 与模拟面试）都显示「+」并拿到这对
-> 工具；子 agent 拿到只读的同名工具，固定读 GoodJob 的 `uploads/`。run 结束由渲染层
+> **上传与对话反馈改造（2026-10-25 起，P8 收敛为单一落点）**：上传不再抽文本直发消息，
+> 而是把文件原样落盘到**工作区的 `uploads/`**（唯一落点，平铺，主 / 子 agent 与面试共用；
+> `chat:upload` 只收文件、不带会话 key），消息只附 `data-upload` part 展示文件名 / 图片
+> 缩略图，内容由 Agent 用 `upload_list` / `upload_read` 两个通用工具按需抽取
+> （unpdf / mammoth 在工具里跑）；图片（png / jpg / jpeg）例外——勾了「视觉输入」的模型会在
+> `convertToModelMessages` 的 `convertDataPart` 里拿到缩到 1024px 的图片 file part，没勾时
+> 仍只落盘。简历正文引用 `upload/<文件名>`，`ResumeStore.readPhotoDataUrl()` 先找
+> `resumes/<id>/upload/`、再找工作区 `uploads/`（两级都 realpath 越界校验），预览与 PDF
+> 共用这一入口。run 结束由渲染层
 > 把耗时写进助手消息 `metadata.durationMs` 并在消息脚展示，另补复制按钮、shimmer
 > 思考动效，输入框去掉快捷键提示。
 1. AgentRuntime：ToolLoopAgent、UIMessage 流迁移、会话持久化与会话列表
@@ -280,7 +287,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 > 进展（2026-10-25）：**主进程部分已实现**——`src/main/stores/domain/`（companies / jobs /
 > pipeline，`stores/json-collection.ts` 提供通用底座）、后台任务管理器
 > （job-match / resume-integrity，`task:event`）、`agent/tools/index.ts` 的 `toolsFor(key)`
-> 分发与三模块指令、定制稿工具迁移 jobId 键、话术 scripts + 定稿 sidecar、PDF 导出
+> 分发与各场景指令、定制稿工具迁移 jobId 键、话术 scripts + 定稿 sidecar、PDF 导出
 > main 侧（`services/pdf-export.ts`：隐藏窗口 → 渲染层 `#export` 路由 → printToPDF）。
 > **渲染层同日完成**——三张表格页（列头内存排序、行内编辑/删除弹层先让位
 > WebContentsView）、岗位二级工作台（JobWorkbenchPage，复用编辑器卡与 ChatPanel，
@@ -312,8 +319,7 @@ NotifyService + 调度 + 确认门。
 `settings-store.ts`（开关与限速）。
 每一轮完成写 `<workspace>/logs/agent.log`，agent:step 事件推渲染层。工具面：browser_read
 （只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门）/ browser_tab，
-注册进 orchestrator / companies / jobs 三个会话；子 agent 只拿只读的 browser_read
-与 browser_tab（P6-F）。设置页「浏览器」节管开关、EGO LITE 检测、护栏与今日用量。
+只在主 Agent（`agent`）注册；子 agent 只拿只读的 browser_read 与 browser_tab（P6-F）。设置页「浏览器」节管开关、EGO LITE 检测、护栏与今日用量。
 场景：公司调研、链接抓 JD、自动搜索（只读）与 M4 填表投递（平台适配模板
 `~/.goodjob/browser-playbooks.md`，用户可编辑）。偏差与未做项见 `docs/plan/P4-browser-agent.md`
 头部实施记录。

@@ -69,8 +69,10 @@ import type {
   VoiceSettingsDraft,
   VoiceState,
   VoiceVoiceCatalog,
+  PanelRef,
   WireMessage,
   WorkflowState,
+  WorkspaceUiState,
   WorkspacesState,
 } from "@shared/types";
 import { IPC } from "@shared/types";
@@ -99,10 +101,10 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.chatContext, key) as Promise<ContextUsage>,
     compact: (key: ConversationKey) =>
       ipcRenderer.invoke(IPC.chatCompact, key) as Promise<ContextUsage>,
-    upload: (key: ConversationKey) =>
-      ipcRenderer.invoke(IPC.chatUpload, key) as Promise<UploadedFileMeta[] | null>,
-    uploadPreview: (key: ConversationKey, fileName: string) =>
-      ipcRenderer.invoke(IPC.chatUploadPreview, key, fileName) as Promise<string | null>,
+    upload: () =>
+      ipcRenderer.invoke(IPC.chatUpload) as Promise<UploadedFileMeta[] | null>,
+    uploadPreview: (fileName: string) =>
+      ipcRenderer.invoke(IPC.chatUploadPreview, fileName) as Promise<string | null>,
     onChunk: (listener: (event: ChatStreamEvent) => void) =>
       subscribe(IPC.chatChunk, listener),
   },
@@ -304,6 +306,13 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.workspaceSwitch, id) as Promise<WorkspacesState>,
     onChanged: (listener: (state: WorkspacesState) => void) =>
       subscribe(IPC.workspaceChanged, listener),
+  },
+  ui: {
+    get: () => ipcRenderer.invoke(IPC.uiGet) as Promise<WorkspaceUiState>,
+    save: (state: WorkspaceUiState) =>
+      ipcRenderer.invoke(IPC.uiSave, state) as Promise<WorkspaceUiState>,
+    onPanelOpen: (listener: (panel: PanelRef) => void) => subscribe(IPC.panelOpen, listener),
+    onPanelClose: (listener: (panel: PanelRef) => void) => subscribe(IPC.panelClose, listener),
   },
   update: {
     getState: () => ipcRenderer.invoke(IPC.updateGet) as Promise<UpdateState>,

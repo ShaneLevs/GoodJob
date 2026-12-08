@@ -2,7 +2,7 @@
  * P3 渲染层冒烟测试（一次性脚本，不入构建）：
  * 通过 CDP（--remote-debugging-port=9224，仅隔离测试实例）驱动 UI，验证 P3 M1 的：
  *   岗位页「模拟面试」弹窗（轮次 / 文本可用 / 语音置灰 / 无定制稿与无 JD 的引导 / 模型门）
- *   → 面试模块页（列表行 / 进行中徽标 / 轮次进度 / 结束并出总评按钮 / 空会话引导）
+ *   → 模拟面试模块页（列表行 / 进行中徽标 / 轮次进度 / 结束并出总评按钮 / 空会话引导）
  *   → 删除确认 → 浅 / 深两态截图。
  * 用法：node scripts/p3-ui-smoke.mjs
  * 前置：GOODJOB_HOME=.tmp/p3-smoke-home 的隔离实例带 --remote-debugging-port=9224 已启动。
@@ -178,7 +178,7 @@ const created = await evaluate(`(async () => {
 })()`);
 console.log("created interview:", created.id, created.status, created.config);
 
-await clickByText("button", "面试");
+await clickByText("button", "模拟面试");
 await sleep(600);
 const pageState = await evaluate(`(() => {
   const body = document.body.textContent;

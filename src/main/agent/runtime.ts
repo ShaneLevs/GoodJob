@@ -192,7 +192,13 @@ export class AgentRuntime {
 
       const doc = this.deps.conversations.get(key);
       const tail = doc.messages.slice(doc.summarizedFrom);
-      const instructions = buildSessionInstructions(this.deps, key, doc.summary, this.deps.memory.read());
+      const instructions = buildSessionInstructions(
+        this.deps,
+        key,
+        doc.summary,
+        this.deps.memory.read(),
+        payload.focus ?? null,
+      );
 
       this.logChat({
         event: "run:start",
@@ -283,7 +289,7 @@ export class AgentRuntime {
           const fileName = (part.data as { fileName?: unknown } | null | undefined)?.fileName;
           if (typeof fileName !== "string" || !modelImages.has(fileName)) return undefined;
           const dataUrl = readUploadImageDataUrl(
-            this.deps.uploadDir(key),
+            this.deps.uploadDir(),
             fileName,
             MODEL_IMAGE_WIDTH,
           );

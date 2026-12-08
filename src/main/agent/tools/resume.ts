@@ -49,7 +49,7 @@ export function resumeTools(deps: AgentDeps): ToolSet {
 }
 
 export function skillTools(deps: AgentDeps): ToolSet {
-  const { resumes, jobs, tasks } = deps;
+  const { resumes } = deps;
 
   return {
     script_list: tool({
@@ -59,7 +59,7 @@ export function skillTools(deps: AgentDeps): ToolSet {
       execute: () => resumes.listScripts(),
     }),
     script_read: tool({
-      description: "读取一个岗位的话术当前版（jobId 用 job_list 查）。",
+      description: "读取一个岗位的话术当前版（jobId 用 workspace_overview 或岗位面板查）。",
       inputSchema: z.object({ jobId: z.string() }),
       execute: async ({ jobId }) => {
         const script = resumes.readScript(jobId);
@@ -85,6 +85,18 @@ export function skillTools(deps: AgentDeps): ToolSet {
         return `已定稿「${doc.jobId}」的话术（${doc.finalizedAt ?? ""}）。`;
       },
     }),
+  };
+}
+
+/**
+ * 评分与岗位清单（`job_list` / `resume_job_evaluate` / `resume_integrity_check`）：
+ * 只给简历子 agent。主 Agent 能派发它们，但自己不拿——岗位清单由
+ * `workspace_overview` 提供，评分是后台任务，派给子 agent 更省上下文。
+ */
+export function scoringTools(deps: AgentDeps): ToolSet {
+  const { resumes, jobs, tasks } = deps;
+
+  return {
     job_list: tool({
       description: "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 匹配度），用于把用户说的岗位对应到 jobId。",
       inputSchema: z.object({}),

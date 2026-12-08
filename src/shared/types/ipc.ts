@@ -17,6 +17,7 @@ import type {
   WireMessage,
 } from "./chat";
 import type { MarkdownSettings } from "./document";
+import type { PanelRef, WorkspaceUiState } from "./panel";
 import type {
   Company,
   CompanyPatch,
@@ -178,6 +179,11 @@ export const IPC = {
   workspaceGet: "workspace:get",
   workspaceSwitch: "workspace:switch",
   workspaceChanged: "workspace:changed",
+  // 右栏页签（工作区级 ui.json）：读写整份状态；Agent 打开面板是单向推送。
+  uiGet: "ui:get",
+  uiSave: "ui:save",
+  panelOpen: "panel:open",
+  panelClose: "panel:close",
   // 自动更新（GitHub Releases）：状态由 main 单向推送。
   updateGet: "update:get",
   updateCheck: "update:check",
@@ -205,17 +211,17 @@ export interface GoodjobApi {
     /** 手动压缩：把更早的消息并进摘要，返回压缩后的用量。 */
     compact: (key: ConversationKey) => Promise<ContextUsage>;
     /**
-     * 打开系统选择框，把所选文件原样复制进这个会话所属模块的上传目录
-     * （公司 / 岗位 / 投递 / 面试各自己的 `upload/`，简历落当前简历文件夹）；
-     * 取消返回 null。正文由 Agent 用 upload_list / upload_read 按需读。
+     * 打开系统选择框，把所选文件原样复制进工作区的 uploads/（唯一上传落点，
+     * 父子 agent 与面试共用）；取消返回 null。正文由 Agent 用
+     * upload_list / upload_read 按需读。
      * 图片（png / jpg / jpeg）会以缩略图展示，并由 main 交给支持视觉的模型。
      */
-    upload: (key: ConversationKey) => Promise<UploadedFileMeta[] | null>;
+    upload: () => Promise<UploadedFileMeta[] | null>;
     /**
      * 已上传图片 → 320px 缩略图的 data URL；不是图片、越界或读不出来时返回 null。
-     * 图片本体留在工作区 upload/，只在展示时取一次。
+     * 图片本体留在工作区 uploads/，只在展示时取一次。
      */
-    uploadPreview: (key: ConversationKey, fileName: string) => Promise<string | null>;
+    uploadPreview: (fileName: string) => Promise<string | null>;
   };
   conversations: {
     /** 模块滚动会话：挂载时取初始消息，随消息变化增量落盘（流式期间节流）。 */
@@ -452,6 +458,18 @@ export interface GoodjobApi {
     switchTo: (id: string) => Promise<WorkspacesState>;
     /** 切换成功后 main 会广播，渲染层据此重读 models。 */
     onChanged: (listener: (state: WorkspacesState) => void) => () => void;
+  };
+  /**
+   * 右栏数据面板：页签 / 宽度 / 开合（工作区级 `ui.json`），
+   * 外加主 Agent 主动打开面板的单向推送。
+   */
+  ui: {
+    get: () => Promise<WorkspaceUiState>;
+    save: (state: WorkspaceUiState) => Promise<WorkspaceUiState>;
+    /** Agent 调 `panel_open` 时推送：去重入表 + 高亮，不抢输入框焦点。 */
+    onPanelOpen: (listener: (panel: PanelRef) => void) => () => void;
+    /** Agent 调 `panel_close` 时推送：只关非当前页签。 */
+    onPanelClose: (listener: (panel: PanelRef) => void) => () => void;
   };
   /**
    * 自动更新：检查 / 下载 / 安装 GitHub Releases 上的新版本。

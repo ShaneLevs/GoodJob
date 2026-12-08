@@ -1,5 +1,10 @@
-/** 技能适用的会话场景（与 ConversationKey 的模块对应，外加岗位工作台）。 */
-export type SkillScenario = "orchestrator" | "resume" | "job" | "companies" | "jobs" | "interview";
+/**
+ * 技能适用的场景：`agent` 是主 Agent 会话（简历 / 岗位 / 公司都在这条对话里做）；
+ * `resume` / `job` / `companies` / `jobs` 只给对应角色的子 agent 用；
+ * `interview` 是模拟面试官。与 `ConversationKey` 的 scope 不是一一对应（子 agent 的
+ * key 是角色名），所以单独一份联合类型。
+ */
+export type SkillScenario = "agent" | "resume" | "job" | "companies" | "jobs" | "interview";
 
 export interface SkillFileInfo {
   /** 相对技能目录的路径，例如 `SKILL.md` / `references/workflow.md`。 */

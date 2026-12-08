@@ -7,6 +7,7 @@
 | P3 | [P3-mock-interview-notify.md](./P3-mock-interview-notify.md) | ✅ M1 文本面试 + M3 通知已实现（2026-10-25）；M2 语音待厂商 |
 | P4 | [P4-browser-agent.md](./P4-browser-agent.md) | ✅ 已实现（2026-10-25，agent-browser 0.39.2） |
 | P6 | [P6-job-hunt-hardening.md](./P6-job-hunt-hardening.md) | ✅ 第 0 / A / B / C / D / E 批与 §9 顺带项已实现（2026-12-03 ~ 12-04） |
+| P8 | [P8-unified-panels.md](./P8-unified-panels.md) | ✅ 已实现（2026-12-09），偏差记录在文首 |
 
 > P5 已于 2026-10-25 拆并：语音面试 → P3，简历 PDF 导出 → P2，本目录不再有独立 P5。
 > 2026-10-27 目录重构：本文各期路径已同步为当前结构（main 按 app / agent / browser / stores / services / ipc / workspace 分层）。

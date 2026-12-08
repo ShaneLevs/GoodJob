@@ -8,6 +8,7 @@ import {
 } from "ai";
 
 import type {
+  ChatFocus,
   ConversationKey,
   InboxState,
   MessageMeta,
@@ -103,11 +104,29 @@ export interface ModuleChat {
  * run 结束（ready/error）后把装配好的完整历史 sync 回 main 落盘——
  * 消息装配以 AI SDK 的 reducer 为准，main 只做持久化。
  * sendAutomaticallyWhen 兑现 toolApproval 界面审批（P1 预留位）：批准 / 拒绝后自动续跑。
+ *
+ * `getFocus` 是主 Agent 页传进来的「右栏此刻在看什么」：每次发送时取一次，
+ * main 据此拼「当前视图」注入指令。其他会话不传，就没有这一节。
  */
-export function useModuleChat(key: ConversationKey, initialMessages: UIMessage[]): ModuleChat {
+export function useModuleChat(
+  key: ConversationKey,
+  initialMessages: UIMessage[],
+  getFocus?: () => ChatFocus | null,
+): ModuleChat {
   // 当前思考等级：随发送带出去，不在会话里持久化（重启回落默认值）。
   const effortRef = useRef<ReasoningEffort>(DEFAULT_REASONING_EFFORT);
-  const transport = useMemo(() => createIpcChatTransport(key, () => effortRef.current), [key]);
+  // 焦点同理：transport 只建一次，靠 ref 读最新快照。
+  const focusRef = useRef(getFocus);
+  focusRef.current = getFocus;
+  const transport = useMemo(
+    () =>
+      createIpcChatTransport(
+        key,
+        () => effortRef.current,
+        () => focusRef.current?.() ?? null,
+      ),
+    [key],
+  );
   // 本轮 run 的起点（performance.now）：结束时刻算进耗时，写进助手消息 metadata。
   const runStartedAtRef = useRef<number | null>(null);
   /**

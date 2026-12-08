@@ -10,15 +10,14 @@ import {
   type WireMessage,
 } from "@shared/types";
 
-import { readUploadImageDataUrl, saveUploadFile, uploadDirFor } from "../workspace/uploads";
+import { readUploadImageDataUrl, saveUploadFile } from "../workspace/uploads";
 import type { IpcDeps, SendToUi } from "./deps";
 
 /** 对话里的图片缩略图宽度：气泡内只显示 32px，320px 在高分屏上也不糊。 */
 const UPLOAD_PREVIEW_WIDTH = 320;
 
 export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
-  const { getWindow, runtime, workflow, inbox, dispatchSnapshot, conversations, resumes, workspaces } =
-    deps;
+  const { getWindow, runtime, workflow, inbox, dispatchSnapshot, conversations, workspaces } = deps;
 
   ipcMain.handle(IPC.chatSend, async (_event, payload: ChatSendPayload) => {
     // Fire and forget：chunk 流走 IPC.chatChunk，UI 保持响应。
@@ -80,10 +79,9 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     },
   );
 
-  // 上传 = 原样落盘到当前会话所属模块的 upload/（公司 / 岗位 / 投递 / 面试各自己的，
-  // 简历落当前简历文件夹），不做任何解析；内容由 Agent 用 upload_list / upload_read
-  // 工具按需读取。
-  ipcMain.handle(IPC.chatUpload, async (_event, key: ConversationKey) => {
+  // 上传 = 原样落盘到工作区的 uploads/（唯一落点，父子 agent 与面试共用），
+  // 不做任何解析；内容由 Agent 用 upload_list / upload_read 工具按需读取。
+  ipcMain.handle(IPC.chatUpload, async () => {
     const win = getWindow();
     const options = {
       title: "上传参考文件或图片",
@@ -100,14 +98,13 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     const picked =
       win === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(win, options);
     if (picked.canceled || picked.filePaths.length === 0) return null;
-    const dir = uploadDirFor(workspaces.currentPaths, key, resumes.currentUploadDir());
+    const dir = workspaces.currentPaths.uploads;
     return picked.filePaths.map((filePath) => saveUploadFile(dir, filePath));
   });
 
-  // 对话里已发出的图片缩略图：只读当前会话 upload/ 内的 png / jpg / jpeg，
+  // 对话里已发出的图片缩略图：只读工作区 uploads/ 内的 png / jpg / jpeg，
   // main 缩到 320px 再给 data URL，渲染层不需要文件系统权限。
-  ipcMain.handle(IPC.chatUploadPreview, (_event, key: ConversationKey, fileName: string) => {
-    const dir = uploadDirFor(workspaces.currentPaths, key, resumes.currentUploadDir());
-    return readUploadImageDataUrl(dir, fileName, UPLOAD_PREVIEW_WIDTH);
-  });
+  ipcMain.handle(IPC.chatUploadPreview, (_event, fileName: string) =>
+    readUploadImageDataUrl(workspaces.currentPaths.uploads, fileName, UPLOAD_PREVIEW_WIDTH),
+  );
 }

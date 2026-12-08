@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 
 import type {
+  ChatFocus,
   ConversationKey,
   ConversationScope,
   ConversationThreadSummary,
@@ -28,7 +29,12 @@ export interface ConversationControl {
 
 interface ConversationPaneProps {
   scope: ConversationScope;
-  
+  /**
+   * 「当前视图」快照（只读）：主 Agent 页传，用来在每次发送时告诉 main
+   * 用户右栏在看什么；其他场景不传就没有这一节。
+   */
+  getFocus?: () => ChatFocus | null;
+
   children: (chat: ModuleChat, control: ConversationControl) => ReactNode;
 }
 
@@ -37,7 +43,7 @@ interface ConversationPaneProps {
  * 负责历史列表、当前对话选择与空对话创建；切换对话时只重挂聊天子树，
  * 页面右侧的表格 / 编辑器不会被卸载。
  */
-export function ConversationPane({ scope, children }: ConversationPaneProps) {
+export function ConversationPane({ scope, getFocus, children }: ConversationPaneProps) {
   const [threads, setThreads] = useState<ConversationThreadSummary[] | null>(null);
   const [activeKey, setActiveKey] = useState<ConversationKey | null>(null);
   const [creating, setCreating] = useState(false);
@@ -137,7 +143,12 @@ export function ConversationPane({ scope, children }: ConversationPaneProps) {
 
   return (
     <>
-      <ConversationThreadView key={activeKey} threadKey={activeKey} control={control}>
+      <ConversationThreadView
+        key={activeKey}
+        threadKey={activeKey}
+        control={control}
+        getFocus={getFocus}
+      >
         {children}
       </ConversationThreadView>
       <DeleteDialog
@@ -161,10 +172,12 @@ export function ConversationPane({ scope, children }: ConversationPaneProps) {
 function ConversationThreadView({
   threadKey,
   control,
+  getFocus,
   children,
 }: {
   threadKey: ConversationKey;
   control: ConversationControl;
+  getFocus?: () => ChatFocus | null;
   children: ConversationPaneProps["children"];
 }) {
   const initial = useConversationInitial(threadKey);
@@ -174,6 +187,7 @@ function ConversationThreadView({
       threadKey={threadKey}
       initialMessages={initial}
       control={control}
+      getFocus={getFocus}
     >
       {children}
     </ConversationThreadLoaded>
@@ -184,14 +198,16 @@ function ConversationThreadLoaded({
   threadKey,
   initialMessages,
   control,
+  getFocus,
   children,
 }: {
   threadKey: ConversationKey;
   initialMessages: Parameters<typeof useModuleChat>[1];
   control: ConversationControl;
+  getFocus?: () => ChatFocus | null;
   children: ConversationPaneProps["children"];
 }) {
-  const chat = useModuleChat(threadKey, initialMessages);
+  const chat = useModuleChat(threadKey, initialMessages, getFocus);
   return <>{children(chat, control)}</>;
 }
 

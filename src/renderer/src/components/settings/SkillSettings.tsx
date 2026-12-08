@@ -9,11 +9,11 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const SCENARIO_LABELS: Record<SkillScenario, string> = {
-  orchestrator: "GoodJob",
-  resume: "简历",
-  job: "岗位工作台",
-  companies: "公司",
-  jobs: "岗位与投递",
+  agent: "GoodJob Agent",
+  resume: "简历子 Agent",
+  job: "岗位定制子 Agent",
+  companies: "公司子 Agent",
+  jobs: "岗位与投递子 Agent",
   interview: "模拟面试",
 };
 

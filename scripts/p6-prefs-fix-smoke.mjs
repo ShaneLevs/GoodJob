@@ -8,6 +8,10 @@
  * 4. 偏好保存后岗位页同步刷新（最低分警示色无需切模块重挂载）；
  * 5. Job.hrActive 落库（抓取岗位时带上的活跃度原文）。
  *
+ * P8 之后：岗位列表在右栏数据面板的页签里（li>button 窄行，徽标在行内），
+ * 左栏只剩 GoodJob / 求职偏好 / 模拟面试。第 4 点因此变成「右栏停在岗位列表、
+ * 中栏在求职偏好页改分」的实时刷新——右栏全程不切页签、不重挂载。
+ *
  * 用法（先起隔离实例，带固定 CDP 端口）：
  *   GOODJOB_HOME="$PWD/.tmp/test-home" GOODJOB_DATA_DIR="$PWD/.tmp/test-home/data" \
  *     ./node_modules/.bin/electron . --remote-debugging-port=9223
@@ -78,12 +82,73 @@ const assert = (cond, message) => {
   console.log(`  ✓ ${message}`);
 };
 
-const clickByText = (text) => `(() => {
-  const nodes = [...document.querySelectorAll("button, a, [role=menuitem], [role=tab]")];
+/** 按文案点按钮（Radix 的菜单项 / 触发器走 pointerdown，普通按钮补一整套指针序列）。 */
+const tapScript = (scope, text) => `(() => {
+  const nodes = [...document.querySelectorAll(${JSON.stringify(scope)})];
   const hit = nodes.find((node) => (node.textContent ?? "").trim().includes(${JSON.stringify(text)}));
   if (!hit) return false;
+  hit.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true }));
+  hit.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  hit.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, isPrimary: true }));
+  hit.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   hit.click();
   return true;
+})()`;
+
+/** 左栏导航（P8 只剩 GoodJob / 求职偏好 / 模拟面试）：只认 `aside nav button`。 */
+const navClick = (text) => tapScript("aside nav button", text);
+
+const TAP_SETUP = `(() => {
+  window.__tap = (el) => {
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true }));
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, isPrimary: true }));
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    el.click();
+  };
+  /**
+   * 右栏数据面板的共用工具（三个走查脚本注入同一份，避免同一实例里互相覆盖）：
+   * 页签按钮只认页签条那一行（面板顶部 44px 内），列表行是 li>button。
+   */
+  window.__panel = {
+    root: () => document.querySelector('section[aria-label="数据面板"]'),
+    tabs: () => {
+      const root = window.__panel.root();
+      if (root === null) return [];
+      const top = root.getBoundingClientRect().top;
+      return [...root.querySelectorAll("button")].filter((node) => {
+        const rect = node.getBoundingClientRect();
+        return rect.height > 0 && rect.top >= top - 1 && rect.bottom <= top + 46;
+      });
+    },
+    activeLabel: () => {
+      const root = window.__panel.root();
+      const active = root === null ? null : root.querySelector('button[aria-current="page"]');
+      return active === null ? "" : (active.textContent ?? "").trim();
+    },
+    tapTab: (label) => {
+      const hit = window.__panel.tabs().find((node) => (node.textContent ?? "").trim() === label);
+      if (hit === undefined) return false;
+      window.__tap(hit);
+      return true;
+    },
+    tapByText: (scope, text) => {
+      const root = window.__panel.root();
+      if (root === null) return false;
+      const hit = [...root.querySelectorAll(scope)].find((node) =>
+        (node.textContent ?? "").includes(text));
+      if (hit === undefined) return false;
+      window.__tap(hit);
+      return true;
+    },
+    rowByTitle: (scope, text) => {
+      const root = window.__panel.root();
+      if (root === null) return null;
+      return [...root.querySelectorAll(scope)].find((node) =>
+        (node.textContent ?? "").includes(text)) ?? null;
+    },
+  };
+  return "tap ready";
 })()`;
 
 /** React 受控输入：走原型 setter + input 事件，否则 onChange 收不到。 */
@@ -93,6 +158,63 @@ const typeInto = (selector, value) => `(() => {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
   setter.call(input, ${JSON.stringify(value)});
   input.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+})()`;
+
+async function waitFor(expression, timeoutMs = 8000, label = expression) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await evaluate(expression);
+    if (value) return value;
+    await sleep(300);
+  }
+  throw new Error(`等待超时：${label}`);
+}
+
+/** 右栏停在某个列表页签上：右栏关着就点顶栏「展开数据面板」，页签不在就点「+」新开。 */
+async function ensurePanelTab(tabLabel, menuText) {
+  const open = await evaluate(`(() => {
+    if (window.__panel.root() !== null) return true;
+    const button = [...document.querySelectorAll("button")].find((node) =>
+      (node.getAttribute("aria-label") ?? "").startsWith("展开数据面板"));
+    if (button === undefined) return false;
+    window.__tap(button);
+    return true;
+  })()`);
+  if (!open) throw new Error("右栏数据面板打不开");
+  await sleep(350);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (await evaluate(`window.__panel.tapTab(${JSON.stringify(tabLabel)})`)) {
+      await sleep(600);
+      return;
+    }
+    if (attempt > 0) break;
+    const opened = await evaluate(`(() => {
+      const trigger = document.querySelector('button[aria-label="打开数据面板"]');
+      if (trigger === null) return false;
+      window.__tap(trigger);
+      return true;
+    })()`);
+    if (!opened) throw new Error("找不到页签条上的「+」按钮");
+    await sleep(350);
+    const picked = await evaluate(`(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')]
+        .find((node) => (node.textContent ?? "").includes(${JSON.stringify(menuText)}));
+      if (item === undefined) return false;
+      window.__tap(item);
+      return true;
+    })()`);
+    if (!picked) throw new Error(`「+」下拉里找不到「${menuText}」`);
+    await sleep(600);
+  }
+  throw new Error(`右栏页签里找不到「${tabLabel}」`);
+}
+
+/** 让岗位列表重读 store：走 `jobs.update` → 写入广播，和 Agent 工具是同一条链路。 */
+const nudgeJobs = `(async () => {
+  const jobs = await window.goodjob.jobs.list();
+  if (jobs.length > 0) await window.goodjob.jobs.update(jobs[0].id, {});
   return true;
 })()`;
 
@@ -118,11 +240,12 @@ await evaluate(`(() => {
   return true;
 })()`);
 await sleep(400);
+await evaluate(TAP_SETUP);
 
 // ———————————————— 1. 薪资单边为空 ————————————————
 
 console.log("① 薪资单边");
-assert(await evaluate(clickByText("求职偏好")), "左栏进入「求职偏好」");
+assert(await evaluate(navClick("求职偏好")), "左栏进入「求职偏好」");
 await sleep(700);
 assert(await evaluate(typeInto("#pref-salary-min", "30")), "只填期望下限 30");
 // 400ms 防抖 + IPC
@@ -233,48 +356,72 @@ raw.matchReport = {
 };
 writeFileSync(jobFile, JSON.stringify(raw, null, 2));
 
-// 重载工作区让 store 读到这份报告；之后模块页常驻，不再重挂载。
+// 切一次工作区让 store 从磁盘重读这份报告；之后模块页常驻，不再重挂载。
 const currentId = (await evaluate(`window.goodjob.workspace.get()`)).currentId;
 await evaluate(`window.goodjob.workspace.switchTo(${JSON.stringify(currentId)})`);
 await sleep(1200);
+// store 已重读、但右栏列表还拿着旧快照：用一次正式写入广播让它重拉（不切页签、不重挂载）。
+await evaluate(nudgeJobs);
+await sleep(600);
 
 // 最低分先清空（徽标不带警示色）。
 await evaluate(`window.goodjob.jobSearch.save({ scoring: { minMatchScore: null } })`);
 await sleep(400);
 
+// 徽标在岗位列表的行里（P8 是 li>button，MatchBadge 带 data-slot=badge）。
 const badgeClass = `(() => {
-  const row = [...document.querySelectorAll("tr")].find((item) => (item.textContent ?? "").includes(${JSON.stringify(jobTitle)}));
-  if (!row) return "no-row";
+  const root = window.__panel.root();
+  if (root === null) return "no-panel";
+  const row = [...root.querySelectorAll("li")].find((item) =>
+    (item.textContent ?? "").includes(${JSON.stringify(jobTitle)}));
+  if (row === undefined) return "no-row";
   const badge = row.querySelector("[data-slot=badge]");
   return badge === null ? "no-badge" : String(badge.className);
 })()`;
 
-await evaluate(clickByText("岗位"));
-await sleep(1500);
+await ensurePanelTab("岗位", "岗位列表");
+await waitFor(
+  `(() => {
+    const root = window.__panel.root();
+    if (root === null) return false;
+    return [...root.querySelectorAll("li")].some((item) =>
+      (item.textContent ?? "").includes(${JSON.stringify(jobTitle)}));
+  })()`,
+  8000,
+  "岗位列表里出现用例岗位",
+);
 const before = await evaluate(badgeClass);
 assert(before !== "no-row" && before !== "no-badge", `岗位行显示匹配度徽标（${before.slice(0, 24)}…）`);
 assert(!before.includes("amber"), "最低分为空时徽标不带警示色");
 await shot("jobs-before");
 
-// 去偏好页把最低分设成 100（60 分低于它），再切回岗位页：必须已经跟着变。
-await evaluate(clickByText("求职偏好"));
+/*
+ * 核心：右栏只属于主 Agent，切到「求职偏好」时右栏会收起，回到 GoodJob 时恢复原页签
+ * 且不重挂载面板。偏好广播（job-search:changed）绕过模块切换直接更新常驻的岗位列表，
+ * 所以回来时徽标已经是警示色。
+ */
+await evaluate(navClick("求职偏好"));
 await sleep(600);
+const dockHiddenOnPrefs = await evaluate(`window.__panel.root() === null`);
+assert(dockHiddenOnPrefs, "切到求职偏好时右栏不展示");
 await evaluate(typeInto("#pref-min-score", "100"));
 await sleep(1600);
-await evaluate(clickByText("岗位"));
-await sleep(1500);
+await evaluate(navClick("GoodJob"));
+await sleep(1200);
+await ensurePanelTab("岗位", "岗位列表");
 
 const after = await evaluate(badgeClass);
 assert(after.includes("amber"), `改完偏好后徽标立刻带警示色（${after.slice(0, 40)}…）`);
 await shot("jobs-after");
 
-// 反向验证：切回偏好页清空最低分，徽标恢复。
-await evaluate(clickByText("求职偏好"));
+// 反向验证：清空最低分，徽标恢复。
+await evaluate(navClick("求职偏好"));
 await sleep(600);
 await evaluate(typeInto("#pref-min-score", ""));
 await sleep(1600);
-await evaluate(clickByText("岗位"));
-await sleep(1500);
+await evaluate(navClick("GoodJob"));
+await sleep(1200);
+await ensurePanelTab("岗位", "岗位列表");
 assert(!(await evaluate(badgeClass)).includes("amber"), "清空最低分后警示色消失");
 
 // 恢复偏好，避免影响后续人工使用。

@@ -33,8 +33,8 @@ const root = rootPaths(tmp);
 fs.mkdirSync(root.workspaces, { recursive: true });
 
 let checks = 0;
-function check(name, fn) {
-  fn();
+async function check(name, fn) {
+  await fn();
   checks += 1;
   console.log(`  ✓ ${name}`);
 }
@@ -46,8 +46,8 @@ const store = new VoiceSettingsStore(root, () => ({
   error: null,
 }));
 
-check("默认值：百炼 + 默认域名 / 模型 / 音色，未配 Key 不可用", () => {
-  const settings = store.toPublic();
+await check("默认值：百炼 + 默认域名 / 模型 / 音色，未配 Key 不可用", async () => {
+  const settings = await store.toPublic();
   assert.equal(settings.version, 1);
   assert.equal(settings.canStoreKey, true);
   assert.equal(settings.tts.provider, "bailian");
@@ -62,12 +62,12 @@ check("默认值：百炼 + 默认域名 / 模型 / 音色，未配 Key 不可�
   assert.equal(settings.sdkVersion, "1.4.0-test");
   assert.equal(settings.sdkError, null);
   assert.equal("voice" in settings.asr, false, "ASR 公开结构不该带音色");
-  assert.equal(store.resolveTts(), null);
-  assert.equal(store.resolveAsr(), null);
+  assert.equal(await store.resolveTts(), null);
+  assert.equal(await store.resolveAsr(), null);
 });
 
-check("保存 TTS / ASR：只回 hasApiKey，不回 Key", () => {
-  const settings = store.save({
+await check("保存 TTS / ASR：只回 hasApiKey，不回 Key", async () => {
+  const settings = await store.save({
     tts: {
       endpoint: "https://dashscope.aliyuncs.com/",
       model: "qwen-audio-3.0-tts-flash",
@@ -89,7 +89,7 @@ check("保存 TTS / ASR：只回 hasApiKey，不回 Key", () => {
   assert.equal(serialized.includes("sk-asr-plaintext-secret"), false);
 });
 
-check("落盘：0600 + 密文（文件字节里搜不到明文）", () => {
+await check("落盘：0600 + 密文（文件字节里搜不到明文）", () => {
   const stat = fs.statSync(root.voice);
   assert.equal(stat.mode & 0o777, 0o600);
   const raw = fs.readFileSync(root.voice, "utf8");
@@ -101,59 +101,59 @@ check("落盘：0600 + 密文（文件字节里搜不到明文）", () => {
   assert.equal(parsed.tts.endpoint, "dashscope.aliyuncs.com");
 });
 
-check("重启语义：新 store 实例读回同一份配置", () => {
+await check("重启语义：新 store 实例读回同一份配置", async () => {
   const reopened = new VoiceSettingsStore(root);
-  const settings = reopened.toPublic();
+  const settings = await reopened.toPublic();
   assert.equal(settings.tts.hasApiKey, true);
   assert.equal(settings.asr.hasApiKey, true);
   assert.equal(settings.tts.model, "qwen-audio-3.0-tts-flash");
   assert.equal(settings.asr.model, "qwen-audio-3.1-asr-flash-streaming");
   assert.equal(settings.ready.interview, true);
-  assert.equal(reopened.resolveTts().apiKey, "sk-tts-plaintext-secret");
-  assert.equal(reopened.resolveAsr().apiKey, "sk-asr-plaintext-secret");
+  assert.equal((await reopened.resolveTts()).apiKey, "sk-tts-plaintext-secret");
+  assert.equal((await reopened.resolveAsr()).apiKey, "sk-asr-plaintext-secret");
 });
 
-check("apiKey 省略保持原值；空串清除", () => {
+await check("apiKey 省略保持原值；空串清除", async () => {
   // 省略 Key，只改音色：Key 还在。
-  let settings = store.save({ tts: { voice: "longanfengyue" } });
+  let settings = await store.save({ tts: { voice: "longanfengyue" } });
   assert.equal(settings.tts.voice, "longanfengyue");
   assert.equal(settings.tts.hasApiKey, true);
-  assert.equal(store.resolveTts().apiKey, "sk-tts-plaintext-secret");
+  assert.equal((await store.resolveTts()).apiKey, "sk-tts-plaintext-secret");
 
   // 清空 TTS Key：TTS 不可用，ASR 不受影响。
-  settings = store.save({ tts: { apiKey: "" } });
+  settings = await store.save({ tts: { apiKey: "" } });
   assert.equal(settings.tts.hasApiKey, false);
   assert.equal(settings.asr.hasApiKey, true);
   assert.deepEqual(settings.ready, { tts: false, asr: true, interview: false });
-  assert.equal(store.resolveTts(), null);
-  assert.equal(store.resolveAsr().apiKey, "sk-asr-plaintext-secret");
+  assert.equal(await store.resolveTts(), null);
+  assert.equal((await store.resolveAsr()).apiKey, "sk-asr-plaintext-secret");
 });
 
-check("重填 Key 后恢复可用；模型留空则不 ready", () => {
-  let settings = store.save({ tts: { apiKey: "sk-tts-second" } });
+await check("重填 Key 后恢复可用；模型留空则不 ready", async () => {
+  let settings = await store.save({ tts: { apiKey: "sk-tts-second" } });
   assert.equal(settings.ready.interview, true);
-  assert.equal(store.resolveTts().apiKey, "sk-tts-second");
+  assert.equal((await store.resolveTts()).apiKey, "sk-tts-second");
 
-  settings = store.save({ asr: { model: "" } });
+  settings = await store.save({ asr: { model: "" } });
   assert.equal(settings.asr.model, "");
   assert.deepEqual(settings.ready, { tts: true, asr: false, interview: false });
-  assert.equal(store.resolveAsr(), null);
+  assert.equal(await store.resolveAsr(), null);
 });
 
-check("麦克风权限透传：设置页看到 granted / denied / unknown", () => {
+await check("麦克风权限透传：设置页看到 granted / denied / unknown", async () => {
   const granted = new VoiceSettingsStore(root, undefined, () => "granted");
-  assert.equal(granted.toPublic().microphone, "granted");
+  assert.equal((await granted.toPublic()).microphone, "granted");
   const denied = new VoiceSettingsStore(root, undefined, () => "denied");
-  assert.equal(denied.toPublic().microphone, "denied");
-  assert.equal(store.toPublic().microphone, "unknown");
+  assert.equal((await denied.toPublic()).microphone, "denied");
+  assert.equal((await store.toPublic()).microphone, "unknown");
 });
 
-check("SDK 状态透传：加载失败时给出原因", () => {
+await check("SDK 状态透传：加载失败时给出原因", async () => {
   const broken = new VoiceSettingsStore(root, () => ({
     version: null,
     error: "Cannot find module 'aoq_node_ext.node'",
   }));
-  const settings = broken.toPublic();
+  const settings = await broken.toPublic();
   assert.equal(settings.sdkVersion, null);
   assert.match(settings.sdkError, /aoq_node_ext/);
 });

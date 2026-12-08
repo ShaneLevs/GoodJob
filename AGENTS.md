@@ -32,10 +32,11 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
      未检测到就报错并引导用户去设置安装——没有回退后端。设置页必须显示当前检测结果。
    - EGO LITE 动作走同一套 `browser_read / browser_act / browser_submit / browser_tab`
      受控工具；main 生成固定脚本，模型不能拼 Node 代码或 CLI。
-   - **工具面按场景注册**（`tools/index.ts` 的 `browserAllowed`）：`orchestrator` /
-     `companies` / `jobs` 拿完整四件套；子 agent 只拿只读的 `browser_read` /
-     `browser_tab`（AI SDK 的子 agent 没有 `toolApproval`，写动作会绕过审批门）。
-     技能 `ego-browser` 的 `scenarios` 必须与这里同步，子 agent 靠 `subagentSkills` 追加。
+   - **工具面按场景注册**（`tools/index.ts`）：只有主 Agent（`agent`）拿完整四件套；
+     子 agent 由 `subagentToolsFor()` 只拿只读的 `browser_read` / `browser_tab`
+     （AI SDK 的子 agent 没有 `toolApproval`，写动作会绕过审批门）。非 `agent` 的残留 key
+     退化成只读上下文，不回落到主 Agent 工具面。技能 `ego-browser` 的场景是
+     `["agent"]`，子 agent 靠 `subagentSkills` 追加。
    - **任务空间按会话停放**：一轮 run 结束（`endTask`）不关页面，`BrowserAutomationService`
      必须复用同一个 `EgoBrowserService` 实例（停放表在实例里）；退出 / 切工作区 / 超过
      10 分钟 TTL 才 `finish`。每次任务新建实例会让第二句话回到空白页。
@@ -75,34 +76,50 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
 
 ## 界面结构（渲染层）
 
-三层，从外到内：**48px 顶栏 → 平铺的左栏 → 白色内容块**。
+四块，从外到内：**48px 顶栏 → 平铺的左栏 → 内容区（对话卡 + 右栏数据面板）**。
 
 ```
-┌───────────────────────────────────────────────────────────────┐
-│ ● ● ●   ⧉ ⧉                                    ← 顶栏 48px │  ← 只有自己的操作按钮
-├──────────────────┬────────────────────────────────────────────┤
-│ 🐝 GoodJob        │ ╭────────────────────────────────────────╮ │
-│ ▸ 简历 / 岗位 …   │ │           对话 / 空状态                  │ │
-│                  │ │  ╭──────────────────────────────────╮  │ │
-│ 默认工作区 ▾ ⚙    │ │  ╰──────────────────────────────────╯  │ │
-└──────────────────┴─╰────────────────────────────────────────╯─┘
-   铺在 bg-shell 上        白色卡片（rounded-2xl）
+┌──────────────────────────────────────────────────────────────────┐
+│ ● ● ●   [≡]                                 任务  EGO LITE  [▤] │ 48px 顶栏
+├────────┬──────────────────────────────┬──────────────────────────┤
+│🐝GoodJob│                              │ 简历 │ 岗位 | 公司  +    │
+│ 求职偏好│     对话（唯一，常驻）        │ ╭──────────────────────╮ │
+│ 模拟面试│                              │ │   当前面板内容        │ │
+│        │  [ 输入框 ]                  │ │  列表 / 档案 / 编辑器 │ │
+│工作区 ▾│                              │ ╰──────────────────────╯ │
+│   ⚙    │                              │      ← 拖拽 420–760      │
+└────────┴──────────────────────────────┴──────────────────────────┘
+   bg-shell         白卡片 rounded-2xl         白卡片 rounded-2xl
 ```
 
-- **左栏第一行就是品牌位**：`🐝 GoodJob` 本身是菜单项（`brand: true`），点它回到 Agent 首页；
-  一列只出现一次 GoodJob，不要另起一行品牌标题。
-- **顶栏是唯一放操作按钮的地方**：按钮永远在它控制的那一侧（左栏开关贴左，任务角标与
-  浏览器入口贴右）。48px 高，`pl-[92px]` 让出 macOS 交通灯（实测 x 16–75 / y 19–30.5，
-  中心 y≈24.5 落在中线上）。顶栏是 `drag` 区、body 是 `no-drag`；按钮 `variant` 用
-  `secondary` 表示"当前是展开的"。右侧是 EGO LITE 只读状态胶囊（已就绪 /
-  执行中 / 未安装），没有可点击的浏览器入口——见 `renderer/src/lib/browser-backend.ts`。
+- **左栏只有三项**：`🐝 GoodJob`（品牌位 + 唯一对话入口）、`求职偏好`、`模拟面试`。
+  简历 / 岗位 / 公司不再是左栏模块，它们在右栏页签里。第一行就是品牌位
+  （`brand: true`），点它回到 Agent 首页；一列只出现一次 GoodJob。
+- **右栏只属于主 Agent**：切到求职偏好或模拟面试时不渲染右栏、顶栏也不给面板按钮；
+  左栏模块页（`jobSearch` / `interview`）各自占满内容区。页签状态留在 `ui.json`，
+  切回 GoodJob 原样恢复。
+- **顶栏是唯一放操作按钮的地方**：按钮永远在它控制的那一侧（左栏开关贴左，任务角标、
+  EGO LITE 状态与右栏开关贴右）。48px 高，`pl-[92px]` 让出 macOS 交通灯（实测
+  x 16–75 / y 19–30.5，中心 y≈24.5 落在中线上）。顶栏是 `drag` 区、body 是 `no-drag`；
+  按钮 `variant` 用 `secondary` 表示"当前是展开的"。右侧是 EGO LITE 只读状态胶囊
+  （已就绪 / 执行中 / 未安装），没有可点击的浏览器入口——见 `lib/browser-backend.ts`。
 - **左栏不是卡片**：直接铺在 `bg-shell` 上，无描边无阴影——它属于窗口本身。选中项用
   `bg-foreground/[0.07]`（`bg-accent` 在这个底色上看不出来）。
 - **内容块是白色卡片**：`rounded-2xl bg-card shadow-sm`，不带描边（靠 `--shell` 与 `--card`
-  的明度差区分），只有一块。
-- **应用里没有浏览器浮层**：浏览器任务在 EGO LITE 独立窗口执行，内容块只有模块页。
-- **模块页常驻**：第一次进入才挂载，之后切模块只改 `visible / invisible`。会话状态住在页面
-  里的 `useChat` 上，卸载会 `stop()` → main abort，整轮对话就废了。
+  的明度差区分）。中栏是对话卡，右栏是数据面板卡，两块并列。
+- **右栏页签容器**（`shell/PanelDock.tsx`）：默认宽 600，可拖 420–760，双击手柄复位。
+  「放大 / 退出放大」和面板开合一样是**顶栏按钮**，并排放在顶栏右侧；页签条上只有 `+`
+  （开新页签）与各页签，没有第二个开合开关。放大时右栏占满主区，中栏 `invisible` 不卸载。页签管理：`+` 开简历 /
+  岗位列表 / 公司列表，点岗位行走 `job:<id>` 面板，点公司行走 `company:<id>` 面板；
+  同一 `(kind,id)` 只保留一个页签。宽度、开合、页签与当前页签都落 `ui.json`。
+- **窄窗（< 1280）**：右栏改成盖在主区上的浮层抽屉（背景遮罩、无拖宽手柄、Esc 收起），
+  不挤压对话列。窗口 `minWidth` 是 1280。
+- **对话卡常驻**：模块页第一次进入才挂载，之后切模块只改 `visible / invisible`；切右栏
+  页签、开合面板、放大 / 退出放大都不动对话卡。会话状态住在页面里的 `useChat` 上，卸载会
+  `stop()` → main abort，整轮对话就废了。
+- **定位上下文**：`main` 与模块层必须是 `position: relative`，模块层是 `absolute inset-0`。
+  少一层 `relative`，模块层会逃到 `body`、以整窗尺寸盖住左栏（踩过一次：展开右栏时左栏
+  变空白）。放大右栏时对话只 `invisible`、不缩宽，滚动锚定与流式消息都原样保留。
 - **不要往卡片里塞折叠把手**：收起/展开只在顶栏。对话内容列 `max-w-3xl` 居中，容器变窄只
   收窄容器，不改内容列宽。
 
@@ -124,10 +141,16 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
                   官方模型 / 音色清单）；
                 ipc/（index + 分域注册）；workspace/（paths 路径登记、uploads）
 src/preload/    contextBridge -> window.goodjob
-src/renderer/   App / main / globals.css；config/modules 左栏菜单；
+src/renderer/   App / main / globals.css；config/modules 左栏菜单（GoodJob / 求职偏好 /
+                模拟面试）；
                 components/{shell, chat, browser, document, settings, modules, ui}；
+                shell/PanelDock 是右栏页签容器；modules/<域>/ 下既有模块页
+                （orchestrator/AgentPage、interview/InterviewPage、job-search/JobSearchPage）
+                也有右栏面板（resume/ResumePanel、jobs/JobsPanel 与 JobPanel、
+                companies/CompaniesPanel 与 CompanyPanel）；
                 components/ui/ai-elements 放 AI Elements 组件；routes/ExportRoute
 src/shared/     三进程共用类型与 IPC 频道名（零依赖），types/ 下按域分文件 + index re-export
+                （types/panel.ts 是右栏页签与 ChatFocus）
 scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smoke.mjs 一次性冒烟
 ```
 
@@ -156,27 +179,33 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
       resumes/              0700  主简历们：一份一个文件夹（resume.md / history /
                                   tailored/<jobId>.md 与 history / scripts 话术含定稿
                                   sidecar / reports 评分报告 / upload 参考文件）
-      companies/            0700  一个公司一个 <id>.json（含调研快照）+ upload/
+      companies/            0700  一个公司一个 <id>.json（含调研快照）
       jobs/                 0700  一个岗位一个 <id>.json（JD + 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
-                                  招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）+
-                                  upload/、upload/<jobId>/（岗位工作台）
+                                  招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）
       pipeline.json         0600  投递状态流水线（工作区级：有序阶段 + 终态）
       job-search.json       0600  求职偏好（工作区级：硬筛条件 / 薪资期望 / 关键词城市 /
                                   最低匹配分 / 二次复核开关），评估前先过它；
                                   **Agent 可直接编辑的独立配置文件**（工具
-                                  job_search_preferences / _update，简历会话同样挂载）
+                                  job_search_preferences / _update）
       interviews/           0700  一场 <id>.json（config + 逐轮记录 + 总评；问答本体在
-                                  conversations/ 的 interview:<id> 会话）+ upload/<id>/
+                                  conversations/ 的 interview:<id> 会话）
       workflows/            0700  GoodJob 工作流快照：一个对话一个 <key>.json
                                   （单 agent 任务不落这里）
-      uploads/              0700  GoodJob 会话上传的文件（工作区级，不跟对话走）
+      uploads/              0700  唯一上传落点（工作区级，平铺，不分子目录；主 / 子 agent 与
+                                  面试共用）。对话里的图片缩略图也从这里读
+      ui.json               0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度 / 页签 / 当前页签
       memory.md             0600  工作区级长期记忆，每次会话注入 instructions
       cache/  logs/         0700  cache/agent-screenshots；agent.log 浏览器审计、
                                   chat.log 每次 run 的收发痕迹（都不含 prompt 与正文）
 ```
 
-- 会话 scope：`orchestrator`（GoodJob）/ `resume` / `companies` / `jobs`（岗位 + 投递）/
-  `job:<jobId>` / `interview:<id>`。旧版的 `applications` scope 在启动时迁进 `jobs`。
+- 会话 scope：`agent`（唯一主 Agent，多线程 `agent#threadId`）/ `interview:<id>`（面试官，
+  独立人格 + 语音）。`resume` / `companies` / `jobs` / `job:<id>` 只是**子 agent 内部 key**
+  （`subagentConversationKey()` 产出），渲染层拼不出来；`job:<id>` 的旧对话文件留在磁盘上
+  不读取。旧版的 `applications` scope 在启动时迁进 `jobs`。
+- 简历配图：正文写 `upload/<fileName>`，`ResumeStore.readPhotoDataUrl()` 两级查找——先
+  `resumes/<id>/upload/`（旧数据与"仅这份简历"的图），再工作区 `uploads/`。两级都做 realpath
+  越界校验。`resumes/<id>/upload/` 保留但不再有新写入。
 - 设置全在根下、所有工作区共用：字号 10–18px，主题 `system | light | dark`，简历主题存模板 id
   （`components/document/templates`：`mint` / `graphite` / `navy`，预览与 PDF 共用）。设置弹窗
   只分「基础设置 / Agent 设置」两组，不展示工作区。
@@ -218,3 +247,9 @@ pnpm build                      # 必须无警告级错误
 - 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级）与
   `node scripts/p6-prefs-fix-smoke.mjs light|dark`（隔离实例 + CDP：单边薪资、数字框
   非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新）。
+- 界面结构 / 右栏面板改完跑 `pnpm build && node scripts/p8-panels-ui-smoke.mjs light|dark`：
+  它覆盖左栏裁剪、右栏只在主 Agent 页、页签开 / 关 / 幂等、拖宽与 `ui.json` 持久化、
+  放大不卸载对话、导出菜单、窄窗浮层抽屉、坏状态收敛。
+- 上传落点 / 配图查找 / 派发指令上限改完跑 `node scripts/p8-acceptance-smoke.mjs`（纯函数级，
+  jiti 直跑 main 侧 TS）：它断言上传只有工作区 `uploads/` 一个落点、12000 字符的
+  `instruction` 上限、`readPhotoDataUrl` 的两级查找与越界拒绝，以及旧模块页确实下线。

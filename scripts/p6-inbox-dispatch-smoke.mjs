@@ -5,7 +5,7 @@
  * 1. InboxStore：落盘 / 读回 / 只取未投递 / takePending 原子认领 / 历史截断；
  * 2. WorkflowService 的 hooks：单任务派发与工作流结束各触发一次收尾钩子；
  * 3. 回执正文：成功与失败都要写明任务与原因，并且明确「不是用户的新提问」；
- * 4. 工具面：orchestrator 拿到四个异步 / 查询工具，其他会话拿不到。
+ * 4. 工具面：主 Agent（agent）拿到四个异步 / 查询工具，其他会话拿不到。
  *
  * 运行：node scripts/p6-inbox-dispatch-smoke.mjs
  */
@@ -40,7 +40,7 @@ const { workspacePaths } = await jiti.import("../src/main/workspace/paths.ts");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-inbox-smoke-"));
 const paths = workspacePaths(tmp, "ws_inbox00000");
-const key = "orchestrator";
+const key = "agent";
 
 let passed = 0;
 const check = (label, fn) => {
@@ -133,7 +133,7 @@ console.log("子任务回执冒烟");
 
 {
   const inbox = new InboxStore(paths);
-  const other = "orchestrator#t1";
+  const other = "agent#t1";
   for (let i = 0; i < 25; i += 1) {
     const item = buildInboxItem({
       id: `hist-${i}`,

@@ -16,6 +16,7 @@ export function registerWorkspaceIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     conversations,
     resumes,
     memory,
+    ui,
     companies,
     jobs,
     jobSearch,
@@ -40,6 +41,7 @@ export function registerWorkspaceIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     conversations.useWorkspace(paths);
     resumes.useWorkspace(paths);
     memory.useWorkspace(paths);
+    ui.useWorkspace(paths);
     companies.useWorkspace(paths);
     jobs.useWorkspace(paths);
     jobSearch.useWorkspace(paths);

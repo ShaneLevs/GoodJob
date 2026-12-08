@@ -46,7 +46,8 @@ interface ResumeIndex {
  *     scripts/<jobId>.md       岗位话术当前版 + <jobId>.json 定稿 sidecar
  *     scripts/history/         话术版本快照（每次覆盖前 + 每次定稿时）
  *     reports/<ts>-integrity.json   主简历完整性报告（后台任务写入，保留历史）
- *     upload/                  用户上传的参考文件（原样落盘，Agent 按需读取）
+ *     upload/                  只读兼容位：上传现在统一落工作区的 uploads/，
+ *                              这里留给老数据；正文里的 `upload/x.png` 先找这里
  * ```
  *
  * 文件写入会通过 watcher + 直接回调两条路径广播 `ResumeFileEvent`，
@@ -237,8 +238,13 @@ export class ResumeStore {
 
   /**
    * 正文引用的 upload/ 图片 → data URL（预览与 PDF 导出共用）。
-   * 只接受当前简历 `upload/` 下的 png / jpg / jpeg：realpath 校验防越界，
-   * main 侧缩到 320px，渲染层只拿到小图，不需要为它开自定义协议。
+   *
+   * 两级查找，正文写法始终是 `upload/<文件名>`：
+   * 1. `resumes/<当前简历>/upload/`（老数据，以及将来可能的"仅这份简历"图）；
+   * 2. 工作区的 `uploads/`（上传的唯一落点，新数据都在这儿）。
+   *
+   * 每一级都做 realpath 越界校验；main 侧缩到 320px，渲染层只拿到小图，
+   * 不需要为它开自定义协议。
    */
   readPhotoDataUrl(relPath: string): string | null {
     const current = this.current();
@@ -247,34 +253,25 @@ export class ResumeStore {
     const normalized = relPath.trim().replace(/\\/g, "/");
     if (!normalized.startsWith("upload/")) return null;
 
-    const uploadDir = this.uploadDir(current.id);
-    const resolved = path.resolve(this.resumeDir(current.id), normalized);
-    if (!resolved.startsWith(`${uploadDir}${path.sep}`)) return null;
+    const name = normalized.slice("upload/".length);
+    if (name === "" || name.includes("/") || name.includes("\\")) return null;
 
-    let realResumeDir: string;
-    let realUpload: string;
-    let realFile: string;
-    try {
-      realResumeDir = fs.realpathSync(this.resumeDir(current.id));
-      realUpload = fs.realpathSync(uploadDir);
-      realFile = fs.realpathSync(resolved);
-    } catch {
-      return null;
-    }
-    if (!realUpload.startsWith(`${realResumeDir}${path.sep}`)) return null;
-    if (!realFile.startsWith(`${realUpload}${path.sep}`)) return null;
+    const file =
+      this.resolveUploadPhoto(this.uploadDir(current.id), name) ??
+      this.resolveUploadPhoto(this.workspace.uploads, name);
+    if (file === null) return null;
 
-    const ext = path.extname(realFile).toLowerCase();
+    const ext = path.extname(file).toLowerCase();
     if (ext !== ".png" && ext !== ".jpg" && ext !== ".jpeg") return null;
 
     try {
-      const stat = fs.statSync(realFile);
+      const stat = fs.statSync(file);
       if (!stat.isFile() || stat.size > MAX_PHOTO_BYTES) return null;
     } catch {
       return null;
     }
 
-    const image = nativeImage.createFromPath(realFile);
+    const image = nativeImage.createFromPath(file);
     if (image.isEmpty()) return null;
     const scaled =
       image.getSize().width > PHOTO_RENDER_WIDTH
@@ -283,6 +280,22 @@ export class ResumeStore {
     const isPng = ext === ".png";
     const bytes = isPng ? scaled.toPNG() : scaled.toJPEG(85);
     return `data:image/${isPng ? "png" : "jpeg"};base64,${bytes.toString("base64")}`;
+  }
+
+  /**
+   * 在一个上传目录里定位图片并做越界校验：realpath 之后必须仍落在该目录内
+   * （挡掉符号链接指到工作区外面）。目录不存在 / 文件不存在都返回 null。
+   */
+  private resolveUploadPhoto(dir: string, fileName: string): string | null {
+    const candidate = path.join(dir, fileName);
+    try {
+      const realDir = fs.realpathSync(dir);
+      const realFile = fs.realpathSync(candidate);
+      if (!realFile.startsWith(`${realDir}${path.sep}`)) return null;
+      return realFile;
+    } catch {
+      return null;
+    }
   }
 
   /* ————————— 岗位话术：scripts/<jobId>.md + 定稿 sidecar ————————— */
@@ -467,12 +480,6 @@ export class ResumeStore {
 
   private uploadDir(id: string): string {
     return path.join(this.resumeDir(id), "upload");
-  }
-
-  /** 简历会话的上传落点（`uploads.ts` 的 `uploadDirFor("resume")` 也走这里）。 */
-  currentUploadDir(): string | null {
-    const current = this.current();
-    return current === null ? null : this.uploadDir(current.id);
   }
 
   private ensureResumeSubdirs(dir: string): void {

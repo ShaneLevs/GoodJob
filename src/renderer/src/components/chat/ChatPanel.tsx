@@ -318,7 +318,6 @@ export function ChatPanel({
                                   <UploadAttachment
                                     key={`${file.fileName}-${partIndex}`}
                                     file={file}
-                                    conversationKey={conversationKey}
                                   />
                                 ))}
                                 <MessageMeta role="user" at={meta.sentAt} text={text} />

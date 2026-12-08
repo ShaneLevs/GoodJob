@@ -234,7 +234,7 @@ assert(
   !(await evaluate(`Boolean(document.querySelector('input[placeholder*="输入网址"]'))`)),
   "浏览器面板已收起（地址栏不在）",
 );
-await shot("orchestrator");
+await shot("agent");
 
 console.log(`\np6-browser-skill-ui-smoke(${mode}): 全部通过`);
 ws.close();

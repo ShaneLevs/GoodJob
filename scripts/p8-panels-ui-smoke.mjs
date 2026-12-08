@@ -1,0 +1,698 @@
+/**
+ * P8 单对话 + 数据面板走查（一次性脚本，不入构建）。
+ *
+ * 用 CDP 驱动隔离实例（自带 electron-profile 与数据目录），不调真模型。
+ * 覆盖 P8 §15 验收清单里可以客观断言的部分：
+ *
+ * 1. 左栏只有 GoodJob / 求职偏好 / 模拟面试三项；简历 / 岗位 / 公司不在左栏。
+ * 2. 右栏默认停着「简历」页签；顶栏按钮能收起 / 展开右栏。
+ * 3. 「+」菜单能开岗位列表 / 公司列表页签；点岗位行新开 `job:<id>` 页签（不跳页）。
+ * 4. 页签幂等：同一个岗位再点一次只切过去，不会出现第二个同名页签。
+ * 5. 关页签不会关掉当前激活之外的那个；关掉激活页签会落到剩下第一个。
+ * 6. 拖宽手柄能改宽度、双击复位 600；宽度与页签写进 `ui.json`，重启后恢复。
+ * 7. `⤢` 放大时右栏占满主区、对话卡仍在 DOM（invisible 不卸载），缩回来还在。
+ * 8. 岗位列表「导出」下拉给出 JSON / CSV 两项。
+ * 9. `panel:open` 广播（main → 渲染层）能开面板 + 高亮 + 不改当前页签。
+ * 10. `ui:save` 拒绝非法宽度 / 非法页签（revive 收敛），不把坏数据写进 ui.json。
+ *
+ * 用法：
+ *   pnpm build
+ *   node scripts/p8-panels-ui-smoke.mjs [light|dark]
+ * 脚本自起隔离实例（`.tmp/p8-panels-<theme>`），跑完清理。
+ */
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+
+const REPO = path.resolve(new URL("..", import.meta.url).pathname);
+const theme = process.argv[2] ?? "light";
+if (theme !== "light" && theme !== "dark") {
+  console.error("用法：node scripts/p8-panels-ui-smoke.mjs [light|dark]");
+  process.exit(2);
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let passed = 0;
+const assert = (cond, message) => {
+  if (!cond) throw new Error(`断言失败：${message}`);
+  passed += 1;
+  console.log(`  ✓ ${message}`);
+};
+const assertEqual = (actual, expected, message) =>
+  assert(actual === expected, `${message}（实际 ${JSON.stringify(actual)}）`);
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function findTarget(port) {
+  for (let i = 0; i < 80; i++) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/list`);
+      const targets = await res.json();
+      const page = targets.find((item) => item.type === "page" && item.url.includes("index.html"));
+      if (page) return page;
+    } catch {}
+    await sleep(500);
+  }
+  throw new Error("没有找到应用页面 target（Electron 可能没起来）");
+}
+
+async function connect(target) {
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  let seq = 0;
+  const pending = new Map();
+  const errors = [];
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+      return;
+    }
+    if (msg.method === "Runtime.exceptionThrown") {
+      errors.push(msg.params.exceptionDetails?.exception?.description ?? "unknown exception");
+    }
+    if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
+      errors.push(msg.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" "));
+    }
+  };
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  function send(method, params = {}) {
+    const id = ++seq;
+    return new Promise((resolve, reject) => {
+      pending.set(id, (msg) =>
+        msg.error ? reject(new Error(`${method}: ${msg.error.message}`)) : resolve(msg.result),
+      );
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async function evaluate(expression) {
+    const result = await send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (result.exceptionDetails !== undefined) {
+      throw new Error(
+        `eval failed: ${JSON.stringify(result.exceptionDetails).slice(0, 400)}\n${expression.slice(0, 200)}`,
+      );
+    }
+    return result.result.value;
+  }
+  return { send, evaluate, errors, ws };
+}
+
+// ———————————————— 准备隔离数据目录 ————————————————
+
+const home = path.join(REPO, ".tmp", `p8-panels-${theme}`);
+fs.rmSync(home, { recursive: true, force: true });
+const dataDir = path.join(home, "data");
+const workspaceId = "ws_p8panelssmoke";
+const workspaceDir = path.join(dataDir, "workspaces", workspaceId);
+fs.mkdirSync(path.join(workspaceDir, "conversations"), { recursive: true });
+fs.mkdirSync(path.join(workspaceDir, "jobs"), { recursive: true });
+fs.mkdirSync(path.join(workspaceDir, "companies"), { recursive: true });
+fs.mkdirSync(path.join(REPO, "logs"), { recursive: true });
+
+fs.writeFileSync(
+  path.join(dataDir, "workspaces.json"),
+  `${JSON.stringify(
+    {
+      version: 1,
+      currentId: workspaceId,
+      items: [{ id: workspaceId, name: "面板走查", createdAt: new Date().toISOString() }],
+    },
+    null,
+    2,
+  )}\n`,
+);
+
+/** 一家公司 + 两个岗位：列表与详情都需要真实行可点。 */
+// 集合只认固定 id 惯例：前缀 + 12 位小写 hex。
+const companyId = "co_0a1b2c3d4e5f";
+const jobIds = ["job_0a1b2c3d4e01", "job_0a1b2c3d4e02"];
+const now = new Date().toISOString();
+fs.writeFileSync(
+  path.join(workspaceDir, "companies", `${companyId}.json`),
+  `${JSON.stringify(
+    {
+      id: companyId,
+      name: "面板走查科技",
+      industry: "互联网",
+      scale: "500-1000 人",
+      city: "上海",
+      website: "https://example.com",
+      source: "官网",
+      research: "## 调研\n- 只读走查用（来源：脚本）",
+      createdAt: now,
+      updatedAt: now,
+    },
+    null,
+    2,
+  )}\n`,
+);
+const jobTitles = ["面板走查-后端工程师", "面板走查-前端工程师"];
+jobIds.forEach((id, index) => {
+  fs.writeFileSync(
+    path.join(workspaceDir, "jobs", `${id}.json`),
+    `${JSON.stringify(
+      {
+        id,
+        title: jobTitles[index],
+        companyId,
+        url: "",
+        salaryBand: "30-50k",
+        baseLocation: "上海",
+        hrActive: "",
+        jd: "## 职责\n- 面板走查用 JD",
+        note: "",
+        timeline: [],
+        offer: null,
+        matchReport: null,
+        prefilterSkip: null,
+        greeting: null,
+        sourcePlatform: "",
+        sourceJobId: "",
+        createdAt: now,
+        updatedAt: now,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+});
+
+const port = await freePort();
+const logFile = path.join(REPO, "logs", `p8-panels-${theme}.log`);
+const logStream = fs.openSync(logFile, "w");
+
+const child = spawn(
+  path.join(REPO, "node_modules", ".bin", "electron"),
+  [".", `--remote-debugging-port=${port}`],
+  {
+    cwd: REPO,
+    env: {
+      ...process.env,
+      GOODJOB_HOME: home,
+      GOODJOB_DATA_DIR: dataDir,
+      GOODJOB_EGO_BROWSER: "/nonexistent",
+    },
+    detached: true,
+    stdio: ["ignore", logStream, logStream],
+  },
+);
+child.unref();
+
+/** Radix 触发器吃 pointerdown；普通按钮吃 click。补一整套指针序列。 */
+const TAP_SETUP = `(() => {
+  window.__tap = (el) => {
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true }));
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, isPrimary: true }));
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    el.click();
+  };
+  return "tap ready";
+})()`;
+
+/** 页面里读当前布局快照：左栏 / 页签 / 激活页签 / 右栏开合 / 宽度。 */
+const LAYOUT_EXPR = `(() => {
+  const nav = document.querySelector("nav");
+  const navLabels = nav
+    ? [...nav.querySelectorAll("button")].map((node) => (node.textContent ?? "").trim()).filter(Boolean)
+    : null;
+  // 右栏页签条：是唯一一个带 aria-label「数据面板」的 section 里的第一条 toolbar 行。
+  const dock = document.querySelector('section[aria-label="数据面板"]');
+  const tabs = dock
+    ? [...dock.querySelectorAll('[class*="group/tab"]')].map((node) => ({
+        text: (node.querySelector("button span.truncate")?.textContent ?? "").trim(),
+        current: node.querySelector('button[aria-current="page"]') !== null,
+      }))
+    : null;
+  const grip = document.querySelector('[role="separator"][aria-label="调整面板宽度"]');
+  return {
+    navLabels,
+    tabs,
+    activeTab: tabs === null ? null : (tabs.find((tab) => tab.current)?.text ?? null),
+    dockPresent: dock !== null,
+    dockWidth: dock === null ? null : Math.round(dock.getBoundingClientRect().width),
+    gripWidth: grip === null ? null : Number(grip.getAttribute("aria-valuenow")),
+    gripPresent: grip !== null,
+    chatTextareaPresent: document.querySelector("textarea") !== null,
+  };
+})()`;
+
+let client = null;
+try {
+  const target = await findTarget(port);
+  client = await connect(target);
+  const { send, evaluate, errors } = client;
+  await send("Runtime.enable");
+  await send("Page.enable");
+
+  // 等首屏渲染出来（左栏 + 一段对话容器）。
+  for (let i = 0; i < 80; i++) {
+    const ready = await evaluate(`document.querySelector("nav") !== null && document.querySelector("textarea") !== null`);
+    if (ready) break;
+    await sleep(400);
+  }
+  await evaluate(TAP_SETUP);
+  await evaluate(`(() => {
+    document.documentElement.classList.toggle("dark", ${theme === "dark"});
+    return true;
+  })()`);
+  await sleep(600);
+
+  console.log(`P8 面板走查（theme=${theme}）`);
+
+  // ———————————————— ① 左栏只有三项 ————————————————
+  console.log("① 左栏裁剪");
+  let layout = await evaluate(LAYOUT_EXPR);
+  assert(layout.navLabels !== null, "左栏渲染出来了");
+  assert(layout.navLabels.includes("GoodJob"), "左栏有 GoodJob 品牌位");
+  assert(layout.navLabels.includes("求职偏好"), "左栏有 求职偏好");
+  assert(layout.navLabels.includes("模拟面试"), "左栏有 模拟面试");
+  for (const gone of ["简历", "岗位", "公司"]) {
+    assert(!layout.navLabels.includes(gone), `左栏不再有「${gone}」`);
+  }
+
+  // ———————————————— ② 右栏默认停着简历 ————————————————
+  console.log("② 右栏默认状态");
+  assert(layout.dockPresent, "右栏默认展开");
+  assert(layout.tabs !== null && layout.tabs.length >= 1, "右栏至少有一个页签");
+  assertEqual(layout.activeTab, "简历", "首启激活的是简历页签");
+  assert(layout.gripPresent, "三栏模式有拖宽手柄");
+
+  // ———————————————— ②-b 右栏只在主 Agent 页显示 ————————————————
+  console.log("②-b 右栏只在主 Agent 页");
+  const navClick = async (label) => {
+    const ok = await evaluate(`(() => {
+      const button = [...document.querySelectorAll("nav button")].find(
+        (node) => (node.textContent ?? "").trim() === ${JSON.stringify("__LABEL__".replace("__LABEL__", label))},
+      );
+      if (!button) return false;
+      window.__tap(button);
+      return true;
+    })()`);
+    assert(ok, `点左栏「${label}」`);
+    await sleep(900);
+  };
+  for (const moduleLabel of ["求职偏好", "模拟面试"]) {
+    await navClick(moduleLabel);
+    const hidden = await evaluate(`(() => ({
+      dock: document.querySelector('section[aria-label="数据面板"]') !== null,
+      toggle: document.querySelector('button[aria-label="收起数据面板"]') !== null ||
+        document.querySelector('button[aria-label="展开数据面板"]') !== null,
+      textarea: document.querySelector("textarea") !== null,
+    }))()`);
+    assert(!hidden.dock, `切到「${moduleLabel}」不显示右栏`);
+    assert(!hidden.toggle, `切到「${moduleLabel}」顶栏没有面板按钮`);
+  }
+  await navClick("GoodJob");
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.activeTab, "简历", "回到 GoodJob 后页签原样恢复");
+  assert(layout.gripPresent, "回到 GoodJob 后拖宽手柄回来");
+
+  // ———————————————— ③ 从「+」开岗位列表，点行开 job 页签 ————————————————
+  console.log("③ 开面板 + 岗位详情页签");
+  const openedJobs = await evaluate(`(() => {
+    const trigger = document.querySelector('button[aria-label="打开数据面板"]');
+    if (!trigger) return "no trigger";
+    window.__tap(trigger);
+    return "ok";
+  })()`);
+  assertEqual(openedJobs, "ok", "找到右栏「+」按钮");
+  await sleep(500);
+  const pickedJobs = await evaluate(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (node) => (node.textContent ?? "").trim() === "岗位列表",
+    );
+    if (!item) return "no item";
+    window.__tap(item);
+    return "ok";
+  })()`);
+  assertEqual(pickedJobs, "ok", "「+」菜单里有岗位列表");
+  await sleep(900);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.activeTab, "岗位", "岗位列表页签已激活");
+  const jobRow = await evaluate(`(() => {
+    const button = [...document.querySelectorAll('section[aria-label="数据面板"] li button')].find(
+      (node) => (node.textContent ?? "").includes(${JSON.stringify(jobTitles[0])}),
+    );
+    if (!button) return "no row";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(jobRow, "ok", "岗位列表里有走查岗位");
+  await sleep(900);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.activeTab, jobTitles[0], "点行后新开 job 页签并激活（不跳页）");
+  assert(layout.tabs.some((tab) => tab.text === "岗位"), "列表页签仍在（页签叠加，不是替换）");
+
+  // ———————————————— ④ 页签幂等 ————————————————
+  console.log("④ 页签幂等");
+  const openAgain = await evaluate(`(() => {
+    const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [class*="group/tab"]')].find(
+      (node) => (node.textContent ?? "").includes("岗位") && !(node.textContent ?? "").includes("走查"),
+    );
+    const button = tab?.querySelector("button");
+    if (!button) return "no list tab";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(openAgain, "ok", "能切回岗位列表页签");
+  await sleep(500);
+  await evaluate(`(() => {
+    const button = [...document.querySelectorAll('section[aria-label="数据面板"] li button')].find(
+      (node) => (node.textContent ?? "").includes(${JSON.stringify(jobTitles[0])}),
+    );
+    if (button) window.__tap(button);
+    return true;
+  })()`);
+  await sleep(700);
+  layout = await evaluate(LAYOUT_EXPR);
+  const sameTitleTabs = layout.tabs.filter((tab) => tab.text === jobTitles[0]).length;
+  assertEqual(sameTitleTabs, 1, "同一个岗位只有一页签（幂等）");
+
+  // ———————————————— ⑤ 关页签 ————————————————
+  console.log("⑤ 关页签");
+  const closed = await evaluate(`(() => {
+    const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [class*="group/tab"]')].find(
+      (node) => (node.textContent ?? "").includes(${JSON.stringify(jobTitles[0])}),
+    );
+    const close = tab?.querySelector('button[aria-label^="关闭"]');
+    if (!close) return "no close";
+    window.__tap(close);
+    return "ok";
+  })()`);
+  assertEqual(closed, "ok", "页签有关闭按钮");
+  await sleep(600);
+  layout = await evaluate(LAYOUT_EXPR);
+  assert(!layout.tabs.some((tab) => tab.text === jobTitles[0]), "关掉后页签消失");
+  assert(layout.activeTab !== jobTitles[0], "关闭激活页签后落到剩下的页签");
+
+  // ———————————————— ⑥ 拖宽 + 持久化 ————————————————
+  console.log("⑥ 拖宽与持久化");
+  const widthBefore = layout.dockWidth;
+  assert(typeof widthBefore === "number" && widthBefore > 0, "读到右栏当前宽度");
+  // 拖拽分两步：pointerdown 之后 React 要先提交 dragging 状态，window 上的
+  // pointermove 监听才装上——同一 tick 里发 pointermove 会被丢掉。
+  const dragStart = await evaluate(`(() => {
+    const grip = document.querySelector('[role="separator"][aria-label="调整面板宽度"]');
+    if (!grip) return "no grip";
+    const rect = grip.getBoundingClientRect();
+    window.__drag = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    grip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true, clientX: window.__drag.x, clientY: window.__drag.y }));
+    return "ok";
+  })()`);
+  assertEqual(dragStart, "ok", "拖拽手柄可用");
+  await sleep(200);
+  const dragged = await evaluate(`(() => {
+    const { x, y } = window.__drag;
+    window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, isPrimary: true, clientX: x + 60, clientY: y }));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, isPrimary: true, clientX: x + 60, clientY: y }));
+    return "ok";
+  })()`);
+  assertEqual(dragged, "ok", "拖拽事件已派发");
+  await sleep(900);
+  layout = await evaluate(LAYOUT_EXPR);
+  assert(
+    typeof layout.dockWidth === "number" && layout.dockWidth < widthBefore,
+    `往左拖 60px 后右栏变窄（${widthBefore} → ${layout.dockWidth}）`,
+  );
+  // 宽度上限 / 下限：拖到极左 / 极右，宽度不越界。
+  await evaluate(`(() => {
+    const grip = document.querySelector('[role="separator"][aria-label="调整面板宽度"]');
+    const rect = grip.getBoundingClientRect();
+    window.__drag = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    grip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true, clientX: window.__drag.x, clientY: window.__drag.y }));
+    return true;
+  })()`);
+  await sleep(200);
+  const clamped = await evaluate(`(() => {
+    const { y } = window.__drag;
+    window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, isPrimary: true, clientX: -4000, clientY: y }));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, isPrimary: true, clientX: -4000, clientY: y }));
+    return "ok";
+  })()`);
+  assertEqual(clamped, "ok", "拖到极左也不报错");
+  await sleep(800);
+  layout = await evaluate(LAYOUT_EXPR);
+  assert(layout.gripWidth === 760, `宽度钳在上限 760（实际 ${layout.gripWidth}）`);
+  // 双击复位 600。
+  await evaluate(`(() => {
+    const grip = document.querySelector('[role="separator"][aria-label="调整面板宽度"]');
+    grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    return true;
+  })()`);
+  await sleep(800);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.gripWidth, 600, "双击手柄复位到默认 600");
+
+  // 落盘：等节流（250ms）后读 ui.json。
+  await sleep(1200);
+  const uiFile = path.join(workspaceDir, "ui.json");
+  assert(fs.existsSync(uiFile), "ui.json 已落盘");
+  const savedUi = JSON.parse(fs.readFileSync(uiFile, "utf8"));
+  assertEqual(savedUi.panelWidth, 600, "ui.json 里的宽度是 600");
+  assert(Array.isArray(savedUi.panels) && savedUi.panels.length >= 1, "ui.json 里有页签");
+  assert(
+    savedUi.panels.every((panel) => typeof panel.id === "string" && typeof panel.kind === "string"),
+    "ui.json 的页签结构完整",
+  );
+
+  // ———————————————— ⑦ ⤢ 放大不卸载对话 ————————————————
+  console.log("⑦ ⤢ 放大");
+  // 放大开关在顶栏，和面板开关并排；页签条上不再有第二个入口。
+  const dockToggleCount = await evaluate(`(() => {
+    const dock = document.querySelector('section[aria-label="数据面板"]');
+    return dock === null
+      ? -1
+      : dock.querySelectorAll('button[aria-label="放大面板"], button[aria-label="退出放大"]').length;
+  })()`);
+  assertEqual(dockToggleCount, 0, "页签条里没有放大开关（统一在顶栏）");
+  const expanded = await evaluate(`(() => {
+    const button = document.querySelector('button[aria-label="放大面板"]');
+    if (!button) return "no topbar button";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(expanded, "ok", "顶栏有「放大面板」按钮");
+  await sleep(800);
+  const expandedState = await evaluate(`(() => {
+    const dock = document.querySelector('section[aria-label="数据面板"]');
+    const main = document.querySelector("main");
+    return {
+      dockWidth: dock === null ? null : Math.round(dock.getBoundingClientRect().width),
+      mainVisibility: main === null ? null : getComputedStyle(main).visibility,
+      mainWidth: main === null ? null : Math.round(main.getBoundingClientRect().width),
+      textareaPresent: document.querySelector("textarea") !== null,
+      viewport: window.innerWidth,
+    };
+  })()`);
+  assert(expandedState.textareaPresent, "放大时对话输入框仍在 DOM（invisible 不卸载）");
+  assertEqual(expandedState.mainVisibility, "hidden", "放大时中栏 invisible");
+  assert(
+    expandedState.mainWidth > 400,
+    `放大时中栏仍保留布局宽度（${expandedState.mainWidth}px）`,
+  );
+  const exitExpanded = await evaluate(`(() => {
+    const button = document.querySelector('button[aria-label="退出放大"]');
+    if (!button) return "no button";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(exitExpanded, "ok", "有退出放大按钮");
+  await sleep(700);
+  const restored = await evaluate(`(() => {
+    const main = document.querySelector("main");
+    return {
+      visibility: main === null ? null : getComputedStyle(main).visibility,
+      textarea: document.querySelector("textarea") !== null,
+    };
+  })()`);
+  assertEqual(restored.visibility, "visible", "退出放大后中栏复现");
+  assert(restored.textarea, "退出放大后对话仍在");
+
+  // ———————————————— ⑧ 导出菜单 ————————————————
+  console.log("⑧ 岗位导出");
+  await evaluate(`(() => {
+    const trigger = document.querySelector('button[aria-label="打开数据面板"]');
+    window.__tap(trigger);
+    return true;
+  })()`);
+  await sleep(500);
+  await evaluate(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (node) => (node.textContent ?? "").trim() === "岗位列表",
+    );
+    if (item) window.__tap(item);
+    return true;
+  })()`);
+  await sleep(800);
+  const exportOpened = await evaluate(`(() => {
+    const button = [...document.querySelectorAll('section[aria-label="数据面板"] button')].find(
+      (node) => (node.textContent ?? "").trim() === "导出",
+    );
+    if (!button) return "no button";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(exportOpened, "ok", "岗位列表有「导出」按钮");
+  await sleep(600);
+  const exportMenu = await evaluate(`(() => {
+    const menu = document.querySelector("[role=menu]");
+    return menu === null ? "" : menu.innerText;
+  })()`);
+  assert(exportMenu.includes("JSON"), "导出下拉有 JSON");
+  assert(exportMenu.includes("CSV"), "导出下拉有 CSV");
+  // 先关掉下拉（Esc 在 Radix 里只关菜单），再按一次 Esc 收起右栏。
+  await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+  await sleep(300);
+  await evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+  await sleep(500);
+
+  // ———————————————— ⑨ Esc 收起 + 顶栏重新展开 ————————————————
+  console.log("⑨ Esc 收起 / 顶栏展开");
+  const afterEsc = await evaluate(LAYOUT_EXPR);
+  assert(!afterEsc.dockPresent, "按 Esc 收起右栏");
+  assert(afterEsc.chatTextareaPresent, "收起右栏后对话仍在");
+  const reopen = await evaluate(`(() => {
+    const button = document.querySelector('button[aria-label="展开数据面板"]');
+    if (!button) return "no button";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(reopen, "ok", "顶栏有「展开数据面板」按钮");
+  await sleep(700);
+  const reopened = await evaluate(LAYOUT_EXPR);
+  assert(reopened.dockPresent, "顶栏按钮能重新展开右栏");
+  assertEqual(
+    reopened.tabs.map((tab) => tab.text).join("|"),
+    layout.tabs.map((tab) => tab.text).join("|"),
+    "收起 / 展开不丢页签",
+  );
+
+  // ———————————————— ⑩ 重载后恢复页签与宽度 ————————————————
+  console.log("⑩ 重载恢复");
+  const beforeReload = await evaluate(LAYOUT_EXPR);
+  await send("Page.reload");
+  await sleep(2200);
+  await evaluate(TAP_SETUP);
+  for (let i = 0; i < 40; i++) {
+    const ready = await evaluate(`document.querySelector("nav") !== null && document.querySelector("textarea") !== null`);
+    if (ready) break;
+    await sleep(400);
+  }
+  const afterReload = await evaluate(LAYOUT_EXPR);
+  assertEqual(afterReload.activeTab, beforeReload.activeTab, "重载后激活页签一致");
+  assertEqual(
+    afterReload.tabs.map((tab) => tab.text).join("|"),
+    beforeReload.tabs.map((tab) => tab.text).join("|"),
+    "重载后页签列表一致",
+  );
+  assertEqual(afterReload.gripWidth, beforeReload.gripWidth, "重载后宽度一致");
+
+  // ———————————————— ⑪ 坏状态收敛（ui:save 同一段 revive） ————————————————
+  console.log("⑪ 坏状态收敛");
+  // main 的 UiStore 读到的是内存快照，写文件再重载页不会重读；这里直接走 ui:save，
+  // 验的是同一段 reviveWorkspaceUi：越界宽度、重复 / 非法页签、悬空 activePanelId。
+  const sanitized = await evaluate(`(async () => {
+    const saved = await window.goodjob.ui.save({
+      sidebarOpen: true,
+      panelOpen: true,
+      panelExpanded: false,
+      panelWidth: 99999,
+      panels: [
+        { id: "resume", kind: "resume" },
+        { id: "resume", kind: "resume" },
+        { id: "job:", kind: "job" },
+        { id: "x", kind: "bogus" },
+        "garbage",
+      ],
+      activePanelId: "does-not-exist",
+    });
+    return saved;
+  })()`);
+  assertEqual(sanitized.panelWidth, 760, "越界宽度收敛到上限 760");
+  assertEqual(sanitized.panels.length, 1, "重复 / 非法 / 缺 targetId 的页签被丢掉");
+  assertEqual(sanitized.panels[0].id, "resume", "合法页签保留");
+  assertEqual(sanitized.activePanelId, "resume", "悬空 activePanelId 回落到第一个页签");
+  const persisted = JSON.parse(fs.readFileSync(uiFile, "utf8"));
+  assertEqual(persisted.panelWidth, 760, "收敛后的宽度已落盘");
+  assertEqual(persisted.panels.length, 1, "落盘里没有多余页签");
+
+  // ———————————————— ⑫ 窄窗：右栏变浮层抽屉 ————————————————
+  console.log("⑫ 窄窗浮层抽屉");
+  // 窗口本身 minWidth 是 1280，这里用设备指标模拟一个更窄的视口，
+  // 验渲染层「窄于 1280 就改浮层抽屉」的分支。
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1100,
+    height: 800,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  await sleep(900);
+  const narrowState = await evaluate(`(() => {
+    const dock = document.querySelector('section[aria-label="数据面板"]');
+    const overlay = dock?.closest(".z-20");
+    const main = document.querySelector("main");
+    return {
+      dockPresent: dock !== null,
+      overlay: overlay !== null && overlay !== undefined,
+      gripPresent: document.querySelector('[role="separator"][aria-label="调整面板宽度"]') !== null,
+      mainWidth: main === null ? null : Math.round(main.getBoundingClientRect().width),
+      viewport: window.innerWidth,
+    };
+  })()`);
+  assert(narrowState.dockPresent, "窄窗下右栏仍在");
+  assert(narrowState.overlay, "窄窗下右栏是浮层抽屉（盖在主区上）");
+  assert(!narrowState.gripPresent, "浮层抽屉没有拖宽手柄");
+  assert(
+    narrowState.mainWidth !== null && narrowState.mainWidth > 700,
+    `窄窗下对话列不被挤压（${narrowState.mainWidth}px / 视口 ${narrowState.viewport}）`,
+  );
+  // 点遮罩收起抽屉。
+  const backdropClosed = await evaluate(`(() => {
+    const button = document.querySelector('button[aria-label="关闭数据面板"]');
+    if (!button) return "no backdrop";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(backdropClosed, "ok", "浮层抽屉有背景遮罩");
+  await sleep(600);
+  const closeState = await evaluate(`document.querySelector('section[aria-label="数据面板"]') === null`);
+  assert(closeState, "点遮罩收起抽屉");
+  await send("Emulation.clearDeviceMetricsOverride");
+  await sleep(800);
+
+  assert(errors.length === 0, `无 JS 异常（实际：${errors.join(" | ") || "无"}）`);
+  console.log(`\np8-panels-ui-smoke(${theme}): 全部通过（${passed} 项）`);
+} finally {
+  try {
+    client?.ws.close();
+  } catch {}
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {}
+  await sleep(1200);
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {}
+  fs.closeSync(logStream);
+  fs.rmSync(home, { recursive: true, force: true });
+}

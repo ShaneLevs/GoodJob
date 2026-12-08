@@ -2,7 +2,7 @@
  * P6-F 浏览器工具面冒烟（jiti 直跑 src/main TS 源码，不启动 Electron，无网络）。
  *
  * 覆盖「主会话与子 agent 都能操作浏览器」这次改动的四个断言点：
- * 1. GoodJob 主会话（orchestrator）拿到完整浏览器工具面；
+ * 1. 主 Agent（agent）拿到完整浏览器工具面；
  * 2. 子 agent 只拿到只读面（browser_read / browser_tab），绝不进 browser_act /
  *    browser_submit——AI SDK 的子 agent 没有 toolApproval，写动作会绕过审批门；
  * 3. 技能索引：主会话与子 agent 的指令里都有 ego-browser（否则模型不知道有这套流程）；
@@ -83,41 +83,42 @@ const BROWSER_WRITE = ["browser_act", "browser_submit"];
 // ———————————————— 1. 主会话拿到完整浏览器工具面 ————————————————
 
 {
-  const tools = toolsFor(deps, "orchestrator", () => Date.now());
+  const tools = toolsFor(deps, "agent", () => Date.now());
   const names = Object.keys(tools);
   for (const name of ["browser_read", "browser_act", "browser_tab", "browser_submit"]) {
     assert.ok(names.includes(name), `GoodJob 主会话应有 ${name}（实际：${names.join(", ")}）`);
   }
   assert.ok(names.includes("skill_read"), "主会话要有 skill_read 才能读 ego-browser 技能");
   assert.ok(names.includes("subagent_run"), "主会话的派发工具仍在");
-  console.log("  ✓ orchestrator 有完整浏览器工具面（read / act / tab / submit）");
+  console.log("  ✓ agent 有完整浏览器工具面（read / act / tab / submit）");
 }
 
-// ———————————————— 2. 公司 / 岗位投递会话也有 ————————————————
+// ———————————————— 2. 只有主 Agent（agent）拿到完整浏览器工具面 ————————————————
 
-for (const scope of ["companies", "jobs"]) {
-  const names = Object.keys(toolsFor(deps, scope, () => Date.now()));
+{
+  const names = Object.keys(toolsFor(deps, "agent", () => Date.now()));
   for (const name of ["browser_read", "browser_act", "browser_tab", "browser_submit"]) {
-    assert.ok(names.includes(name), `${scope} 会话应有 ${name}`);
+    assert.ok(names.includes(name), `agent 会话应有 ${name}`);
   }
-  console.log(`  ✓ ${scope} 会话有完整浏览器工具面`);
+  console.log("  ✓ agent 会话有完整浏览器工具面");
 }
 
 // ———————————————— 3. 没有浏览器的会话不挂 ————————————————
 
 {
-  const workbench = Object.keys(toolsFor(deps, "job:job_aaaaaaaaaaaa", () => Date.now()));
-  assert.ok(!workbench.some((name) => name.startsWith("browser_")), "岗位工作台不给浏览器");
+  // job:<id> 只是子 agent 内部 key，渲染层不可用；即便被 toolsFor 撞上也不该拿到浏览器写动作。
+  const legacy = Object.keys(toolsFor(deps, "job:job_aaaaaaaaaaaa", () => Date.now()));
+  assert.ok(!legacy.some((name) => name === "browser_act" || name === "browser_submit"), "非主会话不挂写动作");
   const interview = Object.keys(toolsFor(deps, "interview:iv_aaaaaaaaaaaa", () => Date.now()));
   assert.ok(!interview.some((name) => name.startsWith("browser_")), "模拟面试不给浏览器");
-  console.log("  ✓ 岗位工作台 / 模拟面试不挂浏览器工具");
+  console.log("  ✓ 模拟面试 / 旧工作台 key 不挂浏览器写动作");
 }
 
 // ———————————————— 4. 浏览器关掉时整组消失 ————————————————
 
 {
   const off = { ...deps, browser: { ...deps.browser, isEnabled: () => false } };
-  const names = Object.keys(toolsFor(off, "orchestrator", () => Date.now()));
+  const names = Object.keys(toolsFor(off, "agent", () => Date.now()));
   assert.ok(!names.some((name) => name.startsWith("browser_")), "浏览器停用时不该留工具");
   assert.ok(names.includes("subagent_run"), "其他工具不受影响");
   console.log("  ✓ 浏览器自动化停用时不注入浏览器工具");
@@ -145,10 +146,10 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
 // ———————————————— 6. 技能索引 ————————————————
 
 {
-  const orchestrator = buildInstructions(deps, "orchestrator", null, "");
-  assert.match(orchestrator, /# 技能库/, "主会话要有技能索引");
-  assert.match(orchestrator, /ego-browser/, "主会话的技能索引要有 ego-browser");
-  assert.match(orchestrator, /browser_read/, "主会话指令要讲清浏览器工具");
+  const mainAgent = buildInstructions(deps, "agent", null, "");
+  assert.match(mainAgent, /# 技能库/, "主会话要有技能索引");
+  assert.match(mainAgent, /ego-browser/, "主会话的技能索引要有 ego-browser");
+  assert.match(mainAgent, /browser_read/, "主会话指令要讲清浏览器工具");
   console.log("  ✓ 主会话指令含 ego-browser 技能与浏览器说明");
 
   // 简历会话没有浏览器工具，技能索引里不该出现 ego-browser。
@@ -157,7 +158,7 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
   console.log("  ✓ 简历会话不挂 ego-browser（它没有浏览器工具）");
 
   // 子 agent：每个角色都追加，且简历 / 岗位工作台这两个场景技能为空集合的角色也带上。
-  for (const role of ["resume", "companies", "jobs", "job", "orchestrator"]) {
+  for (const role of ["resume", "companies", "jobs", "job", "agent"]) {
     const index = subagentSkillIndex(role);
     assert.match(index, /ego-browser/, `子 agent（${role}）的技能索引应有 ego-browser`);
   }
@@ -177,16 +178,18 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
 // ———————————————— 7. 技能场景表 ————————————————
 
 {
-  assert.equal(scenarioOf("orchestrator"), "orchestrator", "orchestrator 有自己的场景");
-  assert.equal(scenarioOf("orchestrator#thread-1"), "orchestrator", "线程后缀不影响场景");
+  assert.equal(scenarioOf("agent"), "agent", "主 Agent 有自己的场景");
+  assert.equal(scenarioOf("agent#thread-1"), "agent", "线程后缀不影响场景");
   assert.ok(
-    skillsFor("orchestrator").some((skill) => skill.name === "ego-browser"),
-    "orchestrator 场景要有 ego-browser",
+    skillsFor("agent").some((skill) => skill.name === "ego-browser"),
+    "agent 场景要有 ego-browser",
   );
-  for (const scenario of ["companies", "jobs"]) {
+  for (const scenario of ["resume", "companies", "jobs", "job"]) {
+    // 子 agent 的 ego-browser 由 subagentSkills 显式追加（上一节验过）；
+    // 场景表本身只给主 Agent 挂浏览器技能。
     assert.ok(
-      skillsFor(scenario).some((skill) => skill.name === "ego-browser"),
-      `${scenario} 场景要有 ego-browser`,
+      !skillsFor(scenario).some((skill) => skill.name === "ego-browser"),
+      `${scenario} 场景不直接挂 ego-browser（子 agent 靠追加）`,
     );
   }
   console.log("  ✓ 技能场景表与工具面一致");
@@ -292,7 +295,7 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
     "未知 tab op 应被拒绝",
   );
   // 工具面那一层还要过 AI SDK 的 jsonSchema：根级必须是 object（见 shared.ts 的注释）。
-  const tab = toolsFor(deps, "orchestrator", () => Date.now()).browser_tab;
+  const tab = toolsFor(deps, "agent", () => Date.now()).browser_tab;
   assert.equal(tab.inputSchema.jsonSchema?.type, "object", "browser_tab 入参根级是 object");
   assert.ok(
     (await tab.inputSchema.validate?.({ kind: "tab", op: "list" }))?.success === true,

@@ -77,12 +77,12 @@ function migrateUploads(workspace: WorkspacePaths, legacyDir: string): void {
   const sourceDir = path.join(legacyDir, "upload");
   if (!fs.existsSync(sourceDir)) return;
   try {
-    ensureDir(workspace.jobsUpload);
+    ensureDir(workspace.uploads);
     for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
-      const target = dedupeFileName(workspace.jobsUpload, entry.name);
-      fs.renameSync(path.join(sourceDir, entry.name), path.join(workspace.jobsUpload, target));
-      fs.chmodSync(path.join(workspace.jobsUpload, target), 0o600);
+      const target = dedupeFileName(workspace.uploads, entry.name);
+      fs.renameSync(path.join(sourceDir, entry.name), path.join(workspace.uploads, target));
+      fs.chmodSync(path.join(workspace.uploads, target), 0o600);
     }
   } catch {
     // 上传文件不是核心数据：迁移失败就留在备份目录，不影响岗位与投递记录。

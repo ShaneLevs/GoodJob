@@ -133,7 +133,7 @@ await shot("after-run");
 // 工具面确实可用：run 结束后工作过程块会折叠，界面正文里看不到工具标签，
 // 所以查这一轮写进工作区的审计（logs/agent.log）——每步浏览器动作都在里面。
 const audit = await evaluate(`(() => {
-  const key = "orchestrator";
+  const key = "agent";
   return key;
 })()`).catch(() => null);
 void audit;

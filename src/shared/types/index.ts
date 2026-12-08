@@ -14,6 +14,7 @@ export * from "./job-search";
 export * from "./mail-server";
 export * from "./models";
 export * from "./notify";
+export * from "./panel";
 export * from "./resume";
 export * from "./skill";
 export * from "./tasks";

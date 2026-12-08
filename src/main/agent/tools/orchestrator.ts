@@ -28,8 +28,8 @@ const subagentTaskSchema = z.object({
   instruction: z
     .string()
     .min(1)
-    .max(6000)
-    .describe("完整任务说明。子 agent 看不到 GoodJob 对话，必须自带目标、对象 id、范围和交付物要求；要用上传文件就写清文件名，子 agent 能只读工作区 uploads/"),
+    .max(12000)
+    .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物要求；要用上传文件就写清文件名，子 agent 能只读工作区 uploads/。长 JD / 简历原文请让用户先上传成文件，只在这里写文件名，不要整段粘贴"),
   dependsOn: z
     .array(z.string())
     .max(8)
@@ -42,12 +42,13 @@ const subagentTaskSchema = z.object({
 });
 
 /**
- * GoodJob 工具：
- * - workspace_overview 只读盘点当前工作区，帮 GoodJob 决定拆不拆、拆给谁；
- * - subagent_run 单角色任务，不建工作流；
- * - workflow_run 多任务 + 依赖，建工作流并实时推右侧流程图。
+ * 主 Agent 的派发工具（原 orchestratorTools）：
+ * - workspace_overview 只读盘点当前工作区，帮 Agent 决定拆不拆、拆给谁；
+ * - subagent_dispatch / workflow_dispatch 后台派发，立刻返回；
+ * - subagent_run / workflow_run 阻塞派发，只给「这一轮必须拿到结果」的场景；
+ * - subagent_status / subagent_cancel 对应「进行到哪了」「停下来」。
  */
-export function orchestratorTools(
+export function mainAgentTools(
   deps: AgentDeps,
   key: ConversationKey,
   touch: () => void,
@@ -94,8 +95,8 @@ export function orchestratorTools(
         instruction: z
           .string()
           .min(1)
-          .max(6000)
-          .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物；要用上传文件就写清文件名"),
+          .max(12000)
+          .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物；要用上传文件就写清文件名（长 JD / 简历原文走文件，不要整段粘贴）"),
         targetId: z.string().optional().describe("仅 job 角色需要：岗位 id"),
       }),
       execute: ({ agent, title, instruction, targetId }) => {
@@ -202,8 +203,8 @@ export function orchestratorTools(
         instruction: z
           .string()
           .min(1)
-          .max(6000)
-          .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物；要用上传文件就写清文件名"),
+          .max(12000)
+          .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物；要用上传文件就写清文件名（长 JD / 简历原文走文件，不要整段粘贴）"),
         targetId: z.string().optional().describe("仅 job 角色需要：岗位 id"),
       }),
       execute: async ({ agent, title, instruction, targetId }, { abortSignal }) =>

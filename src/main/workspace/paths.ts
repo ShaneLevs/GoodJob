@@ -18,24 +18,28 @@ import { app } from "electron";
  *   browser-playbooks.md      0600  Agent 设置：投递平台适配指令模板（用户可编辑）
  *   workspaces/               0700
  *     <workspaceId>/          0700  目录名一律用 ID，人类可读的名字只在索引里
+ *       ui.json               0600  右栏页签 / 宽度 / 开合（谁在看什么）
  *       conversations/        0700  滚动会话（一条对话一个 <key>.json + threads.json 索引）
  *       resumes/              0700  主简历们：一份一个文件夹（resume.md/history/tailored/
  *                                   scripts 话术/reports 评分报告/upload 上传的参考文件）
- *       companies/            0700  公司档案：一个公司一个 <id>.json + upload/ 上传落点
+ *       companies/            0700  公司档案：一个公司一个 <id>.json（含调研快照）
  *       jobs/                 0700  岗位档案：一个岗位一个 <id>.json（含投递状态时间线 /
- *                                   Offer / 备注）+ upload/<jobId>/
+ *                                   Offer / 备注）
  *       pipeline.json         0600  投递状态流水线定义（工作区级：有序阶段 + 终态）
  *       job-search.json       0600  求职偏好（工作区级：预筛条件与评分开关）
  *       interviews/           0700  模拟面试：一场面试一个 <id>.json（逐轮问答
  *                                   本体在 conversations/ 的 interview:<id> 会话里）
- *                                   + upload/<interviewId>/
- *       workflows/            0700  GoodJob 工作流快照：一个 GoodJob 对话一个
+ *       workflows/            0700  Agent 工作流快照：一条对话一个
  *                                   <encodeURIComponent(key)>.json
- *       uploads/              0700  GoodJob 会话里上传的参考文件与图片
+ *       uploads/              0700  唯一上传落点：用户从任何面板上传的文件都在这里
  *       memory.md             0600  工作区级长期记忆，Agent 会话自动加载
  *       cache/                0700  可再生数据
  *       logs/                 0700  诊断日志
  * ```
+ *
+ * 上传只有一个落点：主 Agent、子 agent、面试会话读写的都是 `uploads/`。简历正文里
+ * 仍然写 `upload/<文件名>`，`ResumeStore.readPhotoDataUrl` 先看当前简历的
+ * `resumes/<id>/upload/`（老数据），再看工作区的 `uploads/`（新默认路径）。
  *
  * 明文密钥永远不会落盘：`models.json` / `voice.json` 只存 `safeStorage` 生成的密文。
  *
@@ -63,6 +67,8 @@ export interface RootPaths {
 export interface WorkspacePaths {
   id: string;
   dir: string;
+  /** 右栏页签 / 宽度 / 开合（`ui.json`，0600）：谁在看什么，跟着工作区走。 */
+  ui: string;
   /** 滚动会话：一个对话一个 `<key>.json`；同目录还有 `<key>.inbox.json`（子任务回执）。 */
   conversations: string;
   /** 主简历们：一份一个文件夹（resume.md / history / tailored / scripts / reports / upload）。 */
@@ -79,16 +85,8 @@ export interface WorkspacePaths {
   interviews: string;
   /** GoodJob 工作流快照：一个 GoodJob 对话一个 `<encodeURIComponent(key)>.json`（agent/workflow）。 */
   workflows: string;
-  /** GoodJob 会话的上传落点：工作区级 `uploads/`，不跟具体对话走。 */
-  orchestratorUpload: string;
-  /**
-   * 各模块会话的上传落点（`uploads.ts` 按会话 key 选目录）：
-   * companies/upload、jobs/upload（`job:<id>` 再下一层）、
-   * interviews/upload（`interview:<id>` 再下一层）；简历会话用 resumes/<id>/upload。
-   */
-  companiesUpload: string;
-  jobsUpload: string;
-  interviewsUpload: string;
+  /** 唯一上传落点：用户从任何面板上传的文件都进这里（父子 agent、面试共用一份）。 */
+  uploads: string;
   /** 工作区级长期记忆，Agent 每次会话自动加载。 */
   memory: string;
   cache: string;
@@ -129,6 +127,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
   return {
     id,
     dir,
+    ui: path.join(dir, "ui.json"),
     conversations: path.join(dir, "conversations"),
     resumes: path.join(dir, "resumes"),
     companies: path.join(dir, "companies"),
@@ -137,10 +136,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
     jobSearch: path.join(dir, "job-search.json"),
     interviews: path.join(dir, "interviews"),
     workflows: path.join(dir, "workflows"),
-    orchestratorUpload: path.join(dir, "uploads"),
-    companiesUpload: path.join(dir, "companies", "upload"),
-    jobsUpload: path.join(dir, "jobs", "upload"),
-    interviewsUpload: path.join(dir, "interviews", "upload"),
+    uploads: path.join(dir, "uploads"),
     memory: path.join(dir, "memory.md"),
     cache: path.join(dir, "cache"),
     logs: path.join(dir, "logs"),
@@ -156,10 +152,7 @@ export function ensureWorkspaceDirs(paths: WorkspacePaths): void {
   ensureDir(paths.jobs);
   ensureDir(paths.interviews);
   ensureDir(paths.workflows);
-  ensureDir(paths.orchestratorUpload);
-  ensureDir(paths.companiesUpload);
-  ensureDir(paths.jobsUpload);
-  ensureDir(paths.interviewsUpload);
+  ensureDir(paths.uploads);
   ensureDir(paths.cache);
   ensureDir(paths.logs);
 }

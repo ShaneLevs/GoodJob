@@ -1,15 +1,18 @@
+import type { ChatFocus, PanelRef } from "./panel";
+
+/** 让 `PanelRef` 可以被从 chat 模块一并取到（右栏页签与「当前视图」共用一份）。 */
+export type { PanelRef };
+
 /**
- * 会话场景：决定这条对话用哪套指令、工具、技能与上传目录。
- * 模块 key 在这里登记；`job:<jobId>` 是岗位二级工作台，
- * `interview:<id>` 是一场模拟面试。
+ * 会话场景：决定这条对话用哪套指令、工具与技能。
+ * 只有两个：`agent` 是唯一的主 Agent 对话（简历 / 岗位 / 公司都在这条对话里做，
+ * 数据在右栏面板里看）；`interview:<id>` 是一场模拟面试（独立人格 + 语音）。
+ *
+ * 旧版的 resume / companies / jobs / job:<id> 四个模块会话已下线：数据没变，
+ * 只是入口收敛到一个 Agent。`job:<id>` 仍作为子 agent 的内部 key 存在
+ * （见 `subagentConversationKey`），但不接受渲染层拼写。
  */
-export type ConversationScope =
-  | "orchestrator"
-  | "resume"
-  | "companies"
-  | "jobs"
-  | `job:${string}`
-  | `interview:${string}`;
+export type ConversationScope = "agent" | `interview:${string}`;
 
 /**
  * 会话 key：`<scope>` 是旧版本留下 / 当前默认对话，`<scope>#<threadId>`
@@ -41,15 +44,8 @@ export function conversationKeyFor(scope: ConversationScope, threadId: string): 
 /** IPC 入参校验：只接受登记过的场景，避免渲染层拼出任意落盘路径。 */
 export function isConversationScope(value: unknown): value is ConversationScope {
   if (typeof value !== "string") return false;
-  if (
-    value === "orchestrator" ||
-    value === "resume" ||
-    value === "companies" ||
-    value === "jobs"
-  ) {
-    return true;
-  }
-  return /^(job|interview):[A-Za-z0-9_-]+$/.test(value);
+  if (value === "agent") return true;
+  return /^interview:[A-Za-z0-9_-]+$/.test(value);
 }
 
 /** 从复合 key 里取岗位 id；不是 job 会话时返回 null。 */
@@ -156,6 +152,11 @@ export interface ChatSendPayload {
   messages: WireMessage[];
   /** 本次 run 的思考等级；不传则用默认值（medium）。只在推理模型上生效。 */
   effort?: ReasoningEffort;
+  /**
+   * 用户此刻在看的面板（右栏）。main 会把它翻成一句「当前视图」注入指令，
+   * 让模型知道"这个岗位""这份简历"指谁。不传时按没有面板处理。
+   */
+  focus?: ChatFocus;
 }
 
 /**
@@ -189,7 +190,7 @@ export type ChatStreamEvent =
   | { key: ConversationKey; runId: string; type: "done" };
 
 /**
- * 一次上传的回执：文件已原样复制进当前会话所属模块的 `upload/` 目录。
+ * 一次上传的回执：文件已原样复制进工作区的 `uploads/` 目录。
  * 消息里只带文件名，内容由 Agent 用工具自行读取（不再把全文塞进消息）。
  */
 export interface UploadedFileMeta {

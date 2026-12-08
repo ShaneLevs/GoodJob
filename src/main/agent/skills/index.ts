@@ -26,14 +26,21 @@ const SKILLS: readonly Skill[] = [
   egoBrowserSkill,
 ];
 
-/** 会话 key → 技能场景。岗位工作台与模拟面试是复合 key，单独判断。 */
+/**
+ * 会话 key → 技能场景。
+ *
+ * 主 Agent 与面试官走 scope（`agent` / `interview:<id>`）；子 agent 的 key 是角色名
+ * 或 `job:<id>`（见 `subagentConversationKey`），直接落成对应角色——它本来就等于场景名。
+ */
 export function scenarioOf(key: ConversationKey): SkillScenario {
-  const scope = conversationScope(key);
-  if (jobKeyTarget(scope) !== null) return "job";
-  if (interviewKeyTarget(scope) !== null) return "interview";
+  const scope = conversationScope(key) as string;
+  if (jobKeyTarget(key) !== null) return "job";
+  if (interviewKeyTarget(key) !== null) return "interview";
   switch (scope) {
-    case "orchestrator":
-      return "orchestrator";
+    case "agent":
+      return "agent";
+    case "resume":
+      return "resume";
     case "companies":
       return "companies";
     case "jobs":
