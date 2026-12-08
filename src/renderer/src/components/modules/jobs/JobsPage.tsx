@@ -153,6 +153,11 @@ export function JobsPage({
       .catch(() => setScripts([]));
   }, []);
 
+  /** 只重读求职偏好：偏好页打字时每 400ms 保存一次，不值得把整个岗位表也拉一遍。 */
+  const reloadPrefs = useCallback((): void => {
+    void window.goodjob.jobSearch.get().then(setPrefs).catch(() => setPrefs(null));
+  }, []);
+
   const reload = useCallback((): void => {
     setError(null);
     void window.goodjob.jobs
@@ -166,21 +171,17 @@ export function JobsPage({
       .then(setCompanies)
       .catch(() => setCompanies([]));
     void window.goodjob.pipeline.get().then(setPipeline).catch(() => setPipeline(null));
-    void window.goodjob.jobSearch.get().then(setPrefs).catch(() => setPrefs(null));
+    reloadPrefs();
     reloadResumeState();
-  }, [reloadResumeState]);
+  }, [reloadPrefs, reloadResumeState]);
 
   useEffect(() => reload(), [reload]);
   // Agent 在同一页右边建档 / 推进：写完就刷新表格 / 公司名 / 定制稿标记，不用切模块。
   useDomainChange(["jobs", "companies"], reload);
-  // 求职偏好被 Agent 改了（对话里说「以后别推外包」）：漏斗最低分与预筛提示跟着刷新。
-  useEffect(
-    () =>
-      window.goodjob.jobSearch.onChanged((next) => {
-        setPrefs(next);
-      }),
-    [],
-  );
+  // 左栏偏好页改了配置：只重读偏好（最低分警示与漏斗立刻跟着变，不拉整份岗位表）。
+  useDomainChange(["job-search"], reloadPrefs);
+  // Agent 在对话里改了偏好：广播带整份配置，直接替换，不用再读一次。
+  useEffect(() => window.goodjob.jobSearch.onChanged(setPrefs), []);
   // Agent 在岗位工作台里写定制稿 / 话术：文件变化直接推过来，表格标记实时更新。
   useEffect(
     () =>
@@ -387,7 +388,7 @@ export function JobsPage({
               <span className="text-xs text-muted-foreground">{jobs.length}</span>
             )}
             {jobs !== null && jobs.length > 0 && (
-              <FunnelLine jobs={jobs} pipeline={pipeline} prefs={prefs} />
+              <FunnelLine jobs={jobs} pipeline={pipeline} />
             )}
             {error !== null && (
               <span className="min-w-0 flex-1 truncate text-xs text-destructive" title={error}>
@@ -739,13 +740,11 @@ function MatchBadge({ score, belowMin }: { score: number; belowMin: boolean }) {
 function FunnelLine({
   jobs,
   pipeline,
-  prefs,
 }: {
   jobs: Job[];
   pipeline: PipelineConfig | null;
-  prefs: JobSearchPreferences | null;
 }) {
-  const funnel = buildFunnel(jobs, pipeline, prefs);
+  const funnel = buildFunnel(jobs, pipeline);
   const applied = funnel.stages.find((stage) => stage.key === "applied")?.count ?? 0;
   if (applied === 0) return null;
   return (

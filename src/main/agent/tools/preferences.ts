@@ -41,10 +41,15 @@ export function preferenceTools(deps: AgentDeps): ToolSet {
                 keywords: z.array(z.string()).optional().describe("搜索关键词（会带进招呼语作为关注点）"),
                 cities: z.array(z.string()).optional().describe("期望城市（目前只保存，不参与预筛）"),
                 salary: z
-                  .object({ min: z.number(), max: z.number() })
+                  .object({
+                    min: z.number().nullable(),
+                    max: z.number().nullable(),
+                  })
                   .nullable()
                   .optional()
-                  .describe("期望月薪区间（单位 K）；null = 不限"),
+                  .describe(
+                    "期望月薪区间（单位 K）；单边留空 = 那一边不限（只填 min = 至少这么多）。null = 完全不限",
+                  ),
                 allowUnparsedSalary: z
                   .boolean()
                   .optional()

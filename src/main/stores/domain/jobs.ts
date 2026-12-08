@@ -96,6 +96,7 @@ export class JobsStore {
       baseLocation: (patch.baseLocation ?? "").trim(),
       sourcePlatform: (patch.sourcePlatform ?? "").trim() || derived.sourcePlatform,
       sourceJobId: (patch.sourceJobId ?? "").trim() || derived.sourceJobId,
+      hrActive: normalizeHrActive(patch.hrActive),
       matchReport: null,
       prefilterSkip: null,
       greeting: null,
@@ -134,6 +135,7 @@ export class JobsStore {
     if ((patch.sourceJobId ?? "").trim() !== "") next.sourceJobId = patch.sourceJobId!.trim();
     if (patch.salaryBand !== undefined) next.salaryBand = patch.salaryBand.trim();
     if (patch.baseLocation !== undefined) next.baseLocation = patch.baseLocation.trim();
+    if (patch.hrActive !== undefined) next.hrActive = normalizeHrActive(patch.hrActive);
     if (patch.timeline !== undefined) {
       next.timeline = this.normalizeTimeline(patch.timeline, current.timeline);
     }
@@ -297,6 +299,7 @@ function reviveJob(raw: unknown, file: string): Job | null {
     baseLocation: str(raw.baseLocation),
     sourcePlatform: str(raw.sourcePlatform).trim() || derived.sourcePlatform,
     sourceJobId: str(raw.sourceJobId).trim() || derived.sourceJobId,
+    hrActive: normalizeHrActive(raw.hrActive),
     matchReport: report,
     prefilterSkip: isRecord(raw.prefilterSkip) ? revivePrefilterSkip(raw.prefilterSkip) : null,
     greeting: isRecord(raw.greeting) ? reviveGreeting(raw.greeting) : null,
@@ -452,6 +455,11 @@ function reviveMatchTrace(raw: unknown): JobMatchTrace | null {
 }
 
 const CAP_KINDS = new Set(["technical_required", "sales_acquisition_core", "weak_core_transfer"]);
+
+/** 活跃度原文：去首尾空白并截断（页面文案很短，超长多半是误抓了整段）。 */
+function normalizeHrActive(value: unknown): string {
+  return str(value).trim().slice(0, 60);
+}
 
 function normalizeOffer(value: OfferInfo | Record<string, unknown> | null | undefined): OfferInfo | null {
   if (value === null || value === undefined || !isRecord(value)) return null;

@@ -97,6 +97,7 @@ export function jobTools(deps: AgentDeps): ToolSet {
         "新建岗位（标题必填）。用户粘贴的 JD 整理成 Markdown 存 jd。" +
         "公司优先用 companyName 传你从 JD / 页面识别出的公司名：main 会按名字去重关联，" +
         "公司库里没有就自动建一条（返回里会说明是新建还是关联）。companyId 只在已经确定要关联哪条档案时用。" +
+        "从招聘页面抓的岗位要一并传 hrActive（页面上「N 日内活跃」这类文案），求职偏好的活跃度筛选要用。" +
         "传了 url 时 main 会按平台 + 平台内 id（或归一化链接）判重：同一岗位已建档就返回原记录（created=false），" +
         "这时要如实告诉用户「这个岗位已经在库里了」，不要再建一条。" +
         "建完要记录投递时，接着用 job_advance 追加第一个阶段。",
@@ -108,6 +109,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
         salaryBand: z.string().optional(),
         baseLocation: z.string().optional(),
         jd: z.string().optional(),
+        /** 岗位页上的招聘者活跃度文案（如「3 日内活跃」），抓取时一并带上。 */
+        hrActive: z.string().optional(),
         note: z.string().optional(),
       }),
       execute: ({ companyName, ...patch }) => {
@@ -131,6 +134,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
         salaryBand: z.string().optional(),
         baseLocation: z.string().optional(),
         jd: z.string().optional(),
+        /** 招聘者活跃度文案（如「3 日内活跃」）；抓取到就补上，硬筛会用。 */
+        hrActive: z.string().optional(),
         note: z.string().optional(),
         offer: z
           .object({ salary: z.string(), equity: z.string(), note: z.string() })

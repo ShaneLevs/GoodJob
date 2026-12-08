@@ -17,15 +17,17 @@ import { isRecord } from "./json-collection";
  * 页面（求职偏好 / 岗位表）据此重拉，不用等切模块重挂载。
  * 与 `json-collection` 的集合广播同一个套路：模块级监听，省得每个构造点传回调。
  */
-let changeListener: (() => void) | null = null;
+let changeListener: ((prefs: JobSearchPreferences) => void) | null = null;
 
-export function onJobSearchChanged(listener: (() => void) | null): void {
+export function onJobSearchChanged(
+  listener: ((prefs: JobSearchPreferences) => void) | null,
+): void {
   changeListener = listener;
 }
 
-function notifyChanged(): void {
+function notifyChanged(prefs: JobSearchPreferences): void {
   try {
-    changeListener?.();
+    changeListener?.(prefs);
   } catch {
     // 广播失败不影响这次写入本身。
   }
@@ -64,6 +66,12 @@ export interface PreferenceOperations {
 export class JobSearchStore {
   private workspace: WorkspacePaths;
   private doc: JobSearchPreferences;
+  /**
+   * 保存后的广播出口（实例级，可选）。应用装配只用模块级的 `onJobSearchChanged`
+   * （它能带整份配置、并顺带广播 `domain:changed`）；这个字段留给冒烟脚本
+   * 与将来需要绑单个 store 实例的调用方。
+   */
+  onChange: ((prefs: JobSearchPreferences) => void) | null = null;
 
   constructor(workspace: WorkspacePaths) {
     this.workspace = workspace;
@@ -87,7 +95,7 @@ export class JobSearchStore {
       scoring: { ...this.doc.scoring, ...(draft.scoring ?? {}) },
     });
     writeJsonFile(this.file(), this.doc);
-    notifyChanged();
+    this.broadcast();
     return this.doc;
   }
 
@@ -95,8 +103,13 @@ export class JobSearchStore {
   apply(ops: PreferenceOperations): JobSearchPreferences {
     this.doc = applyPreferenceOperations(this.doc, ops);
     writeJsonFile(this.file(), this.doc);
-    notifyChanged();
+    this.broadcast();
     return this.doc;
+  }
+
+  private broadcast(): void {
+    notifyChanged(this.doc);
+    this.onChange?.(this.doc);
   }
 
   private file(): string {
@@ -212,17 +225,17 @@ export function normalizePreferences(input: {
   };
 }
 
+/** 区间读取：允许单边为空（只填下限 / 只填上限）；两边都没有时记作 null（不限）。 */
 function readSalary(value: unknown): JobSearchPreferences["filters"]["salary"] {
   if (!isRecord(value)) return null;
-  const min = typeof value.min === "number" && Number.isFinite(value.min) ? Math.round(value.min) : null;
-  const max = typeof value.max === "number" && Number.isFinite(value.max) ? Math.round(value.max) : null;
+  const min = typeof value.min === "number" && Number.isFinite(value.min) ? Math.max(0, Math.round(value.min)) : null;
+  const max = typeof value.max === "number" && Number.isFinite(value.max) ? Math.max(0, Math.round(value.max)) : null;
   if (min === null && max === null) return null;
-  const a = Math.max(0, min ?? max ?? 0);
-  const b = Math.max(0, max ?? min ?? 0);
-  const low = Math.min(a, b);
-  const high = Math.max(a, b);
-  if (low === 0 && high === 0) return null;
-  return { min: low, max: high };
+  // 上下限写反了：交换回来（上限为 null 时不需要交换）。
+  if (min !== null && max !== null && min > max) return { min: max, max: min };
+  // 0 等于「不限」：只填了一个 0 时按未设置处理。
+  if ((min ?? 0) === 0 && (max ?? 0) === 0) return null;
+  return { min: min === 0 ? null : min, max: max === 0 ? null : max };
 }
 
 function readOptionalInt(value: unknown, min: number, max: number): number | null {

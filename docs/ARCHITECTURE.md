@@ -60,8 +60,9 @@ workspaces/<id>/
                                          后台任务写入，保留历史；旧版结构化报告兼容读取）
     upload/                              用户上传的参考文件（Agent 用工具读取）
   companies/<id>.json                    公司档案（含调研快照 research + researchedAt）
-  jobs/<id>.json                         岗位（JD 原文 + 来源平台 / 平台内 id + 匹配度报告 +
-                                         预筛跳过标记 + 招呼语 + 投递时间线 + Offer + 备注）
+  jobs/<id>.json                         岗位（JD 原文 + 来源平台 / 平台内 id + 招聘者活跃度原文 +
+                                         匹配度报告 + 预筛跳过标记 + 招呼语 + 投递时间线 +
+                                         Offer + 备注）
   pipeline.json                          工作区级状态流水线：有序阶段 + 终态标记（可增删改名）
   job-search.json                        工作区级求职偏好：硬筛条件 / 薪资期望 / 关键词城市 /
                                          最低匹配分 / 二次复核开关（Agent 可直接编辑的独立
@@ -84,7 +85,8 @@ workspaces/<id>/
   被建成「字节跳动」「字节跳动有限公司」两条。只做确定性匹配，不做模糊打分。
 - 集合写入广播：`json-collection.ts` 的 `onCollectionChanged` 在每次 `put` / `remove`
   之后把集合名推给渲染层（`domain:changed`），模块页据此重拉——Agent 在右边对话里建的
-  岗位 / 公司不必等切模块才出现。
+  岗位 / 公司不必等切模块才出现。`JobSearchStore.save` 走同一个通道推 `job-search`：
+  偏好不是实体集合，但岗位表的最低分警示读它，改完要让那些页面跟着刷新。
 - 新目录 / 文件一律先登记 `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由 `ensureWorkspaceDirs()`
   创建——不绕过工作区往根目录写数据。设置类配置反过来：登记到 `RootPaths`，所有工作区共用。
 

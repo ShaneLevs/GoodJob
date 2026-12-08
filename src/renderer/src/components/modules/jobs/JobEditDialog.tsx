@@ -43,6 +43,7 @@ export function JobEditDialog({
     url: "",
     salaryBand: "",
     baseLocation: "",
+    hrActive: "",
     jd: "",
     note: "",
   });
@@ -58,7 +59,16 @@ export function JobEditDialog({
     setError(null);
     setExisting(null);
     if (isNew) {
-      setDraft({ title: "", companyId: "none", url: "", salaryBand: "", baseLocation: "", jd: "", note: "" });
+      setDraft({
+        title: "",
+        companyId: "none",
+        url: "",
+        salaryBand: "",
+        baseLocation: "",
+        hrActive: "",
+        jd: "",
+        note: "",
+      });
       setHasOffer(false);
       setOffer({ salary: "", equity: "", note: "" });
       return;
@@ -69,6 +79,7 @@ export function JobEditDialog({
       url: target.url,
       salaryBand: target.salaryBand,
       baseLocation: target.baseLocation,
+      hrActive: target.hrActive,
       jd: target.jd,
       note: target.note,
     });
@@ -93,6 +104,7 @@ export function JobEditDialog({
       url: draft.url.trim(),
       salaryBand: draft.salaryBand.trim(),
       baseLocation: draft.baseLocation.trim(),
+      hrActive: draft.hrActive.trim(),
       jd: draft.jd,
       note: draft.note.trim(),
       offer: hasOffer
@@ -190,6 +202,15 @@ export function JobEditDialog({
               value={draft.baseLocation}
               placeholder="如：杭州·余杭"
               onChange={(event) => setDraft((prev) => ({ ...prev, baseLocation: event.target.value }))}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="job-hr-active">招聘者活跃度</Label>
+            <Input
+              id="job-hr-active"
+              value={draft.hrActive}
+              placeholder="如：3 日内活跃（从招聘页复制原文，求职偏好的活跃度筛选要用）"
+              onChange={(event) => setDraft((prev) => ({ ...prev, hrActive: event.target.value }))}
             />
           </div>
           <div className="grid gap-1.5">

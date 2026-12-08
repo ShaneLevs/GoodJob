@@ -188,6 +188,11 @@ export function JobDetailDialog({
                       <ExternalLink href={job.url} />
                     )}
                   </DetailItem>
+                  {job.hrActive !== "" && (
+                    <DetailItem label="招聘者活跃度">
+                      <span className="text-muted-foreground">{job.hrActive}</span>
+                    </DetailItem>
+                  )}
                 </DetailGrid>
               </DetailSection>
 
