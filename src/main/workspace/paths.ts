@@ -62,6 +62,8 @@ export interface RootPaths {
   agentBrowser: string;
   /** Agent 设置：投递平台适配指令模板（用户可编辑，Agent 投递前读进指令）。 */
   browserPlaybooks: string;
+  /** 运行日志根目录（`<root>/logs`）：按天分目录，只保留最近 7 天。 */
+  logs: string;
 }
 
 export interface WorkspacePaths {
@@ -104,6 +106,7 @@ export function createRootPaths(): RootPaths {
   ensureDir(root);
   const paths = rootPaths(root);
   ensureDir(paths.workspaces);
+  ensureDir(paths.logs);
   return paths;
 }
 
@@ -119,6 +122,7 @@ export function rootPaths(root: string): RootPaths {
     notifications: path.join(root, "notifications.json"),
     agentBrowser: path.join(root, "agent-browser.json"),
     browserPlaybooks: path.join(root, "browser-playbooks.md"),
+    logs: path.join(root, "logs"),
   };
 }
 

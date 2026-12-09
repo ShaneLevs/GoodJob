@@ -13,6 +13,7 @@ import type { JobSearchStore } from "../stores/job-search";
 import type { ModelsStore, ResolvedModel } from "../stores/models";
 import type { ResumeStore } from "../stores/resumes";
 import { classifyScoringError, describeScoringFailure } from "./scoring/errors";
+import { log } from "../logging/service";
 import { mergeReviewOutputs, shouldSecondReview } from "./scoring/merge";
 import { prefilter, prefilterInput, prefilterSkip } from "./scoring/prefilter";
 import {
@@ -116,6 +117,7 @@ export class TaskManager {
     };
     this.registry.set(task.id, task);
     this.deps.emit({ type: "start", task });
+    log("task", "task:start", { trace: task.id, type: task.type, target: task.target });
 
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
@@ -153,7 +155,11 @@ export class TaskManager {
 
   private async execute(task: TaskState, resolved: ResolvedModel, controller: AbortController): Promise<void> {
     try {
-      const model = createLanguageModel(resolved);
+      const model = createLanguageModel(resolved, {
+        source: "task",
+        trace: task.id,
+        fields: { type: task.type, target: task.target },
+      });
       const result =
         task.type === "job-match"
           ? await this.runJobMatch(task, model, resolved, controller.signal)
@@ -440,6 +446,15 @@ export class TaskManager {
     if (current === undefined) return;
     Object.assign(current, outcome, { updatedAt: new Date().toISOString() });
     this.deps.emit({ type: "finish", task: current });
+    log("task", "task:finish", {
+      trace: current.id,
+      type: current.type,
+      target: current.target,
+      status: current.status,
+      level: current.status === "failed" ? "error" : undefined,
+      result: current.result,
+      error: current.error,
+    });
   }
 }
 

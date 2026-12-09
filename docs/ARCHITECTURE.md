@@ -75,6 +75,11 @@ workspaces/<id>/
   memory.md  cache/  logs/
 ```
 
+- 运行日志（诊断）：根目录 `logs/<YYYY-MM-DD>/runs.jsonl`（跨工作区一份，只保留 7 天）记
+  主 / 子 Agent、工作流、后台任务、单次 AI 调用、浏览器动作与崩溃；工作区 `logs/` 仍留
+  `chat.log`（每轮收发元数据）与 `agent.log`（浏览器审计）。写入在
+  `src/main/logging/service.ts`，AI 调用经 `logging/middleware.ts` 统一捕获。
+
 - 领域实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；一个实体一个 JSON 文件（0600），
   全量载内存（`src/main/stores/json-collection.ts` 的通用底座 + `src/main/stores/domain/`
   下的实体 store；`stores/domain/interviews.ts` 复用同一底座）。
@@ -294,8 +299,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 > 无定制稿时进入即带起草指令）、话术管理弹窗（预览/编辑/定稿 sidecar）、岗位页
 > 投递推进 + pipeline 设置 + Offer 对比、评分卡弹层（ScorecardDialog）、顶栏
 > 任务角标（TasksBadge）、`#export` 导出路由与编辑器 PDF 按钮、未配置模型的
-> ModelGateDialog 引导。细节与偏差见 `docs/plan/P2-domain-manual-loop.md` 头部
-> 实施记录。看板后置（当前状态列已是可分组字段），PDF 导出自 P5-B 提前并入本期。
+> ModelGateDialog 引导。看板后置（当前状态列已是可分组字段），PDF 导出自 P5-B 提前并入本期。
 > **2026-11-09 岗位与投递合并**：投递字段（timeline / offer / note）并进
 > `jobs/<id>.json`，删除 `Application` 实体与 `applications` 会话；旧
 > `applications/` 目录在启动时迁移并改名 `applications.migrated` 留档。
@@ -305,8 +309,7 @@ NotifyService + 调度 + 确认门。
 > 进展（2026-10-25）：**M1 文本面试已实现**——`src/main/stores/domain/interviews.ts`
 > （`interviews/<id>.json`，复用 `stores/json-collection.ts` 的底座）、`interview:<id>` 复合会话
 > （材料只读 + 逐轮落账 / 总评收束两个记录工具）、岗位页发起弹窗（轮次 / 模式，语音置灰）、InterviewPage（列表 /
-> 会话 / 点评卡三栏）。细节与偏差见 `docs/plan/P3-mock-interview-notify.md` 头部实施
-> 记录。**M3 通知同日实现**——`src/main/stores/notify.ts` / `src/main/services/notify.ts`
+> 会话 / 点评卡三栏）。**M3 通知同日实现**——`src/main/stores/notify.ts` / `src/main/services/notify.ts`
 > （SMTP 发送 + IMAP 收信监控 + 确认门状态机 + 分钟级调度）、notify / request_confirmation
 > 工具（jobs 会话，notify 挂 toolApproval 界面审批）、ChatPanel 批准 / 拒绝按钮（P1 预留位兑现）、
 > 设置窗「通知」节与逐项测试连接。M2 语音等厂商清单；真邮箱联调待凭据。
@@ -321,8 +324,7 @@ NotifyService + 调度 + 确认门。
 （只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门）/ browser_tab，
 只在主 Agent（`agent`）注册；子 agent 只拿只读的 browser_read 与 browser_tab（P6-F）。设置页「浏览器」节管开关、EGO LITE 检测、护栏与今日用量。
 场景：公司调研、链接抓 JD、自动搜索（只读）与 M4 填表投递（平台适配模板
-`~/.goodjob/browser-playbooks.md`，用户可编辑）。偏差与未做项见 `docs/plan/P4-browser-agent.md`
-头部实施记录。
+`~/.goodjob/browser-playbooks.md`，用户可编辑）。
 > **P6-A 投递护栏（2026-12-03）**：限速从工具层下移到 `controller.ts` 的 `execute`
 > 唯一入口（新增提交入口默认被保护）。`guard.ts` 负责发送时段（保存时 fail closed）、
 > 单站提交与导航双额度、高斯间隔 + 犹豫 + 突发惩罚、60/120/1800 退避与 10 分钟熔断锁，

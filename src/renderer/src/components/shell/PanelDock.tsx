@@ -7,15 +7,18 @@ import {
   GripVertical,
   PanelRightOpen,
   Plus,
+  Workflow as WorkflowIcon,
   X,
 } from "lucide-react";
 
-import type { PanelRef, WorkspaceUiState } from "@shared/types";
+import type { ConversationKey, PanelRef, WorkspaceUiState } from "@shared/types";
 import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "@shared/types";
 
 import { CompaniesPanel, CompanyPanel } from "@/components/modules/companies/CompaniesPanel";
 import { JobPanel, type PanelHostActions } from "@/components/modules/jobs/JobPanel";
 import { JobsPanel } from "@/components/modules/jobs/JobsPanel";
+import { useWorkflow } from "@/components/modules/orchestrator/use-workflow";
+import { WorkflowPanel } from "@/components/modules/orchestrator/WorkflowPanel";
 import { ResumePanel } from "@/components/modules/resume/ResumePanel";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +36,7 @@ const PANEL_LABELS: Record<PanelRef["kind"], string> = {
   job: "岗位",
   companies: "公司",
   company: "公司",
+  workflow: "任务流",
 };
 
 const PANEL_ICONS: Record<PanelRef["kind"], typeof FileText> = {
@@ -41,6 +45,7 @@ const PANEL_ICONS: Record<PanelRef["kind"], typeof FileText> = {
   job: Briefcase,
   companies: Building2,
   company: Building2,
+  workflow: WorkflowIcon,
 };
 
 /**
@@ -57,6 +62,8 @@ export function PanelDock({
   onChange,
   host,
   narrow = false,
+  /* 当前主对话的 key：任务流页签据此订阅工作流。 */
+  conversationKey,
 }: {
   state: WorkspaceUiState;
   onChange: (next: WorkspaceUiState) => void;
@@ -64,6 +71,8 @@ export function PanelDock({
   host: Omit<PanelHostActions, "onCloseSelf">;
   /** 窄窗浮层抽屉形态：没有可拖的宽度，拖宽手柄不渲染。 */
   narrow?: boolean;
+  /** 主 Agent 页当前选中的对话 key；null 表示还没加载出来。 */
+  conversationKey: ConversationKey | null;
 }) {
   /** 刚被 Agent 亮出来的页签：闪一下边框让用户看见，不切走。 */
   const [pulseId, setPulseId] = useState<string | null>(null);
@@ -159,6 +168,9 @@ export function PanelDock({
 
   const active = state.panels.find((item) => item.id === state.activePanelId) ?? null;
 
+  // 任务流页签：按当前对话订阅；没有对话 / 没有工作流时给空态。
+  const workflow = useWorkflow(conversationKey);
+
   const panelHost: PanelHostActions = {
     ...host,
     onCloseSelf: () => {
@@ -185,6 +197,8 @@ export function PanelDock({
       />
     ) : active.kind === "company" && active.targetId !== undefined ? (
       <CompanyPanel companyId={active.targetId} onCloseSelf={panelHost.onCloseSelf} />
+    ) : active.kind === "workflow" ? (
+      <WorkflowPanel workflow={workflow} />
     ) : (
       <EmptyDock onPick={() => openPanel({ id: "resume", kind: "resume" })} />
     );
@@ -280,6 +294,10 @@ export function PanelDock({
                 <Building2 />
                 公司列表
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openPanel({ id: "workflow", kind: "workflow" })}>
+                <WorkflowIcon />
+                任务流
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -298,7 +316,7 @@ function EmptyDock({ onPick }: { onPick: () => void }) {
       <div className="max-w-xs text-center">
         <PanelRightOpen className="mx-auto mb-2 size-6 text-muted-foreground/60" />
         <p className="text-sm text-muted-foreground">
-          右栏是数据面板。用上面的「+」打开简历、岗位或公司，也可以直接让 Agent 帮你打开。
+          右栏是数据面板。用上面的「+」打开简历、岗位、公司或任务流，也可以直接让 Agent 帮你打开。
         </p>
         <Button variant="outline" size="sm" className="mt-3" onClick={onPick}>
           打开简历
@@ -316,6 +334,7 @@ function PanelTitle({ panel }: { panel: PanelRef }) {
   if (panel.kind === "resume") return <>简历</>;
   if (panel.kind === "jobs") return <>岗位</>;
   if (panel.kind === "companies") return <>公司</>;
+  if (panel.kind === "workflow") return <>任务流</>;
   if (panel.kind === "job") return <JobTitle jobId={panel.targetId ?? ""} />;
   return <CompanyTitle companyId={panel.targetId ?? ""} />;
 }

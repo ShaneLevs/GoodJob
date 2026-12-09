@@ -9,6 +9,7 @@ import {
   Info,
   Palette,
   Plug,
+  ScrollText,
   Sparkles,
 } from "lucide-react";
 
@@ -26,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { AboutSettings } from "./AboutSettings";
 import { AppearanceSettings as AppearanceSettingsPane } from "./AppearanceSettings";
 import { BrowserAgentSettings } from "./BrowserAgentSettings";
+import { LogSettings } from "./LogSettings";
 import { MarkdownSettings as ResumeThemeSettingsPane } from "./MarkdownSettings";
 import { ModelsSettings } from "./ModelsSettings";
 import { NotifySettings } from "./NotifySettings";
@@ -40,6 +42,7 @@ export type SettingsSection =
   | "skills"
   | "browser"
   | "notify"
+  | "logs"
   | "about";
 
 /**
@@ -67,6 +70,7 @@ const NAV_GROUPS: {
       { key: "skills", label: "Skill 管理", icon: <Sparkles /> },
       { key: "browser", label: "浏览器", icon: <Globe /> },
       { key: "notify", label: "通知", icon: <Bell /> },
+      { key: "logs", label: "运行日志", icon: <ScrollText /> },
     ],
   },
 ];
@@ -176,6 +180,8 @@ export function SettingsModal({
               <AboutSettings />
             ) : section === "notify" ? (
               <NotifySettings />
+            ) : section === "logs" ? (
+              <LogSettings />
             ) : section === "browser" ? (
               <BrowserAgentSettings />
             ) : section === "voice" ? (

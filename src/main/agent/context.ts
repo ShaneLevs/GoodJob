@@ -1,4 +1,4 @@
-import { generateText, type LanguageModel } from "ai";
+import { generateText, type LanguageModel, type ModelMessage } from "ai";
 
 import type { WireMessage } from "@shared/types";
 
@@ -89,6 +89,29 @@ export function estimateTokens(text: string): number {
     else narrow += 1;
   }
   return wide + Math.ceil(narrow / 3.5);
+}
+
+/**
+ * ModelMessage[] 的 token 估算：循环中途裁剪（prepareStep）用的。
+ * 图片 / 文件 part 的 base64 不能按字符数估（一张 1024px 的图能虚报几万 token，
+ * 会让每一轮都误触发裁剪），固定按一个很小的工作量计。
+ */
+export function modelMessagesTokens(messages: ModelMessage[]): number {
+  let total = 0;
+  for (const message of messages) {
+    if (typeof message.content === "string") {
+      total += estimateTokens(message.content);
+      continue;
+    }
+    for (const part of message.content) {
+      if (part.type === "image" || part.type === "file") {
+        total += 200;
+        continue;
+      }
+      total += estimateTokens(JSON.stringify(part));
+    }
+  }
+  return total;
 }
 
 /** 按角色/部件拆开用量：界面上分 Input / Output / Reasoning 三行展示。 */

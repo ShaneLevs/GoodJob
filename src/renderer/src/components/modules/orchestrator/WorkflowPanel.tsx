@@ -265,10 +265,30 @@ function StatusCount({ status, count }: { status: SubagentStatus; count: number 
 }
 
 /**
- * GoodJob 右侧的工作流面板：只在 GoodJob 真的创建了工作流时渲染。
- * 头部是子 agent 数量与状态汇总，中间是依赖图，底部是选中任务的交付摘要。
+ * 右栏的「任务流」面板：展示当前对话最近一次工作流。
+ *
+ * 有正在运行的就展示运行中的，没有就展示上一次结束的；两者都没有时给空态。
+ * 它挂在 `PanelDock` 的 `workflow` 页签里，和简历 / 岗位 / 公司并列。
  */
-export function WorkflowPanel({ workflow }: { workflow: WorkflowState }) {
+export function WorkflowPanel({ workflow }: { workflow: WorkflowState | null }) {
+  if (workflow === null) return <EmptyWorkflow />;
+  return <WorkflowDetail workflow={workflow} />;
+}
+
+function EmptyWorkflow() {
+  return (
+    <div className="grid h-full place-items-center p-6">
+      <div className="max-w-xs text-center">
+        <WorkflowIcon className="mx-auto mb-2 size-6 text-muted-foreground/60" />
+        <p className="text-sm text-muted-foreground">
+          这条对话还没有任务流。让 GoodJob 把一件事拆给几个子 Agent 并行做时，进度和交付摘要会显示在这里。
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function WorkflowDetail({ workflow }: { workflow: WorkflowState }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // 默认跟着运行中的任务走；用户点过节点后保持自己的选择。
@@ -291,8 +311,8 @@ export function WorkflowPanel({ workflow }: { workflow: WorkflowState }) {
   );
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-4">
         <WorkflowIcon className="size-4 shrink-0 text-primary" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{workflow.title}</span>
         <Badge
@@ -320,7 +340,7 @@ export function WorkflowPanel({ workflow }: { workflow: WorkflowState }) {
         )}
       </div>
 
-      <div className="shrink-0 border-b px-4 py-3">
+      <div className="shrink-0 border-b border-border/60 px-4 py-3">
         <div className="flex items-baseline gap-2">
           <span className="text-2xl leading-none font-semibold tabular-nums">
             {workflow.tasks.length}

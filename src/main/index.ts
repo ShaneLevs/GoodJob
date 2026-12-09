@@ -8,6 +8,7 @@ import { createAppContext, type AppContext } from "./app/context";
 import { hardenRendererSession } from "./app/security";
 import { createMainWindow } from "./app/window";
 import { registerIpc } from "./ipc";
+import { log } from "./logging/service";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,6 +25,20 @@ if (instanceHome !== undefined && instanceHome.trim() !== "") {
 
 // Data files are only ever readable by the current user.
 process.umask(0o077);
+
+// 崩溃兜底：主进程未捕获异常 / 未处理 Promise 拒绝、渲染进程崩溃都写进统一日志。
+// 这些是排查「应用突然没反应」的唯一线索，日志服务未初始化前会静默丢弃。
+process.on("uncaughtException", (error) => {
+  log("crash", "uncaught-exception", { level: "error", error: stackOf(error) });
+});
+process.on("unhandledRejection", (reason) => {
+  log("crash", "unhandled-rejection", { level: "error", error: stackOf(reason) });
+});
+
+function stackOf(value: unknown): string {
+  if (value instanceof Error) return `${value.name}: ${value.message}\n${value.stack ?? ""}`;
+  return String(value);
+}
 
 let mainWindow: BrowserWindow | null = null;
 let context: AppContext | null = null;
@@ -84,6 +99,23 @@ if (!app.requestSingleInstanceLock()) {
 
     // 自动检查更新：按偏好延迟启动（打包产物才生效），不阻塞首屏。
     appContext.updates.start();
+
+    // 渲染进程崩溃 / 被 OOM 杀掉：记下原因（reason / exitCode）。
+    app.on("render-process-gone", (_event, _contents, details) => {
+      log("crash", "render-process-gone", {
+        level: "error",
+        reason: details.reason,
+        exitCode: details.exitCode,
+      });
+    });
+    app.on("child-process-gone", (_event, details) => {
+      log("crash", "child-process-gone", {
+        level: "warn",
+        type: details.type,
+        reason: details.reason,
+        exitCode: details.exitCode,
+      });
+    });
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

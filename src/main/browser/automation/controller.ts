@@ -48,6 +48,11 @@ export class BrowserAutomationService {
     return this.ego?.service.currentHost() ?? "";
   }
 
+  /** 某条会话当前所在的站点（护栏按站限速用；多会话并存时不能取「最近那个」）。 */
+  currentHostFor(key: string): string {
+    return this.ego?.service.currentHostFor(key) ?? "";
+  }
+
   status(): { running: boolean; key: string | null } {
     return this.ego?.service.status() ?? { running: false, key: null };
   }
@@ -75,6 +80,11 @@ export class BrowserAutomationService {
     this.ego?.service.abort();
   }
 
+  /** 只中止某条会话的浏览器任务（子 agent 停止 / 单条对话中止）。 */
+  abortForKey(key: string): void {
+    this.ego?.service.abort(key);
+  }
+
   cleanup(): void {
     // 收掉任务空间（退出 / 换工作区）。
     this.ego?.service.cleanup();
@@ -97,7 +107,7 @@ export class BrowserAutomationService {
    */
   private async enforceGuard(input: ExecuteInput): Promise<void> {
     if (input.tool === "browser_submit") {
-      const host = this.currentHost();
+      const host = this.currentHostFor(input.key);
       if (host === "") {
         throw new Error(
           "读不到当前页面的网址，无法按站限速。先用 browser_read 打开并确认目标页面，再提交。",
@@ -112,7 +122,7 @@ export class BrowserAutomationService {
     }
 
     if (!isNavigation(input.action)) return;
-    const host = navigationHost(input, this.currentHost());
+    const host = navigationHost(input, this.currentHostFor(input.key));
     if (host === "") return;
     const decision = this.deps.settings.checkNavigate(host, Date.now());
     if (!decision.allowed) throw new Error(decision.reason ?? "已达页面访问上限。");

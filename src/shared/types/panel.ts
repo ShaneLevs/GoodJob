@@ -2,10 +2,10 @@
  * 数据面板：简历 / 岗位 / 公司都挂在右栏页签里，不再各自占一个左侧模块。
  *
  * `PanelRef.id` 是页签的稳定标识，也是落盘 `ui.json` 里记的那一项：
- * - `resume` / `jobs` / `companies` 是单例列表页；
+ * - `resume` / `jobs` / `companies` / `workflow` 是单例页；
  * - `job:<jobId>` / `company:<companyId>` 是某个实体的详情页。
  */
-export type PanelKind = "resume" | "jobs" | "job" | "companies" | "company";
+export type PanelKind = "resume" | "jobs" | "job" | "companies" | "company" | "workflow";
 
 export interface PanelRef {
   /** `resume` / `jobs` / `companies` / `job:job_xxx` / `company:co_xxx`。 */
@@ -30,7 +30,8 @@ export function isPanelKind(value: unknown): value is PanelKind {
     value === "jobs" ||
     value === "job" ||
     value === "companies" ||
-    value === "company"
+    value === "company" ||
+    value === "workflow"
   );
 }
 

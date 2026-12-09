@@ -6,9 +6,9 @@ import { panelIdFor, type PanelRef } from "@shared/types";
 import type { AgentDeps } from "../deps";
 
 const panelKindSchema = z
-  .enum(["resume", "jobs", "job", "companies", "company"])
+  .enum(["resume", "jobs", "job", "companies", "company", "workflow"])
   .describe(
-    "面板：resume=主简历，jobs=岗位列表，companies=公司列表，job=某个岗位的档案与定制简历，company=某家公司的档案与调研",
+    "面板：resume=主简历，jobs=岗位列表，companies=公司列表，job=某个岗位的档案与定制简历，company=某家公司的档案与调研，workflow=这条对话的任务流",
   );
 
 /**
@@ -92,5 +92,7 @@ function describePanel(panel: PanelRef): string {
       return `岗位 ${panel.targetId ?? ""}`;
     case "company":
       return `公司 ${panel.targetId ?? ""}`;
+    case "workflow":
+      return "任务流";
   }
 }

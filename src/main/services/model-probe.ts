@@ -116,7 +116,10 @@ export async function testModel(target: ResolvedModel): Promise<ModelProbeResult
   const startedAt = Date.now();
   try {
     const result = await generateText({
-      model: createLanguageModel(target),
+      model: createLanguageModel(target, {
+        source: "probe",
+        fields: { provider: target.providerName, model: target.modelId },
+      }),
       prompt: "回复两个字：可用",
       maxOutputTokens: TEST_MAX_OUTPUT_TOKENS,
       // 测连通性不要重试：连不上就是连不上，退避重试只会让用户多等十几秒。

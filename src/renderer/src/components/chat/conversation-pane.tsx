@@ -36,6 +36,8 @@ interface ConversationPaneProps {
   getFocus?: () => ChatFocus | null;
 
   children: (chat: ModuleChat, control: ConversationControl) => ReactNode;
+  /** 当前选中对话变化时上报（主 Agent 页用来把任务流页签绑到当前对话）。 */
+  onActiveKeyChange?: (key: ConversationKey | null) => void;
 }
 
 /**
@@ -43,7 +45,7 @@ interface ConversationPaneProps {
  * 负责历史列表、当前对话选择与空对话创建；切换对话时只重挂聊天子树，
  * 页面右侧的表格 / 编辑器不会被卸载。
  */
-export function ConversationPane({ scope, getFocus, children }: ConversationPaneProps) {
+export function ConversationPane({ scope, getFocus, onActiveKeyChange, children }: ConversationPaneProps) {
   const [threads, setThreads] = useState<ConversationThreadSummary[] | null>(null);
   const [activeKey, setActiveKey] = useState<ConversationKey | null>(null);
   const [creating, setCreating] = useState(false);
@@ -124,6 +126,10 @@ export function ConversationPane({ scope, getFocus, children }: ConversationPane
     },
     [activeKey, removingKey, scope],
   );
+
+  useEffect(() => {
+    onActiveKeyChange?.(activeKey);
+  }, [activeKey, onActiveKeyChange]);
 
   if (activeKey === null) return <ChatLoading />;
 

@@ -9,6 +9,7 @@ import {
   MIN_PANEL_WIDTH,
   type AppearanceSettings,
   type BrowserBackendStatus,
+  type ConversationKey,
   type MarkdownSettings,
   type ModelSelection,
   type ModelsConfig,
@@ -80,6 +81,11 @@ export function App() {
   const [interviewFocus, setInterviewFocus] = useState<string | null>(null);
   /** 填进主对话输入框的提示词（不自动发送）；由 AgentPage 消费一次。 */
   const [chatDraft, setChatDraft] = useState<string | null>(null);
+  /**
+   * 主 Agent 页当前选中的对话 key（由 AgentPage 上报）。
+   * 右栏「任务流」页签按它订阅工作流；null 表示对话还没加载出来。
+   */
+  const [activeConversationKey, setActiveConversationKey] = useState<ConversationKey | null>(null);
   /** 是否有浏览器任务在跑（agent:step 的 status 事件）：顶栏胶囊据此显示「执行中」。 */
   const [agentRunning, setAgentRunning] = useState(false);
   /**
@@ -173,6 +179,8 @@ export function App() {
         setActiveModule("agent");
         setInterviewFocus(null);
         setChatDraft(null);
+        // 旧对话 key 属于旧工作区：任务流页签等 AgentPage 重新上报。
+        setActiveConversationKey(null);
         void window.goodjob.models.get().then(setModels);
         void window.goodjob.tasks.list().then(setTasks);
         void window.goodjob.ui.get().then(setUi);
@@ -303,6 +311,7 @@ export function App() {
             ui={ui}
             draftPrompt={chatDraft}
             onDraftConsumed={() => setChatDraft(null)}
+            onActiveKeyChange={setActiveConversationKey}
           />
         );
       case "jobSearch":
@@ -453,7 +462,13 @@ export function App() {
                   className={cn("min-h-0 shrink-0", expanded && "absolute inset-0")}
                   style={{ width: expanded ? undefined : ui.panelWidth }}
                 >
-                  <PanelDock state={ui} onChange={changeUi} host={panelHost} narrow={false} />
+                  <PanelDock
+                    state={ui}
+                    onChange={changeUi}
+                    host={panelHost}
+                    narrow={false}
+                    conversationKey={activeConversationKey}
+                  />
                 </div>
               )}
 
@@ -478,7 +493,13 @@ export function App() {
                       ),
                     }}
                   >
-                    <PanelDock state={ui} onChange={changeUi} host={panelHost} narrow />
+                    <PanelDock
+                      state={ui}
+                      onChange={changeUi}
+                      host={panelHost}
+                      narrow
+                      conversationKey={activeConversationKey}
+                    />
                   </div>
                 </div>
               )}

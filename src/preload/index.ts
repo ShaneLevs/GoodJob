@@ -31,6 +31,9 @@ import type {
   JobPatch,
   JobSearchPreferences,
   JobSearchPreferencesDraft,
+  LogDayInfo,
+  LogPage,
+  LogQuery,
   PreferenceOperations,
   MarkdownSettings,
   ModelSelection,
@@ -279,6 +282,11 @@ const api: GoodjobApi = {
   },
   skills: {
     list: () => ipcRenderer.invoke(IPC.skillsList) as Promise<SkillInfo[]>,
+  },
+  logs: {
+    days: () => ipcRenderer.invoke(IPC.logsDays) as Promise<LogDayInfo[]>,
+    query: (query: LogQuery) => ipcRenderer.invoke(IPC.logsQuery, query) as Promise<LogPage>,
+    openDir: () => ipcRenderer.invoke(IPC.logsOpenDir) as Promise<void>,
   },
   voice: {
     getSettings: () => ipcRenderer.invoke(IPC.voiceSettingsGet) as Promise<VoiceSettings>,

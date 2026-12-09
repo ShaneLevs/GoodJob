@@ -14,32 +14,52 @@ import { jobSummaries } from "../instructions";
 
 const roleSchema = z.enum(["resume", "companies", "jobs", "job"]);
 
-const subagentTaskSchema = z.object({
-  id: z
-    .string()
-    .min(1)
-    .max(32)
-    .regex(/^[A-Za-z0-9_-]+$/)
-    .describe("任务 id：短英文 / 数字 / 连字符，dependsOn 用它引用"),
-  agent: roleSchema.describe(
-    "执行角色：resume=简历，companies=公司档案，jobs=岗位档案与投递状态，job=某个岗位的定制简历 / 话术",
-  ),
-  title: z.string().min(1).max(80).describe("给用户看的短标题"),
-  instruction: z
-    .string()
-    .min(1)
-    .max(12000)
-    .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物要求；要用上传文件就写清文件名，子 agent 能只读工作区 uploads/。长 JD / 简历原文请让用户先上传成文件，只在这里写文件名，不要整段粘贴"),
-  dependsOn: z
-    .array(z.string())
-    .max(8)
-    .optional()
-    .describe("前置任务 id 列表；没有先后关系就省略或传空数组"),
-  targetId: z
-    .string()
-    .optional()
-    .describe("仅 job 角色需要：要操作的岗位 id（先用 workspace_overview 查真实 id）"),
-});
+/**
+ * `job` 角色必须带 targetId。以前只在执行层校验：模型漏填时派发成功、任务跑
+ * 到一半才失败，回执只有一句「job 角色的子任务必须指定 targetId」。前移到
+ * 工具入参校验，模型当场就能看到字段级报错并补上。
+ */
+function requireTargetForJob(
+  value: { agent: string; targetId?: string },
+  context: z.core.$RefinementCtx,
+): void {
+  if (value.agent !== "job") return;
+  if ((value.targetId ?? "").trim() !== "") return;
+  context.addIssue({
+    code: "custom",
+    message: "job 角色必须传 targetId（要操作的岗位 id，先用 workspace_overview 查）",
+    path: ["targetId"],
+  });
+}
+
+const subagentTaskSchema = z
+  .object({
+    id: z
+      .string()
+      .min(1)
+      .max(32)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .describe("任务 id：短英文 / 数字 / 连字符，dependsOn 用它引用"),
+    agent: roleSchema.describe(
+      "执行角色：resume=简历，companies=公司档案，jobs=岗位档案与投递状态，job=某个岗位的定制简历 / 话术",
+    ),
+    title: z.string().min(1).max(80).describe("给用户看的短标题"),
+    instruction: z
+      .string()
+      .min(1)
+      .max(12000)
+      .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物要求；要用上传文件就写清文件名，子 agent 能只读工作区 uploads/。长 JD / 简历原文请让用户先上传成文件，只在这里写文件名，不要整段粘贴"),
+    dependsOn: z
+      .array(z.string())
+      .max(8)
+      .optional()
+      .describe("前置任务 id 列表；没有先后关系就省略或传空数组"),
+    targetId: z
+      .string()
+      .optional()
+      .describe("仅 job 角色需要：要操作的岗位 id（先用 workspace_overview 查真实 id）"),
+  })
+  .superRefine(requireTargetForJob);
 
 /**
  * 主 Agent 的派发工具（原 orchestratorTools）：
@@ -89,16 +109,18 @@ export function mainAgentTools(
     subagent_dispatch: tool({
       description:
         "把单一角色的任务派到后台，立刻返回（不等待）。子 agent 跑完后你会收到一条「子任务回执」，在那一轮里继续处理。只处理一个角色能独立完成的事；需要多角色或先后依赖时用 workflow_dispatch。",
-      inputSchema: z.object({
-        agent: roleSchema.describe("执行角色"),
-        title: z.string().min(1).max(80).describe("给用户看的短标题"),
-        instruction: z
-          .string()
-          .min(1)
-          .max(12000)
-          .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物；要用上传文件就写清文件名（长 JD / 简历原文走文件，不要整段粘贴）"),
-        targetId: z.string().optional().describe("仅 job 角色需要：岗位 id"),
-      }),
+      inputSchema: z
+        .object({
+          agent: roleSchema.describe("执行角色"),
+          title: z.string().min(1).max(80).describe("给用户看的短标题"),
+          instruction: z
+            .string()
+            .min(1)
+            .max(12000)
+            .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物；要用上传文件就写清文件名（长 JD / 简历原文走文件，不要整段粘贴）"),
+          targetId: z.string().optional().describe("仅 job 角色需要：岗位 id"),
+        })
+        .superRefine(requireTargetForJob),
       execute: ({ agent, title, instruction, targetId }) => {
         const taskId = `task_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
         deps.workflow.dispatchSubagent({
@@ -197,16 +219,18 @@ export function mainAgentTools(
     subagent_run: tool({
       description:
         "派一个单一角色的子任务并等它跑完再返回。只在「这一条回复必须拿到结果才能继续」时用——例如用户问「这份简历和这个 JD 匹配吗，现在告诉我分数」。普通后台任务请用 subagent_dispatch。",
-      inputSchema: z.object({
-        agent: roleSchema.describe("执行角色"),
-        title: z.string().min(1).max(80).describe("给用户看的短标题"),
-        instruction: z
-          .string()
-          .min(1)
-          .max(12000)
-          .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物；要用上传文件就写清文件名（长 JD / 简历原文走文件，不要整段粘贴）"),
-        targetId: z.string().optional().describe("仅 job 角色需要：岗位 id"),
-      }),
+      inputSchema: z
+        .object({
+          agent: roleSchema.describe("执行角色"),
+          title: z.string().min(1).max(80).describe("给用户看的短标题"),
+          instruction: z
+            .string()
+            .min(1)
+            .max(12000)
+            .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物；要用上传文件就写清文件名（长 JD / 简历原文走文件，不要整段粘贴）"),
+          targetId: z.string().optional().describe("仅 job 角色需要：岗位 id"),
+        })
+        .superRefine(requireTargetForJob),
       execute: async ({ agent, title, instruction, targetId }, { abortSignal }) =>
         deps.workflow.runSubagent({
           agent: agent as SubagentRole,

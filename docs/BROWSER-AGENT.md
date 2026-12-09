@@ -3,8 +3,7 @@
 > 状态：**已接入（P4，2026-10-25）；EGO LITE 优先后端（2026-12-03）；
 > 内嵌 agent-browser 回退下线，EGO LITE 成为唯一路径（2026-12-07）**。
 > 实现落点 `src/main/browser/automation/`（ego.ts / controller.ts / actions.ts /
-> guard.ts / settings-store.ts）；偏差与未做项见 `docs/plan/P4-browser-agent.md` 头部
-> 实施记录。本文的"安全边界"与"验收清单"仍是实现与走查的准绳。
+> guard.ts / settings-store.ts）。本文的"安全边界"与"验收清单"仍是实现与走查的准绳。
 
 ## 1. 结论
 

@@ -125,7 +125,7 @@ export function browserTools(
                 );
               }
               if (submitMode === "offline") {
-                const host = deps.browser.currentHost();
+                const host = deps.browser.currentHostFor(key);
                 const outcome = await deps.notify.requestConfirmation(
                   `确认浏览器提交（${host === "" ? "当前页面" : host}）`,
                   `${summary}\n\n放行后将执行：${describeSubmitAction(action)}。`,

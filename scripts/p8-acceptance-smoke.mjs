@@ -109,6 +109,7 @@ console.log("② 子任务 instruction 上限");
     browser: {
       isEnabled: () => true,
       currentHost: () => "",
+      currentHostFor: () => "",
       status: () => ({ running: false, key: null }),
       execute: async () => {},
       endTask: () => {},
@@ -143,6 +144,38 @@ console.log("② 子任务 instruction 上限");
     const item = tasks?.def?.element ?? tasks?._def?.element;
     assert(item !== undefined, "tasks 是数组，元素 schema 在 def.element");
     capAt(shapeOf(item).instruction, 12_000);
+  });
+
+  // job 角色漏填 targetId 以前要到执行层才失败（派发成功、任务跑一半报错）。
+  // 现在在工具入参校验就拒绝，模型当场能看到字段级报错。
+  const dispatchSchema = dispatch.inputSchema;
+  const workflowSchema = dispatchAgain.inputSchema;
+  check("job 角色漏填 targetId 在入参校验就被拒绝", () => {
+    const missing = dispatchSchema.safeParse({ agent: "job", title: "t", instruction: "i" });
+    assert.equal(missing.success, false, "job 角色没有 targetId 应被拒绝");
+    const issue = missing.error?.issues?.find((item) => item.path.at(-1) === "targetId");
+    assert(issue !== undefined, "报错应指向 targetId 字段");
+  });
+  check("job 带 targetId / 其他角色不带 targetId 都接受", () => {
+    assert.equal(
+      dispatchSchema.safeParse({ agent: "job", title: "t", instruction: "i", targetId: "job_1" })
+        .success,
+      true,
+    );
+    assert.equal(
+      dispatchSchema.safeParse({ agent: "resume", title: "t", instruction: "i" }).success,
+      true,
+    );
+  });
+  check("workflow_dispatch 里 job 任务的 targetId 同口径", () => {
+    const parsed = workflowSchema.safeParse({
+      title: "w",
+      tasks: [
+        { id: "a", agent: "job", title: "t", instruction: "i" },
+        { id: "b", agent: "resume", title: "t", instruction: "i" },
+      ],
+    });
+    assert.equal(parsed.success, false, "任务列表里 job 缺 targetId 应被拒绝");
   });
 }
 

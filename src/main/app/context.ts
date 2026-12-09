@@ -16,6 +16,7 @@ import { NotifyService } from "../services/notify";
 import { TaskManager } from "../services/tasks";
 import { VoiceService } from "../services/voice";
 import { UpdateService } from "../services/updater";
+import { initRunLog, log } from "../logging/service";
 import { ConversationsStore } from "../stores/conversations";
 import { CompaniesStore } from "../stores/domain/companies";
 import { InterviewsStore } from "../stores/domain/interviews";
@@ -71,6 +72,9 @@ export interface AppContextOptions {
 export function createAppContext({ getWindow }: AppContextOptions): AppContext {
   // 工作区必须先建：一个工作区就是一个文件夹，其余 store 的数据都挂在它下面。
   const workspaces = new WorkspacesStore();
+  // 运行日志：根目录下的 logs/，按天分目录、保留 7 天、跨工作区统一。
+  initRunLog(workspaces.root.logs);
+  log("app", "app:ready");
   const preferences = new PreferencesStore();
   // 自动更新：状态由 electron-updater 驱动，主窗未就绪时丢掉推送、由 getState 补齐。
   const updates = new UpdateService({

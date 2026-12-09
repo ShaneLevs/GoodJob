@@ -1,7 +1,7 @@
 import type { ConversationKey } from "./chat";
 
 /** 单条工作流的任务上限：控制一次派发的成本与右侧流程图的规模。 */
-export const MAX_WORKFLOW_TASKS = 10;
+export const MAX_WORKFLOW_TASKS = 20;
 
 /**
  * GoodJob Agent 可以派发的子 Agent 角色。每个角色对应一个已有模块的能力边界：

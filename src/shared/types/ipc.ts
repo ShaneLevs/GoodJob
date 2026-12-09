@@ -38,6 +38,7 @@ import type {
   PreferenceOperations,
 } from "./job-search";
 import type { ModelProbeResult, ModelSelection, ModelsConfig, ModelsDraft, RemoteModelInfo } from "./models";
+import type { LogDayInfo, LogPage, LogQuery } from "./log";
 import type {
   DigestKind,
   DigestRunResult,
@@ -162,6 +163,10 @@ export const IPC = {
   markdownGet: "markdown:get",
   markdownSave: "markdown:save",
   skillsList: "skills:list",
+  // 运行日志（诊断）：按天列出 / 按条件查询 / 打开日志目录。
+  logsDays: "logs:days",
+  logsQuery: "logs:query",
+  logsOpenDir: "logs:open-dir",
   // 语音模型（TTS / ASR）：设置读写 + 语音会话（朗读 / 聆听 / 停止）。
   voiceSettingsGet: "voice:settings-get",
   voiceSettingsSave: "voice:settings-save",
@@ -421,6 +426,12 @@ export interface GoodjobApi {
   /** 内置技能库（设置 → Skill 管理）：只读列表，含 SKILL.md 与 references 正文。 */
   skills: {
     list: () => Promise<SkillInfo[]>;
+  };
+  /** 运行日志（设置 → 运行日志）：按天列出 / 过滤查询 / 打开日志目录。 */
+  logs: {
+    days: () => Promise<LogDayInfo[]>;
+    query: (query: LogQuery) => Promise<LogPage>;
+    openDir: () => Promise<void>;
   };
   /**
    * 语音模型（TTS / ASR）：设置读写 + 一场语音面试要用的朗读 / 聆听。

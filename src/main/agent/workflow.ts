@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { ToolLoopAgent } from "ai";
+import { ToolLoopAgent, isLoopFinished, pruneMessages } from "ai";
 
 import {
   MAX_WORKFLOW_TASKS,
@@ -17,6 +17,8 @@ import {
 } from "@shared/types";
 
 import { ensureDir, writeJsonFile, type WorkspacePaths } from "../workspace/paths";
+import { log } from "../logging/service";
+import { contextBudget, modelMessagesTokens } from "./context";
 import type { AgentDeps } from "./deps";
 import type { DispatchBoard } from "./dispatch-board";
 import { buildInstructions } from "./instructions";
@@ -24,22 +26,27 @@ import { createLanguageModel, requireActiveModel } from "./model-provider";
 import { scenarioOf } from "./skills";
 import { subagentSkillIndex, subagentToolsFor } from "./tools";
 
-/** 子 agent 单次任务上限：避免一个任务卡住整条工作流。 */
-const SUBAGENT_TIMEOUT_MS = 5 * 60_000;
-/** 整个工作流的上限：所有任务共享这一条时间预算。 */
-const WORKFLOW_TIMEOUT_MS = 30 * 60_000;
+/**
+ * 子 agent 单次任务的时间预算。
+ *
+ * 原来统一 5 分钟：一条岗位定制稿就要三分钟，一次给 12 条岗位打分、整站搜岗
+ * 这类任务必然超时被杀，回执只剩一句「任务执行超时」。按角色给预算——真正
+ * 卡死的任务由心跳看门狗与用户的「停止」兜底，正常长任务不该被一刀切。
+ */
+const SUBAGENT_TIMEOUT_MS: Record<SubagentRole, number> = {
+  resume: 20 * 60_000,
+  job: 20 * 60_000,
+  companies: 25 * 60_000,
+  jobs: 25 * 60_000,
+};
+/** 整个工作流的上限：所有任务共享这一条时间预算（并行波次，不是任务数乘单任务）。 */
+const WORKFLOW_TIMEOUT_MS = 90 * 60_000;
 /** 子 agent 流式期间的心跳：重置 AgentRuntime 的 90 秒首字节看门狗。 */
 const HEARTBEAT_MS = 20_000;
 /** 子 agent 输出回灌 GoodJob 时的截断上限。 */
-const SUBAGENT_SUMMARY_LIMIT = 12_000;
-/**
- * 子 agent 的工具循环步数上限。
- *
- * 原来写死 20：抓 JD / 查公司这类子任务也拿浏览器只读面，一步一个动作，
- * 20 步很容易在快照来回里烧完，模型没写总结就被切掉，回执变成一句
- * 「（子 agent 没有产出文字结果）」。给到 40，配合 SUBAGENT_TIMEOUT_MS 兜底。
- */
-const SUBAGENT_MAX_STEPS = 40;
+const SUBAGENT_SUMMARY_LIMIT = 20_000;
+/** 子 agent 循环中途裁剪旧工具结果时保留的消息条数（见 runtime 的同名参数）。 */
+const INLINE_PRUNE_KEEP_MESSAGES = 6;
 
 export interface WorkflowTaskInput {
   id: string;
@@ -56,6 +63,16 @@ export interface WorkflowRunInput {
   tasks: WorkflowTaskInput[];
   signal?: AbortSignal;
   touch?: () => void;
+}
+
+/** 排队中的工作流：run 真正执行，done 在它结束（或被取消）时 resolve。 */
+interface QueuedWorkflow {
+  run: () => Promise<void>;
+  done: Promise<void>;
+  resolve: () => void;
+  /** 排队期间被用户停止时调用：负责把状态收成终态并回执。 */
+  onCancel?: () => void;
+  cancelled: boolean;
 }
 
 /**
@@ -90,8 +107,7 @@ export interface WorkflowHooks {
   onWorkflowDone?(event: { key: ConversationKey; state: WorkflowState }): void;
 }
 
-export interface WorkflowRunResult {
-  workflowId: string;
+export interface WorkflowRunResult {  workflowId: string;
   status: WorkflowStatus;
   tasks: Array<{
     id: string;
@@ -145,7 +161,83 @@ export class WorkflowService {
   private readonly controllers = new Set<AbortController>();
   /** 按对话归组的在跑控制器：后台派发的任务不随主 run 停，要单独收。 */
   private readonly controllersByKey = new Map<ConversationKey, Set<AbortController>>();
+  /** 每条对话同时只跑一条工作流（避免两个子 agent 同时写同一份数据），后来的排队。 */
   private readonly active = new Map<ConversationKey, WorkflowState>();
+  /** 排队：同一条对话再派工作流时不报错，前一条跑完自动接上（顺序执行）。 */
+  private readonly queues = new Map<ConversationKey, QueuedWorkflow[]>();
+  /** 正在排空队列的对话（保证一条对话只有一个 drain 循环）。 */
+  private readonly draining = new Set<ConversationKey>();
+
+  private markActive(state: WorkflowState): void {
+    this.active.set(state.key, state);
+  }
+
+  private releaseActive(state: WorkflowState): void {
+    if (this.active.get(state.key) === state) this.active.delete(state.key);
+  }
+
+  /**
+   * 同一对话的工作流排队：后面的派发等前面的结束再开始。
+   * 排队不是限制，而是让「再给这两条岗位出稿」不用干等上一条整条跑完。
+   * 返回的 Promise 在这一条真正执行结束时 resolve（阻塞派发据此等结果）；
+   * 用户点停止（`abort(key)`）时，还排着的条目会被标记取消、不会开跑。
+   */
+  private runChained(key: ConversationKey, entry: QueuedWorkflow): Promise<void> {
+    const list = this.queues.get(key) ?? [];
+    list.push(entry);
+    this.queues.set(key, list);
+    if (!this.draining.has(key)) {
+      this.draining.add(key);
+      void this.drainChain(key);
+    }
+    return entry.done;
+  }
+
+  /** 顺序跑完一条对话排队的全部工作流。 */
+  private async drainChain(key: ConversationKey): Promise<void> {
+    try {
+      while (true) {
+        const head = this.queues.get(key)?.[0];
+        if (head === undefined) break;
+        if (head.cancelled) {
+          head.resolve();
+        } else {
+          try {
+            await head.run();
+          } catch {
+            // 一条失败不能把后面的队列一起吞掉。
+          } finally {
+            head.resolve();
+          }
+        }
+        const list = this.queues.get(key);
+        if (list === undefined) break;
+        if (list[0] === head) list.shift();
+      }
+    } finally {
+      this.queues.delete(key);
+      this.draining.delete(key);
+    }
+  }
+
+  /** 把一条没跑起来的工作流收成终态（排队期间被取消 / 界面显示「运行中」的假象）。 */
+  private finalizeCancelled(state: WorkflowState): void {
+    // 只处理「没在跑」的那一份：同一对话可能还有另一条工作流正在跑。
+    if (this.active.get(state.key) === state) return;
+    if (state.status !== "running") return;
+    const now = new Date().toISOString();
+    for (const task of state.tasks) {
+      if (task.status === "running" || task.status === "pending") {
+        task.status = "blocked";
+        task.error = "排队期间被取消。";
+        task.finishedAt = now;
+      }
+    }
+    state.status = "failed";
+    state.updatedAt = now;
+    this.persist(state);
+    this.emit(state);
+  }
 
   constructor(
     private readonly deps: AgentDeps,
@@ -165,6 +257,8 @@ export class WorkflowService {
     // 旧工作区的工作流还在收尾：清掉 active，让它的 commit 认不出自己而跳过，
     // 避免把上一个工作区的状态写进新工作区。
     this.active.clear();
+    this.queues.clear();
+    this.draining.clear();
     // 活动只在内存里且属于旧工作区：任务已被 abortAll 停掉，这里一并清空。
     this.board?.clear();
   }
@@ -228,8 +322,8 @@ export class WorkflowService {
    * 后台派发单个子 agent：立刻返回，结果经 hooks 回到收件箱。
    *
    * 与 `runSubagent` 的区别只有生命周期：这里不继承主 run 的 abortSignal（用户
-   * 停止主对话不该把已经派出去的活杀掉），也没有 5 分钟之外的第二层超时——
-   * `executeSubagent` 自己那条仍在。停止了由 `abort(key)` 收掉。
+   * 停止主对话不该把已经派出去的活杀掉）。时间预算按角色给（见
+   * `SUBAGENT_TIMEOUT_MS`），外层还有一条整条工作流的兜底。停止了由 `abort(key)` 收掉。
    */
   dispatchSubagent(input: SubagentDispatchInput): { taskId: string } {
     this.validateRole(input.agent, input.targetId ?? null);
@@ -257,6 +351,13 @@ export class WorkflowService {
       tasks: [task],
     });
     void this.runDetached(input.key, workflowId, [task], input.touch);
+    log("workflow", "workflow:dispatch-subagent", {
+      trace: workflowId,
+      key: input.key,
+      role: task.agent,
+      targetId: task.targetId,
+      title: task.title,
+    });
     return { taskId: workflowId };
   }
 
@@ -279,9 +380,6 @@ export class WorkflowService {
    * 结束时经 `onWorkflowDone` 把逐任务结果交给收件箱合成一条回执。
    */
   dispatchWorkflow(input: WorkflowRunInput): { workflowId: string; tasks: WorkflowTask[] } {
-    if (this.active.has(input.key)) {
-      throw new Error("这个对话已经有一条工作流在运行，等它结束再派发新的。");
-    }
     const tasks = input.tasks.map((task) => this.toTask(task));
     if (tasks.length < 2) {
       throw new Error("只有一个任务时不要建工作流，直接调用 subagent_dispatch。");
@@ -292,16 +390,48 @@ export class WorkflowService {
     this.validateGraph(tasks);
 
     const state = this.newState(input, tasks);
-    this.active.set(input.key, state);
-    this.board?.register({
-      key: input.key,
-      id: state.id,
-      kind: "workflow",
-      title: state.title,
-      tasks,
+    // 同一对话已有工作流在跑：排队，不报错。前一条结束时自动接上（顺序执行，
+    // 避免两个子 agent 同时写同一份简历 / 岗位）。派发立刻返回，用户不必等。
+    const queued = this.active.has(input.key);
+    let resolveDone = (): void => {};
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
     });
-    this.commit(state);
-    void this.executeWorkflow(state, undefined, input.touch);
+    void this.runChained(input.key, {
+      done,
+      resolve: resolveDone,
+      cancelled: false,
+      onCancel: () => {
+        // 排队期间被取消：收掉活动条、把状态收成终态并推一条回执。
+        this.board?.closeActivity(state.key, state.id, "排队期间被取消。");
+        this.finalizeCancelled(state);
+        // 给用户一条回执，别让取消静默消失。
+        try {
+          this.hooks.onWorkflowDone?.({ key: state.key, state });
+        } catch {
+          // 回执写失败不影响取消本身。
+        }
+      },
+      run: async () => {
+        this.markActive(state);
+        this.board?.register({
+          key: state.key,
+          id: state.id,
+          kind: "workflow",
+          title: state.title,
+          tasks,
+        });
+        this.commit(state);
+        await this.executeWorkflow(state, undefined, input.touch);
+      },
+    });
+    log("workflow", "workflow:dispatch", {
+      trace: state.id,
+      key: input.key,
+      title: state.title,
+      queued,
+      tasks: state.tasks.map((task) => ({ id: task.id, agent: task.agent, title: task.title })),
+    });
     return { workflowId: state.id, tasks: tasks.map((task) => ({ ...task })) };
   }
 
@@ -315,7 +445,7 @@ export class WorkflowService {
     tasks: WorkflowTask[],
     touch?: () => void,
   ): Promise<void> {
-    const link = this.linkSignal(key, undefined, WORKFLOW_TIMEOUT_MS);
+    const link = this.linkSignal(key, undefined, WORKFLOW_TIMEOUT_MS, "这条后台任务");
     try {
       for (const task of tasks) {
         if (link.signal.aborted) break;
@@ -348,7 +478,7 @@ export class WorkflowService {
           });
           this.hooks.onTaskDone?.({ key, workflowId, task, summary });
         } catch (error) {
-          task.error = link.signal.aborted ? "任务被中止。" : errorMessage(error);
+          task.error = link.signal.aborted ? abortMessage(link.signal) : errorMessage(error);
           task.status = "failed";
           task.finishedAt = new Date().toISOString();
           this.board?.updateTask(key, workflowId, task.id, {
@@ -370,6 +500,12 @@ export class WorkflowService {
         workflowId,
         link.signal.aborted ? "任务被中止。" : "任务未执行。",
       );
+      log("workflow", "workflow:subagent-done", {
+        trace: workflowId,
+        key,
+        status: link.signal.aborted ? "aborted" : tasks[0]?.status,
+        error: tasks[0]?.error ?? null,
+      });
       link.dispose();
     }
   }
@@ -379,9 +515,6 @@ export class WorkflowService {
    * 依赖失败的任务标 blocked，不会拖住其他分支。
    */
   async runWorkflow(input: WorkflowRunInput): Promise<WorkflowRunResult> {
-    if (this.active.has(input.key)) {
-      throw new Error("这个对话已经有一条工作流在运行，等它结束再派发新的。");
-    }
     const tasks = input.tasks.map((task) => this.toTask(task));
     if (tasks.length < 2) {
       throw new Error("只有一个任务时不要建工作流，直接调用 subagent_run。");
@@ -392,9 +525,36 @@ export class WorkflowService {
     this.validateGraph(tasks);
 
     const state = this.newState(input, tasks);
-    this.active.set(input.key, state);
-    this.commit(state);
-    return await this.executeWorkflow(state, input.signal, input.touch);
+    let result: WorkflowRunResult | null = null;
+    let resolveDone = (): void => {};
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    await this.runChained(input.key, {
+      done,
+      resolve: resolveDone,
+      cancelled: false,
+      onCancel: () => this.finalizeCancelled(state),
+      run: async () => {
+        this.markActive(state);
+        this.commit(state);
+        result = await this.executeWorkflow(state, input.signal, input.touch);
+      },
+    });
+    return (
+      result ?? {
+        workflowId: state.id,
+        status: state.status,
+        tasks: state.tasks.map((task) => ({
+          id: task.id,
+          agent: task.agent,
+          title: task.title,
+          status: task.status,
+          summary: task.summary,
+          error: task.error,
+        })),
+      }
+    );
   }
 
   /** 建一条工作流的状态（dispatch 与阻塞两条路共用）。 */
@@ -420,7 +580,7 @@ export class WorkflowService {
     parentSignal: AbortSignal | undefined,
     touch?: () => void,
   ): Promise<WorkflowRunResult> {
-    const link = this.linkSignal(state.key, parentSignal, WORKFLOW_TIMEOUT_MS);
+    const link = this.linkSignal(state.key, parentSignal, WORKFLOW_TIMEOUT_MS, "这条工作流");
     const byId = new Map(state.tasks.map((task) => [task.id, task]));
     // 活动条与工作流状态同步：进这一步时把当前快照推上去（含被跳过 / 中止的任务）。
     const syncBoard = (): void => {
@@ -504,7 +664,7 @@ export class WorkflowService {
           if (list === undefined) groups.set(groupKey, [task]);
           else list.push(task);
         }
-        await runWithConcurrency([...groups.values()], 3, async (group) => {
+        await runWithConcurrency([...groups.values()], 4, async (group) => {
           for (const task of group) {
             if (link.signal.aborted) return;
             await this.runTask(state, task, link.signal, touch);
@@ -530,9 +690,21 @@ export class WorkflowService {
         });
       }
       state.status = state.tasks.every((task) => task.status === "done") ? "done" : "failed";
-      this.active.delete(state.key);
+      this.releaseActive(state);
       syncBoard();
       this.commit(state);
+      log("workflow", "workflow:finish", {
+        trace: state.id,
+        key: state.key,
+        status: state.status,
+        aborted: link.signal.aborted,
+        tasks: state.tasks.map((task) => ({
+          id: task.id,
+          agent: task.agent,
+          status: task.status,
+          error: task.error,
+        })),
+      });
       link.dispose();
     }
 
@@ -561,14 +733,51 @@ export class WorkflowService {
     for (const controller of this.controllers) controller.abort(new Error("工作流已停止。"));
     this.controllers.clear();
     this.controllersByKey.clear();
+    // 排队的也别再开跑。
+    for (const [key, list] of this.queues) {
+      for (const entry of list) {
+        if (entry.cancelled) continue;
+        entry.cancelled = true;
+        try {
+          entry.onCancel?.();
+        } catch {
+          // 忽略收尾失败。
+        }
+        entry.resolve();
+      }
+      this.queues.delete(key);
+    }
+    this.draining.clear();
   }
 
   /** 只停某条对话派发出去的子任务（用户在那一侧点「中止」）。 */
   abort(key: ConversationKey): boolean {
+    // 排队里还没开跑的：标记取消，它们不会偷偷开跑。
+    let queued = 0;
+    const list = this.queues.get(key);
+    if (list !== undefined) {
+      for (const entry of list) {
+        if (entry.cancelled) continue;
+        // 队头（正在跑的那条）交给下面的 controller 中止；排队的一律取消。
+        if (list[0] !== entry) {
+          entry.cancelled = true;
+          queued += 1;
+          // 排队的没收尾：立刻标记终态并推回执，界面不会留一个「运行中」的假象。
+          try {
+            entry.onCancel?.();
+          } catch {
+            // 收尾失败不影响其它条目。
+          }
+          entry.resolve();
+        }
+      }
+    }
     const set = this.controllersByKey.get(key);
-    if (set === undefined || set.size === 0) return false;
-    for (const controller of set) controller.abort(new Error("子任务已中止。"));
-    this.controllersByKey.delete(key);
+    if ((set === undefined || set.size === 0) && queued === 0) return false;
+    if (set !== undefined) {
+      for (const controller of set) controller.abort(new Error("子任务已中止。"));
+      this.controllersByKey.delete(key);
+    }
     return true;
   }
 
@@ -616,7 +825,7 @@ export class WorkflowService {
       this.hooks.onTaskDone?.({ key: state.key, workflowId: state.id, task, summary });
     } catch (error) {
       task.status = "failed";
-      task.error = signal.aborted ? "任务被中止。" : errorMessage(error);
+      task.error = signal.aborted ? abortMessage(signal) : errorMessage(error);
       task.finishedAt = new Date().toISOString();
       this.board?.updateTask(state.key, state.id, task.id, {
         status: "failed",
@@ -650,41 +859,76 @@ export class WorkflowService {
     const target = await requireActiveModel(this.deps.models);
     const key = subagentConversationKey(role, targetId);
     const instructions = buildSubagentInstructions(this.deps, key);
-    // 浏览器任务的会话 key 与模块会话分开：子 agent 与用户在同一个模块里
-    // 同时开网页时，不该被对方当成「另一个会话在操作」。任务结束必须 endTask
-    // 释放这把锁，否则它一直挂到下一个任务来抢——用户回会话里点浏览器就会被
-    // 判成「另一个会话正在操作」。
+    // 浏览器任务的会话 key 与模块会话分开：子 agent 与用户各用一个 EGO LITE
+    // 任务空间，互不影响。任务结束必须 endTask 释放这个会话的空间，否则它一直
+    // 挂着不进入停放表，下一轮就要重开新空间。
     const browserKey = subagentBrowserKey(role, targetId);
-    let hitStepLimit = false;
+    const budget = contextBudget(target);
     const agent = new ToolLoopAgent({
-      model: createLanguageModel(target),
+      model: createLanguageModel(target, {
+        source: "subagent",
+        trace: key,
+        fields: { role, targetId },
+      }),
       instructions,
       tools: subagentToolsFor(this.deps, role, targetId, browserKey),
       // 子任务不需要长篇输出；给 GoodJob 留足上下文。
       maxOutputTokens: Math.min(target.maxOutputTokens, 32_000),
-      // 撞上限要能分辨：否则回执只会是「没有产出文字结果」，看不出是被步数切断的。
-      stopWhen: ({ steps }) => {
-        if (steps.length < SUBAGENT_MAX_STEPS) return false;
-        hitStepLimit = true;
-        return true;
+      // 不设步数上限，只靠该角色的时间预算兜底：抓一页一个动作，几十步对整站
+      // 搜岗这类任务是常态。必须显式 isLoopFinished()，否则 AI SDK 默认 20 步截断。
+      stopWhen: isLoopFinished(),
+      // 浏览器任务单次快照 18–19K 字符，几十步就能把窗口顶满；接近阈值时裁掉较早的
+      // 工具结果，让子 agent 能把任务做完再写总结。
+      prepareStep: async ({ messages, stepNumber }) => {
+        if (stepNumber === 0) return {};
+        if (modelMessagesTokens(messages) < budget.threshold) return {};
+        return {
+          messages: pruneMessages({
+            messages,
+            reasoning: "all",
+            toolCalls: `before-last-${INLINE_PRUNE_KEEP_MESSAGES}-messages`,
+            emptyMessages: "remove",
+          }),
+        };
       },
       onStepFinish: () => touch?.(),
       // 工具名就是进度：活动条把它翻成「正在读取简历」，用户就知道子 agent 在干什么。
       onToolExecutionStart: (event) => onTool?.(event.toolCall.toolName),
     });
 
-    const link = this.linkSignal(null, parentSignal, SUBAGENT_TIMEOUT_MS);
+    const link = this.linkSignal(null, parentSignal, SUBAGENT_TIMEOUT_MS[role], `子任务「${role}」`);
     const heartbeat = setInterval(() => touch?.(), HEARTBEAT_MS);
+    const startedAt = Date.now();
+    log("subagent", "subagent:start", { trace: key, role, targetId, instruction });
     touch?.();
     try {
       const result = await agent.generate({ prompt: instruction, abortSignal: link.signal });
       const text = result.text.trim();
+      const steps = result.steps.length;
+      log("subagent", "subagent:finish", {
+        trace: key,
+        role,
+        targetId,
+        status: "ok",
+        ms: Date.now() - startedAt,
+        steps,
+        text,
+      });
       if (text !== "") return clip(text, SUBAGENT_SUMMARY_LIMIT);
-      // 空结果分两种：撞步数上限（任务没做完）与模型真的没说话。前者必须说清楚，
-      // 否则 GoodJob 会把「做了一半」当成「没查到」继续往下派。
-      return hitStepLimit
-        ? `（子任务连续执行了 ${SUBAGENT_MAX_STEPS} 步工具调用后被中止，没来得及给出结论。任务可能只完成了一部分，请把范围缩小后重试。）`
-        : "（子 agent 没有产出文字结果）";
+      // 空结果要知道是「模型没说话」还是「跑到一半被切断」：带上步数与最后的工具，
+      // 主会话据此判断该缩小范围还是原样重试。
+      const lastTool = lastToolName(result.steps);
+      return `（子任务跑了 ${steps} 步工具调用，但模型没有写总结${lastTool === null ? "" : `（最后一个动作：${lastTool}）`}。产出可能已落库，先在 workspace_overview 里确认，再决定是否重派更小范围的任务。）`;
+    } catch (error) {
+      log("subagent", "subagent:finish", {
+        trace: key,
+        role,
+        targetId,
+        status: "error",
+        ms: Date.now() - startedAt,
+        error: errorMessage(error),
+      });
+      throw error;
     } finally {
       clearInterval(heartbeat);
       link.dispose();
@@ -697,12 +941,22 @@ export class WorkflowService {
     key: ConversationKey | null,
     parent: AbortSignal | undefined,
     timeoutMs: number,
+    label = "任务",
   ) {
     const controller = new AbortController();
     const onAbort = (): void => controller.abort(parent?.reason);
     if (parent?.aborted === true) controller.abort(parent.reason);
     else parent?.addEventListener("abort", onAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(new Error("任务执行超时。")), timeoutMs);
+    // 超时是兜底，不是限制：文案说清发生了什么、结果可能还在，而不是一句「超时」。
+    const timer = setTimeout(
+      () =>
+        controller.abort(
+          new Error(
+            `${label}跑了 ${Math.round(timeoutMs / 60_000)} 分钟仍未结束，已停止。已写入的数据会保留；需要的话把它拆成更小的任务重派。`,
+          ),
+        ),
+      timeoutMs,
+    );
     this.controllers.add(controller);
     if (key !== null) {
       const set = this.controllersByKey.get(key) ?? new Set<AbortController>();
@@ -803,7 +1057,7 @@ export class WorkflowService {
 
   private commit(state: WorkflowState): void {
     const active = this.active.get(state.key);
-    // 旧工作区 / 旧工作流的收尾提交：active 已被清掉且缓存也换过了，直接丢弃。
+    // 旧工作区 / 已被替换的收尾提交：active 指向别的状态且缓存也换过了，直接丢弃。
     if (active !== undefined && active !== state) return;
     if (active === undefined && this.cache.get(state.key) !== state) return;
     state.updatedAt = new Date().toISOString();
@@ -860,7 +1114,8 @@ function buildSubagentInstructions(deps: AgentDeps, key: ConversationKey): strin
 - 只完成本次任务，不要向用户提问，也不要等待用户确认。信息不足时按已有资料保守完成，并在结果里列出缺口。
 - 上传文件只有只读的 upload_list / upload_read，读的是工作区的 uploads/（和主 Agent 同一份，只有一个落点）；需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
 - 浏览器只有只读面：browser_read（打开 / snapshot / get / wait / 滚动）与 browser_tab（list / new / switch / close）。先读系统提示里的「技能库 → ego-browser」。点击、填写、提交一律没有工具——需要写动作时在结果里写清「要在哪一步点什么 / 填什么」，交给 GoodJob 回到会话里带审批执行。
-- 浏览器同时只允许一个任务，撞上「另一个会话正在操作浏览器」就停下，把这件事写进结果，不要重试。
+- 浏览器各会话各用一个任务空间，和主会话 / 其他子 agent 同时跑也不会互相抢；同一个会话的动作是串行的。
+- 抓页面优先用 browser_read 的 get（带 selector）直接取字段；不要反复用 wait 等页面，wait 的 ref / 文本等待各有 15 秒上限，连着等几轮就会吃掉整个任务预算。确需等待时最多等一次。
 - 下载 / 上传文件、发邮件、查当前对话都没有工具。
 - 不要创建或修改任务范围之外的数据。
 - 最终回复会原样回到 GoodJob，不会直接展示给用户。请给一段可转述的结果摘要：先结论，再写关键事实 / 产出位置（文件、实体 id、分数、来源 URL），最后写风险或未完成项。不要写「已完成」这类空话。
@@ -900,6 +1155,22 @@ function errorMessage(error: unknown): string {
     return `${error.message}${cause}`;
   }
   return String(error);
+}
+
+/** 中止原因：能拿到 abort 的 reason（超时 / 用户停止）就用它，别一律写「任务被中止」。 */
+function abortMessage(signal: AbortSignal): string {
+  const reason = signal.reason;
+  if (reason instanceof Error && reason.message.trim() !== "") return reason.message;
+  return "任务被中止。";
+}
+
+/** 子 agent 空结果时，报一下最后一个动作，便于判断任务停在哪。 */
+function lastToolName(steps: Array<{ toolCalls?: Array<{ toolName: string }> }>): string | null {
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const calls = steps[i]?.toolCalls ?? [];
+    if (calls.length > 0) return calls[calls.length - 1]!.toolName;
+  }
+  return null;
 }
 
 async function runWithConcurrency<T>(

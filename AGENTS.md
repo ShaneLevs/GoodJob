@@ -37,9 +37,11 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
      （AI SDK 的子 agent 没有 `toolApproval`，写动作会绕过审批门）。非 `agent` 的残留 key
      退化成只读上下文，不回落到主 Agent 工具面。技能 `ego-browser` 的场景是
      `["agent"]`，子 agent 靠 `subagentSkills` 追加。
-   - **任务空间按会话停放**：一轮 run 结束（`endTask`）不关页面，`BrowserAutomationService`
-     必须复用同一个 `EgoBrowserService` 实例（停放表在实例里）；退出 / 切工作区 / 超过
-     10 分钟 TTL 才 `finish`。每次任务新建实例会让第二句话回到空白页。
+   - **任务空间按会话停放、按会话隔离**：每个会话（主 Agent、每个子 agent、每个 job 工作台）
+     各用一个 EGO TaskSpace，并行任务不会互相抢浏览器；一轮 run 结束（`endTask`）不关页面，
+     `BrowserAutomationService` 必须复用同一个 `EgoBrowserService` 实例（任务表与停放表在实例里）；
+     退出 / 切工作区 / 超过 10 分钟 TTL 才 `finish`。每次任务新建实例会让第二句话回到空白页。
+     同一会话自己的动作串行执行（AI SDK 默认并行同 step 工具调用）。
    - 禁止 `eval` / `cookies` / `storage` / `state` / 网络劫持 / `install` / `upgrade`
      这类能力。细节见 `docs/BROWSER-AGENT.md`。
 8. **AI 能力只走 AI SDK。** 模型调用、流式、工具循环、结构化输出、embedding、多模态、
@@ -82,7 +84,7 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
 ┌──────────────────────────────────────────────────────────────────┐
 │ ● ● ●   [≡]                                 任务  EGO LITE  [▤] │ 48px 顶栏
 ├────────┬──────────────────────────────┬──────────────────────────┤
-│🐝GoodJob│                              │ 简历 │ 岗位 | 公司  +    │
+│🐝GoodJob│                              │ 简历 │ 岗位 | 公司 | 任务流 + │
 │ 求职偏好│     对话（唯一，常驻）        │ ╭──────────────────────╮ │
 │ 模拟面试│                              │ │   当前面板内容        │ │
 │        │  [ 输入框 ]                  │ │  列表 / 档案 / 编辑器 │ │
@@ -110,8 +112,12 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
 - **右栏页签容器**（`shell/PanelDock.tsx`）：默认宽 600，可拖 420–760，双击手柄复位。
   「放大 / 退出放大」和面板开合一样是**顶栏按钮**，并排放在顶栏右侧；页签条上只有 `+`
   （开新页签）与各页签，没有第二个开合开关。放大时右栏占满主区，中栏 `invisible` 不卸载。页签管理：`+` 开简历 /
-  岗位列表 / 公司列表，点岗位行走 `job:<id>` 面板，点公司行走 `company:<id>` 面板；
+  岗位列表 / 公司列表 / 任务流，点岗位行走 `job:<id>` 面板，点公司行走 `company:<id>` 面板；
   同一 `(kind,id)` 只保留一个页签。宽度、开合、页签与当前页签都落 `ui.json`。
+- **任务流页签**（`workflow` 页签，内容见 `modules/orchestrator/WorkflowPanel.tsx`）：任务流不再是
+  对话卡右侧的独立面板，而是右栏里的一个普通页签，可手动从 `+` 打开。内容按当前对话取：有正在运行的
+  工作流就展示运行中的，没有就展示上一次结束的；两者都没有时给空态。对话 key 由 `AgentPage` 经
+  `ConversationPane.onActiveKeyChange` 上报到 `App`，再传给 `PanelDock`。
 - **窄窗（< 1280）**：右栏改成盖在主区上的浮层抽屉（背景遮罩、无拖宽手柄、Esc 收起），
   不挤压对话列。窗口 `minWidth` 是 1280。
 - **对话卡常驻**：模块页第一次进入才挂载，之后切模块只改 `visible / invisible`；切右栏
@@ -171,6 +177,9 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   投递护栏规则（发送时段 / 单站提交与导航额度 / 期望间隔）+
                                   今日各站用量 + 失败熔断锁（跨重启生效，version 2）
   browser-playbooks.md      0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
+  logs/                     0700  运行日志（跨工作区统一，保留 7 天）：
+                                  <YYYY-MM-DD>/runs.jsonl 主 / 子 Agent、工作流、后台任务、
+                                  单次 AI 调用、浏览器动作、崩溃事件（JSONL，正文截断、Key 脱敏）
   workspaces/               0700
     <workspaceId>/          0700  ws_ + 12 位 hex
       conversations/        0700  一条对话一个 <key>.json（key = scope 或 scope#threadId，
@@ -196,7 +205,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
       ui.json               0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度 / 页签 / 当前页签
       memory.md             0600  工作区级长期记忆，每次会话注入 instructions
       cache/  logs/         0700  cache/agent-screenshots；agent.log 浏览器审计、
-                                  chat.log 每次 run 的收发痕迹（都不含 prompt 与正文）
+                                  chat.log 每次 run 的收发元数据（不含 prompt 与正文）。
+                                  完整运行日志（含截断正文）在根目录 logs/<date>/runs.jsonl
 ```
 
 - 会话 scope：`agent`（唯一主 Agent，多线程 `agent#threadId`）/ `interview:<id>`（面试官，
@@ -243,7 +253,9 @@ pnpm build                      # 必须无警告级错误
 - 动 IPC 时 `src/shared/types/` 与 `src/preload/index.ts` 同时更新；新增持久化目录同步更新上面
   「工作区」一节与 `src/main/workspace/paths.ts` 的注释。
 - 子任务链路改完跑 `node scripts/p6-inbox-dispatch-smoke.mjs`：它覆盖收件箱落盘 / 原子认领 /
-  hooks 收尾（包括失败也写回执）。
+ hooks 收尾（包括失败也写回执）。Agent 工具循环（`stopWhen` / `prepareStep` / 中途裁剪）改完跑
+ `node scripts/p9-step-limit-smoke.mjs`：它用 mock 模型验证长任务不撞默认 20 步、接近预算时裁剪旧
+ 工具结果、裁剪后 steering 回执仍能投递。
 - 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级）与
   `node scripts/p6-prefs-fix-smoke.mjs light|dark`（隔离实例 + CDP：单边薪资、数字框
   非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新）。
@@ -253,3 +265,6 @@ pnpm build                      # 必须无警告级错误
 - 上传落点 / 配图查找 / 派发指令上限改完跑 `node scripts/p8-acceptance-smoke.mjs`（纯函数级，
   jiti 直跑 main 侧 TS）：它断言上传只有工作区 `uploads/` 一个落点、12000 字符的
   `instruction` 上限、`readPhotoDataUrl` 的两级查找与越界拒绝，以及旧模块页确实下线。
+- 运行日志（统一日志层 / 截断 / 脱敏 / 7 天清理）改完跑 `node scripts/p10-log-smoke.mjs`
+  （纯函数级，jiti 直跑 `src/main/logging/service.ts`）：断言正文截断与 data URL 占位、
+  key / authorization 脱敏、按天目录的 7 天保留边界、按日期 / 来源 / 关键词查询。

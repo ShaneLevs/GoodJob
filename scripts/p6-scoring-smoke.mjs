@@ -236,6 +236,24 @@ assert.equal(legacyBug.success, false, "practicalFit=20 必须被拒绝，不能
   assert.match(prompt, /25-40k/);
   assert.doesNotMatch(prompt, /undefined/, "空字段不能漏进提示词");
 
+  // OpenAI 兼容协议不发 schema：字段结构必须写在提示词里，否则模型会自创结构。
+  for (const key of Object.keys(COMPONENT_LIMITS)) {
+    assert.match(prompt, new RegExp(`"${key}": \\{`), `提示词要给出 ${key} 的对象结构`);
+  }
+  assert.match(prompt, /不要改成数组/, "明确禁止把五维写成数组");
+  assert.match(prompt, /"roleSummary"/);
+  assert.match(prompt, /"summaryReason"/);
+  assert.match(prompt, /"missing"/);
+  // 结构示例要是合法 JSON：模型照着写，示例本身漏逗号就会把它带歪。
+  const shapeText = prompt.slice(prompt.indexOf("只输出一个 JSON 对象"));
+  const block = shapeText.slice(shapeText.indexOf("{"), shapeText.lastIndexOf("}") + 1);
+  const shape = JSON.parse(block);
+  assert.deepEqual(
+    Object.keys(shape),
+    ["roleSummary", ...Object.keys(COMPONENT_LIMITS), "caps", "hardGaps", "summaryReason", "missing"],
+    "结构示例的字段顺序与 reportSchema 一致",
+  );
+
   const retry = correctionPrompt(prompt);
   assert.match(retry, /没有通过校验/);
   assert.match(retry, /transferableEvidence ≤ 25/);

@@ -1,19 +1,17 @@
 import { useCallback, useMemo, useRef } from "react";
 
-import type { ChatFocus, WorkspaceUiState } from "@shared/types";
+import type { ChatFocus, ConversationKey, WorkspaceUiState } from "@shared/types";
 
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ConversationPane, type ConversationControl } from "@/components/chat/conversation-pane";
 import type { ModuleChat } from "@/components/chat/use-module-chat";
 
 import type { ModulePageProps } from "../shared/module-page";
-import { WorkflowPanel } from "./WorkflowPanel";
-import { useWorkflow } from "./use-workflow";
 
 /**
  * 「GoodJob」主 Agent 页：整个应用唯一的对话入口。
  *
- * 它只做一件事——把对话卡铺满中栏。简历 / 岗位 / 公司的数据不在这一页里：
+ * 它只做一件事——把对话卡铺满中栏。简历 / 岗位 / 公司 / 任务流的数据不在这一页里：
  * 它们在右栏的 `PanelDock` 里，两者没有任何共享状态（切页签、开面板都不影响
  * 这里的挂载与流式）。
  *
@@ -24,12 +22,15 @@ export function AgentPage({
   ui,
   draftPrompt,
   onDraftConsumed,
+  onActiveKeyChange,
   ...props
 }: ModulePageProps & {
   ui: WorkspaceUiState;
   /** 面板里「让 Agent 起草 / 优化」填进来的提示词；消费一次即清。 */
   draftPrompt: string | null;
   onDraftConsumed: () => void;
+  /** 当前对话 key 变化时上报：右栏任务流页签按它订阅工作流。 */
+  onActiveKeyChange?: (key: ConversationKey | null) => void;
 }) {
   /** 右栏此刻的页签状态 → ChatFocus（只读快照，不参与对话挂载）。 */
   const focus = useMemo<ChatFocus>(
@@ -45,7 +46,7 @@ export function AgentPage({
   const getFocus = useCallback((): ChatFocus | null => focusRef.current, []);
 
   return (
-    <ConversationPane scope="agent" getFocus={getFocus}>
+    <ConversationPane scope="agent" getFocus={getFocus} onActiveKeyChange={onActiveKeyChange}>
       {(chat, conversation) => (
         <AgentSession
           chat={chat}
@@ -71,9 +72,7 @@ function AgentSession({
   draftPrompt: string | null;
   onDraftConsumed: () => void;
 }) {
-  const workflow = useWorkflow(conversation.activeKey);
-
-  const chatPane = (
+  return (
     <div className="h-full overflow-hidden rounded-2xl bg-card shadow-sm">
       <ChatPanel
         messages={chat.messages}
@@ -93,18 +92,6 @@ function AgentSession({
         initialDraft={draftPrompt}
         onInitialDraftConsumed={onDraftConsumed}
       />
-    </div>
-  );
-
-  if (workflow === null) return chatPane;
-
-  // 工作流进行中：对话卡与流程图并排（和旧版一样，只在真的建了工作流时出现）。
-  return (
-    <div className="flex h-full min-h-0 gap-2">
-      <div className="min-w-0 flex-1">{chatPane}</div>
-      <div className="w-[38%] min-w-80 shrink-0">
-        <WorkflowPanel workflow={workflow} />
-      </div>
     </div>
   );
 }

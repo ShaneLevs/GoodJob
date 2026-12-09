@@ -5,28 +5,59 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
 
 import type { ModelsStore, ResolvedModel } from "../stores/models";
+import { withLogging, type LogContext } from "../logging/middleware";
+
+/**
+ * 请求头里的标识。AI SDK 的 `ToolLoopAgent` 会追加 `ai-sdk-agent/tool-loop`，
+ * 换成仓库标识，供应商侧的调用统计里认得出是我们。
+ */
+const AGENT_IDENTITY = "ShaneLevs/GoodJob";
+
+/**
+ * 改写 AI SDK 拼出的 `user-agent`：把 agent 标记换成仓库标识。
+ * 其余 SDK 标记（`ai/<version>` 等）保持原样，升级排查时还要靠它们。
+ */
+const identifyAgent: typeof fetch = async (input, init) => {
+  const headers = new Headers(input instanceof Request ? input.headers : undefined);
+  new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+  const userAgent = headers.get("user-agent");
+  if (userAgent) {
+    headers.set("user-agent", userAgent.replaceAll(/ai-sdk-agent\/[^\s]+/g, AGENT_IDENTITY));
+  }
+  return input instanceof Request
+    ? fetch(new Request(input, { ...init, headers }))
+    : fetch(input, { ...init, headers });
+};
 
 /**
  * ModelsStore → AI SDK 模型实例的小工厂。会话流式（AgentRuntime）与后台任务
  * （TaskManager）都从这里拿模型，供应商支持只维护这一处。
  *
+ * 传入 `ctx` 时给模型挂上运行日志中间件（`logging/middleware.ts`）：一次 AI
+ * 调用记 `ai:request` / `ai:response` 两行。不传则不记（例如只需要模型的类型）。 
+ *
  * Maps a stored provider onto its AI SDK adapter. The four protocols differ only
  * in these constructor calls, so adding a new one is a case here plus a preset entry.
  */
-export function createLanguageModel(target: ResolvedModel): LanguageModel {
+export function createLanguageModel(target: ResolvedModel, ctx?: LogContext): LanguageModel {
+  const model = buildModel(target);
+  return ctx === undefined ? model : withLogging(model, ctx);
+}
+
+function buildModel(target: ResolvedModel): LanguageModel {
   const { baseURL, apiKey, modelId, providerName: name } = target;
 
   switch (target.protocol) {
     case "anthropic-messages": {
-      const provider = createAnthropic({ baseURL, apiKey, name });
+      const provider = createAnthropic({ baseURL, apiKey, name, fetch: identifyAgent });
       return provider(modelId);
     }
     case "google-generative-ai": {
-      const provider = createGoogleGenerativeAI({ baseURL, apiKey, name });
+      const provider = createGoogleGenerativeAI({ baseURL, apiKey, name, fetch: identifyAgent });
       return provider(modelId);
     }
     case "openai-responses": {
-      const provider = createOpenAI({ baseURL, apiKey, name });
+      const provider = createOpenAI({ baseURL, apiKey, name, fetch: identifyAgent });
       return provider.responses(modelId);
     }
     default: {
@@ -35,14 +66,13 @@ export function createLanguageModel(target: ResolvedModel): LanguageModel {
       // delta.content / tool_calls / annotations，把中转站塞在同一条 delta 里的
       // reasoning_content（DeepSeek 系、各家 thinking 模型都这么发）整段丢掉，
       // 界面上就永远看不到「思考内容」。openai-compatible 会把它转成 reasoning part。
-      const provider = createOpenAICompatible({ baseURL, apiKey, name });
+      const provider = createOpenAICompatible({ baseURL, apiKey, name, fetch: identifyAgent });
       return provider.chatModel(modelId);
     }
   }
 }
 
-/** 解析当前要用的模型；未配置 / 缺 Key 时抛出的错误信息直接面向用户。 */
-export async function requireActiveModel(models: ModelsStore): Promise<ResolvedModel> {
+/** 解析当前要用的模型；未配置 / 缺 Key 时抛出的错误信息直接面向用户。 */export async function requireActiveModel(models: ModelsStore): Promise<ResolvedModel> {
   const target = await models.resolveActive();
   if (target === null) {
     throw new Error("还没有可用的模型（llm_not_configured）。请先在设置里添加并启用一个供应商和模型。");

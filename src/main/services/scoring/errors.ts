@@ -40,7 +40,7 @@ export function classifyScoringError(error: unknown): ScoringErrorClass {
     return {
       kind: "invalid_output",
       retryable: false,
-      hint: "模型输出不符合五维上限：已自动纠正重试一次；仍失败就换一个结构化输出更稳的模型。",
+      hint: "模型返回的 JSON 不符合评分结构：已自动纠正重试一次；仍失败就换一个支持结构化输出更稳的模型。",
     };
   }
 

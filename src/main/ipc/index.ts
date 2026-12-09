@@ -5,6 +5,7 @@ import { IPC } from "@shared/types";
 import { registerChatIpc } from "./chat";
 import { registerDomainIpc } from "./domain";
 import type { IpcDeps, SendToUi } from "./deps";
+import { registerLogsIpc } from "./logs";
 import { registerResumeIpc } from "./resume";
 import { registerSettingsIpc } from "./settings";
 import { registerUiIpc } from "./ui";
@@ -29,6 +30,7 @@ export function registerIpc(deps: IpcDeps): void {
   registerUiIpc(deps, sendToUi);
   registerSettingsIpc(deps);
   registerVoiceIpc(deps);
+  registerLogsIpc();
   registerWorkspaceIpc(deps, sendToUi);
   registerUpdateIpc(deps);
 }

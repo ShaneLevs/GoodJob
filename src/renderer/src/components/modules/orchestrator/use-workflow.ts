@@ -6,14 +6,16 @@ import type { ConversationKey, WorkflowState } from "@shared/types";
  * 当前 GoodJob 对话的最近一次工作流。
  *
  * 挂载 / 切对话时从 main 拉一次快照，之后靠 workflow:event 增量更新。
- * 单 agent 任务不会创建 WorkflowState，返回值保持 null，右侧栏不出现。
+ * 单 agent 任务不会创建 WorkflowState，返回值保持 null（右栏任务流页签显示空态）。
+ * `key` 为 null（还没有选中的对话）时同样返回 null。
  */
-export function useWorkflow(key: ConversationKey): WorkflowState | null {
+export function useWorkflow(key: ConversationKey | null): WorkflowState | null {
   const [workflow, setWorkflow] = useState<WorkflowState | null>(null);
 
   useEffect(() => {
     let alive = true;
     setWorkflow(null);
+    if (key === null) return;
 
     void window.goodjob.workflow
       .get(key)

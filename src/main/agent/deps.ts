@@ -34,7 +34,7 @@ export interface AgentDeps {
   browser: BrowserAutomationService;
   /** 浏览器自动化设置（P4）：启用开关与提交限速。 */
   browserSettings: BrowserAgentSettingsStore;
-  /** 诊断日志目录（`<workspace>/logs`）：每次 run 的收发痕迹写 chat.log。 */
+  /** 工作区诊断目录（`<workspace>/logs`）：chat.log 与浏览器 agent.log。完整运行日志在根目录 logs/。 */
   logsDir: () => string;
   /**
    * 上传目录（工作区级 `uploads/`，唯一落点）。只有一个对话入口之后，主 Agent、

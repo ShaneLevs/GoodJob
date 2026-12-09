@@ -66,6 +66,7 @@ const deps = {
   browser: {
     isEnabled: () => true,
     currentHost: () => "",
+      currentHostFor: () => "",
     status: () => ({ running: false, key: null }),
     execute: async () => {
       throw new Error("冒烟不应该真的执行浏览器动作");

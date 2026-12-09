@@ -91,7 +91,7 @@ export const browserReadActionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("wait"),
     ref: refSchema.optional(),
-    ms: z.number().int().min(50).max(15_000).optional(),
+    ms: z.number().int().min(50).max(60_000).optional(),
     text: z.string().min(1).max(200).optional(),
     load: z.enum(["load", "domcontentloaded", "networkidle"]).optional(),
   }),

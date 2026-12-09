@@ -11,6 +11,8 @@ import {
   type BrowserBackendStatus,
 } from "@shared/types";
 
+import { log } from "../../logging/service";
+
 import type {
   BrowserActAction,
   BrowserReadAction,
@@ -33,15 +35,19 @@ import type { BrowserAgentSettingsStore } from "./settings-store";
 
 const RESULT_MARKER = "__GOODJOB_EGO_RESULT__";
 const DETECT_TTL_MS = 30_000;
-const COMMAND_TIMEOUT_MS = 90_000;
+/**
+ * 单条 `ego-browser` 命令的上限。动作里最长的合法等待是 wait 的 60 秒，
+ * 再加上导航与脚本启动开销，留到 150 秒；真实卡死由用户停止兜底。
+ */
+const COMMAND_TIMEOUT_MS = 150_000;
 const KILL_GRACE_MS = 3_000;
 const OUTPUT_LIMIT = 2_000_000;
 const SNAPSHOT_MODEL_LIMIT = 24_000;
 const SUMMARY_LIMIT = 200;
 /** 停放的任务空间保留多久：够用户看完回复再接着说下一句。 */
 const PARKED_TTL_MS = 10 * 60_000;
-/** 停放表上限：会话多起来时别无限攒任务空间。 */
-const PARKED_LIMIT = 8;
+/** 停放表上限：会话多起来时别无限攒任务空间（主会话 + 各子 agent 会话）。 */
+const PARKED_LIMIT = 16;
 
 export const EGO_LITE_INSTALL_URL = "https://lite.ego.app/";
 
@@ -149,10 +155,26 @@ export class EgoLiteDetector {
  * 页面直接消失。
  */
 export class EgoBrowserService {
-  private current: CurrentEgoTask | null = null;
-  private child: ChildProcess | null = null;
+  /**
+   * 会话 key → 该会话正在用的任务空间。
+   *
+   * 以前这里是单值 `current`：任何第二个会话（包括后台子 agent）一调浏览器就撞
+   * 「另一个会话正在操作」，整条子任务直接失败。EGO LITE 的 TaskSpace 本来就是
+   * 隔离的，不同任务空间可以各开各的页面，所以这里按会话分开存放。
+   */
+  private readonly tasks = new Map<string, CurrentEgoTask>();
+  /** 正在跑的 `ego-browser` 子进程 → 所属会话 key（null = 初始化探测）。 */
+  private readonly children = new Map<ChildProcess, string | null>();
+  /**
+   * 同一会话的动作串行队列：不同会话各用各的任务空间可以并行，但同一个会话的
+   * 两个动作如果并行跑，会在同一个 Page 上互相踩（AI SDK 默认并行执行同一
+   * step 的工具调用）。这里按会话 key 串起来。
+   */
+  private readonly queues = new Map<string, Promise<unknown>>();
   /** 会话 key → 上一轮结束停放的任务空间（下次同一会话恢复它）。 */
   private readonly parked = new Map<string, ParkedEgoTask>();
+  /** 最近一次动作的会话：状态胶囊与「当前页面」用它。 */
+  private lastKey: string | null = null;
 
   constructor(
     private readonly info: EgoLiteInfo,
@@ -164,14 +186,36 @@ export class EgoBrowserService {
   }
 
   currentHost(): string {
-    return hostOf(this.current?.url ?? "");
+    const key = this.lastKey;
+    return hostOf((key === null ? undefined : this.tasks.get(key)?.url) ?? "");
+  }
+
+  /** 指定会话当前所在站点：多会话并存时护栏按会话取 host，而不是「最近那个」。 */
+  currentHostFor(key: string): string {
+    return hostOf(this.tasks.get(key)?.url ?? "");
   }
 
   status(): { running: boolean; key: string | null } {
-    return { running: this.current !== null, key: this.current?.key ?? null };
+    return { running: this.tasks.size > 0, key: this.lastKey };
   }
 
   async execute(input: ExecuteInput): Promise<Record<string, unknown>> {
+    // 同一会话的动作排队串行（不同会话仍可并行）。
+    const previous = this.queues.get(input.key) ?? Promise.resolve();
+    const current = previous
+      .catch(() => {
+        // 前一个动作失败不能拖垮后一个。
+      })
+      .then(() => this.run(input));
+    this.queues.set(input.key, current);
+    try {
+      return await current;
+    } finally {
+      if (this.queues.get(input.key) === current) this.queues.delete(input.key);
+    }
+  }
+
+  private async run(input: ExecuteInput): Promise<Record<string, unknown>> {
     const started = Date.now();
     const actionName = `${input.tool}.${input.action.kind}`;
     // EGO LITE 下做不了 / 没必要做的动作：进脚本前就拒掉，别白起一个进程。
@@ -190,18 +234,19 @@ export class EgoBrowserService {
       });
       throw new Error(unsupported);
     }
-    await this.prepare(input);
-    const task = this.current!;
+    const task = await this.prepare(input);
+    this.lastKey = input.key;
     try {
       const result = await this.runScript({
         action: input.action,
+        task,
         spaceId: task.spaceId,
         pageLabel: task.pageLabel,
         screenshotPath:
           input.action.kind === "screenshot" ? this.nextScreenshotPath() : undefined,
         signal: input.signal,
       });
-      this.applyState(result);
+      this.applyState(task, result);
       const value = modelView(input.action, result);
       this.record({
         key: input.key,
@@ -215,6 +260,11 @@ export class EgoBrowserService {
       return value;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      // 任务空间被用户在 EGO LITE 里关掉 / 清理了：把它从表里摘掉，下一次动作
+      // 会自动开一个新的，而不是让整个会话永久卡在「空间已不存在」。
+      if (message.includes("任务空间已不存在")) {
+        this.tasks.delete(input.key);
+      }
       this.record({
         key: input.key,
         action: `ego.${actionName}`,
@@ -229,45 +279,54 @@ export class EgoBrowserService {
   }
 
   endTask(key: string): void {
-    const task = this.current;
-    if (task === null || task.key !== key) return;
-    this.current = null;
+    const task = this.tasks.get(key);
+    if (task === undefined) return;
+    this.tasks.delete(key);
     // 停放而不是关闭：下一段对话接着说「点那个第二个结果」时要还在原页面。
     this.park(task);
     this.pushStatus();
   }
 
-  abort(): void {
-    const task = this.current;
-    if (task === null) return;
-    this.killCurrent();
-    this.current = null;
-    this.record({
-      key: task.key,
-      action: "agent.abort",
-      command: ["ego-browser", "nodejs", "finish"],
-      ok: true,
-      summary: "用户中止了 EGO LITE 浏览器任务。",
-      error: null,
-      durationMs: 0,
-    });
-    // 用户主动中止时保留当前页，方便他接管 / 检查；正常结束也不关。
-    this.finishTask(task, [task.pageLabel]);
+  abort(key?: string): void {
+    // 不给 key：把所有会话的任务都收掉（退出 / 换工作区时的兜底）。
+    const keys = key === undefined ? [...this.tasks.keys()] : [key];
+    for (const taskKey of keys) {
+      const task = this.tasks.get(taskKey);
+      if (task === undefined) continue;
+      this.killChild(taskKey);
+      this.tasks.delete(taskKey);
+      this.record({
+        key: task.key,
+        action: "agent.abort",
+        command: ["ego-browser", "nodejs", "finish"],
+        ok: true,
+        summary: "用户中止了 EGO LITE 浏览器任务。",
+        error: null,
+        durationMs: 0,
+      });
+      // 用户主动中止时保留当前页，方便他接管 / 检查；正常结束也不关。
+      this.finishTask(task, [task.pageLabel]);
+    }
     this.pushStatus();
   }
 
   cleanup(): void {
-    this.killCurrent();
-    const task = this.current;
-    this.current = null;
-    if (task !== null) this.finishTask(task, [task.pageLabel]);
+    for (const task of this.tasks.values()) {
+      this.killChild(task.key);
+      this.finishTask(task, [task.pageLabel]);
+    }
+    this.tasks.clear();
     // 退出 / 清理：停放的一并关掉，不给用户留下后台任务空间。
     for (const parked of this.parked.values()) this.finishTask(parked, []);
     this.parked.clear();
   }
 
   onWorkspaceSwitch(): void {
-    if (this.current !== null) this.abort();
+    for (const task of this.tasks.values()) {
+      this.killChild(task.key);
+      this.finishTask(task, [task.pageLabel]);
+    }
+    this.tasks.clear();
     // 停放的属于上一个工作区：不清理会在换工作区后留下没人认领的任务空间。
     for (const parked of this.parked.values()) this.finishTask(parked, []);
     this.parked.clear();
@@ -305,18 +364,14 @@ export class EgoBrowserService {
     return found;
   }
 
-  private async prepare(input: ExecuteInput): Promise<void> {
+  private async prepare(input: ExecuteInput): Promise<CurrentEgoTask> {
     if (!this.isEnabled()) {
       throw new Error("浏览器自动化已在设置里停用。请到设置 → 浏览器里开启后再试。");
     }
-    if (this.current !== null) {
-      if (this.current.key !== input.key) {
-        throw new Error(
-          "另一个会话正在操作 EGO LITE（一次只允许一个浏览器任务）。请等它完成或在浏览器工具条中止。",
-        );
-      }
-      return;
-    }
+    // 同一会话已经有任务空间：直接复用。不同会话各用各的 TaskSpace，不再互斥——
+    // 以前这里是「另一个会话正在操作」的报错点，后台子 agent 一调浏览器就整条失败。
+    const existing = this.tasks.get(input.key);
+    if (existing !== undefined) return existing;
     if (!this.info.installed || this.info.command === null) {
       throw new Error(
         `没有检测到 EGO LITE，浏览器任务无法执行。请安装 EGO LITE（${EGO_LITE_INSTALL_URL}）后在设置 → 浏览器里重新检测。`,
@@ -325,12 +380,19 @@ export class EgoBrowserService {
 
     // 同一会话上一轮停放的任务空间：先试着恢复它，页面与登录态都还在。
     const resumed = this.takeParked(input.key);
-    if (resumed !== null && (await this.tryResume(resumed, input.signal))) return;
+    if (resumed !== null) {
+      const restored = await this.tryResume(resumed, input.signal);
+      if (restored !== null) {
+        this.tasks.set(input.key, restored);
+        return restored;
+      }
+    }
 
     const started = Date.now();
     const result = await this.runScript({
       // 初始化只列一次标签，不执行模型请求的动作；否则首个动作会被执行两次。
       action: { kind: "tab", op: "list" },
+      task: null,
       spaceId: null,
       pageLabel: null,
       spaceName: `GoodJob ${input.key} ${new Date().toISOString()}`,
@@ -341,7 +403,7 @@ export class EgoBrowserService {
     if (result.spaceId === undefined || result.pageLabel === undefined) {
       throw new Error("EGO LITE 已连接，但没有返回可操作的页面。");
     }
-    this.current = {
+    const task: CurrentEgoTask = {
       key: input.key,
       spaceId: result.spaceId,
       pageLabel: result.pageLabel,
@@ -349,7 +411,8 @@ export class EgoBrowserService {
       url: result.url ?? "",
       title: result.title ?? "",
     };
-    this.syncTabs(result.tabs ?? []);
+    this.tasks.set(input.key, task);
+    this.syncTabs(task, result.tabs ?? []);
     this.record({
       key: input.key,
       action: "agent.lock-target",
@@ -360,61 +423,64 @@ export class EgoBrowserService {
       durationMs: Date.now() - started,
     });
     this.pushStatus();
+    return task;
   }
 
   /**
    * 恢复停放的任务空间：列表里还在、归属还是 agent，就接着用同一个页面。
    * 失败（空间被用户关掉 / 清理了）返回 false，调用方开个新的。
    */
-  private async tryResume(task: CurrentEgoTask, signal?: AbortSignal): Promise<boolean> {
+  private async tryResume(
+    task: CurrentEgoTask,
+    signal?: AbortSignal,
+  ): Promise<CurrentEgoTask | null> {
     const started = Date.now();
     try {
       const result = await this.runScript({
         // 同初始化：只列标签，不执行模型请求的动作。
         action: { kind: "tab", op: "list" },
+        task,
         spaceId: task.spaceId,
         pageLabel: task.pageLabel,
         screenshotPath: null,
         signal,
       });
-      this.current = {
+      const restored: CurrentEgoTask = {
         ...task,
         pageLabel: result.pageLabel ?? task.pageLabel,
         url: result.url ?? task.url,
         title: result.title ?? task.title,
         tabs: new Map(),
       };
-      this.syncTabs(result.tabs ?? []);
+      this.syncTabs(restored, result.tabs ?? []);
       this.record({
         key: task.key,
         action: "agent.resume-target",
         command: ["ego-browser", "nodejs", "taskSpace"],
         ok: true,
-        summary: `沿用上一轮的任务空间 ${task.spaceId}（${hostOf(this.current.url) || "当前页面"}）`,
+        summary: `沿用上一轮的任务空间 ${task.spaceId}（${hostOf(restored.url) || "当前页面"}）`,
         error: null,
         durationMs: Date.now() - started,
       });
       this.pushStatus();
-      return true;
+      return restored;
     } catch {
       // 空间没了：静默开新的，别让用户看到一条吓人的恢复失败。
       this.finishTask(task, []);
-      return false;
+      return null;
     }
   }
 
-  private applyState(result: EgoScriptResult): void {
-    if (this.current === null) return;
-    if (result.spaceId !== undefined) this.current.spaceId = result.spaceId;
-    if (result.pageLabel !== undefined) this.current.pageLabel = result.pageLabel;
-    if (result.url !== undefined) this.current.url = result.url;
-    if (result.title !== undefined) this.current.title = result.title;
-    this.syncTabs(result.tabs ?? []);
+  private applyState(task: CurrentEgoTask, result: EgoScriptResult): void {
+    if (result.spaceId !== undefined) task.spaceId = result.spaceId;
+    if (result.pageLabel !== undefined) task.pageLabel = result.pageLabel;
+    if (result.url !== undefined) task.url = result.url;
+    if (result.title !== undefined) task.title = result.title;
+    this.syncTabs(task, result.tabs ?? []);
   }
 
-  private syncTabs(tabs: EgoScriptResult["tabs"]): void {
-    if (this.current === null) return;
-    const existingByLabel = new Map([...this.current.tabs.entries()].map(([id, label]) => [label, id]));
+  private syncTabs(task: CurrentEgoTask, tabs: EgoScriptResult["tabs"]): void {
+    const existingByLabel = new Map([...task.tabs.entries()].map(([id, label]) => [label, id]));
     const next = new Map<string, string>();
     for (const tab of tabs ?? []) {
       if (tab.label === "") continue;
@@ -422,13 +488,14 @@ export class EgoBrowserService {
         existingByLabel.get(tab.label) ??
         `tab_ego_${tab.label.replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`;
       next.set(id, tab.label);
-      if (tab.label === this.current.pageLabel) this.current.url = tab.url;
+      if (tab.label === task.pageLabel) task.url = tab.url;
     }
-    this.current.tabs = next;
+    task.tabs = next;
   }
 
   private async runScript(input: {
     action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction;
+    task: CurrentEgoTask | null;
     spaceId: string | null;
     pageLabel: string | null;
     spaceName?: string;
@@ -438,14 +505,19 @@ export class EgoBrowserService {
   }): Promise<EgoScriptResult> {
     const command = this.info.command;
     if (command === null) throw new Error("EGO LITE 命令不可用。");
-    const script = buildEgoScript(input, this.current);
-    const output = await this.runNodeScript(command, script, input.signal);
+    const script = buildEgoScript(input, input.task);
+    const output = await this.runNodeScript(command, script, input.task?.key ?? null, input.signal);
     const parsed = parseResult(output);
     if (!parsed.ok) throw new Error(parsed.error ?? "EGO LITE 执行失败。");
     return parsed;
   }
 
-  private runNodeScript(command: string, script: string, signal?: AbortSignal): Promise<string> {
+  private runNodeScript(
+    command: string,
+    script: string,
+    taskKey: string | null,
+    signal?: AbortSignal,
+  ): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       let stdout = "";
       let stderr = "";
@@ -456,14 +528,15 @@ export class EgoBrowserService {
       let settled = false;
       let timer: NodeJS.Timeout;
       const child = spawn(command, ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
-      this.child = child;
+      // 每个会话一个子进程：不同会话的动作可以并行，互不踩同一把锁。
+      this.children.set(child, taskKey);
 
       const finish = (error: Error | null, value = ""): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
-        if (this.child === child) this.child = null;
+        this.children.delete(child);
         if (error !== null) reject(error);
         else resolve(value);
       };
@@ -475,7 +548,13 @@ export class EgoBrowserService {
       };
       const onAbort = (): void => {
         kill();
-        finish(new Error("已取消（用户中止了浏览器任务）。"));
+        // 区分「用户点了停止」与「任务被上层中止（超时 / 换工作区）」：后者要带上
+        // 真实原因，别让子 agent 把超时误读成用户操作。
+        const reason = signal?.reason;
+        const text = reason instanceof Error && reason.message.trim() !== ""
+          ? reason.message
+          : "已取消（任务被中止），浏览器动作没有执行。";
+        finish(new Error(text));
       };
 
       timer = setTimeout(() => {
@@ -516,13 +595,19 @@ export class EgoBrowserService {
     });
   }
 
-  private killCurrent(): void {
-    const child = this.child;
-    if (child === null || child.exitCode !== null) return;
-    child.kill("SIGTERM");
-    setTimeout(() => {
-      if (child.exitCode === null) child.kill("SIGKILL");
-    }, KILL_GRACE_MS).unref();
+  /** 杀掉某个会话正在跑的子进程（中止该会话的任务）；key 为空时全杀。 */
+  private killChild(key: string): void {
+    for (const [child, owner] of this.children) {
+      if (child.exitCode !== null) {
+        this.children.delete(child);
+        continue;
+      }
+      if (key !== "" && owner !== key) continue;
+      child.kill("SIGTERM");
+      setTimeout(() => {
+        if (child.exitCode === null) child.kill("SIGKILL");
+      }, KILL_GRACE_MS).unref();
+    }
   }
 
   private finishTask(task: CurrentEgoTask, keep: string[]): void {
@@ -552,6 +637,16 @@ export class EgoBrowserService {
       at: new Date().toISOString(),
     };
     this.deps.sendToUi(IPC.agentStepEvent, { type: "step", step });
+    log("browser", "browser:step", {
+      trace: step.key ?? undefined,
+      action: step.action,
+      command: step.command,
+      ok: step.ok,
+      level: step.ok ? undefined : "warn",
+      summary: step.summary,
+      error: step.error,
+      durationMs: step.durationMs,
+    });
     try {
       fs.mkdirSync(this.deps.logsDir(), { recursive: true, mode: 0o700 });
       fs.appendFileSync(path.join(this.deps.logsDir(), "agent.log"), `${JSON.stringify(step)}\n`, {
@@ -746,9 +841,9 @@ const pageAction = async (task, page, input, tabIds) => {
     case "is":
       throw new Error("EGO LITE 的 is 暂时只支持通过 snapshot 判断元素状态；请重新 snapshot。");
     case "wait":
-      if (action.ref) await page.waitForSelector(action.ref, { state: "visible", timeout: 15000 });
+      if (action.ref) await page.waitForSelector(action.ref, { state: "visible", timeout: 30000 });
       else if (action.ms) await page.waitForTimeout(action.ms);
-      else if (action.text) await page.waitForFunction((text) => document.body?.innerText.includes(text), action.text, { timeout: 15000 });
+      else if (action.text) await page.waitForFunction((text) => document.body?.innerText.includes(text), action.text, { timeout: 30000 });
       else if (action.load) await page.waitForLoadState(action.load);
       result = { waited: true };
       break;

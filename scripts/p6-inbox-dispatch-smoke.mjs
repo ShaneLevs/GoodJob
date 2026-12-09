@@ -185,7 +185,8 @@ console.log("子任务回执冒烟");
     interviews: { list: () => [] },
     tasks: {},
     notify: {},
-    browser: { endTask: () => {}, isEnabled: () => true, currentHost: () => "", status: () => ({ running: false, key: null }) },
+    browser: { endTask: () => {}, isEnabled: () => true, currentHost: () => "",
+      currentHostFor: () => "", status: () => ({ running: false, key: null }) },
     browserSettings: { isAutoApprove: () => false, ensurePlaybooks: () => "" },
     logsDir: () => paths.logs,
     uploadDir: () => paths.uploads,
@@ -230,14 +231,27 @@ console.log("子任务回执冒烟");
     assert.equal(wfDispatched.tasks.length, 2);
   });
 
-  // 等后台收尾（两条模型调用都会立刻失败，但 SDK 会重试几次）。
-  const deadline = Date.now() + 15_000;
-  const settled = () => seen.subagentDone >= 1 && seen.workflowDone >= 1;
+  // 同一对话再派一条工作流：以前会抛「已经有一条在运行」，现在排队返回。
+  const wfQueued = wf.dispatchWorkflow({
+    key,
+    title: "排队的一条",
+    tasks: [
+      { id: "c", agent: "jobs", title: "C", instruction: "做 C" },
+      { id: "d", agent: "resume", title: "D", instruction: "做 D" },
+    ],
+  });
+  check("同一对话再派工作流不报错（排队）", () => {
+    assert.match(wfQueued.workflowId, /^wf_[0-9a-f]{12}$/);
+  });
+
+  // 等后台收尾（两条工作流都会因为模型调用失败而结束，排队的那条在前一条之后再跑）。
+  const deadline = Date.now() + 30_000;
+  const settled = () => seen.subagentDone >= 1 && seen.workflowDone >= 2;
   while (!settled() && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   check("单任务结束触发收尾钩子", () => assert.equal(seen.subagentDone, 1));
-  check("工作流结束触发一次收尾钩子", () => assert.equal(seen.workflowDone, 1));
+  check("每条工作流结束各触发一次收尾钩子", () => assert.equal(seen.workflowDone, 2));
   check("失败也走任务钩子", () => assert.ok(seen.taskFailed >= 2));
 }
 

@@ -96,6 +96,8 @@ function describePanelRef(deps: AgentDeps, panel: ChatFocus["open"][number]): st
       return "岗位列表";
     case "companies":
       return "公司列表";
+    case "workflow":
+      return "任务流";
     case "job": {
       const job = panel.targetId === undefined ? null : deps.jobs.get(panel.targetId);
       return job === null
@@ -147,7 +149,7 @@ const BROWSER_TOOLS_SECTION = `# 浏览器（browser_read / browser_act / browse
 需要打开网页、读页面内容、点按钮、填表、提交时：先 skill_read 读 ego-browser 技能的 SKILL.md，再按里面的循环做。要点：先 snapshot 拿 ref 再操作；导航 / 切标签之后旧 ref 全失效；一次一步，看完结果再决定下一步。
 
 边界：
-- 浏览器同一时刻只跑一个任务。撞上「另一个会话正在操作」就等，或让用户在浏览器工具条中止。
+- 浏览器各会话各用一个任务空间，子 agent 与用户同时开网页互不影响；只有同一个会话自己的动作才串行。
 - 写动作（点击 / 填写）每步弹审批；提交（browser_submit）还受发送时段、单站额度、最小间隔与失败熔断限制。被拒绝就把原因如实告诉用户，不要换入口重试。
 - 登录 / 扫码 / 验证码 / 实名认证一律交回用户，不要尝试绕过。
 - 没装 EGO LITE 时浏览器任务不可用：把安装入口告诉用户，不要假装完成了网页操作。
@@ -317,12 +319,13 @@ ${RESUME_FORMAT}
 - 只有「必须现在拿到结果才能继续」时才用阻塞的 subagent_run / workflow_run。
 - 回执里报了产出（定制稿、话术、岗位建档），**顺手用 panel_open 把对应面板亮出来**，用户才知道去哪儿看。
 - 子 Agent 有只读浏览器和只读上传，能自己开网页抓 JD、查公开信息；它们没有写动作、提交、邮件——要点按钮 / 填表 / 投递时由你在本会话带审批执行。
-- 工作流：每个任务唯一 id + title + 完整 instruction；dependsOn 只写真正需要等待的；单条最多 10 个任务；同一对话同时只能跑一条。
+- 工作流：每个任务唯一 id + title + 完整 instruction；dependsOn 只写真正需要等待的；单条最多 20 个任务；同一对话的工作流会自动排队（不必等上一条跑完才派发）。
+- 派发工作流后，可以随时用 panel_open(kind="workflow") 把右栏「任务流」页签亮出来给用户看进度。
 
 ## 浏览器
 
 - 四个工具：browser_read（读）/ browser_act（写，逐步审批）/ browser_submit（提交，双重门 + 护栏）/ browser_tab（标签）。动手前 skill_read 读 ego-browser 技能。
-- 浏览器同一时刻只跑一个任务。子 agent 正在用时会撞上「另一个会话正在操作」——等它结束，或先做别的。
+- 浏览器各会话各用一个任务空间（含并行子 agent），不会互相抢；同一个会话自己的动作按顺序执行。
 - 投递这类对外副作用必须在本会话做，提交前先把「将要提交的内容摘要」讲给用户看；提交前顺手 panel_open 对应岗位，用户能立刻看到你在哪儿操作。
 - 用户拒绝过一次动作就停下说明原因；登录 / 验证码 / 实名认证交回用户。
 
