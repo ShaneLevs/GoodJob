@@ -1,0 +1,274 @@
+---
+title: AGENTS.md
+---
+
+# AGENTS.md
+
+GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本机安装的 EGO LITE 执行。选型理由见 `docs/STACK.md`。
+
+## 硬约束
+
+1. **UI = shadcn/ui（Radix 原语）+ Tailwind 4；AI 对话区按 AI Elements 的 pattern 组装。**
+   - 基础组件是**源码入库**的：`src/renderer/src/components/ui/`（registry 的 `radix-rhea` 风格）。
+     加组件用 `pnpm dlx shadcn@latest add <name>` 或取
+     `https://ui.shadcn.com/r/styles/radix-rhea/<name>.json`，落盘后把 `from "cn"` 改成
+     `from "@/lib/utils"`、`@/registry/...` 改成 `@/components/ui/...`。
+   - 样式只写 Tailwind utility + `globals.css` 的 token，**不新增全局 CSS 文件**，
+     也不引第二套组件库（MUI / Chakra / Mantine / lobe-ui 都不行）。
+   - AI Elements 是 pattern（`https://ui.shadcn.com/docs/ai-elements/base/<name>.md`），不是包：
+     别装 `vercel/ai-elements`（2026-11 底废弃），按上游结构组合 message / bubble /
+     message-scroller / input-group。
+   - **状态变体只能通过 `globals.css` 的 `@custom-variant` 桥接**：registry 源码写
+     `data-checked:` / `data-open:` / `data-horizontal:`，Radix 发的是
+     `data-state="checked"` / `data-orientation="horizontal"`。删掉桥接，开关和弹层动画静默失效。
+2. **渲染层不碰 Node。** `sandbox: true` + `contextIsolation: true` + `nodeIntegration: false`。
+   新增能力走 main 实现 + preload 窄接口，不要为省事放开 nodeIntegration。
+3. **凭据只在 main。** API Key 用 `safeStorage` 加密存**配置目录的** `models.json`
+   （目录 0700 / 文件 0600），不进渲染层、不进日志、不进仓库。
+4. **不伪造回复。** 未配置模型时返回 `llm_not_configured` 并引导去设置；不内置 mock provider。
+5. **应用里没有内嵌浏览器；浏览器任务只在 EGO LITE 里跑。** 旧的内嵌
+   `WebContentsView` + agent-browser（CDP 附着）路径已整体下线——招聘站点会识别那条 CDP
+   会话并触发风控。没有 `BrowserPanel` / `browser:set-bounds` / `Rect` 这些概念，
+   内容是纯 DOM 卡片。
+6. **preload 必须打成 CommonJS。** 沙箱化 preload 不支持 ESM，产物固定 `out/preload/index.cjs`。
+7. **浏览器自动化只走 EGO LITE。**
+   - 每次任务开始检测 `ego-browser`（PATH + 常见安装目录，只认能执行 `--version` 的路径）；
+     未检测到就报错并引导用户去设置安装——没有回退后端。设置页必须显示当前检测结果。
+   - EGO LITE 动作走同一套 `browser_read / browser_act / browser_submit / browser_tab`
+     受控工具；main 生成固定脚本，模型不能拼 Node 代码或 CLI。
+   - **工具面按场景注册**（`tools/index.ts`）：只有主 Agent（`agent`）拿完整四件套；
+     子 agent 由 `subagentToolsFor()` 只拿只读的 `browser_read` / `browser_tab`
+     （AI SDK 的子 agent 没有 `toolApproval`，写动作会绕过审批门）。非 `agent` 的残留 key
+     退化成只读上下文，不回落到主 Agent 工具面。技能 `ego-browser` 的场景是
+     `["agent"]`，子 agent 靠 `subagentSkills` 追加。
+   - **任务空间按会话停放、按会话隔离**：每个会话（主 Agent、每个子 agent、每个 job 工作台）
+     各用一个 EGO TaskSpace，并行任务不会互相抢浏览器；一轮 run 结束（`endTask`）不关页面，
+     `BrowserAutomationService` 必须复用同一个 `EgoBrowserService` 实例（任务表与停放表在实例里）；
+     退出 / 切工作区 / 超过 10 分钟 TTL 才 `finish`。每次任务新建实例会让第二句话回到空白页。
+     同一会话自己的动作串行执行（AI SDK 默认并行同 step 工具调用）。
+   - 禁止 `eval` / `cookies` / `storage` / `state` / 网络劫持 / `install` / `upgrade`
+     这类能力。细节见 `docs/BROWSER-AGENT.md`。
+8. **AI 能力只走 AI SDK。** 模型调用、流式、工具循环、结构化输出、embedding、多模态、
+   MCP 一律用 `ai`(7.x) + `@ai-sdk/*`(4.x) 的现成能力，不自拼 fetch/SSE、不自己写
+   provider 适配层或 tool loop。
+   - 新增供应商 = `agent/model-provider.ts` 里一个 protocol case + 设置页一个 preset，
+     不是新 HTTP 客户端。
+   - 流式一律走 UI message part（`text` / `reasoning` / `tool-*` / `source` / `file` /
+     `data-*`），不要往自定义 `ChatEvent` 加通道。
+   - OpenAI 兼容协议用 `@ai-sdk/openai-compatible`，**不要**用 `@ai-sdk/openai` 的 `.chat()`：
+     后者只解析 `delta.content` / `tool_calls`，中转站塞在同一条 delta 里的
+     `reasoning_content` 会被静默丢弃。它和 `ai` 发版节奏不一致，升级前先看
+     `@ai-sdk/provider` 版本要和 `@ai-sdk/openai` 一致（当前 `provider@4.0.33` /
+     `provider-utils@5.0.67`），否则 `LanguageModelV4` 两个副本会报类型不兼容。
+   - 工具用 `tool({ inputSchema: z.object(...) })`——v7 是 `inputSchema`，老教程的
+     `parameters` 编译不过。副作用动作走 `toolApproval`，不要靠 prompt 祈使。
+
+## 知识库（先查再用）
+
+训练数据停在 shadcn 旧版 / AI SDK 4-5，本项目跑 Tailwind 4 + AI SDK 7，都是破坏性版本，
+**不要凭记忆写**。
+
+- **AI SDK 7**：文档随包发布，`node_modules/ai/docs/`（`03-ai-sdk-core/`、`03-agents/`、
+  `07-reference/`），与安装版本严格对应；类型以 `node_modules/ai/dist/index.d.ts` 为准。
+  不用看 `05-ai-sdk-rsc`（Next RSC）与 `03-ai-sdk-harnesses`（外部 harness），与 Electron 无关。
+  AI SDK 只跑在 main，产物过 `pnpm typecheck` 即可。
+- **shadcn/ui**：`src/renderer/src/components/ui/*.tsx` 就是事实来源，改组件直接改文件，
+  props 看类型定义。文档 `https://ui.shadcn.com/docs/components/<name>`（加 `.md` 取正文）。
+- **Tailwind 4 没有 config 文件**：token 全在 `src/renderer/src/globals.css`（shadcn 变量 +
+  壳层语义变量 + `@custom-variant` 桥接 + markdown 排版）。
+- `src/main/agent/skills/` 是**产品内置技能**（简历写作 / 简历优化与判断 / 面试准备 /
+  浏览器操作），注入模型上下文、按场景由 `skill_read` 加载。迁移前的 `.agents/`、
+  `skills/x-*` 开发知识库已废弃，不要按它们写代码。
+
+## 界面结构（渲染层）
+
+四块，从外到内：**48px 顶栏 → 平铺的左栏 → 内容区（对话卡 + 右栏数据面板）**。
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ ● ● ●   [≡]                                 任务  EGO LITE  [▤] │ 48px 顶栏
+├────────┬──────────────────────────────┬──────────────────────────┤
+│🐝GoodJob│                              │ 简历 │ 岗位 | 公司 | 任务流 + │
+│ 求职偏好│     对话（唯一，常驻）        │ ╭──────────────────────╮ │
+│ 模拟面试│                              │ │   当前面板内容        │ │
+│        │  [ 输入框 ]                  │ │  列表 / 档案 / 编辑器 │ │
+│工作区 ▾│                              │ ╰──────────────────────╯ │
+│   ⚙    │                              │      ← 拖拽 420–760      │
+└────────┴──────────────────────────────┴──────────────────────────┘
+   bg-shell         白卡片 rounded-2xl         白卡片 rounded-2xl
+```
+
+- **左栏只有三项**：`🐝 GoodJob`（品牌位 + 唯一对话入口）、`求职偏好`、`模拟面试`。
+  简历 / 岗位 / 公司不再是左栏模块，它们在右栏页签里。第一行就是品牌位
+  （`brand: true`），点它回到 Agent 首页；一列只出现一次 GoodJob。
+- **右栏只属于主 Agent**：切到求职偏好或模拟面试时不渲染右栏、顶栏也不给面板按钮；
+  左栏模块页（`jobSearch` / `interview`）各自占满内容区。页签状态留在 `ui.json`，
+  切回 GoodJob 原样恢复。
+- **顶栏是唯一放操作按钮的地方**：按钮永远在它控制的那一侧（左栏开关贴左，任务角标、
+  EGO LITE 状态与右栏开关贴右）。48px 高，`pl-[92px]` 让出 macOS 交通灯（实测
+  x 16–75 / y 19–30.5，中心 y≈24.5 落在中线上）。顶栏是 `drag` 区、body 是 `no-drag`；
+  按钮 `variant` 用 `secondary` 表示"当前是展开的"。右侧是 EGO LITE 只读状态胶囊
+  （已就绪 / 执行中 / 未安装），没有可点击的浏览器入口——见 `lib/browser-backend.ts`。
+- **左栏不是卡片**：直接铺在 `bg-shell` 上，无描边无阴影——它属于窗口本身。选中项用
+  `bg-foreground/[0.07]`（`bg-accent` 在这个底色上看不出来）。
+- **内容块是白色卡片**：`rounded-2xl bg-card shadow-sm`，不带描边（靠 `--shell` 与 `--card`
+  的明度差区分）。中栏是对话卡，右栏是数据面板卡，两块并列。
+- **右栏页签容器**（`shell/PanelDock.tsx`）：默认宽 600，可拖 420–760，双击手柄复位。
+  「放大 / 退出放大」和面板开合一样是**顶栏按钮**，并排放在顶栏右侧；页签条上只有 `+`
+  （开新页签）与各页签，没有第二个开合开关。放大时右栏占满主区，中栏 `invisible` 不卸载。页签管理：`+` 开简历 /
+  岗位列表 / 公司列表 / 任务流，点岗位行走 `job:<id>` 面板，点公司行走 `company:<id>` 面板；
+  同一 `(kind,id)` 只保留一个页签。宽度、开合、页签与当前页签都落 `ui.json`。
+- **任务流页签**（`workflow` 页签，内容见 `modules/orchestrator/WorkflowPanel.tsx`）：任务流不再是
+  对话卡右侧的独立面板，而是右栏里的一个普通页签，可手动从 `+` 打开。内容按当前对话取：有正在运行的
+  工作流就展示运行中的，没有就展示上一次结束的；两者都没有时给空态。对话 key 由 `AgentPage` 经
+  `ConversationPane.onActiveKeyChange` 上报到 `App`，再传给 `PanelDock`。
+- **窄窗（< 1280）**：右栏改成盖在主区上的浮层抽屉（背景遮罩、无拖宽手柄、Esc 收起），
+  不挤压对话列。窗口 `minWidth` 是 1280。
+- **对话卡常驻**：模块页第一次进入才挂载，之后切模块只改 `visible / invisible`；切右栏
+  页签、开合面板、放大 / 退出放大都不动对话卡。会话状态住在页面里的 `useChat` 上，卸载会
+  `stop()` → main abort，整轮对话就废了。
+- **定位上下文**：`main` 与模块层必须是 `position: relative`，模块层是 `absolute inset-0`。
+  少一层 `relative`，模块层会逃到 `body`、以整窗尺寸盖住左栏（踩过一次：展开右栏时左栏
+  变空白）。放大右栏时对话只 `invisible`、不缩宽，滚动锚定与流式消息都原样保留。
+- **不要往卡片里塞折叠把手**：收起/展开只在顶栏。对话内容列 `max-w-3xl` 居中，容器变窄只
+  收窄容器，不改内容列宽。
+
+## 结构
+
+```
+docs/           PRODUCT.md（产品方案）、ARCHITECTURE.md（技术定案）、STACK.md（选型）、
+                BROWSER-AGENT.md（浏览器安全）、plan/（分期计划）
+src/main/       index.ts 入口；app/（window / security / context 装配）；
+                agent/（runtime / context / instructions / model-provider / workflow /
+                  inbox + tools/ 按会话组装 + skills/ 内置技能，构建时 ?raw 内联）；
+                browser/（automation/ EGO LITE 检测·受控动作·护栏·审计·设置）；
+                stores/（json-collection 底座 + conversations/resumes/models/notify/
+                  preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
+                  岗位身份键 job-identity）；
+                services/（tasks 后台任务、scoring/ 评分·预筛·薪资·复核·招呼语·失败分级、
+                  notify 邮件、pdf-export、job-export 岗位导出、model-probe、
+                  voice/ 语音 TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 +
+                  官方模型 / 音色清单）；
+                ipc/（index + 分域注册）；workspace/（paths 路径登记、uploads）
+src/preload/    contextBridge -> window.goodjob
+src/renderer/   App / main / globals.css；config/modules 左栏菜单（GoodJob / 求职偏好 /
+                模拟面试）；
+                components/{shell, chat, browser, document, settings, modules, ui}；
+                shell/PanelDock 是右栏页签容器；modules/<域>/ 下既有模块页
+                （orchestrator/AgentPage、interview/InterviewPage、job-search/JobSearchPage）
+                也有右栏面板（resume/ResumePanel、jobs/JobsPanel 与 JobPanel、
+                companies/CompaniesPanel 与 CompanyPanel）；
+                components/ui/ai-elements 放 AI Elements 组件；routes/ExportRoute
+src/shared/     三进程共用类型与 IPC 频道名（零依赖），types/ 下按域分文件 + index re-export
+                （types/panel.ts 是右栏页签与 ChatFocus）
+scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smoke.mjs 一次性冒烟
+```
+
+## 工作区
+
+**一个工作区 = 配置目录下一个文件夹，目录名是 ID**，给人看的名字只存索引（改名不动磁盘）。
+**设置全局通用，数据跟着工作区走。**
+
+```
+~/.goodjob/                 0700
+  workspaces.json           0600  索引：items[]（id / name / createdAt）+ currentId
+  preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
+                                  自动检查更新
+  models.json               0600  Agent 设置：模型供应商 + safeStorage 加密 Key
+  voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，Key 密文）
+  notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
+  agent-browser.json        0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
+                                  投递护栏规则（发送时段 / 单站提交与导航额度 / 期望间隔）+
+                                  今日各站用量 + 失败熔断锁（跨重启生效，version 2）
+  browser-playbooks.md      0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
+  logs/                     0700  运行日志（跨工作区统一，保留 7 天）：
+                                  <YYYY-MM-DD>/runs.jsonl 主 / 子 Agent、工作流、后台任务、
+                                  单次 AI 调用、浏览器动作、崩溃事件（JSONL，正文截断、Key 脱敏）
+  workspaces/               0700
+    <workspaceId>/          0700  ws_ + 12 位 hex
+      conversations/        0700  一条对话一个 <key>.json（key = scope 或 scope#threadId，
+                                  encodeURIComponent）+ threads.json 索引（标题/时间/条数）
+                                  + <key>.inbox.json 子任务回执
+      resumes/              0700  主简历们：一份一个文件夹（resume.md / history /
+                                  tailored/<jobId>.md 与 history / scripts 话术含定稿
+                                  sidecar / reports 评分报告 / upload 参考文件）
+      companies/            0700  一个公司一个 <id>.json（含调研快照）
+      jobs/                 0700  一个岗位一个 <id>.json（JD + 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
+                                  招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）
+      pipeline.json         0600  投递状态流水线（工作区级：有序阶段 + 终态）
+      job-search.json       0600  求职偏好（工作区级：硬筛条件 / 薪资期望 / 关键词城市 /
+                                  最低匹配分 / 二次复核开关），评估前先过它；
+                                  **Agent 可直接编辑的独立配置文件**（工具
+                                  job_search_preferences / _update）
+      interviews/           0700  一场 <id>.json（config + 逐轮记录 + 总评；问答本体在
+                                  conversations/ 的 interview:<id> 会话）
+      workflows/            0700  GoodJob 工作流快照：一个对话一个 <key>.json
+                                  （单 agent 任务不落这里）
+      uploads/              0700  唯一上传落点（工作区级，平铺，不分子目录；主 / 子 agent 与
+                                  面试共用）。对话里的图片缩略图也从这里读
+      ui.json               0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度 / 页签 / 当前页签
+      memory.md             0600  工作区级长期记忆，每次会话注入 instructions
+      cache/  logs/         0700  cache/agent-screenshots；agent.log 浏览器审计、
+                                  chat.log 每次 run 的收发元数据（不含 prompt 与正文）。
+                                  完整运行日志（含截断正文）在根目录 logs/<date>/runs.jsonl
+```
+
+- 会话 scope：`agent`（唯一主 Agent，多线程 `agent#threadId`）/ `interview:<id>`（面试官，
+  独立人格 + 语音）。`resume` / `companies` / `jobs` / `job:<id>` 只是**子 agent 内部 key**
+  （`subagentConversationKey()` 产出），渲染层拼不出来；`job:<id>` 的旧对话文件留在磁盘上
+  不读取。旧版的 `applications` scope 在启动时迁进 `jobs`。
+- 简历配图：正文写 `upload/<fileName>`，`ResumeStore.readPhotoDataUrl()` 两级查找——先
+  `resumes/<id>/upload/`（旧数据与"仅这份简历"的图），再工作区 `uploads/`。两级都做 realpath
+  越界校验。`resumes/<id>/upload/` 保留但不再有新写入。
+- 设置全在根下、所有工作区共用：字号 10–18px，主题 `system | light | dark`，简历主题存模板 id
+  （`components/document/templates`：`mint` / `graphite` / `navy`，预览与 PDF 共用）。设置弹窗
+  只分「基础设置 / Agent 设置」两组，不展示工作区。
+- EGO LITE 的浏览器资料（登录态、cookie）由它自己管理，`~/.goodjob/` 不保存也不迁移。
+- 首次启动索引为空时自动建「默认工作区」。旧版的根目录 `conversations`/`cache`/`logs` 迁进默认
+  工作区；旧版放在工作区里的设置文件搬回根目录（不覆盖已有设置）。
+- 实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；引用存 id 不存内容，删除不级联
+  （悬空引用由渲染层提示）。
+- 旧版独立投递（`applications/<id>.json`、`applications/pipeline.json`）在启动时合并进
+  `jobs/<id>.json` 与 `pipeline.json`；旧目录改名 `applications.migrated` 留档。
+- 后台任务注册表只在内存：同 type 同 target 去重，退出 / 切工作区即停，不做断点续跑。
+  三个类型：`job-match`（匹配度，含预筛与二次复核）/ `resume-integrity`（完整性）/
+  `job-greeting`（招呼语草稿，不发送）。
+- **子 agent 派发是后台的**：`subagent_dispatch` / `workflow_dispatch` 立刻返回，
+  结果经 `WorkflowHooks` 写进收件箱（`agent/inbox.ts`），主对话那一轮还在跑就经
+  steering `queue()` 插进下一步，已结束则由渲染层 `take()` 认领后自动续跑一轮——
+  没有开关，回执总会被处理。回调通道只有 hooks，不要在工具 `execute` 里重新 `await` 子任务。
+- **岗位判重靠身份键，不靠标题**：`sourcePlatform + sourceJobId`（由链接推出）优先，
+  其次归一化链接（丢 `utm_*` / `securityId` 等追踪参数、参数排序）；两者都没有（手工录入）
+  永不判重。Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。
+- 新增持久化数据先登记 `WorkspacePaths` 再由 `ensureWorkspaceDirs()` 建目录——**不要绕过
+  工作区往根目录写数据**；设置类反过来登记到 `RootPaths`（`rootPaths(root)`）。
+
+## 验证
+
+```bash
+pnpm typecheck                  # tsconfig.node.json + tsconfig.web.json
+pnpm build                      # 必须无警告级错误
+./start-test.command --check    # 上面两项的组合入口
+./start-test.command            # 隔离实例（数据在 .tmp/test-home）
+```
+
+- 界面改动必须浅色 + 深色各看一眼：`.dark` 下的 token 与 `@custom-variant` 桥接最容易在
+  开关、弹层、标签页这类状态上出问题。
+- 动 IPC 时 `src/shared/types/` 与 `src/preload/index.ts` 同时更新；新增持久化目录同步更新上面
+  「工作区」一节与 `src/main/workspace/paths.ts` 的注释。
+- 子任务链路改完跑 `node scripts/p6-inbox-dispatch-smoke.mjs`：它覆盖收件箱落盘 / 原子认领 /
+ hooks 收尾（包括失败也写回执）。Agent 工具循环（`stopWhen` / `prepareStep` / 中途裁剪）改完跑
+ `node scripts/p9-step-limit-smoke.mjs`：它用 mock 模型验证长任务不撞默认 20 步、接近预算时裁剪旧
+ 工具结果、裁剪后 steering 回执仍能投递。
+- 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级）与
+  `node scripts/p6-prefs-fix-smoke.mjs light|dark`（隔离实例 + CDP：单边薪资、数字框
+  非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新）。
+- 界面结构 / 右栏面板改完跑 `pnpm build && node scripts/p8-panels-ui-smoke.mjs light|dark`：
+  它覆盖左栏裁剪、右栏只在主 Agent 页、页签开 / 关 / 幂等、拖宽与 `ui.json` 持久化、
+  放大不卸载对话、导出菜单、窄窗浮层抽屉、坏状态收敛。
+- 上传落点 / 配图查找 / 派发指令上限改完跑 `node scripts/p8-acceptance-smoke.mjs`（纯函数级，
+  jiti 直跑 main 侧 TS）：它断言上传只有工作区 `uploads/` 一个落点、12000 字符的
+  `instruction` 上限、`readPhotoDataUrl` 的两级查找与越界拒绝，以及旧模块页确实下线。
+- 运行日志（统一日志层 / 截断 / 脱敏 / 7 天清理）改完跑 `node scripts/p10-log-smoke.mjs`
+  （纯函数级，jiti 直跑 `src/main/logging/service.ts`）：断言正文截断与 data URL 占位、
+  key / authorization 脱敏、按天目录的 7 天保留边界、按日期 / 来源 / 关键词查询。

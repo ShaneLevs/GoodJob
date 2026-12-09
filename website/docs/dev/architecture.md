@@ -1,0 +1,368 @@
+---
+title: 技术方案
+---
+
+# 技术方案
+
+> 状态：2026-10-24 定稿（产品决策见 `docs/PRODUCT.md`），P1 已于同日实现；
+> 2026-10-27 完成目录重构（main 按 app / agent / browser / stores / services / ipc / workspace 分层，
+> renderer 按 shell / chat / browser / document / settings / modules / ui 分组，shared types 按域拆分）。
+> 与 `STACK.md`（选型）、`BROWSER-AGENT.md`（浏览器安全）互补；本文讲产品需求如何映射到代码。
+> 未实现部分以 Pn 标注分期。
+
+## 1. 分层
+
+```
+renderer   模块页（内嵌 Chat + 模块内容）· 模块菜单
+preload    window.goodjob 窄接口（新增 agent / file / notify 频道）
+main       app/context.ts（store / service 装配）
+             ├─ agent/runtime.ts（ToolLoopAgent + 指令 + 压缩）
+             │    └─ agent/tools/*（file / domain / task / notify / browser / skill）
+             │        + agent/skills/*（内置技能：SKILL.md + references，按需加载）
+             ├─ stores/*（conversations / resumes / models / … + domain/*）
+             ├─ services/*（tasks / notify / pdf-export）✅ P3
+             └─ browser/automation/*（EGO LITE，见 BROWSER-AGENT.md）
+```
+
+## 2. 定案
+
+| # | 决策 | 理由 / 说明 |
+| --- | --- | --- |
+| 1 | 主简历 = Markdown 文件为唯一源 | 人机共编最自然；结构化需求（自动填表等）由 Agent 使用时现场提取，不维护第二份源 |
+| 2 | 一切 LLM 环节统一 Agent 模式 | 对话、模块按钮触发的技能、评分、解析、模拟面试全部走 AI SDK 工具循环（`ToolLoopAgent` / `streamText` + tools + `toolApproval`），没有裸 chat 调用 |
+| 3 | Agent 文件工具按任务限定目录 | 简历任务只能读写 `resumes/<id>/`；realpath 校验，拒绝 `..` 与 symlink 逃逸；跨实体读写走类型化 domain 工具，不给裸 fs |
+| 4 | 存储用 JSON 文件，不引 SQLite | 个人量级（数百条封顶）启动载入内存过滤足够；与现有 store 模式一致，零原生依赖 |
+| 5 | 简历只有 Markdown，PDF 后置 | P5 接开源 Markdown 简历渲染组件，模板保持简洁，可微调 Markdown 语法 |
+| 6 | 匹配度不用 embedding | 多供应商下 embedding 未必可用；LLM 直接比对 |
+| 7 | 通知整条流程封装为独立工具 | 模型只见 `notify` / `requestConfirmation` 两个工具与 approved / timeout 结果；SMTP/IMAP 凭据 safeStorage 加密，不进渲染层、不进日志 |
+| 8 | 语音后置（P5） | 文本先行；届时用 AI SDK `transcribe`（ASR）+ `generateSpeech`（TTS） |
+| 9 | 门控分级 | 在场：`toolApproval` 界面审批；离场：邮件确认工具。副作用动作必过其一 |
+| 10 | 多对话 + 滚动摘要 | 每个场景（模块 / 岗位工作台）可以有多条对话（`conversations/<key>.json`，key = `scope` 或 `scope#threadId`），对话列表从 `threads.json` 索引读；预算按模型配置的 `contextWindow`（默认 200K）算，用到约 90%（并为 `maxOutputTokens` 预留空间）就把更早消息压缩进摘要，切点对齐到 user 消息；完整历史始终保留，Agent 可用 `conversation_search` / `conversation_read` 回查被压缩的原文。渲染层有上下文用量气泡（可手动压缩） |
+
+## 3. 目录布局
+
+设置（基础设置 / Agent 设置）全在配置目录根下，所有工作区共用一份；`workspaces/<id>/` 里只有数据。
+
+```
+~/.goodjob/
+  preferences.json                       基础设置：外观主题 / 字号 / 简历主题
+  models.json                            Agent 设置：供应商配置（Key 为 safeStorage 密文）
+  notifications.json                     Agent 设置：SMTP / IMAP 账户 + 日报 / 周报调度
+  agent-browser.json                     Agent 设置：浏览器自动化开关 + 投递护栏规则 / 用量 / 熔断锁
+  browser-playbooks.md                   Agent 设置：投递平台适配指令模板（用户可编）
+
+workspaces/<id>/
+  conversations/<key>.json               滚动会话（UIMessage[] + 摘要 + summarizedFrom + 标题；
+                                         key = scope 或 scope#threadId，文件名整体 encodeURIComponent）
+  conversations/threads.json             历史对话索引（key / 标题 / 时间 / 条数）
+  resumes/<resumeId>/                    一份主简历一个文件夹（简历类任务的文件作用域）
+    index.json  resume.md  history/      索引 / 正文（唯一源）/ 覆盖前快照
+    tailored/<jobId>.md (+ history/)     岗位定制简历（与岗位 1:1；P1 旧 name 文件兼容读取）
+    scripts/<jobId>.md (+ .json + history/)   岗位话术：当前版 + 定稿 sidecar（final /
+                                         finalizedAt / sha 指纹，改过即「待重新定稿」）+ 版本快照
+    reports/<ts>-integrity.json          主简历完整性报告（score + 模型生成的整页 HTML；
+                                         后台任务写入，保留历史；旧版结构化报告兼容读取）
+    upload/                              用户上传的参考文件（Agent 用工具读取）
+  companies/<id>.json                    公司档案（含调研快照 research + researchedAt）
+  jobs/<id>.json                         岗位（JD 原文 + 来源平台 / 平台内 id + 招聘者活跃度原文 +
+                                         匹配度报告 + 预筛跳过标记 + 招呼语 + 投递时间线 +
+                                         Offer + 备注）
+  pipeline.json                          工作区级状态流水线：有序阶段 + 终态标记（可增删改名）
+  job-search.json                        工作区级求职偏好：硬筛条件 / 薪资期望 / 关键词城市 /
+                                         最低匹配分 / 二次复核开关（Agent 可直接编辑的独立
+                                         配置文件：工具 job_search_preferences(+_update)）
+  interviews/<id>.json                   模拟面试（P3 M1）：config { rounds, mode } + 结构化
+                                         逐轮记录 + 总评；问答消息本体在 conversations/ 的
+                                         interview:<id> 会话里
+  workflows/<key>.json                   GoodJob 工作流快照：任务 / 依赖 / 逐任务状态 / 交付摘要；
+                                         单 agent 任务不落盘（key 做 encodeURIComponent）
+  memory.md  cache/  logs/
+```
+
+- 运行日志（诊断）：根目录 `logs/<YYYY-MM-DD>/runs.jsonl`（跨工作区一份，只保留 7 天）记
+  主 / 子 Agent、工作流、后台任务、单次 AI 调用、浏览器动作与崩溃；工作区 `logs/` 仍留
+  `chat.log`（每轮收发元数据）与 `agent.log`（浏览器审计）。写入在
+  `src/main/logging/service.ts`，AI 调用经 `logging/middleware.ts` 统一捕获。
+
+- 领域实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；一个实体一个 JSON 文件（0600），
+  全量载内存（`src/main/stores/json-collection.ts` 的通用底座 + `src/main/stores/domain/`
+  下的实体 store；`stores/domain/interviews.ts` 复用同一底座）。
+  引用存名不存内容，删除不级联，悬空引用由渲染层提示。
+- 公司名的确定性去重：`CompaniesStore.findByName` 先比归一化全名（忽略大小写 / 空格 /
+  标点），再比去掉「有限公司」这类法人后缀的核心名；`ensure()` 有则返回、无则新建。
+  岗位建档（`job_create` / `job_update` 的 `companyName`）走它自动入库，避免同一家公司
+  被建成「字节跳动」「字节跳动有限公司」两条。只做确定性匹配，不做模糊打分。
+- 集合写入广播：`json-collection.ts` 的 `onCollectionChanged` 在每次 `put` / `remove`
+  之后把集合名推给渲染层（`domain:changed`），模块页据此重拉——Agent 在右边对话里建的
+  岗位 / 公司不必等切模块才出现。`JobSearchStore.save` 走同一个通道推 `job-search`：
+  偏好不是实体集合，但岗位表的最低分警示读它，改完要让那些页面跟着刷新。
+- 新目录 / 文件一律先登记 `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由 `ensureWorkspaceDirs()`
+  创建——不绕过工作区往根目录写数据。设置类配置反过来：登记到 `RootPaths`，所有工作区共用。
+
+## 4. AgentRuntime
+
+- **GoodJob（主 Agent，`agent`）**：`ConversationScope` 只有 `agent` 与 `interview:<id>`。
+  GoodJob 是左栏第一个菜单（品牌位：`🐝 GoodJob` 那一行，点它回到 Agent 首页），也是
+  唯一从渲染层可达的对话入口。它既做**简历共编**（主简历 / 定制稿 / 话术直接读写，
+  因为 `ResumeEditorCard` 是为人机共编设计的），也做**调度**：`subagent_dispatch` 处理
+  单角色任务（不建工作流），`workflow_dispatch` 处理多角色或有依赖的任务；两者**立刻返回**，
+  不阻塞当前这一轮。`subagent_run` / `workflow_run` 是同步变体，只留给「必须现在拿到结果
+  才能继续」的场景。主 Agent 工具面共 33 个（派发 6 / 面板 2 / 上下文 8 / 偏好 2 /
+  审批类 6 / 简历共编 9）；岗位与公司 CRUD、流水线、招呼语、评分任务全部派给子 agent。
+  子 agent 复用各角色的 `buildInstructions` / `subagentToolsFor`，但不给通知 / 会话工具
+  （AI SDK 的 subagent 不支持 `toolApproval`，放进去会绕过审批门）；浏览器只给只读的
+  `browser_read` / `browser_tab`；上传与主 Agent 读同一份工作区 `uploads/`。工作流状态存
+  `<workspace>/workflows/`，经 `workflow:event` 实时推给右侧栏；单 agent 任务不产生流程图。
+- `agent/runtime.ts` 承载 AgentRuntime：自定义 `ChatEvent` 通道迁移为 AI SDK UIMessage
+  part 流（硬约束 8）；渲染层消费 `text` / `tool-*` / `data-*` part，工具执行过程同时就是
+  浏览器工具条与 `logs/agent.log` 审计的数据源。
+- 会话类型：`ConversationScope` 是 `"agent"` 或 `interview:<id>` 形式的字符串，
+  `ConversationKey` = scope 或 `scope#threadId`（多线程只在 `agent` 上）。
+  `resume` / `companies` / `jobs` / `job:<id>` 只是**子 agent 内部 key**
+  （`subagentConversationKey()` 产出），渲染层拼不出来；旧 scope 的对话文件留在磁盘不读取。
+  没有独立「对话」页——产品决策：所有 LLM 交互都发生在 GoodJob 这一条对话（与面试）里。
+  UIMessage[] 与元数据持久化到 `conversations/`，列表元数据在 `threads.json`。
+- 会话落盘节奏（`renderer/components/chat/use-module-chat.ts`）：空闲时消息一变就写，
+  run 进行中按 600ms **节流**写（不是防抖——token 连续到达时防抖会被一直取消，永远不落盘）。
+  以前只在 run 结束（ready / error）时 sync，于是「刚发出 / 流到一半」的消息只在内存里，
+  页面一卸载整轮就没了。写入带 `workspaceId`（`conversations.get` 拿到的），main 对不上
+  当前工作区就丢弃——页面卸载时的收尾写入可能晚于「切换工作区」，不能写串。
+- 消息元信息（`shared/types/chat.ts` 的 `MessageMeta`）：用户消息发送时写 `sentAt`，
+  助手消息在 `useChat.onFinish` 按 `isAbort / isError` 写 `endedAt` + `outcome`
+  （completed / stopped / failed），时间一律 UTC ISO，只存进 `UIMessage.metadata`，
+  不另建存储、老消息不回填。界面由 `chat/MessageMeta.tsx` 统一渲染（`HH:mm`，
+  `title` 给到秒；用户消息 hover / focus-within / `pointer: coarse` 显现，助手消息常驻），
+  复制取正文（助手是 Markdown 原文），成功经 `aria-live` 播报。
+- 模块页常驻（`App.tsx` 的 `mountedModules`）：会话状态住在页面里的 `useChat` 实例上，
+  `useChat` 卸载时会 `chat.stop()` → transport cancel → main `abort`，那一轮就废了。
+  所以模块页第一次进入才挂载，之后只切 `visible / invisible`（保留布局，滚动锚定不丢）。
+  右栏数据面板（`shell/PanelDock.tsx`）与对话卡解耦：切页签、开合、放大都只换右栏
+  内容，对话卡不动；放大时对话 `invisible` 不卸载。右栏只在 `agent` 页展示，
+  放大 / 开合按钮都在顶栏。
+- 工具注册表按域分组（file / domain / task / notify / browser / skill），入口在
+  `agent/tools/index.ts` 的 `toolsFor(key)`，各域工厂在 `agent/tools/` 下按会话类型组装：领域会话拿类型化 CRUD（写操作的枚举 / 引用校验在 store，错误以 tool-error 带回
+  模型）；`job:<jobId>` 会话的工具全部锁定该岗位（定制稿 / 话术无 id 参数）；
+  `interview:<id>` 会话材料全只读（主简历 / 定制稿 / 话术 / JD），唯一写入口是面试记录
+  本身——`interview_round_log`（逐轮落账，序号由 store 分配）与 `interview_submit_review`
+  （收束并写总评），轮次进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
+  skill（评分）走后台任务：模块页按钮与会话内工具触发的是同一个 `TaskManager.run`，
+  状态经 `task:event` 推渲染层，结果落库（匹配度报告写回岗位、完整性报告进 `reports/`）。
+- 内置技能库（`agent/skills/`）：一个技能一个目录（`SKILL.md` + `references/*.md`），
+  构建时以 `?raw` 内联进主进程产物；系统提示只注入当前会话适用的技能索引，
+  正文由 `skill_read` 按需读取。技能只提供方法论，不授予新工具；场景过滤在
+  `skills/index.ts` 的 `scenarioOf(key)`。当前四个技能：`resume-writing` /
+  `resume-review` / `interview-prep`（简历会话与 `job:<jobId>` 工作台）、
+  `ego-browser`（GoodJob 主会话 + 公司 + 岗位与投递；子 agent 经 `subagentSkills`
+  显式追加，因为它们的角色 key 与模块会话重名但工具集不同）。
+  同一份注册表经 `skills:list` 暴露给设置 → Skill 管理（只读查看元数据与全部文件正文）。
+- 浏览器工具面（P6-F，P8 收敛）：只有主 Agent（`agent`）拿完整的
+  `browser_read` / `browser_act` / `browser_submit` / `browser_tab`，与
+  `skills/ego-browser` 的 `scenarios: ["agent"]` 一一对应；`interview:<id>` 与其它残留 key
+  不给浏览器（`toolsFor` 对非 `agent` 的 scope 退化成只读上下文）。子 agent 只拿
+  `browserTools(..., "read-only")`——AI SDK 的子 agent 没有 `toolApproval`，写动作进来
+  会绕过审批门（决策 9）。子 agent 的浏览器任务 key 是 `subagentBrowserKey(...)`，
+  与模块会话分开，避免用户自己在浏览时被判成「另一个会话在操作」。
+- 后台 `resume-integrity` 任务直接复用 `resume-review` 的 `references/scoring-rubric.md`
+  作为评分规则，输出 `score` + 整页 HTML；评分卡在 sandbox iframe 里渲染，
+  渲染前经 DOMPurify 清洗并注入 CSP。
+- 审批分级：只读自动放行；工作区内写文件自动放行但先快照到 `history/`；
+  邮件外发、浏览器写动作（browser_act）走 `toolApproval` 界面审批；浏览器提交
+  （browser_submit）双重门——在场（默认）界面审批并展示「将要提交的内容摘要」，
+  离场（用户 ≥10 分钟无操作才允许）走 request_confirmation 邮件确认门。
+
+## 4.1 子任务回执：派发不阻塞，结果走消息队列
+
+派发子 agent 曾经是一阻塞的普通工具调用：`execute` 里 `await` 到子 agent 结束，
+主 agent 在等待期间不产出任何内容。现在拆成两段：
+
+```
+主 agent ──subagent_dispatch / workflow_dispatch──▶ WorkflowService（后台跑）
+   │ 立刻返回 taskId，继续回答 / 做别的事                 │ hooks：onTaskStart / onTaskProgress
+   │ 派发即登记活动（DispatchBoard，内存）                 │        onTaskDone / onTaskFailed
+   ▼                                                    ▼        onWorkflowDone
+渲染层对话顶部活动条 ◀── dispatch:event ── DispatchBoard ◀── 状态同步
+   │ 点开看逐任务详情（角色 / 标题 / 状态 / 工具进度）
+   ▼
+AgentRuntime ◀── steering.queue(回执) ◀── InboxStore（conversations/<key>.inbox.json）
+   │ 那一轮还在跑：插进下一步
+   │ 那一轮已结束：推 inbox:event
+   ▼
+渲染层 useModuleChat：take() 认领 → 拼一条 data-inbox 消息续跑一轮 → 活动退场
+```
+
+- **派发活动**（`agent/dispatch-board.ts`）：派发一返回就登记一条活动，任务每变一次
+  状态推一次 `dispatch:event`，对话顶部立刻有东西可看——不必等结果回执。进度取子 agent
+  最近一次工具调用（`onToolExecutionStart`），翻成「正在读取简历」这种人话。回执带进
+  对话后活动退场，记录交给消息流里的回执卡，两处不重复记账。活动只活在内存里：退出时
+  后台任务已经不可能继续，没有可回放的活动。
+- **hooks**（`agent/workflow.ts` 的 `WorkflowHooks`）是唯一的回传通道。单任务在
+  `onSubagentDone` 写一条回执；整条工作流在 `onWorkflowDone` 合成一条（逐个任务各发
+  一条会把对话刷成收据）。失败与跳过同样写回执。
+- **steering**（AI SDK 7 的 `experimental_createSteering()`）负责「不打断」：回执经
+  `queue()` 在下一个 step 边界插一句 user 消息，正在跑的模型做完手头的事自然处理它。
+  run 一结束就摘掉 steering；没投出去的回执留给界面。
+- **收件箱**落 `conversations/<key>.inbox.json`（与对话同目录），未投递的永不截断，
+  已投递的只留最近 `INBOX_HISTORY_LIMIT` 条。投递状态（`steer` / `continue`）落盘，
+  避免重启后重复续跑；`takePending` 在 main 侧是原子的，两条投递路径并发时只有一方拿到。
+- **自动续跑没有开关**：回执到期就由渲染层认领并续跑一轮。用户点过「停止」的那一轮
+  不自动续跑——`stop` 包装里标记，用户下次自己发消息时解除。
+- **生命周期**：后台任务的 abortSignal 不再继承主 run。停止主对话不会杀掉已经派出去的
+  活；`workflow:abort`（右侧流程图上的停止按钮）、退出应用、切工作区才收掉。
+- **成本**：自动续跑每触发一次就是一轮完整模型调用。回执正文由 `inboxItemText` 统一
+  渲染（成功带摘要、失败带原因），并明确写「这是回执不是用户的新提问」，防止模型把它
+  当新需求展开。
+- **招聘平台风控**：自动投递默认逐单确认 + 限速；封号风险在设置页明示。
+- **邮箱兼容性**：各家 IDLE 行为不一（QQ / 163 授权码等），通知配置页要有逐项连通性测试。
+- **CDP 安全**：全部约束见 BROWSER-AGENT.md；P4 已按其落地——随机空闲端口（命令行
+  已带 --remote-debugging-port 时沿用）在 app.ready 前写入、仅回环、tab 锁定、命令白名单、
+  审计、中止与退出兜底清理。
+
+## 5. Markdown 人机共编协议
+
+磁盘文件是唯一事实源：main 侧 fs.watch 监听 → `file:changed` 推给渲染层 →
+编辑器无本地修改时热重载；有未保存修改时提示用户选择（保留我的 / 载入新版本）。
+用户手动保存与 Agent 工具写入都先快照到 `history/`，冲突最多丢一次编辑，不丢历史。
+Agent 写入以整文件覆盖为主，避免局部补丁错位。
+
+## 6. NotifyService（✅ P3 M3，2026-10-25）
+
+- 发送用 `nodemailer`（SMTP），回信监控用 `imapflow`（连接空闲自动进 IMAP IDLE，
+  新邮件 `exists` 事件即查；tick 每分钟兜底轮询，应对各家 IDLE 行为不一），
+  调度是 main 内分钟级 tick，不引 cron 依赖。
+- 确认状态机：`sent`（唯一 token 写入 Message-ID / Subject）→ `waiting ≤10min` →
+  回信（按 In-Reply-To / References / Subject 匹配 token，内容不限）⇒ `approved`；
+  超时 → `reminded` 再等一轮 → 仍无回信 ⇒ `timeout`（未放行，Agent 走取消分支）。
+  确认邮件发给用户自己的邮箱，寄出的原信按 Message-ID 排除、不算回信。
+- 对模型的接口只有两个工具：`notify(summary)` 与 `request_confirmation(subject, body)`
+  → `"approved" | "timeout"`。实现为长时 async 工具（可 abort，停止 run 即取消门）；
+  并发量大再改票据回调式。两个工具挂在 jobs 会话（岗位与投递合并后，自动投递也在
+  这里）；`notify` 挂 `toolApproval` 界面审批（P1 预留位兑现），确认门工具本身即门。
+- 日报 / 周报 = 调度器到点发起一次 Agent 运行（`AgentRuntime.runDigest`：generateText +
+  notify 工具，汇总 P2 实体快照，无内容时如实说）；到点即记账、当日不重试，补发走
+  设置页「立即生成」。配置存 `~/.goodjob/notifications.json`（0600，密码 safeStorage
+  密文），设置窗「Agent 设置 → 通知」维护并带逐项「测试连接」（SMTP verify / IMAP verifyOnly）。
+
+## 7. 代码落点
+
+| 模块 | 当前落点 |
+| --- | --- |
+| Electron 入口 / 装配 | `src/main/index.ts`、`src/main/app/context.ts`、`src/main/app/window.ts` |
+| Agent 运行时 | `src/main/agent/runtime.ts`（run / abort / context / compact / runDigest） |
+| 上下文预算与压缩 | `src/main/agent/context.ts` |
+| 会话指令 / persona | `src/main/agent/instructions.ts`、`src/main/agent/prompts/` |
+| 工具注册表 | `src/main/agent/tools/index.ts` + `tools/`（conversation / shared / resume / domain / job / interview / skills） |
+| 内置技能库 | `src/main/agent/skills/`（resume-writing / resume-review / interview-prep / ego-browser；SKILL.md + references，`?raw` 内联） |
+| 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / …） |
+| 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
+| 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts` |
+| IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `workspace.ts` |
+| 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |
+| 工作区路径 / 上传 | `src/main/workspace/paths.ts`、`workspace/uploads.ts` |
+| 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
+| 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
+| 文档渲染 | `components/document/`（DocumentPreview / render / icons / templates） |
+| 模块页 | `components/modules/{orchestrator,interview,job-search}/` + `modules/shared/` |
+| 右栏数据面板 | `components/shell/PanelDock.tsx` + `modules/resume/ResumePanel`、`modules/jobs/{JobsPanel,JobPanel}`、`modules/companies/{CompaniesPanel,CompanyPanel}` |
+
+## 8. 分期任务
+
+**P1 Agent 内核 + 简历闭环（已完成 2026-10-24）**
+> 实现偏差：会话装配落盘由渲染层在 run 结束后 `conversations:sync` 完成（以 AI SDK 的
+> reducer 为准，main 只持久化）。编辑器两度换型：Milkdown Crepe（即时渲染）→
+> **2026-10-25 定稿为编辑 / 预览双模式**——编辑是 CodeMirror 源码高亮，预览走通用文档
+> 组件 `DocumentPreview`（marked + `==高亮==`、`#### A | B | C` 扩展语法 + DOMPurify +
+> 模板 CSS，`src/renderer/src/components/document/`；简历之外的其他文档展示也复用它），
+> 参考「阿杆的 Markdown 简历模板」（Typora mint 主题）。
+> **上传与对话反馈改造（2026-10-25 起，P8 收敛为单一落点）**：上传不再抽文本直发消息，
+> 而是把文件原样落盘到**工作区的 `uploads/`**（唯一落点，平铺，主 / 子 agent 与面试共用；
+> `chat:upload` 只收文件、不带会话 key），消息只附 `data-upload` part 展示文件名 / 图片
+> 缩略图，内容由 Agent 用 `upload_list` / `upload_read` 两个通用工具按需抽取
+> （unpdf / mammoth 在工具里跑）；图片（png / jpg / jpeg）例外——勾了「视觉输入」的模型会在
+> `convertToModelMessages` 的 `convertDataPart` 里拿到缩到 1024px 的图片 file part，没勾时
+> 仍只落盘。简历正文引用 `upload/<文件名>`，`ResumeStore.readPhotoDataUrl()` 先找
+> `resumes/<id>/upload/`、再找工作区 `uploads/`（两级都 realpath 越界校验），预览与 PDF
+> 共用这一入口。run 结束由渲染层
+> 把耗时写进助手消息 `metadata.durationMs` 并在消息脚展示，另补复制按钮、shimmer
+> 思考动效，输入框去掉快捷键提示。
+1. AgentRuntime：ToolLoopAgent、UIMessage 流迁移、会话持久化与会话列表
+2. file 工具（作用域限定 + 写前快照）与 `file:changed` 事件
+3. 左栏模块菜单 + 中间卡模块路由；简历页（Chat 与 Markdown 编辑器并排）
+4. 上传：文件落盘 upload/ + Agent 工具读取（旧方案「抽文本直发消息」已废弃）
+5. 定制简历生成（主简历 + JD → tailored/`<jobId>`.md）
+
+**P2 领域实体 + 手动闭环**：companies / jobs（含投递状态）的 store 与 CRUD 页、
+投递看板、Offer 对比；scoreIntegrity / scoreJdMatch / genInterviewScript 技能工具
+与评分卡展示。
+> 进展（2026-10-25）：**主进程部分已实现**——`src/main/stores/domain/`（companies / jobs /
+> pipeline，`stores/json-collection.ts` 提供通用底座）、后台任务管理器
+> （job-match / resume-integrity，`task:event`）、`agent/tools/index.ts` 的 `toolsFor(key)`
+> 分发与各场景指令、定制稿工具迁移 jobId 键、话术 scripts + 定稿 sidecar、PDF 导出
+> main 侧（`services/pdf-export.ts`：隐藏窗口 → 渲染层 `#export` 路由 → printToPDF）。
+> **渲染层同日完成**——三张表格页（列头内存排序、行内编辑/删除弹层先让位
+> WebContentsView）、岗位二级工作台（JobWorkbenchPage，复用编辑器卡与 ChatPanel，
+> 无定制稿时进入即带起草指令）、话术管理弹窗（预览/编辑/定稿 sidecar）、岗位页
+> 投递推进 + pipeline 设置 + Offer 对比、评分卡弹层（ScorecardDialog）、顶栏
+> 任务角标（TasksBadge）、`#export` 导出路由与编辑器 PDF 按钮、未配置模型的
+> ModelGateDialog 引导。看板后置（当前状态列已是可分组字段），PDF 导出自 P5-B 提前并入本期。
+> **2026-11-09 岗位与投递合并**：投递字段（timeline / offer / note）并进
+> `jobs/<id>.json`，删除 `Application` 实体与 `applications` 会话；旧
+> `applications/` 目录在启动时迁移并改名 `applications.migrated` 留档。
+
+**P3 模拟面试 + 通知**：mock 会话类型与面试官 persona（通用 / 专项）；
+NotifyService + 调度 + 确认门。
+> 进展（2026-10-25）：**M1 文本面试已实现**——`src/main/stores/domain/interviews.ts`
+> （`interviews/<id>.json`，复用 `stores/json-collection.ts` 的底座）、`interview:<id>` 复合会话
+> （材料只读 + 逐轮落账 / 总评收束两个记录工具）、岗位页发起弹窗（轮次 / 模式，语音置灰）、InterviewPage（列表 /
+> 会话 / 点评卡三栏）。**M3 通知同日实现**——`src/main/stores/notify.ts` / `src/main/services/notify.ts`
+> （SMTP 发送 + IMAP 收信监控 + 确认门状态机 + 分钟级调度）、notify / request_confirmation
+> 工具（jobs 会话，notify 挂 toolApproval 界面审批）、ChatPanel 批准 / 拒绝按钮（P1 预留位兑现）、
+> 设置窗「通知」节与逐项测试连接。M2 语音等厂商清单；真邮箱联调待凭据。
+
+**P4 浏览器自动化 ✅（2026-10-25；EGO LITE 唯一后端 2026-12-07）**：按 BROWSER-AGENT.md
+接入 EGO LITE。任务走 `ego-browser` 命令行在用户本机的 EGO LITE TaskSpace 里执行；
+应用里没有内嵌浏览器，也没装 EGO LITE 时任务直接失败并引导安装。
+`src/main/browser/automation/`：`ego.ts`（检测 / TaskSpace 停放 / 固定脚本生成）、
+`controller.ts`（唯一入口 + 护栏执行点）、`actions.ts`（受控动作枚举，模型拼不了 CLI）、
+`settings-store.ts`（开关与限速）。
+每一轮完成写 `<workspace>/logs/agent.log`，agent:step 事件推渲染层。工具面：browser_read
+（只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门）/ browser_tab，
+只在主 Agent（`agent`）注册；子 agent 只拿只读的 browser_read 与 browser_tab（P6-F）。设置页「浏览器」节管开关、EGO LITE 检测、护栏与今日用量。
+场景：公司调研、链接抓 JD、自动搜索（只读）与 M4 填表投递（平台适配模板
+`~/.goodjob/browser-playbooks.md`，用户可编辑）。
+> **P6-A 投递护栏（2026-12-03）**：限速从工具层下移到 `controller.ts` 的 `execute`
+> 唯一入口（新增提交入口默认被保护）。`guard.ts` 负责发送时段（保存时 fail closed）、
+> 单站提交与导航双额度、高斯间隔 + 犹豫 + 突发惩罚、60/120/1800 退避与 10 分钟熔断锁，
+> 状态与用量落 `agent-browser.json`（v2，跨重启生效）。见 BROWSER-AGENT.md §3.5。
+
+**岗位链路加固（P6-B/C/D/E，2026-12-04）**
+
+- **判重（B）**：`stores/domain/job-identity.ts` 从链接推出 `sourcePlatform + sourceJobId`
+  （BOSS 的 `securityId` 每次会话重签，必须丢），没有平台 id 时退回归一化链接；
+  两者都没有（手工录入）**永不判重**。`JobsStore` 内建身份索引，`ensure()` 命中返回原记录
+  （`created=false` + `duplicateOf`），Agent 建档与用户手点新建共用这一条路径。
+  不做跨平台归一（同一岗位在 BOSS / 智联各存一行，对齐 BossHunter 口径）。
+- **预筛（C）**：`services/scoring/prefilter.ts` 在调模型之前做确定性硬筛（实习 / 屏蔽公司 /
+  匿名公司 / 标题与 JD 排除词 / 外包启发式 / HR 活跃度 / 薪资区间），命中就写
+  `Job.prefilterSkip` 并**不写 matchReport**——「为什么没评估」在岗位表上看得见。
+  薪资文本由 `salary.ts` 归一成月薪 K：日薪 / 周薪 / 时薪显式视为无法解析（否则
+  「200–300 元/天」会被读成 0.2K 误杀）；薪资事实由 `salary-fit.ts` 算好注入提示词，
+  模型不再做区间算术。偏好存工作区级 `job-search.json`（不同求职方向 = 不同工作区）。
+- **二次复核与失败分级（D）**：总分落 68–79 且用户开启时再独立评一次，
+  `scoring/merge.ts` 按「逐维 floor 平均 + 余数补给奇数维」合并（总和守恒，cap 取并集）。
+  `scoring/errors.ts` 按 AI SDK 错误类型分流：结构不合法走纠正重试、`finishReason=length`
+  放宽输出上限重试、401/403 直接失败并指向设置、429 提示稍后、其余网络错重试一次。
+- **招呼语（E）**：`task` 类型 `job-greeting` 只出草稿（不发送）。`Job.greeting` 存正文 /
+  来源 / 确认时间 / 质量提醒；已确认的正文不会被重生成覆盖，编辑走 CAS
+  （`expectedText` + `expectedConfirmedAt`）。最近 8 条已确认招呼语的首个分句注入提示词，
+  避免一批投递同一腔调。
+- **顺带项（§9）**：岗位表漏斗由 timeline + 流水线纯函数派生（不加字段）；JSON / CSV 导出
+  带 `csvSafe`（`= + - @` 前缀单引号，防 Excel 公式注入）；模型预检改为结构化逐项结论
+  `{ id, title, status, message, detail, action }`。
+
+**P5 增强**：语音面试（transcribe + generateSpeech）。（简历 PDF 导出已自 P5-B 提前并入 P2。）
+
+## 9. 风险与坑
+
+- **Markdown 并发**：协议见 §5；先把「写入即快照」做对，再谈合并。
+- **确认工具阻塞循环**：10 分钟级 async 工具必须可 abort，界面要能随时取消整个任务。
+  派发类工具另见 §4.1：默认改成后台派发，不占住主 agent 的循环。
