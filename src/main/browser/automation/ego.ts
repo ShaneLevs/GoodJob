@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 
 import {
   IPC,
@@ -448,6 +449,10 @@ export class EgoBrowserService {
     return new Promise<string>((resolve, reject) => {
       let stdout = "";
       let stderr = "";
+      // 多字节字符可能被切在两个 chunk 之间：用 StringDecoder 把残缺字节留到下一片，
+      // 否则中文 / emoji 会被 toString() 变成 U+FFFD 并写进简历等落盘文件。
+      const stdoutDecoder = new StringDecoder("utf8");
+      const stderrDecoder = new StringDecoder("utf8");
       let settled = false;
       let timer: NodeJS.Timeout;
       const child = spawn(command, ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
@@ -479,15 +484,18 @@ export class EgoBrowserService {
       }, COMMAND_TIMEOUT_MS);
 
       child.stdout?.on("data", (chunk: Buffer) => {
-        stdout += chunk.toString();
+        stdout += stdoutDecoder.write(chunk);
         if (stdout.length > OUTPUT_LIMIT) stdout = stdout.slice(-OUTPUT_LIMIT);
       });
       child.stderr?.on("data", (chunk: Buffer) => {
-        stderr += chunk.toString();
+        stderr += stderrDecoder.write(chunk);
         if (stderr.length > OUTPUT_LIMIT) stderr = stderr.slice(-OUTPUT_LIMIT);
       });
       child.on("error", (cause) => finish(new Error(`无法启动 EGO LITE：${describe(cause)}`)));
       child.on("close", (code) => {
+        // 冲掉解码器里最后一段残字节，再取带标记的结果行。
+        stdout += stdoutDecoder.end();
+        stderr += stderrDecoder.end();
         const marked = extractMarkedOutput(stdout) ?? extractMarkedOutput(stderr);
         if (marked !== null) {
           finish(null, marked);
@@ -1021,6 +1029,8 @@ function runBinary(
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
+    const stdoutDecoder = new StringDecoder("utf8");
+    const stderrDecoder = new StringDecoder("utf8");
     let settled = false;
     let child: ChildProcess;
     let timer: NodeJS.Timeout;
@@ -1041,15 +1051,17 @@ function runBinary(
       finish({ ok: false, stdout, stderr, error: "检测 EGO LITE 超时。" });
     }, timeoutMs);
     child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
+      stdout += stdoutDecoder.write(chunk);
     });
     child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
+      stderr += stderrDecoder.write(chunk);
     });
     child.on("error", (error) => {
       finish({ ok: false, stdout, stderr, error: describe(error) });
     });
     child.on("close", (code) => {
+      stdout += stdoutDecoder.end();
+      stderr += stderrDecoder.end();
       finish({
         ok: code === 0,
         stdout,

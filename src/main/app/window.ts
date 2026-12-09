@@ -21,8 +21,8 @@ export function createMainWindow({
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
-    // 三栏最小宽度：左栏 248 + 对话 380 + 右栏 600 + 间距 ≈ 1250，留一点余量。
-    // 窄于这个值时右栏改成浮层抽屉（App.tsx 里的 overlay sheet），不挤压三栏。
+    // 三栏最小宽度：左栏 174 + 对话 380 + 右栏 600 + 间距 ≈ 1180，留一点余量。
+    // 窄于 1280 时右栏改成浮层抽屉（App.tsx 里的 overlay sheet），不挤压三栏。
     minWidth: 1280,
     minHeight: 760,
     show: false,

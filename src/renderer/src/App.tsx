@@ -42,7 +42,7 @@ import { resolveDark } from "@/lib/theme";
 const UI_SAVE_DELAY_MS = 250;
 
 /**
- * 三栏布局的宽度门槛：左栏 248 + 对话 380 + 右栏 600 + 间距 ≈ 1250。
+ * 三栏布局的宽度门槛：左栏 174 + 对话 380 + 右栏 600 + 间距 ≈ 1180，留一点余量。
  * 窗口窄于这个值时右栏改成浮层抽屉，不挤压对话列（见渲染层的 `narrow` 分支）。
  */
 const NARROW_LAYOUT_WIDTH = 1280;
@@ -400,7 +400,7 @@ export function App() {
 
           <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2">
             {ui.sidebarOpen && (
-              <div className="w-[248px] shrink-0 overflow-hidden">
+              <div className="w-(--sidebar-width) shrink-0 overflow-hidden">
                 <Sidebar
                   activeModule={activeModule}
                   onSelectModule={setActiveModule}

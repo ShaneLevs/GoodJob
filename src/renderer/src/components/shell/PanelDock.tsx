@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Building2, FileText, GripVertical, PanelRightOpen, Plus, X } from "lucide-react";
+import {
+  Briefcase,
+  Building2,
+  FileText,
+  GripVertical,
+  PanelRightOpen,
+  Plus,
+  X,
+} from "lucide-react";
 
 import type { PanelRef, WorkspaceUiState } from "@shared/types";
 import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "@shared/types";
@@ -29,8 +37,8 @@ const PANEL_LABELS: Record<PanelRef["kind"], string> = {
 
 const PANEL_ICONS: Record<PanelRef["kind"], typeof FileText> = {
   resume: FileText,
-  jobs: Building2,
-  job: Building2,
+  jobs: Briefcase,
+  job: Briefcase,
   companies: Building2,
   company: Building2,
 };
@@ -265,9 +273,11 @@ export function PanelDock({
                 简历
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => openPanel({ id: "jobs", kind: "jobs" })}>
+                <Briefcase />
                 岗位列表
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => openPanel({ id: "companies", kind: "companies" })}>
+                <Building2 />
                 公司列表
               </DropdownMenuItem>
             </DropdownMenuContent>
