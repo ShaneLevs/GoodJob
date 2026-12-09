@@ -255,7 +255,10 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 - 发版顺序：`pnpm typecheck && pnpm build` → 写 release notes → 改 `package.json` 与 README
   → commit / push → `git tag vX.Y.Z && git push origin vX.Y.Z`，等 Release workflow 出包。
 - 产品站（GitHub Pages）：`website/**` 有改动时 push 即自动部署；只改了别的内容、需要重发
-  站点时用 `gh workflow run pages.yml` 手动触发。
+  站点时用 `gh workflow run pages.yml` 手动触发。网址大小写：项目站路径就是仓库名
+  `/GoodJob/`，`/goodjob/**` 在 GitHub 边缘节点直接 404，由账号根站仓库
+  `ShaneLevs/shanelevs.github.io` 的 `404.html` 改写到 `/GoodJob/**` 兜底（该仓库是个人
+  主页，`404.html` 不能删）。
 
 ## 验证
 
