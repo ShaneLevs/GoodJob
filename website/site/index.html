@@ -9,7 +9,7 @@
 <meta name="page-type" content="software">
 <meta property="og:type" content="website">
 <meta property="og:title" content="GoodJob：本地优先的求职桌面 Agent">
-<meta property="og:description" content="一份 Markdown 主简历，一个岗位库和一条投递流水线，聊天里改，右栏里看。数据只写在本机。">
+<meta property="og:description" content="一份 Markdown 主简历，公司库、岗位库和一条投递流水线，聊天里改，右栏里看。数据只写在本机。">
 <meta property="og:image" content="https://shanelevs.github.io/GoodJob/assets/captures/agent-job-light.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/brand/logo-64.png" type="image/png">
@@ -50,8 +50,8 @@
 #product .shot-fit .shot > img { height: 100%; object-fit: cover; object-position: 50% 0; }
 
 /* 截图：等比铺满宽度，不做裁切 */
-#approval figure.shot, #preferences figure.shot { margin: 0; }
-#approval figure.shot > img, #preferences figure.shot > img { display: block; width: 100%; height: auto; }
+#approval figure.shot, #preferences figure.shot, #companies figure.shot { margin: 0; }
+#approval figure.shot > img, #preferences figure.shot > img, #companies figure.shot > img { display: block; width: 100%; height: auto; }
 /* 图标行在窄屏换行 */
 .ic-row { flex-wrap: wrap; }
 #download .ic-row { margin: var(--s-3) 0 var(--s-4); }
@@ -64,20 +64,42 @@
 }
 /* 页脚名字：字体行高比字形紧，顶部会切掉一截 */
 .close__word { line-height: 1; padding-top: .12em; }
+/* 矮视口：页脚按内容长高，别让 GoodJob 大字压到链接（1440×900 及更高仍是一屏） */
+@media (min-width: 1280px) {
+  footer.closing { height: auto; min-height: 100vh; min-height: 100svh; }
+}
+/* 矮视口：正文段按内容长高，末行的「看…怎么用」不会被下一屏盖住 */
+@media (min-width: 1280px) {
+  #companies, #applications, #interview, #approval, #preferences, #download {
+    height: auto; min-height: 100vh; min-height: 100svh;
+  }
+}
+
+/* 下载区下方：数据与导出 */
+#download .data-block { margin-top: var(--s-8); }
+#download .data-block > .t-label { margin-bottom: var(--s-4); color: var(--muted); }
 
 /* 列表与说明 */
 .rows__name small { display: block; font-weight: 400; color: var(--muted); font-size: var(--t-small); }
 #download .rows { width: 100%; }
+
+/* 字号变化处留出层级间距：段落 / 明细行相邻时不能贴在一起 */
+.t-lead + .rows, .span-5 > p + .rows { margin-top: var(--s-5); }
+.rows + p, .grid + p { margin-top: var(--s-5); }
+
+/* 四张卡连成一段：不拆两屏，行距跟着卡片间距走 */
+#data { height: auto; }
+#data .grid { row-gap: var(--s-6); }
+/* 卡片截图按 4:3 出图（与素材同比例），别用 cover 把窗口顶部的图标裁掉 */
+#data .card > .panel { aspect-ratio: 4 / 3; min-height: 0; flex: none; }
 </style>
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
 <link rel="modulepreload" href="assets/moments/moments.js"><link rel="modulepreload" href="assets/moments/lib.js">
-<link rel="modulepreload" href="assets/moments/word-highlight/moment.js"><link rel="modulepreload" href="assets/moments/line-carries-colour/moment.js">
 </head>
 <body>
 <!-- type: software
      deal: hero centred, nav nav-mega, close close-word, footer footer--columns, rhythm dark-band, buttons arrow, mark 客户端自己的 logo
-     moments: word-highlight（主简历陈述）、line-carries-colour（深色带：EGO LITE 审批）
      palette: 产品自己的蜂蜜金 + 暖纸底（brand --bg #f6f3ea / --ink #17150f / --accent #8a5f12）
      screenshots: 隔离实例 + 演示数据真机截图（website/scripts/capture-shots.mjs），light / dark 两张。 -->
 
@@ -93,11 +115,12 @@
             <div class="menu-col span-3">
               <p class="t-label">对话与右栏</p>
               <a href="#product">一条对话<span>左栏只有三个入口</span></a>
-              <a href="#data">右栏页签<span>简历、岗位、任务流</span></a>
+              <a href="#data">右栏页签<span>简历、岗位、公司、任务流</span></a>
             </div>
             <div class="menu-col span-3">
               <p class="t-label">数据</p>
-              <a href="#statement">主简历<span>一份本机 Markdown</span></a>
+              <a href="#companies">公司库<span>档案与调研快照</span></a>
+              <a href="#applications">投递与 Offer<span>流水线、时间线、对比</span></a>
               <a href="#preferences">求职偏好<span>先过滤，再花 token</span></a>
             </div>
             <a class="menu-card span-3 start-10" href="#data">
@@ -113,7 +136,7 @@
       <div class="nav__item"><a class="nav__link" href="#download">下载</a></div>
     </nav>
     <div class="nav__actions">
-      <a class="nav__link" href="https://github.com/ShaneLevs/GoodJob">GitHub</a>
+      <a class="nav__link" href="https://github.com/ShaneLevs/GoodJob">去 GitHub 上给一个 Star ⭐</a>
       <a class="btn btn--primary" href="https://github.com/ShaneLevs/GoodJob/releases">下载安装包<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="菜单"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
@@ -124,7 +147,7 @@
   <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
     <div class="wrap"><div class="hero-text">
       <div class="hero__c">
-        <p class="pill"><span>v0.2.5</span><span class="muted">macOS 与 Windows</span></p>
+        <p class="pill"><span>macOS 与 Windows</span></p>
         <h1 id="hero-h">求职全流程的本地桌面 Agent</h1>
         <p class="hero__lead">一份 Markdown 主简历，一个岗位库和一条投递流水线：在对话里改，在右栏里看。数据只写在本机 <span class="mono">~/.goodjob</span>，模型由你自备。</p>
         <div class="btn-row">
@@ -156,56 +179,76 @@
     </div>
   </section>
 
-  <section class="section g2" id="data" aria-labelledby="data-h">
+  <section class="section" id="data" aria-labelledby="data-h">
     <div class="wrap">
-      <div class="group">
-        <div class="section-head">
-          <h2 id="data-h">一份主简历，四处都用得上</h2>
-        </div>
-        <div class="grid">
-          <article class="card card--row card--open span-6">
-            <h3 class="t-card">改同一个 Markdown 文件</h3>
-            <p>编辑器和 Agent 写的是同一个 <span class="mono">resume.md</span>，每次覆盖前自动留快照。</p>
-            <div class="panel"><img class="frame__img" src="assets/captures/card-resume.jpg" alt="简历页签：编辑器与模板预览" width="840" height="630" loading="lazy"></div>
-          </article>
-          <article class="card card--row card--open span-6">
-            <h3 class="t-card">给每个岗位建一条记录</h3>
-            <p>JD、薪资带、匹配度、话术与投递时间线在同一条记录里。</p>
-            <div class="panel"><img class="frame__img" src="assets/captures/card-jobs.jpg" alt="岗位页签：五个岗位与匹配度" width="840" height="630" loading="lazy"></div>
-          </article>
-        </div>
+      <div class="section-head">
+        <h2 id="data-h">一份主简历，四处都用得上</h2>
       </div>
-      <div class="group">
-        <div class="grid">
-          <article class="card card--row card--open span-6">
-            <h3 class="t-card">把活拆给子 Agent 并行</h3>
-            <p>派发立刻返回，结果写回收件箱；失败也留回执。</p>
-            <div class="panel"><img class="frame__img" src="assets/captures/card-workflow.jpg" alt="任务流页签：三个子任务、依赖关系与完成状态" width="840" height="630" loading="lazy"></div>
-          </article>
-          <article class="card card--row card--open span-6">
-            <h3 class="t-card">在对话里批准每一步</h3>
-            <p>点页面和填表单要你点批准，提交是第二道门。</p>
-            <div class="panel"><img class="frame__img" src="assets/captures/card-approval.jpg" alt="对话里的一张审批卡与当天提交额度" width="840" height="630" loading="lazy"></div>
-          </article>
-        </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3 class="t-card">改同一个 Markdown 文件</h3>
+          <p>编辑器和 Agent 写的是同一个 <span class="mono">resume.md</span>：三套模板预览、导出 PDF，覆盖前自动留快照。</p>
+          <div class="panel"><img class="frame__img" src="assets/captures/card-resume.jpg" alt="简历页签：编辑器与模板预览" width="840" height="630" loading="lazy"></div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3 class="t-card">给每个岗位建一条记录</h3>
+          <p>JD、薪资带、匹配度、话术与投递时间线在同一条记录里。</p>
+          <div class="panel"><img class="frame__img" src="assets/captures/card-jobs.jpg" alt="岗位页签：五个岗位与匹配度" width="840" height="630" loading="lazy"></div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3 class="t-card">把活拆给子 Agent 并行</h3>
+          <p>派发立刻返回，结果写回收件箱；失败也留回执。</p>
+          <div class="panel"><img class="frame__img" src="assets/captures/card-workflow.jpg" alt="任务流页签：三个子任务、依赖关系与完成状态" width="840" height="630" loading="lazy"></div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3 class="t-card">在对话里批准每一步</h3>
+          <p>点页面和填表单要你点批准，提交是第二道门。</p>
+          <div class="panel"><img class="frame__img" src="assets/captures/card-approval.jpg" alt="对话里的一张审批卡与当天提交额度" width="840" height="630" loading="lazy"></div>
+        </article>
       </div>
     </div>
   </section>
 
-  <section class="section statement" id="statement" data-moment="word-highlight" aria-label="主简历">
+  <section class="section" id="companies" aria-labelledby="companies-h">
+    <div class="wrap grid grid--top">
+      <div class="span-5">
+        <div class="section-head">
+          <h2 id="companies-h">公司单独建档，岗位挂在它下面</h2>
+        </div>
+        <p class="t-lead">公司库在右栏页签里，和岗位分开放：档案存行业、规模、城市与官网，调研快照也写进这一条。岗位记录只存公司 id，改名一次，引用它的岗位跟着变。</p>
+        <ul class="rows">
+          <li><span class="rows__name">公司档案<small>行业、规模、城市、官网</small></span><span class="rows__value">右栏页签</span></li>
+          <li><span class="rows__name">调研快照<small>子 Agent 读官网整理要点，只读不点</small></span><span class="rows__value">写进档案</span></li>
+          <li><span class="rows__name">判重<small>全名与核心名确定性匹配</small></span><span class="rows__value">宁新建不误并</span></li>
+          <li><span class="rows__name">删除<small>岗位保留，显示「公司已删除」</small></span><span class="rows__value">不级联</span></li>
+        </ul>
+        <p><a class="link" href="https://shanelevs.github.io/GoodJob/docs/06-companies.html">看公司与调研怎么用</a></p>
+      </div>
+      <figure class="span-6 start-7 shot">
+        <img src="assets/captures/company-light.jpg" alt="公司页签：调研快照里 Agent 整理的公司要点" width="1100" height="687" loading="lazy">
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="applications" aria-labelledby="applications-h">
     <div class="wrap">
-      <p class="t-label">核心对象</p>
-      <p class="mo-wh__text">主简历只有一份：一个写在你自己电脑上的 Markdown 文件。岗位、定制稿、匹配度、话术和投递时间线都从它派生，删掉应用，这个文件还在。</p>
+      <div class="section-head">
+        <h2 id="applications-h">投出之后，进度自己走</h2>
+        <p>投递不是勾一个「已投」：流水线阶段自己增删、自己标终态，岗位详情里留着完整时间线，表头的漏斗从时间线推出来。拿到 Offer 就记进岗位，几个 Offer 可以并排对比。</p>
+      </div>
       <div class="grid">
         <ul class="rows span-6">
-          <li><span class="rows__name">主简历<small>resumes/&lt;id&gt;/resume.md</small></span><span class="rows__value">唯一源</span></li>
-          <li><span class="rows__name">岗位定制稿<small>tailored/&lt;jobId&gt;.md</small></span><span class="rows__value">与岗位 1:1</span></li>
+          <li><span class="rows__name">投递状态<small>阶段可增删，终态自己标</small></span><span class="rows__value">流水线</span></li>
+          <li><span class="rows__name">时间线<small>每条记录带阶段、时间与备注</small></span><span class="rows__value">逐条可查</span></li>
+          <li><span class="rows__name">漏斗<small>已投递、有回复、面试、Offer</small></span><span class="rows__value">从时间线推导</span></li>
         </ul>
         <ul class="rows span-5 start-7">
-          <li><span class="rows__name">评分报告<small>reports/，可再生成</small></span><span class="rows__value">附录</span></li>
-          <li><span class="rows__name">历史快照<small>每次写入前留档</small></span><span class="rows__value">可回滚</span></li>
+          <li><span class="rows__name">Offer<small>薪资、期权与条款记进岗位</small></span><span class="rows__value">单条记录</span></li>
+          <li><span class="rows__name">Offer 对比<small>勾选两个以上，按维度并排看</small></span><span class="rows__value">维度对齐</span></li>
+          <li><span class="rows__name">招呼语<small>生成后你确认再复制</small></span><span class="rows__value">不自动发</span></li>
         </ul>
       </div>
+      <p><a class="link" href="https://shanelevs.github.io/GoodJob/docs/08-applications.html">看投递与 Offer 怎么用</a></p>
     </div>
   </section>
 
@@ -231,13 +274,13 @@
     </div>
   </section>
 
-  <section class="section ground-inverse" id="approval" data-moment="line-carries-colour" data-moment-opts='{"from": "base"}' aria-labelledby="approval-h">
+  <section class="section ground-inverse" id="approval" aria-labelledby="approval-h">
     <div class="wrap grid grid--top">
       <div class="span-5">
         <div class="section-head">
           <h2 id="approval-h">写动作等你点批准。浏览器在 EGO LITE 里跑</h2>
         </div>
-        <p>应用里没有内嵌浏览器。投递任务交给你本机安装的 EGO LITE，用你自己的登录态；点击、填写这类写动作逐步审批，提交表单是单独一道门，每一步都写进审计日志。</p>
+        <p>应用里没有内嵌浏览器。抓 JD、读公司官网、填表和投递都交给你本机安装的 EGO LITE，用你自己的登录态；点击、填写这类写动作逐步审批，提交表单是单独一道门，每一步都写进审计日志。</p>
         <ul class="rows">
           <li><span class="rows__name">读页面<small>打开、读取、滚动、截图</small></span><span class="rows__value">免审批</span></li>
           <li><span class="rows__name">写动作<small>点击、填写、按键、选择</small></span><span class="rows__value">逐步审批</span></li>
@@ -272,30 +315,48 @@
   </section>
 
   <section class="section" id="download" aria-labelledby="download-h">
-    <div class="wrap grid grid--top">
-      <div class="span-5">
-        <div class="section-head">
+    <div class="wrap">
+      <div class="section-head section-head--split">
+        <div>
           <h2 id="download-h">下载</h2>
-          <p>安装包没有 Apple 开发者签名，首次打开要按手册放行一次；之后版本自动更新。首次启动会自动建一个默认工作区。</p>
+          <p>安装包没有 Apple Developer ID 签名（CI 用一张固定的自签证书），首次打开要按手册放行一次；之后版本自动更新。首次启动会自动建一个默认工作区。</p>
         </div>
-        <ul class="rows">
-          <li><span class="rows__name">macOS<small>Apple Silicon · dmg</small></span><span class="rows__value"><a class="link" href="https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.5/GoodJob-0.2.5-arm64.dmg">下载 arm64</a></span></li>
-          <li><span class="rows__name">macOS<small>Intel · dmg</small></span><span class="rows__value"><a class="link" href="https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.5/GoodJob-0.2.5-x64.dmg">下载 x64</a></span></li>
-          <li><span class="rows__name">Windows<small>10 与 11 · x64 安装包</small></span><span class="rows__value"><a class="link" href="https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.5/GoodJob-0.2.5-x64-setup.exe">下载 setup.exe</a></span></li>
-        </ul>
-        <p class="t-small muted">全部发行版本在 <a class="link" href="https://github.com/ShaneLevs/GoodJob/releases">GitHub Releases</a>。</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="https://github.com/ShaneLevs/GoodJob/releases">去 GitHub Releases 下载<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+        </div>
       </div>
-      <div class="span-6 start-7">
-        <p class="t-label">模型自己配，请求直连你的端点</p>
-        <div class="ic-row">
-          <span class="ic-chip"><img class="ic ic-24 ic-ink" src="assets/icons/openai.svg" alt="" width="24" height="25">OpenAI 兼容</span>
-          <span class="ic-chip"><img class="ic ic-24 ic-ink" src="assets/icons/anthropic.svg" alt="" width="24" height="17">Anthropic</span>
-          <span class="ic-chip"><img class="ic ic-24" src="assets/icons/googlegemini.svg" alt="" width="24" height="24">Google</span>
+      <div class="grid grid--top">
+        <div class="span-6">
+          <ul class="rows">
+            <li><span class="rows__name">macOS<small>Apple Silicon</small></span><span class="rows__value">arm64 dmg</span></li>
+            <li><span class="rows__name">macOS<small>Intel</small></span><span class="rows__value">x64 dmg</span></li>
+            <li><span class="rows__name">Windows<small>10 与 11</small></span><span class="rows__value">x64 setup.exe</span></li>
+          </ul>
+          <p class="t-small muted">安装包、更新日志都在 <a class="link" href="https://github.com/ShaneLevs/GoodJob/releases">GitHub Releases</a>，下载以那里为准；装好后的版本看「设置 → 关于」。</p>
         </div>
-        <p class="t-small muted">没有服务端中转，也没有内置的假模型：没配模型时，所有 AI 操作会明确返回未配置并引导去设置。</p>
-        <figure class="shot">
-          <img src="assets/captures/settings-about.jpg" alt="设置里的关于页：版本号、GitHub 仓库入口与自动更新开关" width="1100" height="687" loading="lazy">
-        </figure>
+        <div class="span-6 start-7">
+          <p class="t-label">模型自己配，请求直连你的端点</p>
+          <div class="ic-row">
+            <span class="ic-chip"><img class="ic ic-24 ic-ink" src="assets/icons/openai.svg" alt="" width="24" height="25">OpenAI 兼容</span>
+            <span class="ic-chip"><img class="ic ic-24 ic-ink" src="assets/icons/openai.svg" alt="" width="24" height="25">OpenAI Responses</span>
+            <span class="ic-chip"><img class="ic ic-24 ic-ink" src="assets/icons/anthropic.svg" alt="" width="24" height="17">Anthropic</span>
+            <span class="ic-chip"><img class="ic ic-24" src="assets/icons/googlegemini.svg" alt="" width="24" height="24">Google</span>
+          </div>
+          <p class="t-small muted">没有服务端中转，也没有内置的假模型：没配模型时，所有 AI 操作会明确返回未配置并引导去设置。</p>
+        </div>
+      </div>
+      <div class="data-block">
+        <p class="t-label">数据在自己手里</p>
+        <div class="grid">
+          <ul class="rows span-6">
+            <li><span class="rows__name">数据位置<small>简历、岗位、公司与面试按工作区存在 <span class="mono">~/.goodjob</span></small></span><span class="rows__value">本机</span></li>
+            <li><span class="rows__name">凭据<small>API Key、邮箱与语音 Key 用系统钥匙串加密，界面只显示是否已配置</small></span><span class="rows__value">加密落盘</span></li>
+          </ul>
+          <ul class="rows span-5 start-7">
+            <li><span class="rows__name">导出<small>简历 PDF，岗位 JSON 与 CSV</small></span><span class="rows__value">系统保存对话框</span></li>
+            <li><span class="rows__name">备份<small>退出后复制整个目录，换机再放回去</small></span><span class="rows__value">整目录恢复</span></li>
+          </ul>
+        </div>
       </div>
     </div>
   </section>
@@ -307,7 +368,7 @@
       <div class="section-head section-head--split">
         <div>
           <h2 id="close-h">把下一份工作跑成一条流水线</h2>
-          <p class="t-small muted">v0.2.5 · macOS 与 Windows · MIT License</p>
+          <p class="t-small muted">macOS 与 Windows · MIT License</p>
         </div>
         <div class="btn-row">
           <a class="btn btn--primary" href="https://github.com/ShaneLevs/GoodJob/releases">下载安装包<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>

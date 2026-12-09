@@ -161,6 +161,11 @@ const seed = spawn(process.execPath, [path.join(REPO, "website", "scripts", "see
 await new Promise((resolve, reject) => {
   seed.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`seed exited ${code}`))));
 });
+// 种子没写 onboarding，新版本启动会弹新手引导：截图前标记为已完成。
+const prefsPath = path.join(HOME, "data", "preferences.json");
+const prefs = JSON.parse(fs.readFileSync(prefsPath, "utf8"));
+prefs.onboarding = { version: 1, completed: true, completedAt: new Date().toISOString() };
+fs.writeFileSync(prefsPath, JSON.stringify(prefs, null, 2));
 
 const logFile = path.join(REPO, "logs", "site-shots.log");
 const logStream = fs.openSync(logFile, "w");
@@ -313,35 +318,56 @@ try {
         return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
       })()`);
       if (interview) await shootClip(send, "panel-review", interview);
-      await evaluate(clickRail("GoodJob"));
-      await sleep(800);
-    }
 
-    // 设置 → 关于（下载区用）
-    if (theme === "light") {
-      const opened = await evaluate(`(() => {
-        const button = document.querySelector('button[aria-label="设置"]');
-        if (!button) return false;
-        window.__tap(button);
+      // 公司列表与公司详情（调研快照）
+      await evaluate(clickRail("GoodJob"));
+      await sleep(700);
+      // 页签太多会把最后一条挤到 + 下面：先关掉简历与任务流
+      await evaluate(`(() => {
+        for (const label of ["关闭简历面板", "关闭任务流面板"]) {
+          const button = document.querySelector('button[aria-label="' + label + '"]');
+          if (button) window.__tap(button);
+        }
         return true;
       })()`);
-      if (opened) {
-        await sleep(1100);
+      await sleep(500);
+      await evaluate(`(() => {
+        const trigger = document.querySelector('button[aria-label="打开数据面板"]');
+        if (trigger) window.__tap(trigger);
+        return true;
+      })()`);
+      await sleep(600);
+      await evaluate(`(() => {
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+          (node) => (node.textContent ?? "").trim() === "公司列表",
+        );
+        if (item) window.__tap(item);
+        return true;
+      })()`);
+      await sleep(900);
+      await shoot(send, "companies-light");
+      const company = await evaluate(`(() => {
+        const row = [...document.querySelectorAll('section[aria-label="数据面板"] button')].find(
+          (node) => (node.textContent ?? "").includes("观澜数据"),
+        );
+        if (!row) return false;
+        window.__tap(row);
+        return true;
+      })()`);
+      await sleep(1000);
+      if (company) {
         await evaluate(`(() => {
-          const item = [...document.querySelectorAll('[role="dialog"] button, [role="dialog"] a')].find(
-            (node) => (node.textContent ?? "").trim() === "关于",
+          const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [role="tab"]')].find(
+            (node) => (node.textContent ?? "").trim() === "调研快照",
           );
-          if (item) window.__tap(item);
+          if (tab) window.__tap(tab);
           return true;
         })()`);
-        await sleep(1100);
-        await shoot(send, "settings-about");
-        await evaluate(`(() => {
-          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-          return true;
-        })()`);
-        await sleep(700);
+        await sleep(800);
+        await shoot(send, "company-light");
       }
+      await evaluate(clickRail("GoodJob"));
+      await sleep(800);
     }
 
     // 等你批准的投递（历史对话里第二条）
@@ -421,7 +447,7 @@ try {
     ["interview-light", 1100],
     ["preferences-light", 1100],
     ["approval-dark", 1100],
-    ["settings-about", 1100],
+    ["company-light", 1100],
     ["card-resume", 840],
     ["card-jobs", 840],
     ["card-workflow", 840],
