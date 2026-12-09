@@ -1,59 +1,30 @@
 /**
- * GoodJob 站点主题。
+ * GoodJob 用户手册主题。
  *
- * 视觉方向：深夜控制台 + 蜂蜜金。近黑/暖纸两套底色，单一金色强调，
- * 等宽字体打标签、衬线体做标题，界面感来自细线与网格而不是大色块。
- *
- * 只覆盖 VitePress 变量与落地页自己的 --gw-* 令牌，不改组件结构。
+ * 与落地页同一套配色：暖纸底、墨色正文、蜂蜜金强调。这里只覆盖 VitePress
+ * 的变量与正文排版，不改组件结构。
  */
 
 :root {
-  /* 落地页令牌：默认深色，落地页根节点也带 .dark 兜底 */
-  --gw-bg: #0b0b0c;
-  --gw-bg-soft: #111113;
-  --gw-panel: #141416;
-  --gw-panel-2: #191a1d;
-  --gw-line: #2a2a2f;
-  --gw-line-strong: #3a3a41;
-  --gw-text-1: #f4f1e8;
-  --gw-text-2: #b9b5a8;
-  --gw-text-3: #807c72;
-  --gw-gold: #f2c14e;
-  --gw-gold-deep: #c99a2e;
-  --gw-gold-soft: rgba(242, 193, 78, 0.12);
-  --gw-good: #7fd49a;
-  --gw-bad: #e0736b;
-  --gw-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --gw-serif: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'STSong', Georgia, serif;
-  --gw-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
-
-  /* 文档页沿用同一套金色强调 */
   --vp-c-brand-1: #b8860b;
   --vp-c-brand-2: #9a6f08;
   --vp-c-brand-3: #d8b45a;
   --vp-c-brand-soft: rgba(184, 134, 11, 0.12);
 
-  --vp-font-family-base: var(--gw-sans);
-  --vp-font-family-mono: var(--gw-mono);
+  --vp-c-bg: #fbf9f3;
+  --vp-c-bg-alt: #f4f0e6;
+  --vp-c-bg-soft: #f7f4ec;
+  --vp-c-text-1: #17150f;
+  --vp-c-text-2: #4a473f;
+  --vp-c-text-3: #7a766c;
+  --vp-c-divider: #e2dccd;
+
+  --vp-font-family-base: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  --vp-font-family-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .dark {
-  --gw-bg: #0b0b0c;
-  --gw-bg-soft: #111113;
-  --gw-panel: #141416;
-  --gw-panel-2: #191a1d;
-  --gw-line: #2a2a2f;
-  --gw-line-strong: #3a3a41;
-  --gw-text-1: #f4f1e8;
-  --gw-text-2: #b9b5a8;
-  --gw-text-3: #807c72;
-  --gw-gold: #f2c14e;
-  --gw-gold-deep: #c99a2e;
-  --gw-gold-soft: rgba(242, 193, 78, 0.12);
-  --gw-good: #7fd49a;
-  --gw-bad: #e0736b;
-
   --vp-c-brand-1: #f2c14e;
   --vp-c-brand-2: #e0ad35;
   --vp-c-brand-3: #f6d485;
@@ -68,7 +39,6 @@
   --vp-c-divider: #2a2a2f;
 }
 
-/* ---------- 文档页 ---------- */
 .vp-doc h1,
 .vp-doc h2 {
   letter-spacing: -0.012em;
@@ -95,191 +65,7 @@
   }
 }
 
-/* 文档正文里的代码块用金色强调而不是默认的品牌色 */
-.vp-doc div[class*='language-'] {
-  border-radius: 10px;
-}
-
 .VPNavBarTitle .logo {
   height: 26px;
   border-radius: 6px;
-}
-
-/* ---------- 落地页骨架 ---------- */
-.vp-doc .gw-landing {
-  padding: 0;
-  max-width: none;
-}
-
-.gw-landing {
-  --gw-max: 1180px;
-  position: relative;
-  width: 100%;
-  overflow-x: clip;
-  background: var(--gw-bg);
-  color: var(--gw-text-1);
-  font-family: var(--gw-sans);
-}
-
-.gw-landing::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 720px;
-  background:
-    radial-gradient(680px 340px at 78% 8%, var(--gw-gold-soft), transparent 70%),
-    radial-gradient(520px 300px at 12% 26%, rgba(242, 193, 78, 0.05), transparent 72%);
-  pointer-events: none;
-}
-
-.gw-section {
-  position: relative;
-  width: 100%;
-  max-width: var(--gw-max);
-  margin: 0 auto;
-  padding: 96px 28px;
-}
-
-.gw-section--tight {
-  padding-top: 48px;
-  padding-bottom: 48px;
-}
-
-.gw-section--rule {
-  border-top: 1px solid var(--gw-line);
-}
-
-.gw-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  margin: 0 0 16px;
-  font-family: var(--gw-mono);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--gw-gold);
-}
-
-.gw-eyebrow::before {
-  content: '';
-  width: 22px;
-  height: 1px;
-  background: var(--gw-gold);
-  opacity: 0.6;
-}
-
-.gw-h2 {
-  margin: 0;
-  font-size: clamp(28px, 3.4vw, 42px);
-  line-height: 1.18;
-  font-weight: 660;
-  letter-spacing: -0.028em;
-  color: var(--gw-text-1);
-  text-wrap: balance;
-}
-
-.gw-lead {
-  max-width: 640px;
-  margin: 16px 0 0;
-  font-size: 15.5px;
-  line-height: 1.78;
-  color: var(--gw-text-2);
-}
-
-.gw-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 0 20px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  font-size: 14.5px;
-  font-weight: 560;
-  line-height: 1.2;
-  text-decoration: none;
-  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease,
-    color 160ms ease;
-}
-
-.gw-btn--primary {
-  background: var(--gw-gold);
-  color: #171307;
-}
-
-.gw-btn--primary:hover {
-  background: #ffd166;
-  transform: translateY(-1px);
-}
-
-.gw-btn--ghost {
-  border-color: var(--gw-line-strong);
-  background: transparent;
-  color: var(--gw-text-1);
-}
-
-.gw-btn--ghost:hover {
-  border-color: var(--gw-gold);
-  color: var(--gw-gold);
-  transform: translateY(-1px);
-}
-
-.gw-btn:focus-visible {
-  outline: 2px solid var(--gw-gold);
-  outline-offset: 3px;
-}
-
-.gw-mono {
-  font-family: var(--gw-mono);
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  color: var(--gw-text-3);
-}
-
-/* 浅色主题：暖纸 + 墨色 */
-html:not(.dark) .gw-landing {
-  --gw-bg: #f6f2e9;
-  --gw-bg-soft: #efe9dc;
-  --gw-panel: #fffdf8;
-  --gw-panel-2: #f8f3e8;
-  --gw-line: #ddd4c2;
-  --gw-line-strong: #c3b79f;
-  --gw-text-1: #191712;
-  --gw-text-2: #4a4539;
-  --gw-text-3: #7a7263;
-  --gw-gold: #9a6f08;
-  --gw-gold-deep: #7c5905;
-  --gw-gold-soft: rgba(154, 111, 8, 0.08);
-  --gw-good: #2f7d4a;
-  --gw-bad: #b03a30;
-}
-
-html:not(.dark) .gw-landing::before {
-  background:
-    radial-gradient(680px 340px at 78% 8%, rgba(154, 111, 8, 0.08), transparent 70%),
-    radial-gradient(520px 300px at 12% 26%, rgba(154, 111, 8, 0.04), transparent 72%);
-}
-
-html:not(.dark) .gw-btn--primary {
-  background: #191712;
-  color: #f6f2e9;
-}
-
-html:not(.dark) .gw-btn--primary:hover {
-  background: #332f26;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .gw-btn {
-    transition: none;
-  }
-}
-
-@media (max-width: 860px) {
-  .gw-section {
-    padding: 64px 20px;
-  }
 }

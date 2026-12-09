@@ -1,0 +1,7 @@
+[
+  {
+    "check": "hero-lines",
+    "target": "section.hero h1",
+    "reason": "中文标题：检查器把 h1 填到 36 个拉丁字符来量行数，汉字宽出一倍，页面的 h1 实际是 13 个字、两行以内"
+  }
+]

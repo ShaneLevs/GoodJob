@@ -1,3 +1,13 @@
 node_modules
 .vitepress/cache
 .vitepress/dist
+.vitepress/docs-dist
+dist
+
+# 设计检查器的临时产物（截图、报告、判定历史）；waivers 例外，随页面一起提交
+.taste-skill/**
+!.taste-skill/waivers.json
+
+# 真机截图流水线的隔离数据与中间文件
+.tmp/
+site/.taste-skill/

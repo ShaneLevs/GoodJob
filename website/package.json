@@ -4,9 +4,11 @@
   "type": "module",
   "description": "GoodJob product site and user manual (GitHub Pages).",
   "scripts": {
-    "dev": "vitepress dev --port 5175",
-    "build": "vitepress build",
-    "preview": "vitepress preview --port 5175"
+    "dev:docs": "vitepress dev --port 5175",
+    "build:docs": "vitepress build",
+    "build": "vitepress build && node scripts/assemble-site.mjs",
+    "preview": "vitepress preview --port 5175",
+    "shots": "node scripts/capture-shots.mjs"
   },
   "devDependencies": {
     "vitepress": "^1.6.4",
