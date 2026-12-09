@@ -259,6 +259,10 @@ jobs:
     needs: [prepare, mac, win]
     runs-on: ubuntu-latest
     steps:
+      # publish 只下载构建产物，但更新说明在仓库里，得先检出才能读到
+      # docs/release-notes/<version>.md。
+      - uses: actions/checkout@v7
+
       - name: Download artifacts
         uses: actions/download-artifact@v8
         with:
