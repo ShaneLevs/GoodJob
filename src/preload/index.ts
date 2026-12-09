@@ -73,6 +73,7 @@ import type {
   VoiceState,
   VoiceVoiceCatalog,
   PanelRef,
+  WindowState,
   WireMessage,
   WorkflowState,
   WorkspaceUiState,
@@ -91,9 +92,17 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 const api: GoodjobApi = {
   app: {
+    platform: process.platform,
     info: () => ipcRenderer.invoke(IPC.appInfo) as Promise<AppInfo>,
     openExternal: (url: string) =>
       ipcRenderer.invoke(IPC.appOpenExternal, url) as Promise<void>,
+  },
+  windowControls: {
+    minimize: () => ipcRenderer.send(IPC.windowMinimize),
+    toggleMaximize: () => ipcRenderer.send(IPC.windowToggleMaximize),
+    close: () => ipcRenderer.send(IPC.windowClose),
+    getState: () => ipcRenderer.invoke(IPC.windowStateGet) as Promise<WindowState>,
+    onState: (listener: (state: WindowState) => void) => subscribe(IPC.windowState, listener),
   },
   chat: {
     send: (payload: ChatSendPayload) =>

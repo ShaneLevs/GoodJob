@@ -26,6 +26,7 @@ const DEFAULTS: AppearanceSettings = {
   themeMode: "system",
   fontSize: 13,
   markdownPreviewDark: false,
+  closeToTray: true,
 };
 const MARKDOWN_DEFAULTS: MarkdownSettings = { themeId: DEFAULT_MARKDOWN_THEME_ID };
 const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true };
@@ -38,6 +39,8 @@ const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true };
 export class PreferencesStore {
   readonly root: RootPaths;
   private doc: PreferencesDoc;
+  /** 外观写入后的回调：托盘模式开关变化时，主进程据此建 / 拆托盘。 */
+  onAppearanceChange: ((appearance: AppearanceSettings) => void) | null = null;
 
   constructor() {
     this.root = createRootPaths();
@@ -62,6 +65,7 @@ export class PreferencesStore {
       appearance: normalizeAppearance({ ...this.doc.appearance, ...patch }),
     };
     writeJsonFile(this.root.preferences, this.doc);
+    this.onAppearanceChange?.(this.doc.appearance);
     return this.doc.appearance;
   }
 
@@ -105,6 +109,8 @@ export class PreferencesStore {
             typeof appearance.markdownPreviewDark === "boolean"
               ? appearance.markdownPreviewDark
               : undefined,
+          closeToTray:
+            typeof appearance.closeToTray === "boolean" ? appearance.closeToTray : undefined,
         }),
         markdown: normalizeMarkdown({
           themeId: typeof markdown.themeId === "string" ? markdown.themeId : undefined,
@@ -137,6 +143,8 @@ function normalizeAppearance(input: Partial<AppearanceSettings>): AppearanceSett
       typeof input.markdownPreviewDark === "boolean"
         ? input.markdownPreviewDark
         : DEFAULTS.markdownPreviewDark,
+    closeToTray:
+      typeof input.closeToTray === "boolean" ? input.closeToTray : DEFAULTS.closeToTray,
   };
 }
 

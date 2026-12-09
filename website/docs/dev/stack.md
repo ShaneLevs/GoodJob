@@ -156,7 +156,7 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（签名取决于是否配了 CSC
 ## 界面结构（顶栏 → 左栏 → 内容卡）
 
 ```
-┌ 48px 顶栏（pl-[92px] 让出交通灯；左栏开关贴左、任务角标与后端状态贴右）─────┐
+┌ 48px 顶栏（macOS: pl-[92px] 让出交通灯；Windows: 无边框 + 右侧自绘窗控）─────┐
 ├ 左栏 248px（铺在 bg-shell 上）┬ 内容卡（白色卡片）────────────────────────┤
 │ GoodJob / 工作区菜单 / 设置   │ 模块页：空态 / MessageScroller / 表格 …    │
 └───────────────────────────────┴───────────────────────────────────────┘
@@ -175,8 +175,10 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（签名取决于是否配了 CSC
 - **评分卡是弹层**（`ScorecardDialog`），不是常驻面板：岗位表的匹配度徽标、
   简历页的完整性按钮各自弹出自己的报告。完整性报告由后台任务产出整页 HTML，
   弹层内用 sandbox iframe 渲染（DOMPurify + CSP 双重清洗）。
-- 窗口用 `titleBarStyle: "hiddenInset"`（`trafficLightPosition: { x: 16, y: 18 }`），
-  顶栏 `pl-[92px]` 让出交通灯。
+- macOS 窗口用 `titleBarStyle: "hiddenInset"`（`trafficLightPosition: { x: 16, y: 18 }`），
+  顶栏 `pl-[92px]` 让出交通灯；Windows 窗口用 `frame: false` 去掉原生标题栏与菜单栏，
+  顶栏左侧只留 8px，最右边是自绘的最小化 / 最大化·还原 / 关闭
+  （`components/shell/WindowControls.tsx`）。
 - 主题与字号来自机器级 `preferences.json`，由 `ThemeApplier` 写 `.dark` 类与 `--font-base`；
   简历主题也存在这里，由设置页「基础设置 → 简历主题」写入，`DocumentPreview` 与 PDF
   导出共用；token 全部在 `src/renderer/src/globals.css`。

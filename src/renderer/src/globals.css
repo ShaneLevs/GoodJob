@@ -34,6 +34,41 @@
 @custom-variant data-horizontal (&[data-orientation="horizontal"], &[data-horizontal]);
 @custom-variant data-vertical (&[data-orientation="vertical"], &[data-vertical]);
 
+/*
+ * 内置界面字体：MiSans（小米，官方 woff2 包）。只打包界面实际用到的四个字重。
+ * 注意 MiSans 的内部字重编号不是 CSS 标准值（Regular=330 / Medium=380 /
+ * Semibold=520 / Bold=630），这里显式映射到 400 / 500 / 600 / 700，
+ * 否则 `font-medium` / `font-semibold` 会选错字面。
+ */
+@font-face {
+  font-family: "MiSans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/MiSans-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "MiSans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/MiSans-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "MiSans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/MiSans-Semibold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "MiSans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./assets/fonts/MiSans-Bold.woff2") format("woff2");
+}
+
 :root {
   --radius: 0.625rem;
 
@@ -192,10 +227,13 @@
   --text-xl: calc(var(--font-base) + 6px);
   --text-2xl: calc(var(--font-base) + 10px);
 
+  /* 界面字体写死，不做设置项：优先内置 MiSans（跨平台一致），
+     缺字再回退到 macOS 的 SF / 苹方或 Windows 的 Segoe UI / 微软雅黑 UI。 */
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei",
+    "MiSans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Helvetica Neue", Arial,
     sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Cascadia Mono", monospace;
 }
 
 @layer base {

@@ -11,6 +11,7 @@ import { registerSettingsIpc } from "./settings";
 import { registerUiIpc } from "./ui";
 import { registerUpdateIpc } from "./update";
 import { registerVoiceIpc } from "./voice";
+import { registerWindowControlIpc } from "./window-controls";
 import { registerWorkspaceIpc } from "./workspace";
 
 export type { IpcDeps } from "./deps";
@@ -24,6 +25,7 @@ export function registerIpc(deps: IpcDeps): void {
   };
 
   ipcMain.handle(IPC.appInfo, () => deps.appInfo());
+  registerWindowControlIpc(deps);
   registerChatIpc(deps, sendToUi);
   registerResumeIpc(deps);
   registerDomainIpc(deps);

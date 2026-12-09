@@ -6,8 +6,10 @@ directories:
 files:
   - out/**/*
   - package.json
+  # 托盘 / 菜单栏图标：主进程用 `?asset` 引用，运行时按产物相对路径读。
+  - resources/tray/**/*
 asarUnpack:
-  - resources/**
+  - resources/tray/**
   # AOQ 语音 SDK 带原生 .node / .framework，必须解包到 app.asar.unpacked 才能加载。
   - node_modules/aoq-electron-sdk/**
 mac:

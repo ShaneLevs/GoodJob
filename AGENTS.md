@@ -102,7 +102,10 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
   切回 GoodJob 原样恢复。
 - **顶栏是唯一放操作按钮的地方**：按钮永远在它控制的那一侧（左栏开关贴左，任务角标、
   EGO LITE 状态与右栏开关贴右）。48px 高，`pl-[92px]` 让出 macOS 交通灯（实测
-  x 16–75 / y 19–30.5，中心 y≈24.5 落在中线上）。顶栏是 `drag` 区、body 是 `no-drag`；
+  x 16–75 / y 19–30.5，中心 y≈24.5 落在中线上）。Windows 是 `frame: false` 的无边框
+  窗口：原生标题栏与菜单栏都不要，左侧只留 8px，最右边是三颗自绘窗控
+  （最小化 / 最大化·还原 / 关闭，`components/shell/WindowControls.tsx`，最大化状态由
+  main 推送）。顶栏是 `drag` 区、body 是 `no-drag`；
   按钮 `variant` 用 `secondary` 表示"当前是展开的"。右侧是 EGO LITE 只读状态胶囊
   （已就绪 / 执行中 / 未安装），没有可点击的浏览器入口——见 `lib/browser-backend.ts`。
 - **左栏不是卡片**：直接铺在 `bg-shell` 上，无描边无阴影——它属于窗口本身。选中项用
@@ -169,7 +172,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 ~/.goodjob/                 0700
   workspaces.json           0600  索引：items[]（id / name / createdAt）+ currentId
   preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
-                                  自动检查更新
+                                  自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）
   models.json               0600  Agent 设置：模型供应商 + safeStorage 加密 Key
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
@@ -268,3 +271,6 @@ pnpm build                      # 必须无警告级错误
 - 运行日志（统一日志层 / 截断 / 脱敏 / 7 天清理）改完跑 `node scripts/p10-log-smoke.mjs`
   （纯函数级，jiti 直跑 `src/main/logging/service.ts`）：断言正文截断与 data URL 占位、
   key / authorization 脱敏、按天目录的 7 天保留边界、按日期 / 来源 / 关键词查询。
+- 关窗留后台（托盘 / 菜单栏）改完跑 `pnpm build && node scripts/p12-tray-smoke.mjs`
+  （macOS：用辅助功能按窗口关闭按钮，断言关窗只隐藏、单实例能把窗口叫回来、
+  关掉偏好后关窗真的销毁窗口）。

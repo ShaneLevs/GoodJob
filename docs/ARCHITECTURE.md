@@ -41,7 +41,7 @@ main       app/context.ts（store / service 装配）
 
 ```
 ~/.goodjob/
-  preferences.json                       基础设置：外观主题 / 字号 / 简历主题
+  preferences.json                       基础设置：外观主题 / 字号 / 简历主题 / 关窗留后台
   models.json                            Agent 设置：供应商配置（Key 为 safeStorage 密文）
   notifications.json                     Agent 设置：SMTP / IMAP 账户 + 日报 / 周报调度
   agent-browser.json                     Agent 设置：浏览器自动化开关 + 投递护栏规则 / 用量 / 熔断锁

@@ -48,3 +48,26 @@ if (process.platform === "darwin") {
   rmSync(tmp, { recursive: true, force: true });
   console.log("✓ build/icon.icns");
 }
+
+// 托盘 / 菜单栏图标：与主图标同一条渲染管线（alpha 自检、Chromium 解释 SVG）。
+// - macOS：菜单栏模板图，18pt（@2x 36px），只留黑色剪影，系统自动反色；
+// - Windows：托盘用彩色蜜蜂标记（透明底），32px 交给系统按 DPI 缩放。
+const traySvg = path.join(root, "resources/tray/tray.svg");
+const beeSvg = path.join(root, "src/renderer/src/assets/bee.svg");
+if (process.platform === "darwin") {
+  execFileSync(
+    electron,
+    [path.join(root, "scripts/render-svg.mjs"), traySvg, path.join(root, "resources/tray/trayTemplate.png"), "18", "16"],
+    { stdio: "inherit" },
+  );
+  execFileSync(
+    electron,
+    [path.join(root, "scripts/render-svg.mjs"), traySvg, path.join(root, "resources/tray/trayTemplate@2x.png"), "36", "32"],
+    { stdio: "inherit" },
+  );
+}
+execFileSync(
+  electron,
+  [path.join(root, "scripts/render-svg.mjs"), beeSvg, path.join(root, "resources/tray/tray.png"), "64", "60"],
+  { stdio: "inherit" },
+);

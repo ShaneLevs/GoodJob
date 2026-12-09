@@ -78,6 +78,21 @@ export function AppearanceSettings({ appearance, onChange }: AppearanceSettingsP
 
         <div className="flex items-center justify-between gap-6 p-4">
           <div className="min-w-0">
+            <Label className="text-sm font-medium">关闭窗口时留在后台</Label>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              开着时点窗口关闭按钮只会把窗口收进托盘（macOS 是菜单栏），
+              正在跑的对话与后台任务不会中断。真正退出用托盘菜单里的「退出 GoodJob」。
+            </p>
+          </div>
+          <Switch
+            checked={appearance.closeToTray}
+            aria-label="关闭窗口时留在后台"
+            onCheckedChange={(checked) => onChange({ closeToTray: checked })}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-6 p-4">
+          <div className="min-w-0">
             <Label htmlFor="font-size" className="text-sm font-medium">
               界面字号
             </Label>

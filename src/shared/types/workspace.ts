@@ -29,6 +29,11 @@ export interface AppearanceSettings {
    * PDF 导出不受影响——导出路由不挂 App，始终按简历主题的浅色样式排版。
    */
   markdownPreviewDark: boolean;
+  /**
+   * 关闭窗口时留在后台：窗口隐藏到托盘（Windows） / 菜单栏（macOS），
+   * 进程与正在跑的对话不中断。关掉后关窗即退出（macOS 仍是关窗留在 Dock）。
+   */
+  closeToTray: boolean;
 }
 
 export interface AppInfo {

@@ -25,6 +25,7 @@ import { PanelDock } from "@/components/shell/PanelDock";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { TasksBadge } from "@/components/shell/TasksBadge";
 import { ThemeApplier } from "@/components/shell/ThemeApplier";
+import { WindowControls } from "@/components/shell/WindowControls";
 import { ModuleActiveContext } from "@/components/modules/shared/module-page";
 import { InterviewPage } from "@/components/modules/interview/InterviewPage";
 import { JobSearchPage } from "@/components/modules/job-search/JobSearchPage";
@@ -55,6 +56,7 @@ export function App() {
     themeMode: "system",
     fontSize: 13,
     markdownPreviewDark: false,
+    closeToTray: true,
   });
   const [markdown, setMarkdown] = useState<MarkdownSettings>({
     themeId: DEFAULT_MARKDOWN_THEME_ID,
@@ -228,9 +230,11 @@ export function App() {
   const previewDark = dark && appearance.markdownPreviewDark;
 
   /*
-   * 顶栏一条 48px：左边让出 macOS 交通灯（实测窗口 x 16–75 / y 19–30.5，中心 y≈24.5，
-   * 正好落在 48px 的中线上），右边是「任务角标 + EGO LITE 状态」。
-   * 两侧的开合按钮各贴自己控制的那一侧：左栏开关在最左，右栏开关在最右。
+   * 顶栏一条 48px：左栏开关贴左，右边是「任务角标 + EGO LITE 状态 + 右栏开关」。
+   * 左右留白按平台走：
+   * - macOS：让出交通灯（实测窗口 x 16–75 / y 19–30.5，中心 y≈24.5 在 48px 中线上）；
+   * - Windows：无边框窗口，左侧不留交通灯位，最右边补三颗自绘窗控（最小化 / 最大化 / 关闭）；
+   * - Linux：保留系统边框，顶栏只按普通 8px 留白。
    *
    * 右侧是一枚只读状态胶囊：浏览器任务只在用户本机安装的 EGO LITE 里执行，
    * 应用里没有内嵌浏览器，所以那里没有可点击的入口（见 lib/browser-backend.ts）。
@@ -239,9 +243,19 @@ export function App() {
    * 不按滚动容器的裁剪处理。消息流往上滚后，内容的布局盒会伸进顶栏，整片 no-drag
    * 区域就在顶栏上挖出一个洞，表现为「对话上方的顶栏拖不动窗口」。
    */
+  const platform = window.goodjob.app.platform;
+  const isMac = platform === "darwin";
+  const isWindows = platform === "win32";
   const topbarMode = resolveTopbarMode({ status: backendStatus, running: agentRunning });
   const topbar = (
-    <div className="drag flex h-12 shrink-0 items-center gap-0.5 pr-2 pl-[92px]">
+    <div
+      className={cn(
+        "drag flex h-12 shrink-0 items-center gap-0.5",
+        isMac ? "pr-2 pl-[92px]" : "pl-2",
+        // Windows 的窗控要贴住窗口右上角，这一侧不留 padding；其它平台照旧 8px。
+        isWindows ? "pr-0" : "pr-2",
+      )}
+    >
       <IconToggle
         label={ui.sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
         active={ui.sidebarOpen}
@@ -288,6 +302,8 @@ export function App() {
           </IconToggle>
         </>
       )}
+      {/* Windows 无边框窗口：标题栏窗控永远在最右，贴住窗口右上角。 */}
+      {isWindows && <WindowControls />}
     </div>
   );
 

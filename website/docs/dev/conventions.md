@@ -173,7 +173,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 ~/.goodjob/                 0700
   workspaces.json           0600  索引：items[]（id / name / createdAt）+ currentId
   preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
-                                  自动检查更新
+                                  自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）
   models.json               0600  Agent 设置：模型供应商 + safeStorage 加密 Key
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）

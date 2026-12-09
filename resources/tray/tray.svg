@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+	<!--
+	  托盘 / 菜单栏图标：应用标志里那只蜜蜂的单色剪影。
+	  macOS 当模板图用（系统按菜单栏明暗自动反色），所以只用纯黑 + 透明。
+	  翅膀压淡做层次，腹部两道条纹用 mask 挖空；缩到 18pt 仍能读出「蜜蜂」。
+	-->
+	<mask id="cut">
+		<rect width="64" height="64" fill="#ffffff" />
+		<rect x="8" y="37.2" width="48" height="3" rx="1.5" fill="#000000" />
+		<rect x="8" y="45.4" width="48" height="3" rx="1.5" fill="#000000" />
+	</mask>
+	<g mask="url(#cut)">
+		<!-- 后翅 / 前翅 -->
+		<ellipse cx="15.4" cy="23" rx="7.2" ry="10" transform="rotate(-26 15.4 23)" fill="#000000" fill-opacity="0.45" />
+		<ellipse cx="48.6" cy="23" rx="7.2" ry="10" transform="rotate(26 48.6 23)" fill="#000000" fill-opacity="0.45" />
+		<!-- 头 -->
+		<circle cx="32" cy="25.4" r="11.6" fill="#000000" />
+		<!-- 腹部 -->
+		<ellipse cx="32" cy="43.4" rx="15.6" ry="17" fill="#000000" />
+		<!-- 触角 -->
+		<path d="M26.4 15.6c-3.2-4.6-6.2-7-8.8-8" stroke="#000000" stroke-width="3" stroke-linecap="round" />
+		<path d="M37.6 15.6c3.2-4.6 6.2-7 8.8-8" stroke="#000000" stroke-width="3" stroke-linecap="round" />
+		<circle cx="16.8" cy="7" r="2.6" fill="#000000" />
+		<circle cx="47.2" cy="7" r="2.6" fill="#000000" />
+	</g>
+</svg>

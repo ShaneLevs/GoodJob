@@ -7,7 +7,7 @@
 ```
 ~/.goodjob/                          0700
   workspaces.json                    工作区索引（id / 名称 / 创建时间 / 当前工作区）
-  preferences.json                   基础设置：主题 / 字号 / 简历主题 / 自动检查更新
+  preferences.json                   基础设置：主题 / 字号 / 简历主题 / 自动检查更新 / 关窗留后台
   models.json                        模型供应商 + 模型（API Key 为加密密文）
   voice.json                         语音 TTS / ASR 配置（Key 为密文）
   notifications.json                 SMTP / IMAP + 日报周报调度（密码为密文）

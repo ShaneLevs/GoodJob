@@ -68,6 +68,7 @@ import type {
   VoiceState,
   VoiceVoiceCatalog,
 } from "./voice";
+import type { WindowState } from "./window";
 import type { DispatchBoardState, WorkflowState } from "./workflow";
 import type { InboxItem, InboxState } from "./inbox";
 import type { AppearanceSettings, AppInfo, WorkspacesState } from "./workspace";
@@ -76,6 +77,12 @@ import type { AppearanceSettings, AppInfo, WorkspacesState } from "./workspace";
 export const IPC = {
   appInfo: "app:info",
   appOpenExternal: "app:open-external",
+  // 自绘标题栏（Windows 无边框窗口）：最小化 / 最大化切换 / 关闭，最大化状态单向推送。
+  windowMinimize: "window:minimize",
+  windowToggleMaximize: "window:toggle-maximize",
+  windowClose: "window:close",
+  windowStateGet: "window:state-get",
+  windowState: "window:state",
   chatSend: "chat:send",
   chatAbort: "chat:abort",
   chatChunk: "chat:chunk",
@@ -201,9 +208,28 @@ export const IPC = {
 /** Shape exposed on `window.goodjob` by the preload script. */
 export interface GoodjobApi {
   app: {
+    /**
+     * 当前平台（`process.platform`）。渲染层同步读它来决定顶栏布局：
+     * macOS 让出交通灯位，Windows 用自绘窗控，Linux 保持系统边框。
+     */
+    platform: string;
     info: () => Promise<AppInfo>;
     /** 只允许 https 外部链接（关于页的仓库 / Release 入口）。 */
     openExternal: (url: string) => Promise<void>;
+  };
+  /**
+   * Windows 无边框窗口的自绘窗控（`frame: false`）。
+   * macOS 用原生交通灯、Linux 用系统边框，这两条路径都不调它。
+   */
+  windowControls: {
+    minimize: () => void;
+    /** 最大化 / 向下还原：主进程按当前状态切换。 */
+    toggleMaximize: () => void;
+    /** 走 `win.close()`：保留托盘模式「关窗只隐藏」的拦截。 */
+    close: () => void;
+    getState: () => Promise<WindowState>;
+    /** 最大化状态变化（含系统快捷键 / 双击顶栏拖动区 / 贴边分屏）。 */
+    onState: (listener: (state: WindowState) => void) => () => void;
   };
   chat: {
     /** 发起一次 agent run；chunk 流从 onChunk 订阅（按 key + runId 过滤）。 */
