@@ -139,7 +139,8 @@ docs/           PRODUCT.md（产品方案）、ARCHITECTURE.md（技术定案）
                 BROWSER-AGENT.md（浏览器安全）、plan/（分期计划）
 src/main/       index.ts 入口；app/（window / security / context 装配）；
                 agent/（runtime / context / instructions / model-provider / workflow /
-                  inbox + tools/ 按会话组装 + skills/ 内置技能，构建时 ?raw 内联）；
+                  dispatch-board / live-trace / inbox + tools/ 按会话组装 +
+                  skills/ 内置技能，构建时 ?raw 内联）；
                 browser/（automation/ EGO LITE 检测·受控动作·护栏·审计·设置）；
                 stores/（json-collection 底座 + conversations/resumes/models/notify/
                   preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
@@ -152,7 +153,7 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
 src/preload/    contextBridge -> window.goodjob
 src/renderer/   App / main / globals.css；config/modules 左栏菜单（GoodJob / 求职偏好 /
                 模拟面试）；
-                components/{shell, chat, browser, document, settings, modules, ui}；
+                components/{shell, chat, browser, document, settings, onboarding, modules, ui}；
                 shell/PanelDock 是右栏页签容器；modules/<域>/ 下既有模块页
                 （orchestrator/AgentPage、interview/InterviewPage、job-search/JobSearchPage）
                 也有右栏面板（resume/ResumePanel、jobs/JobsPanel 与 JobPanel、
@@ -172,7 +173,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 ~/.goodjob/                 0700
   workspaces.json           0600  索引：items[]（id / name / createdAt）+ currentId
   preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
-                                  自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）
+                                  自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）、
+                                  新手引导完成标记
   models.json               0600  Agent 设置：模型供应商 + safeStorage 加密 Key
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
@@ -241,6 +243,19 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   永不判重。Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。
 - 新增持久化数据先登记 `WorkspacePaths` 再由 `ensureWorkspaceDirs()` 建目录——**不要绕过
   工作区往根目录写数据**；设置类反过来登记到 `RootPaths`（`rootPaths(root)`）。
+
+## 发版
+
+- **更新说明必须写清楚功能改动**：发版前先在 `docs/release-notes/<version>.md`（如
+  `0.2.6.md`）写用户看得懂的说明，按「新增 / 改进 / 修复」分组，逐条讲清哪个功能变了、
+  用户会看到什么、有什么限制或操作方式变化。不要只写 commit 标题，也不要只留一句 compare
+  链接——自动生成的 changelog 只做附加。Release workflow 读不到这份文件会直接失败。
+- 版本号只改 `package.json`；tag / CI 输入才是版本的唯一来源，别在本地先打 tag 再补版本。
+  同时更新 README 下载表里写死的版本号与安装包链接。
+- 发版顺序：`pnpm typecheck && pnpm build` → 写 release notes → 改 `package.json` 与 README
+  → commit / push → `git tag vX.Y.Z && git push origin vX.Y.Z`，等 Release workflow 出包。
+- 产品站（GitHub Pages）：`website/**` 有改动时 push 即自动部署；只改了别的内容、需要重发
+  站点时用 `gh workflow run pages.yml` 手动触发。
 
 ## 验证
 
