@@ -10,6 +10,7 @@ import {
   type ModelsDraft,
   type NotificationDraft,
   type NotifyTestRequest,
+  type OnboardingState,
   type PdfExportPayload,
   type TaskType,
 } from "@shared/types";
@@ -82,6 +83,11 @@ export function registerSettingsIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.appearanceGet, () => preferences.appearance);
   ipcMain.handle(IPC.appearanceSave, (_event, patch: Partial<AppearanceSettings>) =>
     preferences.saveAppearance(patch),
+  );
+
+  ipcMain.handle(IPC.onboardingGet, () => preferences.onboarding);
+  ipcMain.handle(IPC.onboardingSave, (_event, patch: Partial<OnboardingState>) =>
+    preferences.saveOnboarding(patch),
   );
 
   ipcMain.handle(IPC.markdownGet, () => preferences.markdown);

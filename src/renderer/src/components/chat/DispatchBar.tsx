@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Circle,
   LoaderCircle,
+  MonitorPlay,
   XCircle,
 } from "lucide-react";
 
@@ -16,6 +17,7 @@ import type {
 } from "@shared/types";
 import { SUBAGENT_ROLE_LABELS, SUBAGENT_STATUS_LABELS } from "@shared/types";
 
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -134,7 +136,13 @@ function TaskRow({ task }: { task: DispatchActivityTask }) {
   );
 }
 
-function ActivityRow({ activity }: { activity: DispatchActivity }) {
+function ActivityRow({
+  activity,
+  onOpenLive,
+}: {
+  activity: DispatchActivity;
+  onOpenLive: (activityId: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const running = activity.status === "running";
   const now = useNow(running);
@@ -144,33 +152,46 @@ function ActivityRow({ activity }: { activity: DispatchActivity }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <div className="rounded-xl border border-border/70 bg-muted/25">
-        <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/30">
-          {running ? (
-            <LoaderCircle className="size-3.5 shrink-0 animate-spin text-primary" />
-          ) : failed ? (
-            <XCircle className="size-3.5 shrink-0 text-destructive" />
-          ) : (
-            <CheckCircle2 className="size-3.5 shrink-0 text-success" />
-          )}
-          <span className="shrink-0 font-medium text-foreground/85">{activity.title}</span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
-            · {activityHeadline(activity)}
-          </span>
-          {elapsed !== null && (
-            <span className="shrink-0 tabular-nums text-muted-foreground/70">
-              {formatWorkDuration(elapsed)}
-            </span>
-          )}
-          <span className="shrink-0 text-[11px] text-muted-foreground/70">
-            {open ? "收起" : "详情"}
-          </span>
-          <ChevronDown
-            className={cn(
-              "size-3.5 shrink-0 text-muted-foreground/70 transition-transform",
-              open && "rotate-180",
+        <div className="flex items-center gap-1 pr-2">
+          <CollapsibleTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/30">
+            {running ? (
+              <LoaderCircle className="size-3.5 shrink-0 animate-spin text-primary" />
+            ) : failed ? (
+              <XCircle className="size-3.5 shrink-0 text-destructive" />
+            ) : (
+              <CheckCircle2 className="size-3.5 shrink-0 text-success" />
             )}
-          />
-        </CollapsibleTrigger>
+            <span className="shrink-0 font-medium text-foreground/85">{activity.title}</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
+              · {activityHeadline(activity)}
+            </span>
+            {elapsed !== null && (
+              <span className="shrink-0 tabular-nums text-muted-foreground/70">
+                {formatWorkDuration(elapsed)}
+              </span>
+            )}
+            <span className="shrink-0 text-[11px] text-muted-foreground/70">
+              {open ? "收起" : "详情"}
+            </span>
+            <ChevronDown
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground/70 transition-transform",
+                open && "rotate-180",
+              )}
+            />
+          </CollapsibleTrigger>
+          {/* 纯展示的实时窗口：正文、思考、工具调用都在里面，不改变任务本身。 */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="shrink-0 gap-1 text-[11px] text-muted-foreground"
+            onClick={() => onOpenLive(activity.id)}
+          >
+            <MonitorPlay className="size-3.5" />
+            实时
+          </Button>
+        </div>
         <CollapsibleContent>
           <div className="flex flex-col gap-1.5 px-2.5 pb-2.5">
             {activity.tasks.map((task) => (
@@ -195,12 +216,19 @@ function ActivityRow({ activity }: { activity: DispatchActivity }) {
  * 活干完、回执被带进对话后这条退场——结果那一下由对话里的回执卡承担，顶上再挂一条
  * 同样的记录只会变成两份。样式与对话里的回执卡一致：系统事件，不冒充任何一方发言。
  */
-export function DispatchBar({ activities }: { activities: DispatchActivity[] }) {
+export function DispatchBar({
+  activities,
+  onOpenLive,
+}: {
+  activities: DispatchActivity[];
+  /** 打开纯展示的实时运行弹窗。 */
+  onOpenLive: (activityId: string) => void;
+}) {
   if (activities.length === 0) return null;
   return (
     <div className="flex flex-col gap-2" data-slot="dispatch-bar">
       {activities.map((activity) => (
-        <ActivityRow key={activity.id} activity={activity} />
+        <ActivityRow key={activity.id} activity={activity} onOpenLive={onOpenLive} />
       ))}
     </div>
   );

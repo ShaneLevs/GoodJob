@@ -58,7 +58,9 @@ function MessageScrollerViewport({
         data-slot="message-scroller-viewport"
         ref={setViewportRef}
         className={cn(
-          "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-none overflow-y-auto overscroll-contain contain-content data-pending-scroll:invisible",
+          // 不要给视口加 `contain-content`：paint containment 会把消息区拆成独立的
+          // 合成层，在 macOS 遮挡 / 托盘隐藏后恢复时出现过整块停在旧帧、要切页才重绘。
+          "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-none overflow-y-auto overscroll-contain data-pending-scroll:invisible",
           className
         )}
         {...props}
@@ -245,7 +247,13 @@ function MessageScrollerItem({
       data-slot="message-scroller-item"
       scrollAnchor={scrollAnchor}
       className={cn(
-        "min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem] [content-visibility:auto]",
+        // 上游给行加了 `content-visibility: auto` + `contain-intrinsic-size: auto 10rem`
+        // 省渲染，但那是给「静态长列表」的优化，用在流式对话里会出事：行高在流式过程中
+        // 一直在长，Chromium 会沿用「上次记住的高度」并把这块标记成可跳过渲染，于是
+        // 新到达的正文 / 展开的「工作过程」不再重绘——表现为对话卡停在「已工作 X 秒」，
+        // 点击也没视觉反应，切到别的模块再切回来（visibility 变化）才看到答案已经完成。
+        // 聊天的行数远没有多到需要跳过渲染，正确性优先：行不做 size / paint containment。
+        "min-w-0 shrink-0",
         className
       )}
       {...props}

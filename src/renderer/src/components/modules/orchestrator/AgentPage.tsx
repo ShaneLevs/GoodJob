@@ -1,6 +1,11 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
-import type { ChatFocus, ConversationKey, WorkspaceUiState } from "@shared/types";
+import type {
+  ChatFocus,
+  ConversationKey,
+  UploadedFileMeta,
+  WorkspaceUiState,
+} from "@shared/types";
 
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ConversationPane, type ConversationControl } from "@/components/chat/conversation-pane";
@@ -22,6 +27,8 @@ export function AgentPage({
   ui,
   draftPrompt,
   onDraftConsumed,
+  onboardingMessage,
+  onOnboardingMessageConsumed,
   onActiveKeyChange,
   ...props
 }: ModulePageProps & {
@@ -29,6 +36,12 @@ export function AgentPage({
   /** 面板里「让 Agent 起草 / 优化」填进来的提示词；消费一次即清。 */
   draftPrompt: string | null;
   onDraftConsumed: () => void;
+  /**
+   * 新手引导选完简历后要自动发送的第一条消息（附件 + 固定提示词）。
+   * 等对话挂载好再由 AgentSession 发送；同一 id 只发一次。
+   */
+  onboardingMessage?: { id: string; text: string; uploads: UploadedFileMeta[] } | null;
+  onOnboardingMessageConsumed?: () => void;
   /** 当前对话 key 变化时上报：右栏任务流页签按它订阅工作流。 */
   onActiveKeyChange?: (key: ConversationKey | null) => void;
 }) {
@@ -53,6 +66,8 @@ export function AgentPage({
           conversation={conversation}
           draftPrompt={draftPrompt}
           onDraftConsumed={onDraftConsumed}
+          onboardingMessage={onboardingMessage}
+          onOnboardingMessageConsumed={onOnboardingMessageConsumed}
           {...props}
         />
       )}
@@ -65,13 +80,27 @@ function AgentSession({
   conversation,
   draftPrompt,
   onDraftConsumed,
+  onboardingMessage,
+  onOnboardingMessageConsumed,
   ...props
 }: ModulePageProps & {
   chat: ModuleChat;
   conversation: ConversationControl;
   draftPrompt: string | null;
   onDraftConsumed: () => void;
+  onboardingMessage?: { id: string; text: string; uploads: UploadedFileMeta[] } | null;
+  onOnboardingMessageConsumed?: () => void;
 }) {
+  // 同一份引导消息只发一次：StrictMode 的双 effect 与后续重渲染都不能重复发送。
+  const sentOnboardingRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (onboardingMessage === null || onboardingMessage === undefined) return;
+    if (sentOnboardingRef.current === onboardingMessage.id) return;
+    sentOnboardingRef.current = onboardingMessage.id;
+    chat.send(onboardingMessage.text, onboardingMessage.uploads);
+    onOnboardingMessageConsumed?.();
+  }, [onboardingMessage, chat, onOnboardingMessageConsumed]);
+
   return (
     <div className="h-full overflow-hidden rounded-2xl bg-card shadow-sm">
       <ChatPanel

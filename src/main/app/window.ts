@@ -71,6 +71,21 @@ export function createMainWindow({
   win.on("maximize", sendWindowState);
   win.on("unmaximize", sendWindowState);
 
+  /*
+   * 遮挡 / 托盘隐藏后的重绘兜底：macOS 会把被盖住或隐藏的窗口判成不可见，
+   * Chromium 随即停掉合成；重新回到前台时，聊天区这种独立合成层（滚动容器）
+   * 偶尔会留着隐藏前的那一帧——界面上就是「已工作 X 秒」停住、点它也没反应，
+   * 切到别的模块再切回来才恢复。窗口一显示 / 获得焦点就主动排一次整窗重绘，
+   * 用户不用再靠切页把画面「救」回来。
+   */
+  const repaint = (): void => {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+    win.webContents.invalidate();
+  };
+  win.on("show", repaint);
+  win.on("restore", repaint);
+  win.on("focus", repaint);
+
   win.once("ready-to-show", () => win.show());
 
   /*

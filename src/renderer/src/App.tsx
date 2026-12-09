@@ -14,12 +14,15 @@ import {
   type ModelSelection,
   type ModelsConfig,
   type TaskState,
+  type UploadedFileMeta,
+  type VoiceSettings,
   type WorkspaceUiState,
   type WorkspacesState,
 } from "@shared/types";
 
 import { MarkdownThemeProvider } from "@/components/document/MarkdownTheme";
 import { getDocumentTemplate } from "@/components/document/templates";
+import { OnboardingDialog } from "@/components/onboarding/OnboardingDialog";
 import { SettingsModal, type SettingsSection } from "@/components/settings/SettingsModal";
 import { PanelDock } from "@/components/shell/PanelDock";
 import { Sidebar } from "@/components/shell/Sidebar";
@@ -39,6 +42,12 @@ import {
   statusLabel,
   type BrowserTopbarMode,
 } from "@/lib/browser-backend";
+import {
+  firstIncompleteStep,
+  ONBOARDING_TOTAL,
+  onboardingCompletedCount,
+  type OnboardingSignals,
+} from "@/lib/onboarding";
 import { resolveDark } from "@/lib/theme";
 
 const UI_SAVE_DELAY_MS = 250;
@@ -67,6 +76,26 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 设置弹窗落点：侧边栏进来是外观，对话区的模型菜单进来直接看模型。 */
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
+
+  /** 新手引导：看过一次后不再自动打开（标记在 preferences.json）。 */
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingInitialStep, setOnboardingInitialStep] = useState(0);
+  /** 语音面试的配置状态：既用来判断引导第 3 步，也用来算设置里的 n/4。 */
+  const [voice, setVoice] = useState<VoiceSettings | null>(null);
+  /**
+   * 当前主简历是否已经有真实内容：引导第 4 步的完成判据。新建工作区自带一份
+   * starter，所以不能只看简历条数；上传后 Agent 写入 / 手动编辑会把它变成 true。
+   */
+  const [resumeStarted, setResumeStarted] = useState(false);
+  /**
+   * 引导里选完简历后要发给主 Agent 的第一条消息。等 AgentPage 的对话加载好再发，
+   * 发完由它清空（App 不直接碰 useChat）。
+   */
+  const [onboardingMessage, setOnboardingMessage] = useState<{
+    id: string;
+    text: string;
+    uploads: UploadedFileMeta[];
+  } | null>(null);
 
   /** 右栏页签状态：main 是唯一的落盘方，这里是它的编辑器（改动节流回写）。 */
   const [ui, setUi] = useState<WorkspaceUiState>(() => defaultWorkspaceUi());
@@ -115,6 +144,14 @@ export function App() {
     void window.goodjob.models.get().then(setModels);
     void window.goodjob.workspace.get().then(setWorkspaces);
     void window.goodjob.appearance.get().then(setAppearance);
+    void window.goodjob.onboarding.get().then((state) => {
+      if (!state.completed) setOnboardingOpen(true);
+    });
+    void window.goodjob.voice.getSettings().then(setVoice).catch(() => undefined);
+    void window.goodjob.resume
+      .list()
+      .then((state) => setResumeStarted(state.started))
+      .catch(() => undefined);
     // 旧版 / 已下线主题的 id 在这里收敛成当前注册表里的 id，顺手写回偏好；
     // 否则设置页下拉的 value 与存储值不一致，重选同一个主题不会触发保存。
     void window.goodjob.markdown.get().then((settings) => {
@@ -135,6 +172,18 @@ export function App() {
       uiSaveTimer.current = null;
       void window.goodjob.ui.save(next);
     }, UI_SAVE_DELAY_MS);
+  }, []);
+
+  // 主简历内容状态：引导第 4 步与设置里的 n/4 都看它；Agent 写入 / 手动编辑后推送。
+  useEffect(() => {
+    const refresh = (): void => {
+      void window.goodjob.resume
+        .list()
+        .then((state) => setResumeStarted(state.started))
+        .catch(() => undefined);
+    };
+    refresh();
+    return window.goodjob.resume.onFileChanged(refresh);
   }, []);
 
   // 后台任务：挂载取一次注册表，事件增量更新（任务只在内存，切工作区会清空重取）。
@@ -186,6 +235,10 @@ export function App() {
         void window.goodjob.models.get().then(setModels);
         void window.goodjob.tasks.list().then(setTasks);
         void window.goodjob.ui.get().then(setUi);
+        void window.goodjob.resume
+          .list()
+          .then((state) => setResumeStarted(state.started))
+          .catch(() => undefined);
       }),
     [],
   );
@@ -217,6 +270,69 @@ export function App() {
   const openSettings = (section: SettingsSection = "appearance"): void => {
     setSettingsSection(section);
     setSettingsOpen(true);
+  };
+
+  /** 新手引导的实时进度：只看真实配置，不看用户是从哪里完成的。 */
+  const onboardingSignals: OnboardingSignals = {
+    backendStatus,
+    models,
+    voice,
+    resumeStarted,
+  };
+  const onboardingCompleted = onboardingCompletedCount(onboardingSignals);
+
+  /** 关闭设置时重读引导依赖的状态：用户可能刚在里面装 / 配好了东西。 */
+  const closeSettings = (): void => {
+    setSettingsOpen(false);
+    void window.goodjob.voice.getSettings().then(setVoice).catch(() => undefined);
+    void window.goodjob.resume
+      .list()
+      .then((state) => setResumeStarted(state.started))
+      .catch(() => undefined);
+    void window.goodjob.agent
+      .refreshBackendStatus()
+      .then(setBackendStatus)
+      .catch(() => undefined);
+  };
+
+  /** 写「已看过」：关闭 / 完成 / 退出引导都走这里，之后启动不再自动弹出。 */
+  const finishOnboarding = (): void => {
+    setOnboardingOpen(false);
+    void window.goodjob.onboarding.save({ completed: true });
+  };
+
+  /** 设置里的「新手引导 n/4」：关闭设置，从第一个没完成的步骤继续。 */
+  const startOnboardingFromSettings = (): void => {
+    setSettingsOpen(false);
+    setOnboardingInitialStep(firstIncompleteStep(onboardingSignals));
+    setOnboardingOpen(true);
+  };
+
+  /** 强制重新探测 EGO LITE（引导第 1 步的「重新检测」）。 */
+  const refreshBackendForOnboarding = async (): Promise<void> => {
+    try {
+      setBackendStatus(await window.goodjob.agent.refreshBackendStatus());
+    } catch {
+      setBackendStatus(null);
+    }
+  };
+
+  /**
+   * 引导第 4 步：选简历 → 落工作区 uploads/ → 记下待发消息。真正的发送由
+   * AgentPage 在对话加载好之后做（App 不碰 useChat）。用户取消时返回 false。
+   */
+  const uploadResumeFromOnboarding = async (): Promise<boolean> => {
+    const uploaded = await window.goodjob.chat.upload();
+    if (uploaded === null || uploaded.length === 0) return false;
+    const names = uploaded.map((file) => `「${file.fileName}」`).join("、");
+    setOnboardingMessage({
+      id: crypto.randomUUID(),
+      text: `我上传了简历文件${names}。请先读取这份文件，再根据其中的信息为我创建我的简历。`,
+      uploads: uploaded,
+    });
+    setActiveModule("agent");
+    finishOnboarding();
+    return true;
   };
 
   /*
@@ -327,6 +443,8 @@ export function App() {
             ui={ui}
             draftPrompt={chatDraft}
             onDraftConsumed={() => setChatDraft(null)}
+            onboardingMessage={onboardingMessage}
+            onOnboardingMessageConsumed={() => setOnboardingMessage(null)}
             onActiveKeyChange={setActiveConversationKey}
           />
         );
@@ -523,13 +641,30 @@ export function App() {
           </div>
         </div>
 
+        <OnboardingDialog
+          open={onboardingOpen}
+          initialStep={onboardingInitialStep}
+          backendStatus={backendStatus}
+          models={models}
+          voice={voice}
+          resumeStarted={resumeStarted}
+          onRefreshBackend={refreshBackendForOnboarding}
+          onOpenModelSettings={() => openSettings("models")}
+          onOpenVoiceSettings={() => openSettings("voice")}
+          onUploadResume={uploadResumeFromOnboarding}
+          onFinish={finishOnboarding}
+        />
+
         <SettingsModal
           open={settingsOpen}
           models={models}
           appearance={appearance}
           markdown={markdown}
           initialSection={settingsSection}
-          onClose={() => setSettingsOpen(false)}
+          onboardingCount={onboardingCompleted}
+          onboardingTotal={ONBOARDING_TOTAL}
+          onStartOnboarding={startOnboardingFromSettings}
+          onClose={closeSettings}
           onSaved={setModels}
           onAppearanceChange={changeAppearance}
           onMarkdownChange={changeMarkdown}

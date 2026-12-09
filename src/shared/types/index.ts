@@ -15,6 +15,7 @@ export * from "./log";
 export * from "./mail-server";
 export * from "./models";
 export * from "./notify";
+export * from "./onboarding";
 export * from "./panel";
 export * from "./resume";
 export * from "./skill";

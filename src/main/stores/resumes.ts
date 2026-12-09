@@ -77,7 +77,19 @@ export class ResumeStore {
   }
 
   list(): ResumeListState {
-    return { items: this.doc.items, currentId: this.doc.currentId };
+    const current = this.current();
+    let started = false;
+    if (current !== null) {
+      try {
+        const file = path.join(this.resumeDir(current.id), "resume.md");
+        // 工作区刚建时会自动生成一份 starter（ensureDefault）。只有正文被改过
+        // （上传后 Agent 写入 / 手动编辑）才算「第一份简历」已经完成。
+        started = fs.readFileSync(file, "utf8").trim() !== RESUME_STARTER.trim();
+      } catch {
+        started = false;
+      }
+    }
+    return { items: this.doc.items, currentId: this.doc.currentId, started };
   }
 
   create(name: string): ResumeListState {

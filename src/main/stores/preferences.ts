@@ -4,6 +4,7 @@ import {
   DEFAULT_MARKDOWN_THEME_ID,
   type AppearanceSettings,
   type MarkdownSettings,
+  type OnboardingState,
   type ThemeMode,
   type UpdatePreferences,
 } from "@shared/types";
@@ -20,6 +21,8 @@ interface PreferencesDoc {
   appearance: AppearanceSettings;
   markdown: MarkdownSettings;
   updates: UpdatePreferences;
+  /** 新手引导完成标记：看过一次后不再自动打开。 */
+  onboarding: OnboardingState;
 }
 
 const DEFAULTS: AppearanceSettings = {
@@ -30,6 +33,11 @@ const DEFAULTS: AppearanceSettings = {
 };
 const MARKDOWN_DEFAULTS: MarkdownSettings = { themeId: DEFAULT_MARKDOWN_THEME_ID };
 const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true };
+const ONBOARDING_DEFAULTS: OnboardingState = {
+  version: VERSION,
+  completed: false,
+  completedAt: null,
+};
 
 /**
  * 机器级偏好（`~/.goodjob/preferences.json`，0600）。
@@ -57,6 +65,10 @@ export class PreferencesStore {
 
   get updates(): UpdatePreferences {
     return this.doc.updates;
+  }
+
+  get onboarding(): OnboardingState {
+    return this.doc.onboarding;
   }
 
   saveAppearance(patch: Partial<AppearanceSettings>): AppearanceSettings {
@@ -87,6 +99,24 @@ export class PreferencesStore {
     return this.doc.updates;
   }
 
+  saveOnboarding(patch: Partial<OnboardingState>): OnboardingState {
+    const completed =
+      typeof patch.completed === "boolean" ? patch.completed : this.doc.onboarding.completed;
+    this.doc = {
+      ...this.doc,
+      onboarding: {
+        version: VERSION,
+        completed,
+        // 完成时补上时刻；显式改回未完成时清掉它。
+        completedAt: completed
+          ? (patch.completedAt ?? this.doc.onboarding.completedAt ?? new Date().toISOString())
+          : null,
+      },
+    };
+    writeJsonFile(this.root.preferences, this.doc);
+    return this.doc.onboarding;
+  }
+
   private read(): PreferencesDoc {
     try {
       const parsed: unknown = JSON.parse(fs.readFileSync(this.root.preferences, "utf8"));
@@ -100,6 +130,10 @@ export class PreferencesStore {
       const updates = typeof record.updates === "object" && record.updates !== null
         ? (record.updates as Record<string, unknown>)
         : {};
+      const onboarding =
+        typeof record.onboarding === "object" && record.onboarding !== null
+          ? (record.onboarding as Record<string, unknown>)
+          : {};
       return {
         version: VERSION,
         appearance: normalizeAppearance({
@@ -118,6 +152,12 @@ export class PreferencesStore {
         updates: normalizeUpdates({
           autoCheck: typeof updates.autoCheck === "boolean" ? updates.autoCheck : undefined,
         }),
+        onboarding: normalizeOnboarding({
+          completed:
+            typeof onboarding.completed === "boolean" ? onboarding.completed : undefined,
+          completedAt:
+            typeof onboarding.completedAt === "string" ? onboarding.completedAt : undefined,
+        }),
       };
     } catch {
       return {
@@ -125,6 +165,7 @@ export class PreferencesStore {
         appearance: { ...DEFAULTS },
         markdown: { ...MARKDOWN_DEFAULTS },
         updates: { ...UPDATE_DEFAULTS },
+        onboarding: { ...ONBOARDING_DEFAULTS },
       };
     }
   }
@@ -163,5 +204,14 @@ function normalizeUpdates(input: Partial<UpdatePreferences>): UpdatePreferences 
   return {
     autoCheck:
       typeof input.autoCheck === "boolean" ? input.autoCheck : UPDATE_DEFAULTS.autoCheck,
+  };
+}
+
+function normalizeOnboarding(input: Partial<OnboardingState>): OnboardingState {
+  const completed = input.completed === true;
+  return {
+    version: VERSION,
+    completed,
+    completedAt: completed && typeof input.completedAt === "string" ? input.completedAt : null,
   };
 }

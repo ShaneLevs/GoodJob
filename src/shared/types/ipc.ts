@@ -38,6 +38,7 @@ import type {
   PreferenceOperations,
 } from "./job-search";
 import type { ModelProbeResult, ModelSelection, ModelsConfig, ModelsDraft, RemoteModelInfo } from "./models";
+import type { OnboardingState } from "./onboarding";
 import type { LogDayInfo, LogPage, LogQuery } from "./log";
 import type {
   DigestKind,
@@ -167,6 +168,9 @@ export const IPC = {
   modelsProbeTest: "models:probe-test",
   appearanceGet: "appearance:get",
   appearanceSave: "appearance:save",
+  // 新手引导完成标记（机器级偏好，preferences.json）：看过一次后不再自动打开。
+  onboardingGet: "onboarding:get",
+  onboardingSave: "onboarding:save",
   markdownGet: "markdown:get",
   markdownSave: "markdown:save",
   skillsList: "skills:list",
@@ -443,6 +447,14 @@ export interface GoodjobApi {
   appearance: {
     get: () => Promise<AppearanceSettings>;
     save: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
+  };
+  /**
+   * 新手引导完成标记（机器级偏好）：`completed` 为 true 后不再自动弹出。
+   * 关闭弹窗（含用户确认退出）时写一次，不跟工作区走。
+   */
+  onboarding: {
+    get: () => Promise<OnboardingState>;
+    save: (patch: Partial<OnboardingState>) => Promise<OnboardingState>;
   };
   /** 文档预览与 PDF 导出的 Markdown 主题（机器级偏好）。 */
   markdown: {

@@ -33,6 +33,7 @@ import { ConversationToolbar } from "./conversation-toolbar";
 import type { ConversationControl } from "./conversation-pane";
 import { DispatchBar } from "./DispatchBar";
 import { MessageMeta } from "./MessageMeta";
+import { SubagentLiveDialog } from "./SubagentLiveDialog";
 import { groupTraceParts, WorkBlock, type ToolPartView } from "./ToolTrace";
 import { UploadAttachment } from "./UploadAttachment";
 import { useDispatchBoard } from "./use-dispatch-board";
@@ -236,6 +237,9 @@ export function ChatPanel({
   const empty = messages.length === 0;
   // 后台派发活动：派发那一刻就出现，活干完、回执带进对话后退场。
   const activities = useDispatchBoard(conversationKey)?.activities ?? [];
+  // 实时运行弹窗：按活动 id 打开；活动退场后弹窗自己保留最后一份快照。
+  const [liveActivityId, setLiveActivityId] = useState<string | null>(null);
+  const liveActivity = activities.find((activity) => activity.id === liveActivityId) ?? null;
 
   // min-h-0：带头部的卡片里（面试）本面板是 flex 子项，默认的 auto 最小高度
   // 会按 h-full 撑满，把底部的输入框顶出卡片；允许收缩后才能让消息区先让位。
@@ -253,16 +257,15 @@ export function ChatPanel({
       {activities.length > 0 && (
         <div className={cn("shrink-0 px-5", conversation === undefined ? "pt-4" : "pt-12")}>
           <div className="mx-auto w-full max-w-3xl">
-            <DispatchBar activities={activities} />
+            <DispatchBar activities={activities} onOpenLive={setLiveActivityId} />
           </div>
         </div>
       )}
       {/*
-        autoScroll 是必须的，不是可选装饰：消息行带 content-visibility:auto，
-        markdown / 代码块 / 图片是挂载后才撑高的，打开会话那一刻算出来的
-        scrollHeight 偏小，默认的「滚到底」落地后内容继续变高，就会停在离底部
-        差一截的位置（真实会话实测差 173px，之后再也不动）。开着 autoScroll
-        时，只有读者停在底部才跟着长，往上翻就自动退出跟随——不会抢滚动。
+        autoScroll 负责「跟着活的那条走」：读者停在底部时，流式消息长高就继续贴底；
+        往上翻就自动退出跟随，不抢滚动。它只管滚动，不参与是否渲染——消息行不做
+        content-visibility 跳过渲染（见 message-scroller.tsx 里 MessageScrollerItem
+        的注释），所以新到达的正文 / 展开的工作过程一定会重绘。
       */}
       <MessageScrollerProvider autoScroll>
         {empty ? (
@@ -472,6 +475,14 @@ export function ChatPanel({
           />
         </div>
       </div>
+
+      <SubagentLiveDialog
+        open={liveActivityId !== null}
+        onOpenChange={(open) => {
+          if (!open) setLiveActivityId(null);
+        }}
+        activity={liveActivity}
+      />
     </div>
   );
 }

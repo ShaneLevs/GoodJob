@@ -3,9 +3,13 @@ import type {
   DispatchActivity,
   DispatchActivityTask,
   DispatchKind,
+  DispatchTraceEntry,
   WorkflowStatus,
   WorkflowTask,
 } from "@shared/types";
+
+/** 一条活动最多保留的实时记录条数：只给弹窗看当前这一段，旧的不必无限长。 */
+const MAX_TRACE_ENTRIES = 300;
 
 /**
  * 派发活动面板（只活在内存里）。
@@ -86,6 +90,44 @@ export class DispatchBoard {
     this.emit(key);
   }
 
+  /**
+   * 子 Agent 的实时记录：追加一条（正文块 / 工具调用）。找不到活动就静默丢弃。
+   * 超过上限时从最旧的非运行中条目开始丢——正在跑的那条（例如工具还在执行）
+   * 保留，免得界面停在「运行中」不动。
+   */
+  pushTrace(
+    key: ConversationKey,
+    activityId: string,
+    taskId: string,
+    entry: DispatchTraceEntry,
+  ): void {
+    const task = this.findTask(key, activityId, taskId);
+    if (task === undefined) return;
+    task.trace.push(entry);
+    while (task.trace.length > MAX_TRACE_ENTRIES) {
+      const index = task.trace.findIndex((item) => item.state !== "running");
+      task.trace.splice(index >= 0 ? index : 0, 1);
+    }
+    this.touch(key, activityId);
+  }
+
+  /** 更新一条实时记录（流式正文增长、工具执行完 / 失败）。返回是否找到。 */
+  patchTrace(
+    key: ConversationKey,
+    activityId: string,
+    taskId: string,
+    entryId: string,
+    patch: Partial<DispatchTraceEntry>,
+  ): boolean {
+    const task = this.findTask(key, activityId, taskId);
+    if (task === undefined) return false;
+    const index = task.trace.findIndex((entry) => entry.id === entryId);
+    if (index < 0) return false;
+    task.trace[index] = { ...task.trace[index]!, ...patch };
+    this.touch(key, activityId);
+    return true;
+  }
+
   /** 回执已经带进对话：活动退场（记录改由对话里的回执卡承担）。 */
   drop(key: ConversationKey, activityId: string): void {
     const list = this.boards.get(key);
@@ -115,6 +157,22 @@ export class DispatchBoard {
   private find(key: ConversationKey, activityId: string): DispatchActivity | undefined {
     return this.boards.get(key)?.find((activity) => activity.id === activityId);
   }
+
+  private findTask(
+    key: ConversationKey,
+    activityId: string,
+    taskId: string,
+  ): DispatchActivityTask | undefined {
+    return this.find(key, activityId)?.tasks.find((task) => task.id === taskId);
+  }
+
+  /** 实时记录变了：刷新活动时间戳并推一次（正文按节流在调用方合并）。 */
+  private touch(key: ConversationKey, activityId: string): void {
+    const activity = this.find(key, activityId);
+    if (activity === undefined) return;
+    activity.updatedAt = new Date().toISOString();
+    this.emit(key);
+  }
 }
 
 function toActivityTask(task: WorkflowTask): DispatchActivityTask {
@@ -128,6 +186,7 @@ function toActivityTask(task: WorkflowTask): DispatchActivityTask {
     summary: task.summary,
     error: task.error,
     progress: null,
+    trace: [],
   };
 }
 
@@ -144,5 +203,11 @@ function deriveStatus(tasks: DispatchActivityTask[], previous?: WorkflowStatus):
 }
 
 function cloneActivity(activity: DispatchActivity): DispatchActivity {
-  return { ...activity, tasks: activity.tasks.map((task) => ({ ...task })) };
+  return {
+    ...activity,
+    tasks: activity.tasks.map((task) => ({
+      ...task,
+      trace: task.trace.map((entry) => ({ ...entry })),
+    })),
+  };
 }

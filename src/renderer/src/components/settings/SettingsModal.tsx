@@ -7,6 +7,7 @@ import {
   FileText,
   Globe,
   Info,
+  ListChecks,
   Palette,
   Plug,
   ScrollText,
@@ -82,6 +83,11 @@ interface SettingsModalProps {
   markdown: MarkdownSettings;
   /** 打开时落在哪一页：从对话区的模型菜单跳进来时直接看模型。 */
   initialSection?: SettingsSection;
+  /** 新手引导已完成的步数 / 总步数：未全部完成时在导航第一个位置显示入口。 */
+  onboardingCount: number;
+  onboardingTotal: number;
+  /** 点「新手引导 n/4」：关闭设置并打开引导（从第一个未完成的步骤继续）。 */
+  onStartOnboarding: () => void;
   onClose: () => void;
   onSaved: (models: ModelsConfig) => void;
   onAppearanceChange: (patch: Partial<AppearanceSettings>) => void;
@@ -98,6 +104,9 @@ export function SettingsModal({
   appearance,
   markdown,
   initialSection = "appearance",
+  onboardingCount,
+  onboardingTotal,
+  onStartOnboarding,
   onClose,
   onSaved,
   onAppearanceChange,
@@ -143,6 +152,21 @@ export function SettingsModal({
               <ArrowLeft />
               返回工作区
             </Button>
+
+            {/*
+              导航第一个位置的快捷入口（不是设置分区）：点击会先关掉设置再打开引导。
+              进度只看真实配置，全部完成后隐藏；默认选中的分区仍是「外观」。
+            */}
+            {onboardingCount < onboardingTotal && (
+              <Button
+                variant="ghost"
+                className="justify-start gap-2 font-normal text-muted-foreground"
+                onClick={onStartOnboarding}
+              >
+                <ListChecks />
+                新手引导 {onboardingCount}/{onboardingTotal}
+              </Button>
+            )}
 
             {NAV_GROUPS.map((group) => (
               <div key={group.label} className="flex flex-col gap-0.5">

@@ -58,6 +58,15 @@ const subagentTaskSchema = z
       .string()
       .optional()
       .describe("仅 job 角色需要：要操作的岗位 id（先用 workspace_overview 查真实 id）"),
+    parallelKey: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,32}$/)
+      .optional()
+      .describe(
+        "并行隔离键：同一角色下，不同 parallelKey 的任务并行、相同（或都不填）的串行。" +
+          "把大批调研按对象 / 分片拆开时，每个任务给一个稳定短键（如公司 id / co_xxx）；" +
+          "会改同一份数据（同一简历、同一个实体）的任务必须不填，让它串行。",
+      ),
   })
   .superRefine(requireTargetForJob);
 
@@ -142,14 +151,18 @@ export function mainAgentTools(
 
     workflow_dispatch: tool({
       description:
-        "把多角色、或有先后依赖的任务拆成工作流派到后台，立刻返回。右侧流程图会实时更新；整条工作流结束时你会收到一条「子任务回执」。只有一个任务时用 subagent_dispatch。",
+        "把多角色、或有先后依赖的任务拆成工作流派到后台，立刻返回。右侧流程图会实时更新；整条工作流结束时你会收到一条「子任务回执」。只有一个任务时用 subagent_dispatch。" +
+        "大批量 / 耗时的调研可以按对象或分片拆成多个任务，各给不同的 parallelKey 让它们并行跑。",
       inputSchema: z.object({
         title: z.string().min(1).max(100).describe("工作流标题（给用户看）"),
         tasks: z
           .array(subagentTaskSchema)
           .min(2)
           .max(MAX_WORKFLOW_TASKS)
-          .describe("任务列表；用 dependsOn 表达先后关系，没有依赖的任务会并行执行"),
+          .describe(
+            "任务列表；用 dependsOn 表达先后关系。没有依赖且 parallelKey 不同的任务会并行；" +
+              "同一角色相同 parallelKey（或都没填）的任务串行",
+          ),
       }),
       execute: ({ title, tasks }) => {
         const result = deps.workflow.dispatchWorkflow({
@@ -162,6 +175,7 @@ export function mainAgentTools(
             instruction: task.instruction,
             dependsOn: task.dependsOn ?? [],
             targetId: task.targetId ?? null,
+            parallelKey: task.parallelKey ?? null,
           })),
           touch,
         });
@@ -264,6 +278,7 @@ export function mainAgentTools(
             instruction: task.instruction,
             dependsOn: task.dependsOn ?? [],
             targetId: task.targetId ?? null,
+            parallelKey: task.parallelKey ?? null,
           })),
           signal: abortSignal,
           touch,

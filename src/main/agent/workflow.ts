@@ -22,6 +22,7 @@ import { contextBudget, modelMessagesTokens } from "./context";
 import type { AgentDeps } from "./deps";
 import type { DispatchBoard } from "./dispatch-board";
 import { buildInstructions } from "./instructions";
+import { createTaskLiveTrace, type TaskLiveTrace } from "./live-trace";
 import { createLanguageModel, requireActiveModel } from "./model-provider";
 import { scenarioOf } from "./skills";
 import { subagentSkillIndex, subagentToolsFor } from "./tools";
@@ -55,6 +56,8 @@ export interface WorkflowTaskInput {
   instruction: string;
   dependsOn?: string[];
   targetId?: string | null;
+  /** 并行隔离键：同键串行、异键并行（见 `WorkflowTask.parallelKey`）。 */
+  parallelKey?: string | null;
 }
 
 export interface WorkflowRunInput {
@@ -311,6 +314,7 @@ export class WorkflowService {
     const summary = await this.executeSubagent(
       input.agent,
       normalizeTarget(input.targetId),
+      null,
       input.instruction.trim(),
       input.signal,
       input.touch,
@@ -334,6 +338,7 @@ export class WorkflowService {
       title: input.title.trim(),
       instruction: input.instruction.trim(),
       targetId: normalizeTarget(input.targetId),
+      parallelKey: null,
       dependsOn: [],
       status: "pending",
       startedAt: null,
@@ -457,9 +462,11 @@ export class WorkflowService {
           startedAt: task.startedAt,
         });
         try {
+          const trace = createTaskLiveTrace(this.board, key, workflowId, task.id);
           const summary = await this.executeSubagent(
             task.agent,
             task.targetId,
+            task.parallelKey,
             task.instruction,
             link.signal,
             touch,
@@ -467,6 +474,7 @@ export class WorkflowService {
               this.hooks.onTaskProgress?.({ key, workflowId, taskId: task.id, tool });
               this.board?.updateTask(key, workflowId, task.id, { progress: tool });
             },
+            trace,
           );
           task.summary = summary;
           task.status = "done";
@@ -655,11 +663,11 @@ export class WorkflowService {
           break;
         }
 
-        // 同一角色的任务串行：避免两个子 agent 同时写同一份简历 / 同一个实体。
-        // 不同角色（以及不同岗位的 job 工作台）可以并行。
+        // 同一角色的任务默认串行：避免两个子 agent 同时写同一份简历 / 同一个实体。
+        // 调研类任务用 parallelKey 按对象 / 分片拆开，异键分组并行、同键仍串行。
         const groups = new Map<string, WorkflowTask[]>();
         for (const task of ready) {
-          const groupKey = `${task.agent}:${task.targetId ?? ""}`;
+          const groupKey = `${task.agent}:${task.targetId ?? ""}:${task.parallelKey ?? ""}`;
           const list = groups.get(groupKey);
           if (list === undefined) groups.set(groupKey, [task]);
           else list.push(task);
@@ -798,9 +806,11 @@ export class WorkflowService {
     this.hooks.onTaskStart?.({ key: state.key, workflowId: state.id, task });
 
     try {
+      const trace = createTaskLiveTrace(this.board, state.key, state.id, task.id);
       const summary = await this.executeSubagent(
         task.agent,
         task.targetId,
+        task.parallelKey,
         task.instruction,
         signal,
         touch,
@@ -813,6 +823,7 @@ export class WorkflowService {
           });
           this.board?.updateTask(state.key, state.id, task.id, { progress: tool });
         },
+        trace,
       );
       task.summary = summary;
       task.status = "done";
@@ -847,11 +858,14 @@ export class WorkflowService {
   private async executeSubagent(
     role: SubagentRole,
     targetId: string | null,
+    parallelKey: string | null,
     instruction: string,
     parentSignal?: AbortSignal,
     touch?: () => void,
     /** 每调一个工具报一次（原始工具名）：活动条据此显示「正在读取简历」。只是通知。 */
     onTool?: (tool: string) => void,
+    /** 实时运行记录（弹窗用）：只在后台派发时传，阻塞派发没有活动可挂。 */
+    live?: TaskLiveTrace | null,
   ): Promise<string> {
     this.validateRole(role, targetId);
     if (instruction.trim() === "") throw new Error("子任务说明不能为空。");
@@ -862,7 +876,7 @@ export class WorkflowService {
     // 浏览器任务的会话 key 与模块会话分开：子 agent 与用户各用一个 EGO LITE
     // 任务空间，互不影响。任务结束必须 endTask 释放这个会话的空间，否则它一直
     // 挂着不进入停放表，下一轮就要重开新空间。
-    const browserKey = subagentBrowserKey(role, targetId);
+    const browserKey = subagentBrowserKey(role, targetId, parallelKey);
     const budget = contextBudget(target);
     const agent = new ToolLoopAgent({
       model: createLanguageModel(target, {
@@ -902,9 +916,47 @@ export class WorkflowService {
     log("subagent", "subagent:start", { trace: key, role, targetId, instruction });
     touch?.();
     try {
-      const result = await agent.generate({ prompt: instruction, abortSignal: link.signal });
-      const text = result.text.trim();
-      const steps = result.steps.length;
+      // 用 stream() 而不是 generate()：弹窗要看到子 agent 正在说什么、调了什么工具，
+      // 不能等整轮跑完才一次性拿到正文。流必须消费完，`text` / `steps` 才可用。
+      const result = await agent.stream({ prompt: instruction, abortSignal: link.signal });
+      let streamError: unknown = null;
+      for await (const part of result.stream) {
+        switch (part.type) {
+          case "text-delta":
+            live?.text("text", part.text);
+            break;
+          case "reasoning-delta":
+            live?.text("reasoning", part.text);
+            break;
+          case "tool-call":
+            live?.toolStart(part.toolCallId, part.toolName, part.input);
+            break;
+          case "tool-result":
+            live?.toolEnd(part.toolCallId, part.toolName, part.output);
+            break;
+          case "tool-error":
+            live?.toolEnd(part.toolCallId, part.toolName, null, part.error);
+            break;
+          case "error":
+            streamError ??= part.error;
+            live?.error(errorMessage(part.error));
+            break;
+          case "finish-step":
+            // 一步结束：把攒着的正文推出去，下一步的记录从新条目开始。
+            live?.stepEnd();
+            break;
+          default:
+            break;
+        }
+      }
+      // 中止 / 流内错误都不会让 for-await 抛错，得在这里还原成「任务失败」。
+      if (link.signal.aborted) {
+        throw link.signal.reason instanceof Error ? link.signal.reason : new Error("任务被中止。");
+      }
+      if (streamError !== null) throw streamError;
+      const text = (await result.text).trim();
+      const stepResults = await result.steps;
+      const steps = stepResults.length;
       log("subagent", "subagent:finish", {
         trace: key,
         role,
@@ -917,7 +969,7 @@ export class WorkflowService {
       if (text !== "") return clip(text, SUBAGENT_SUMMARY_LIMIT);
       // 空结果要知道是「模型没说话」还是「跑到一半被切断」：带上步数与最后的工具，
       // 主会话据此判断该缩小范围还是原样重试。
-      const lastTool = lastToolName(result.steps);
+      const lastTool = lastToolName(stepResults);
       return `（子任务跑了 ${steps} 步工具调用，但模型没有写总结${lastTool === null ? "" : `（最后一个动作：${lastTool}）`}。产出可能已落库，先在 workspace_overview 里确认，再决定是否重派更小范围的任务。）`;
     } catch (error) {
       log("subagent", "subagent:finish", {
@@ -931,6 +983,7 @@ export class WorkflowService {
       throw error;
     } finally {
       clearInterval(heartbeat);
+      live?.dispose();
       link.dispose();
       // 释放这把子 agent 的浏览器锁（任务空间会停放，页面不丢）。
       this.deps.browser.endTask(browserKey);
@@ -987,12 +1040,19 @@ export class WorkflowService {
     }
     if (title === "") throw new Error(`任务 ${id} 缺少标题。`);
     if (instruction === "") throw new Error(`任务 ${id} 缺少说明。`);
+    const parallelKey = normalizeTarget(input.parallelKey);
+    if (parallelKey !== null && !/^[A-Za-z0-9_-]{1,32}$/.test(parallelKey)) {
+      throw new Error(
+        `任务 ${id} 的 parallelKey 不合法：${parallelKey}（用 1-32 位字母 / 数字 / 下划线 / 连字符）`,
+      );
+    }
     return {
       id,
       agent: input.agent,
       title,
       instruction,
       targetId: normalizeTarget(input.targetId),
+      parallelKey,
       dependsOn: [...new Set(input.dependsOn ?? [])],
       status: "pending",
       startedAt: null,
@@ -1095,12 +1155,18 @@ export function subagentConversationKey(
  * 免得用户在岗位页里开着网页时，子 agent 被判定成「另一个会话在操作」。
  *
  * 按角色稳定（同一角色同一个岗位复用一把），这样上一轮停放的任务空间能在
- * 下一轮恢复；用随机 key 会让每次停放都变成没人认领的死页面。同一角色的
- * 任务本来就被工作流串行执行，不会互相抢这把锁。
+ * 下一轮恢复；用随机 key 会让每次停放都变成没人认领的死页面。默认按角色串行
+ * 的任务共用一把锁；并行调研的任务靠 `parallelKey` 各分一个任务空间，互不干扰。
  */
-export function subagentBrowserKey(role: SubagentRole, targetId: string | null): ConversationKey {
-  const suffix = targetId === null ? "" : `:${targetId}`;
-  return `${role}${suffix}#subagent` as ConversationKey;
+export function subagentBrowserKey(
+  role: SubagentRole,
+  targetId: string | null,
+  parallelKey: string | null = null,
+): ConversationKey {
+  const targetSuffix = targetId === null ? "" : `:${targetId}`;
+  // 同一角色的并行研究任务各用一个任务空间，否则它们会挤在同一把浏览器锁上。
+  const parallelSuffix = parallelKey === null ? "" : `:${parallelKey}`;
+  return `${role}${targetSuffix}${parallelSuffix}#subagent` as ConversationKey;
 }
 
 function buildSubagentInstructions(deps: AgentDeps, key: ConversationKey): string {
@@ -1214,6 +1280,7 @@ function reviveWorkflow(raw: unknown, key: ConversationKey): WorkflowState | nul
       title: typeof item.title === "string" ? item.title : item.id,
       instruction: typeof item.instruction === "string" ? item.instruction : "",
       targetId: typeof item.targetId === "string" ? item.targetId : null,
+      parallelKey: typeof item.parallelKey === "string" ? item.parallelKey : null,
       dependsOn: Array.isArray(item.dependsOn)
         ? item.dependsOn.filter((dep): dep is string => typeof dep === "string")
         : [],

@@ -43,6 +43,12 @@ export interface WorkflowTask {
   instruction: string;
   /** job 角色必填：要操作的岗位 id；其余角色为 null。 */
   targetId: string | null;
+  /**
+   * 并行隔离键：同一角色下 `parallelKey` 相同（或都为空）的任务串行执行，
+   * 不同的任务可以并行。调研类任务按对象 / 分片各给一个稳定短键，就能让多个
+   * 子 agent 各占一个浏览器任务空间同时跑；省略时保持原来的「同角色串行」。
+   */
+  parallelKey: string | null;
   /** 前置任务 id；空数组表示可以立即开始。 */
   dependsOn: string[];
   status: SubagentStatus;
@@ -79,6 +85,30 @@ export interface WorkflowState {
  */
 export type DispatchKind = "subagent" | "workflow";
 
+/**
+ * 子 Agent 实时运行记录的一条，只给弹窗展示用（纯只读）。
+ *
+ * 派发活动原本只有「状态 + 最近一个工具名」，用户看不到子 Agent 究竟输出了什么、
+ * 逐步跑了什么。这里把流式正文、思考、工具调用与结果按发生顺序记下来，随活动
+ * 快照一起推给渲染层。它只活在 main 的内存里、随活动一起退场：不落盘、不进模型
+ * 上下文，也不参与回执。
+ */
+export type DispatchTraceKind = "text" | "reasoning" | "tool" | "error";
+
+export interface DispatchTraceEntry {
+  id: string;
+  kind: DispatchTraceKind;
+  at: string;
+  /** text / reasoning 的正文；tool 的工具名；error 的错误信息。 */
+  text: string;
+  /** tool 的入参摘要（已截断）；其余为 null。 */
+  input: string | null;
+  /** tool 的结果摘要（已截断）；未完成 / 非工具为 null。 */
+  output: string | null;
+  /** tool 恒为 running → done / failed；文本条目为 done。 */
+  state: "running" | "done" | "failed";
+}
+
 export interface DispatchActivityTask {
   id: string;
   agent: SubagentRole;
@@ -91,6 +121,8 @@ export interface DispatchActivityTask {
   error: string | null;
   /** 正在跑时最近一次工具调用（原始工具名），界面用 `toolLabel` 翻成人话。 */
   progress: string | null;
+  /** 实时运行记录（弹窗用，只读；活动退场时一起消失）。 */
+  trace: DispatchTraceEntry[];
 }
 
 export interface DispatchActivity {

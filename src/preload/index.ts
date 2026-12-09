@@ -45,6 +45,7 @@ import type {
   NotificationSettings,
   NotifyTestRequest,
   NotifyTestResult,
+  OnboardingState,
   DigestKind,
   DigestRunResult,
   DispatchBoardState,
@@ -283,6 +284,11 @@ const api: GoodjobApi = {
     get: () => ipcRenderer.invoke(IPC.appearanceGet) as Promise<AppearanceSettings>,
     save: (patch: Partial<AppearanceSettings>) =>
       ipcRenderer.invoke(IPC.appearanceSave, patch) as Promise<AppearanceSettings>,
+  },
+  onboarding: {
+    get: () => ipcRenderer.invoke(IPC.onboardingGet) as Promise<OnboardingState>,
+    save: (patch: Partial<OnboardingState>) =>
+      ipcRenderer.invoke(IPC.onboardingSave, patch) as Promise<OnboardingState>,
   },
   markdown: {
     get: () => ipcRenderer.invoke(IPC.markdownGet) as Promise<MarkdownSettings>,

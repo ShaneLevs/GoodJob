@@ -10,7 +10,8 @@ import { app } from "electron";
  * ```
  * ~/.goodjob/                 0700
  *   workspaces.json           0600  工作区索引：id / name / createdAt / currentId
- *   preferences.json          0600  基础设置：界面主题、字号、简历主题、自动检查更新
+ *   preferences.json          0600  基础设置：界面主题、字号、简历主题、自动检查更新、
+ *                                   新手引导完成标记
  *   models.json               0600  Agent 设置：模型供应商 + 模型（含 safeStorage 密文）
  *   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，含密文）
  *   notifications.json        0600  Agent 设置：通知 SMTP / IMAP 账户 + 日报 / 周报调度
@@ -50,7 +51,7 @@ export interface RootPaths {
   root: string;
   workspaces: string;
   index: string;
-  /** 基础设置（外观 / 简历主题 / 自动检查更新），不跟工作区走。 */
+  /** 基础设置（外观 / 简历主题 / 自动检查更新 / 新手引导完成标记），不跟工作区走。 */
   preferences: string;
   /** Agent 设置：模型供应商 + 模型（含 safeStorage 密文）。 */
   models: string;
