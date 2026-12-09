@@ -21,6 +21,8 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
 </p>
 
+> 产品介绍与用户手册：[shanelevs.github.io/GoodJob](https://shanelevs.github.io/GoodJob/)
+
 ## 下载安装
 
 当前最新版本：**v0.2.5** · [所有版本与更新日志](https://github.com/ShaneLevs/GoodJob/releases)
