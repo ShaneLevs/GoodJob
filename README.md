@@ -23,13 +23,13 @@
 
 ## 下载安装
 
-当前最新版本：**v0.2.0** · [所有版本与更新日志](https://github.com/ShaneLevs/GoodJob/releases)
+当前最新版本：**v0.2.5** · [所有版本与更新日志](https://github.com/ShaneLevs/GoodJob/releases)
 
 | 平台 | 安装包 |
 | --- | --- |
-| macOS · Apple Silicon（M 系列） | [GoodJob-0.2.0-arm64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.0/GoodJob-0.2.0-arm64.dmg) |
-| macOS · Intel | [GoodJob-0.2.0-x64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.0/GoodJob-0.2.0-x64.dmg) |
-| Windows · x64 | [GoodJob-0.2.0-x64-setup.exe](https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.0/GoodJob-0.2.0-x64-setup.exe) |
+| macOS · Apple Silicon（M 系列） | [GoodJob-0.2.5-arm64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.5/GoodJob-0.2.5-arm64.dmg) |
+| macOS · Intel | [GoodJob-0.2.5-x64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.5/GoodJob-0.2.5-x64.dmg) |
+| Windows · x64 | [GoodJob-0.2.5-x64-setup.exe](https://github.com/ShaneLevs/GoodJob/releases/download/v0.2.5/GoodJob-0.2.5-x64-setup.exe) |
 
 安装包没有 Apple Developer ID 签名，CI 用一张固定的自签证书签名（v0.1.2 及更早的包是
 ad-hoc 签名）。macOS 首次打开仍可能提示「无法验证开发者」或「已损坏，无法打开」——
