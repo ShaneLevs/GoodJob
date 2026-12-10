@@ -200,24 +200,42 @@ export function ScriptDialog({
   );
 }
 
-/** 话术状态徽标：表格列与弹窗共用一套口径。 */
-export function ScriptStatusBadge({ doc }: { doc: ScriptDoc }) {
+/**
+ * 话术状态徽标：表格列与弹窗共用一套口径。
+ * 列表里 `showLabel` 加上「话术」前缀，避免孤零零一个「已定稿」看不出是什么。
+ */
+export function ScriptStatusBadge({
+  doc,
+  showLabel = false,
+  className,
+}: {
+  doc: ScriptDoc;
+  showLabel?: boolean;
+  className?: string;
+}) {
+  const label = showLabel ? <span className="font-normal opacity-75">话术</span> : null;
   if (doc.modifiedSinceFinal) {
     return (
-      <Badge variant="destructive" className="gap-1">
+      <Badge variant="destructive" className={cn("gap-1", className)}>
+        {label}
         待重新定稿
       </Badge>
     );
   }
   if (doc.final) {
     return (
-      <Badge variant="secondary" className="gap-1">
+      <Badge variant="secondary" className={cn("gap-1", className)}>
         <BadgeCheck />
+        {label}
         已定稿
       </Badge>
     );
   }
-  return <Badge variant="outline">草稿</Badge>;
+  return (
+    <Badge variant="outline" className={cn("gap-1", className)}>
+      {label}草稿
+    </Badge>
+  );
 }
 
 function ModeChip({

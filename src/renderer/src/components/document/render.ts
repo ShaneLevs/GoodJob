@@ -147,7 +147,14 @@ const splitLine: TokenizerAndRendererExtension = {
   },
 };
 
-const marked = new Marked({ gfm: true, breaks: false });
+// breaks: true：单个换行就渲染成 <br>。Agent / 用户写的调研快照、JD、话术
+// 大多是「一行一个要点」，按 CommonMark 的软换行会把它们挤成一段；要求用户
+// 额外空一行才能换行，看起来就是「只换了一次」。段落仍然由空行分隔。
+//
+// 注意影响面：这个 marked 实例同时服务简历预览与 #export 路由的 PDF 导出
+// （pdf-export.ts 加载同一份渲染层），所以简历里靠软换行排的段落也会变成硬换行，
+// 行高与页数会跟着变。这与 services/email-template.ts 的邮件渲染口径一致。
+const marked = new Marked({ gfm: true, breaks: true });
 marked.use({ extensions: [highlight, entryHead, splitLine] });
 
 /**

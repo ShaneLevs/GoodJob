@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import {
-  FileSignature,
+  CircleAlert,
   MessageSquareText,
   Pencil,
   Plus,
@@ -50,6 +50,8 @@ export interface PanelHostActions {
   onPromptDraft: (text: string) => void;
   /** 关掉当前面板（实体被删后）。 */
   onCloseSelf: () => void;
+  /** 打开某个公司的详情页签（岗位详情里的公司名 / 列表里的公司）。 */
+  onOpenCompany: (companyId: string) => void;
   /** 发起模拟面试成功 → 跳到面试模块。 */
   onOpenInterview: (interviewId: string) => void;
   /** 模型是否可用（不可用时不伪造结果，弹模型门）。 */
@@ -135,9 +137,24 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-semibold">{job.title}</h2>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-              <span className={cn(company.dangling && "text-destructive")}>
-                {company.name === "" ? "未关联公司" : company.name}
-              </span>
+              {job.companyId === null ? (
+                <span>未关联公司</span>
+              ) : (
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-md text-left underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30",
+                    company.dangling && "text-destructive",
+                  )}
+                  onClick={() => host.onOpenCompany(job.companyId!)}
+                  title="查看公司详情"
+                >
+                  {company.dangling && (
+                    <CircleAlert className="mr-0.5 inline size-3 align-[-2px]" />
+                  )}
+                  {company.name}
+                </button>
+              )}
               {job.salaryBand !== "" && <span>{job.salaryBand}</span>}
               {job.baseLocation !== "" && <span>{job.baseLocation}</span>}
               <span>更新于 {formatTime(job.updatedAt)}</span>
@@ -151,7 +168,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
                 aria-label="查看评分卡"
                 onClick={() => setScorecard({ kind: "job", jobId: job.id })}
               >
-                <MatchBadge score={job.matchReport.score} belowMin={false} />
+                <MatchBadge score={job.matchReport.score} belowMin={false} showLabel />
               </button>
             ) : (
               <span className="text-[11px] text-muted-foreground">未评估</span>
@@ -160,15 +177,6 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setTab("resume")}
-            title="在这里编辑 / 预览定制简历"
-          >
-            <FileSignature />
-            定制简历
-          </Button>
           <Button variant="outline" size="sm" disabled={evaluating} onClick={evaluate}>
             <Sparkles />
             {job.matchReport === null ? "简历评估" : "重新评估"}
@@ -240,11 +248,13 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
                   <ExternalLink href={job.url} />
                 )}
               </DetailItem>
-              {job.hrActive !== "" && (
-                <DetailItem label="招聘者活跃度">
-                  <span className="text-muted-foreground">{job.hrActive}</span>
-                </DetailItem>
-              )}
+              <DetailItem label="招聘者活跃度">
+                {job.hrActive === "" ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  <span>{job.hrActive}</span>
+                )}
+              </DetailItem>
             </DetailGrid>
           </DetailSection>
 

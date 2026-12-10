@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { CircleAlert, Download, LoaderCircle, Plus, Settings2, TrendingUp } from "lucide-react";
 
-import type { Job, JobExportFormat, PipelineConfig } from "@shared/types";
+import type { Company, Job, JobExportFormat, PipelineConfig } from "@shared/types";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,10 +13,21 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { buildFunnel } from "@/lib/funnel";
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { ClearFilters, FilterSearch, FilterSelect } from "../shared/filter-bits";
+import {
+  ACTIVITY_OPTIONS,
+  buildCityOptions,
+  buildFilterOptions,
+  cityOf,
+  FILTER_ALL,
+  FILTER_EMPTY,
+  matchesActivity,
+} from "../shared/list-filters";
 import { JobEditDialog } from "./JobEditDialog";
 import { MatchBadge } from "./MatchBadge";
 import { OfferCompareDialog } from "./OfferCompareDialog";
@@ -35,6 +46,16 @@ type JobField =
   | "stage"
   | "updatedAt";
 
+const STATUS_OPTIONS = [
+  { value: FILTER_ALL, label: "状态：全部" },
+  { value: "unapplied", label: "状态：未投递" },
+  { value: "applied", label: "状态：已投递" },
+  { value: "offer", label: "状态：已有 Offer" },
+  { value: "unscored", label: "状态：未评估" },
+  { value: "scored", label: "状态：已评估" },
+  { value: "skipped", label: "状态：已跳过" },
+];
+
 /**
  * 岗位面板（右栏列表）：两行布局的窄版列表。
  *
@@ -42,7 +63,13 @@ type JobField =
  * 匹配度多少、推进到哪一步」。完整的 JD、时间线、招呼语、投递操作都在
  * `job:<id>` 详情面板里；流水线与 Offer 对比仍是弹层。
  */
-export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void }) {
+export function JobsPanel({
+  onOpenJob,
+  onOpenCompany,
+}: {
+  onOpenJob: (jobId: string) => void;
+  onOpenCompany: (companyId: string) => void;
+}) {
   const view = useJobsView();
   const sort = useTableSort<JobField>("updatedAt", "desc");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -51,8 +78,50 @@ export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void })
   const [creating, setCreating] = useState(false);
   /** 导出失败原样说出来（保存对话框取消时 main 返回 null，不报错）。 */
   const [exportError, setExportError] = useState<string | null>(null);
+  // 列表筛选（渲染层内存过滤）：搜索 + 城市 + 活跃度 + 公司规模 + 进度状态。
+  const [query, setQuery] = useState("");
+  const [cityFilter, setCityFilter] = useState(FILTER_ALL);
+  const [activityFilter, setActivityFilter] = useState(FILTER_ALL);
+  const [companyScaleFilter, setCompanyScaleFilter] = useState(FILTER_ALL);
+  const [statusFilter, setStatusFilter] = useState(FILTER_ALL);
 
   const { jobs, pipeline, prefs, companyName, evaluating, scriptOf, stageOf } = view;
+
+  const companyOf = (job: Job): Company | null =>
+    job.companyId === null
+      ? null
+      : (view.companies.find((company) => company.id === job.companyId) ?? null);
+
+  const cityOptions = useMemo(
+    () => buildCityOptions((jobs ?? []).map((job) => job.baseLocation)),
+    [jobs],
+  );
+  const companyScaleOptions = useMemo(
+    () =>
+      buildFilterOptions(
+        (jobs ?? []).map((job) => companyOf(job)?.scale ?? ""),
+        "公司规模：全部",
+        "规模",
+      ),
+    // companyOf 依赖 view.companies；这里用它的字段也就是整个 companies 列表。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [jobs, view.companies],
+  );
+
+  const hasFilters =
+    query.trim() !== "" ||
+    cityFilter !== FILTER_ALL ||
+    activityFilter !== FILTER_ALL ||
+    companyScaleFilter !== FILTER_ALL ||
+    statusFilter !== FILTER_ALL;
+
+  const clearFilters = (): void => {
+    setQuery("");
+    setCityFilter(FILTER_ALL);
+    setActivityFilter(FILTER_ALL);
+    setCompanyScaleFilter(FILTER_ALL);
+    setStatusFilter(FILTER_ALL);
+  };
 
   /** 导出岗位表：main 起保存对话框；取消时静默返回。 */
   const exportJobs = (format: JobExportFormat): void => {
@@ -66,7 +135,63 @@ export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void })
     if (jobs === null) return null;
     const rank = (doc: ReturnType<typeof scriptOf>): number =>
       doc === null ? 0 : doc.modifiedSinceFinal ? 2 : doc.final ? 3 : 1;
-    return [...jobs].sort((a, b) => {
+    const needle = query.trim().toLowerCase();
+    const filtered = jobs.filter((job) => {
+      const company = companyOf(job);
+      if (cityFilter !== FILTER_ALL) {
+        const city = cityOf(job.baseLocation);
+        if (cityFilter === FILTER_EMPTY) {
+          if (city !== "") return false;
+        } else if (city !== cityFilter) {
+          return false;
+        }
+      }
+      if (!matchesActivity(job.hrActive, activityFilter)) return false;
+      if (companyScaleFilter !== FILTER_ALL) {
+        const scale = company?.scale.trim() ?? "";
+        if (companyScaleFilter === FILTER_EMPTY) {
+          if (scale !== "") return false;
+        } else if (scale !== companyScaleFilter) {
+          return false;
+        }
+      }
+      switch (statusFilter) {
+        case "unapplied":
+          if (job.timeline.length !== 0) return false;
+          break;
+        case "applied":
+          if (job.timeline.length === 0) return false;
+          break;
+        case "offer":
+          if (job.offer === null) return false;
+          break;
+        case "skipped":
+          if (job.prefilterSkip === null) return false;
+          break;
+        case "unscored":
+          if (job.matchReport !== null || job.prefilterSkip !== null) return false;
+          break;
+        case "scored":
+          if (job.matchReport === null) return false;
+          break;
+        default:
+          break;
+      }
+      if (needle === "") return true;
+      const haystack = [
+        job.title,
+        company?.name ?? "",
+        job.baseLocation,
+        job.salaryBand,
+        job.hrActive,
+        job.note,
+        job.jd,
+      ]
+        .join("\n")
+        .toLowerCase();
+      return haystack.includes(needle);
+    });
+    return [...filtered].sort((a, b) => {
       const asc = sort.direction === "asc";
       switch (sort.sortKey) {
         case "title":
@@ -99,7 +224,9 @@ export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void })
     });
   })();
 
-  const selectedJobs = (jobs ?? []).filter((job) => selected.has(job.id) && job.offer !== null);
+  // 勾选只在当前筛选出来的行里生效：筛选把某些岗位藏起来后，「对比 Offer」与
+  // 「已勾 N」不能还算上看不见的那些，否则弹层里会冒出用户没在列表里看到的岗位。
+  const selectedJobs = (rows ?? []).filter((job) => selected.has(job.id) && job.offer !== null);
 
   const toggleSelected = (id: string): void => {
     setSelected((prev) => {
@@ -128,7 +255,11 @@ export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void })
     <div className="flex h-full min-w-0 flex-col">
       {/* 工具条：计数 + 漏斗 + 流水线 / 导出 / Offer 对比 / 新建。 */}
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/60 px-3 py-2">
-        {jobs !== null && <span className="text-xs text-muted-foreground">{jobs.length} 个</span>}
+        {jobs !== null && (
+          <span className="text-xs text-muted-foreground">
+            {hasFilters && rows !== null ? `${rows.length} / ${jobs.length} 个` : `${jobs.length} 个`}
+          </span>
+        )}
         {jobs !== null && jobs.length > 0 && <FunnelLine jobs={jobs} pipeline={pipeline} />}
         <div className="ml-auto flex items-center gap-1">
           {selectedJobs.length >= 2 && (
@@ -174,7 +305,36 @@ export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void })
         {sortChip("updatedAt", "最近更新")}
         {sortChip("match", "匹配度")}
         {sortChip("stage", "投递")}
-        <span className="ml-auto">{selected.size > 0 ? `已勾 ${selected.size}` : ""}</span>
+        <span className="ml-auto">{selectedJobs.length > 0 ? `已勾 ${selectedJobs.length}` : ""}</span>
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/40 px-2 py-1.5">
+        <FilterSearch value={query} onChange={setQuery} placeholder="搜岗位 / 公司 / JD" />
+        <FilterSelect
+          value={cityFilter}
+          options={cityOptions}
+          onChange={setCityFilter}
+          ariaLabel="按城市筛选"
+        />
+        <FilterSelect
+          value={activityFilter}
+          options={ACTIVITY_OPTIONS}
+          onChange={setActivityFilter}
+          ariaLabel="按招聘者活跃度筛选"
+        />
+        <FilterSelect
+          value={companyScaleFilter}
+          options={companyScaleOptions}
+          onChange={setCompanyScaleFilter}
+          ariaLabel="按公司规模筛选"
+        />
+        <FilterSelect
+          value={statusFilter}
+          options={STATUS_OPTIONS}
+          onChange={setStatusFilter}
+          ariaLabel="按进度筛选"
+        />
+        {hasFilters && <ClearFilters onClear={clearFilters} />}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -183,19 +343,30 @@ export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void })
             正在加载…
           </div>
         ) : rows.length === 0 ? (
-          <div className="grid h-full place-items-center p-6">
-            <Empty className="max-w-xs">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Plus />
-                </EmptyMedia>
-                <EmptyTitle>还没有岗位</EmptyTitle>
-                <EmptyDescription>
-                  在左边对话里粘贴 JD 让 Agent 归档，或点上面的「新建」手填。
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          </div>
+          jobs !== null && jobs.length > 0 && hasFilters ? (
+            <div className="grid h-full place-items-center p-6 text-center">
+              <div className="grid gap-2">
+                <p className="text-sm text-muted-foreground">没有符合筛选条件的岗位。</p>
+                <Button variant="outline" size="sm" onClick={clearFilters}>
+                  清除筛选
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid h-full place-items-center p-6">
+              <Empty className="max-w-xs">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Plus />
+                  </EmptyMedia>
+                  <EmptyTitle>还没有岗位</EmptyTitle>
+                  <EmptyDescription>
+                    在左边对话里粘贴 JD 让 Agent 归档，或点上面的「新建」手填。
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </div>
+          )
         ) : (
           <ul className="divide-y divide-border/50">
             {rows.map((job) => {
@@ -203,51 +374,88 @@ export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void })
               const task = evaluating(job.id);
               const script = scriptOf(job.id);
               const stage = stageOf(job);
+              const hasTailored = view.tailoredKeys.has(job.id);
               const belowMin =
                 prefs?.scoring.minMatchScore !== null &&
                 prefs?.scoring.minMatchScore !== undefined &&
                 job.matchReport !== null &&
                 job.matchReport.score < prefs.scoring.minMatchScore;
               return (
-                <li key={job.id} className="px-3 py-2">
-                  <button
-                    type="button"
-                    className="flex w-full min-w-0 items-start gap-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
-                    onClick={() => onOpenJob(job.id)}
-                  >
+                <li
+                  key={job.id}
+                  className="group cursor-pointer px-3 py-2 transition-colors hover:bg-foreground/[0.05]"
+                  onClick={() => onOpenJob(job.id)}
+                >
+                  <div className="flex w-full min-w-0 items-start gap-2">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{job.title}</span>
+                      <button
+                        type="button"
+                        className="block max-w-full truncate rounded-md text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpenJob(job.id);
+                        }}
+                      >
+                        {job.title}
+                      </button>
                       <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-                        <span className={cn("truncate", company.dangling && "text-destructive")}>
-                          {company.dangling && (
-                            <CircleAlert className="mr-0.5 inline size-3 align-[-2px]" />
-                          )}
-                          {company.name === "" ? "未关联公司" : company.name}
-                        </span>
+                        {job.companyId === null ? (
+                          <span>未关联公司</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className={cn(
+                              "max-w-44 truncate rounded-md text-left underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30",
+                              company.dangling && "text-destructive",
+                            )}
+                            title="查看公司详情"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onOpenCompany(job.companyId!);
+                            }}
+                          >
+                            {company.dangling && (
+                              <CircleAlert className="mr-0.5 inline size-3 align-[-2px]" />
+                            )}
+                            {company.name}
+                          </button>
+                        )}
                         {job.salaryBand !== "" && <span>{job.salaryBand}</span>}
                         {job.baseLocation !== "" && <span>{job.baseLocation}</span>}
+                        {job.hrActive !== "" && <span>{job.hrActive}</span>}
                       </span>
                     </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
+                    <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                       {task !== null ? (
                         <Badge variant="secondary" className="gap-1" title={task.progress ?? ""}>
                           <LoaderCircle className="animate-spin" />
                           评估中
                         </Badge>
                       ) : job.matchReport !== null ? (
-                        <MatchBadge score={job.matchReport.score} belowMin={belowMin} />
+                        <MatchBadge
+                          score={job.matchReport.score}
+                          belowMin={belowMin}
+                          showLabel
+                        />
                       ) : job.prefilterSkip !== null ? (
-                        <span
-                          className="text-[11px] text-muted-foreground"
-                          title={`${job.prefilterSkip.reason}（可在左栏「求职偏好」页调整）`}
-                        >
-                          已跳过
-                        </span>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="cursor-help rounded-md text-[11px] text-muted-foreground underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30">
+                              已跳过
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side="left" className="max-w-64 text-xs leading-relaxed">
+                            {job.prefilterSkip.reason}
+                            <span className="mt-1 block text-muted-foreground">
+                              可在左栏「求职偏好」页调整
+                            </span>
+                          </TooltipContent>
+                        </Tooltip>
                       ) : (
                         <span className="text-[11px] text-muted-foreground">未评估</span>
                       )}
                     </span>
-                  </button>
+                  </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                     {job.timeline.length === 0 ? (
                       <span>未投递</span>
@@ -261,10 +469,25 @@ export function JobsPanel({ onOpenJob }: { onOpenJob: (jobId: string) => void })
                     {job.offer !== null && (
                       <span>Offer {job.offer.salary === "" ? "已记录" : job.offer.salary}</span>
                     )}
-                    {script !== null && <ScriptStatusBadge doc={script} />}
+                    <Badge
+                      variant={hasTailored ? "secondary" : "outline"}
+                      className="text-[10px] font-normal"
+                    >
+                      定制简历：{hasTailored ? "已有" : "未定制"}
+                    </Badge>
+                    {script === null ? (
+                      <Badge variant="outline" className="text-[10px] font-normal">
+                        话术：未生成
+                      </Badge>
+                    ) : (
+                      <ScriptStatusBadge doc={script} showLabel className="text-[10px]" />
+                    )}
                     <span className="ml-auto tabular-nums">{formatTime(stage.at ?? job.updatedAt)}</span>
                     {job.offer !== null && (
-                      <label className="inline-flex cursor-pointer items-center gap-1">
+                      <label
+                        className="inline-flex cursor-pointer items-center gap-1"
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <input
                           type="checkbox"
                           className="size-3 accent-[var(--primary)]"

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Building2, LoaderCircle, Plus } from "lucide-react";
+import { Building2, LoaderCircle, Plus, Search } from "lucide-react";
 
 import type { Company } from "@shared/types";
 
@@ -22,6 +22,14 @@ import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { DeleteDialog } from "../shared/DeleteDialog";
+import { ClearFilters, FilterSearch, FilterSelect } from "../shared/filter-bits";
+import {
+  buildCityOptions,
+  buildFilterOptions,
+  cityOf,
+  FILTER_ALL,
+  FILTER_EMPTY,
+} from "../shared/list-filters";
 import { useDomainChange } from "../shared/use-domain-change";
 import { ResumeMarkdownEditor } from "../shared/ResumeMarkdownEditor";
 import { DetailGrid, DetailItem, DetailSection, ExternalLink } from "../shared/detail-bits";
@@ -56,16 +64,91 @@ function useCompanies(): {
 export function CompaniesPanel({ onOpenCompany }: { onOpenCompany: (companyId: string) => void }) {
   const { companies, error, reload } = useCompanies();
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const [cityFilter, setCityFilter] = useState(FILTER_ALL);
+  const [industryFilter, setIndustryFilter] = useState(FILTER_ALL);
+  const [scaleFilter, setScaleFilter] = useState(FILTER_ALL);
+  const [researchFilter, setResearchFilter] = useState(FILTER_ALL);
+
+  const cityOptions = useMemo(
+    () => buildCityOptions((companies ?? []).map((company) => company.city)),
+    [companies],
+  );
+  const industryOptions = useMemo(
+    () => buildFilterOptions((companies ?? []).map((company) => company.industry), "行业：全部", "行业"),
+    [companies],
+  );
+  const scaleOptions = useMemo(
+    () => buildFilterOptions((companies ?? []).map((company) => company.scale), "规模：全部", "规模"),
+    [companies],
+  );
+
+  const hasFilters =
+    query.trim() !== "" ||
+    cityFilter !== FILTER_ALL ||
+    industryFilter !== FILTER_ALL ||
+    scaleFilter !== FILTER_ALL ||
+    researchFilter !== FILTER_ALL;
+
+  const clearFilters = (): void => {
+    setQuery("");
+    setCityFilter(FILTER_ALL);
+    setIndustryFilter(FILTER_ALL);
+    setScaleFilter(FILTER_ALL);
+    setResearchFilter(FILTER_ALL);
+  };
 
   const rows = useMemo(() => {
     if (companies === null) return null;
-    return [...companies].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }, [companies]);
+    const needle = query.trim().toLowerCase();
+    return companies
+      .filter((company) => {
+        if (cityFilter !== FILTER_ALL) {
+          const city = company.city.trim();
+          if (cityFilter === FILTER_EMPTY) {
+            if (city !== "") return false;
+          } else if (cityOf(company.city) !== cityFilter) {
+            return false;
+          }
+        }
+        if (industryFilter !== FILTER_ALL) {
+          const industry = company.industry.trim();
+          if (industryFilter === FILTER_EMPTY) {
+            if (industry !== "") return false;
+          } else if (industry !== industryFilter) {
+            return false;
+          }
+        }
+        if (scaleFilter !== FILTER_ALL) {
+          const scale = company.scale.trim();
+          if (scaleFilter === FILTER_EMPTY) {
+            if (scale !== "") return false;
+          } else if (scale !== scaleFilter) {
+            return false;
+          }
+        }
+        if (researchFilter !== FILTER_ALL) {
+          const hasResearch = company.research.trim() !== "";
+          if (researchFilter === "has" && !hasResearch) return false;
+          if (researchFilter === "none" && hasResearch) return false;
+        }
+        if (needle === "") return true;
+        return [company.name, company.industry, company.city, company.scale, company.source, company.research]
+          .join("\n")
+          .toLowerCase()
+          .includes(needle);
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [companies, query, cityFilter, industryFilter, scaleFilter, researchFilter]);
 
   return (
     <div className="flex h-full min-w-0 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
-        {companies !== null && <span className="text-xs text-muted-foreground">{companies.length} 家</span>}
+        {companies !== null && (
+          <span className="text-xs text-muted-foreground">
+            {hasFilters && rows !== null ? `${rows.length} / ${companies.length} 家` : `${companies.length} 家`}
+          </span>
+        )}
         {error !== null && (
           <span className="min-w-0 flex-1 truncate text-xs text-destructive" title={error}>
             {error}
@@ -77,32 +160,76 @@ export function CompaniesPanel({ onOpenCompany }: { onOpenCompany: (companyId: s
         </Button>
       </div>
 
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/40 px-2 py-1.5">
+        <FilterSearch value={query} onChange={setQuery} placeholder="搜公司 / 行业 / 调研" />
+        <FilterSelect
+          value={cityFilter}
+          options={cityOptions}
+          onChange={setCityFilter}
+          ariaLabel="按城市筛选"
+        />
+        <FilterSelect
+          value={industryFilter}
+          options={industryOptions}
+          onChange={setIndustryFilter}
+          ariaLabel="按行业筛选"
+        />
+        <FilterSelect
+          value={scaleFilter}
+          options={scaleOptions}
+          onChange={setScaleFilter}
+          ariaLabel="按公司规模筛选"
+        />
+        <FilterSelect
+          value={researchFilter}
+          options={[
+            { value: FILTER_ALL, label: "调研：全部" },
+            { value: "has", label: "调研：有快照" },
+            { value: "none", label: "调研：没有" },
+          ]}
+          onChange={setResearchFilter}
+          ariaLabel="按调研状态筛选"
+        />
+        {hasFilters && <ClearFilters onClear={clearFilters} />}
+      </div>
+
       <div className="min-h-0 flex-1 overflow-y-auto">
         {rows === null ? (
           <div className="grid h-full place-items-center text-sm text-muted-foreground">
             正在加载…
           </div>
         ) : rows.length === 0 ? (
-          <div className="grid h-full place-items-center p-6">
-            <Empty className="max-w-xs">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Building2 />
-                </EmptyMedia>
-                <EmptyTitle>还没有公司</EmptyTitle>
-                <EmptyDescription>
-                  在左边对话里让 Agent 记录公司资料，岗位建档时带公司名也会自动进这里。
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          </div>
+          companies !== null && companies.length > 0 && hasFilters ? (
+            <div className="grid h-full place-items-center p-6 text-center">
+              <div className="grid gap-2">
+                <p className="text-sm text-muted-foreground">没有符合筛选条件的公司。</p>
+                <Button variant="outline" size="sm" onClick={clearFilters}>
+                  清除筛选
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid h-full place-items-center p-6">
+              <Empty className="max-w-xs">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Building2 />
+                  </EmptyMedia>
+                  <EmptyTitle>还没有公司</EmptyTitle>
+                  <EmptyDescription>
+                    在左边对话里让 Agent 记录公司资料，岗位建档时带公司名也会自动进这里。
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </div>
+          )
         ) : (
           <ul className="divide-y divide-border/50">
             {rows.map((company) => (
               <li key={company.id}>
                 <button
                   type="button"
-                  className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                  className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left outline-none transition-colors hover:bg-foreground/[0.05] focus-visible:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/30 focus-visible:ring-inset"
                   onClick={() => onOpenCompany(company.id)}
                 >
                   <span className="min-w-0 flex-1">
@@ -110,6 +237,7 @@ export function CompaniesPanel({ onOpenCompany }: { onOpenCompany: (companyId: s
                     <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
                       <span>{company.industry === "" ? "未填行业" : company.industry}</span>
                       {company.city !== "" && <span>{company.city}</span>}
+                      {company.scale !== "" && <span>{company.scale}</span>}
                       {company.research.trim() !== "" && <span>有调研</span>}
                     </span>
                   </span>
@@ -312,6 +440,12 @@ export function CompanyPanel({
       .finally(() => setSaving(false));
   };
 
+  const openExternal = (url: string): void => {
+    void window.goodjob.app.openExternal(url).catch(() => {});
+  };
+  const bossCompanyUrl = `https://www.zhipin.com/gongsi/?query=${encodeURIComponent(company.name)}`;
+  const bingSearchUrl = `https://www.bing.com/search?q=${encodeURIComponent(`${company.name} 公司 招聘`)}`;
+
   return (
     <Tabs
       value={tab}
@@ -372,8 +506,8 @@ export function CompanyPanel({
         </DetailSection>
       </TabsContent>
 
-      <TabsContent value="research" className="min-h-0 flex-1 px-3 py-3">
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+      <TabsContent value="research" className="flex min-h-0 flex-1 flex-col px-3 py-3">
+        <div className="mb-2 flex shrink-0 flex-wrap items-center gap-1.5">
           <Button
             variant="ghost"
             size="xs"
@@ -392,15 +526,37 @@ export function CompanyPanel({
           >
             编辑
           </Button>
-          {error !== null && <span className="text-xs text-destructive">{error}</span>}
-          {researchMode === "edit" && (
-            <Button size="sm" className="ml-auto" disabled={saving} onClick={saveResearch}>
-              {saving ? <LoaderCircle className="animate-spin" /> : null}
-              保存快照
+          <div className="ml-auto flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground"
+              title={bossCompanyUrl}
+              onClick={() => openExternal(bossCompanyUrl)}
+            >
+              <Building2 />
+              BOSS 公司页
             </Button>
-          )}
+            <Button
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground"
+              title={bingSearchUrl}
+              onClick={() => openExternal(bingSearchUrl)}
+            >
+              <Search />
+              Bing 搜索
+            </Button>
+            {researchMode === "edit" && (
+              <Button size="sm" disabled={saving} onClick={saveResearch}>
+                {saving ? <LoaderCircle className="animate-spin" /> : null}
+                保存快照
+              </Button>
+            )}
+          </div>
+          {error !== null && <span className="basis-full text-xs text-destructive">{error}</span>}
         </div>
-        <div className="h-[calc(100%-2.5rem)] overflow-hidden rounded-xl border border-border/60">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border/60">
           {researchMode === "preview" ? (
             <DocumentPreview
               markdown={draft}

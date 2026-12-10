@@ -145,7 +145,7 @@ export function JobEditDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="flex max-h-[86vh] flex-col gap-4 overflow-hidden sm:max-w-lg">
+      <DialogContent className="flex max-h-[90vh] flex-col gap-5 overflow-hidden sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{isNew ? "新建岗位" : "编辑岗位"}</DialogTitle>
           <DialogDescription>
@@ -153,7 +153,7 @@ export function JobEditDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1">
           <div className="grid gap-1.5">
             <Label htmlFor="job-title">
               标题<span className="ml-0.5 text-destructive">*</span>
@@ -165,7 +165,8 @@ export function JobEditDialog({
               onChange={(event) => setDraft((prev) => ({ ...prev, title: event.target.value }))}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>公司</Label>
               <Select
@@ -194,78 +195,97 @@ export function JobEditDialog({
                 onChange={(event) => setDraft((prev) => ({ ...prev, salaryBand: event.target.value }))}
               />
             </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="job-base-location">Base地</Label>
+              <Input
+                id="job-base-location"
+                value={draft.baseLocation}
+                placeholder="如：杭州·余杭"
+                onChange={(event) => setDraft((prev) => ({ ...prev, baseLocation: event.target.value }))}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="job-hr-active">招聘者活跃度</Label>
+              <Input
+                id="job-hr-active"
+                value={draft.hrActive}
+                placeholder="如：3 日内活跃"
+                onChange={(event) => setDraft((prev) => ({ ...prev, hrActive: event.target.value }))}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                从招聘页复制原文，求职偏好的活跃度筛选与岗位列表筛选都用它。
+              </p>
+            </div>
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="job-url">链接</Label>
+              <Input
+                id="job-url"
+                value={draft.url}
+                placeholder="https://…"
+                onChange={(event) => setDraft((prev) => ({ ...prev, url: event.target.value }))}
+              />
+            </div>
           </div>
+
           <div className="grid gap-1.5">
-            <Label htmlFor="job-base-location">Base地</Label>
-            <Input
-              id="job-base-location"
-              value={draft.baseLocation}
-              placeholder="如：杭州·余杭"
-              onChange={(event) => setDraft((prev) => ({ ...prev, baseLocation: event.target.value }))}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="job-hr-active">招聘者活跃度</Label>
-            <Input
-              id="job-hr-active"
-              value={draft.hrActive}
-              placeholder="如：3 日内活跃（从招聘页复制原文，求职偏好的活跃度筛选要用）"
-              onChange={(event) => setDraft((prev) => ({ ...prev, hrActive: event.target.value }))}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="job-url">链接</Label>
-            <Input
-              id="job-url"
-              value={draft.url}
-              placeholder="https://…"
-              onChange={(event) => setDraft((prev) => ({ ...prev, url: event.target.value }))}
-            />
-          </div>
-          <div className="grid min-h-40 flex-1 gap-1.5">
-            <Label htmlFor="job-jd">JD 原文</Label>
+            <div className="flex items-baseline justify-between gap-2">
+              <Label htmlFor="job-jd">JD 原文</Label>
+              <span className="text-[11px] text-muted-foreground">Markdown，保留原文</span>
+            </div>
             <Textarea
               id="job-jd"
               value={draft.jd}
               placeholder="粘贴岗位描述原文（Markdown）"
-              className="min-h-40 flex-1 resize-none font-mono text-xs leading-relaxed"
+              className="min-h-56 resize-y font-mono text-xs leading-relaxed"
               onChange={(event) => setDraft((prev) => ({ ...prev, jd: event.target.value }))}
             />
           </div>
 
-          <div className="grid gap-2 rounded-xl bg-muted/40 p-3">
+          <div className="grid gap-3 rounded-xl border border-border/60 bg-muted/30 p-3">
             <div className="grid gap-1.5">
               <Label htmlFor="job-note">投递备注</Label>
-              <Input
+              <Textarea
                 id="job-note"
                 value={draft.note}
-                placeholder="如：官网投递 / 内推人 / 渠道备注"
+                placeholder="如：官网投递 / 内推人 / 渠道备注 / 面试反馈"
+                className="min-h-20 resize-y text-sm leading-relaxed"
                 onChange={(event) => setDraft((prev) => ({ ...prev, note: event.target.value }))}
               />
             </div>
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <Switch checked={hasOffer} onCheckedChange={setHasOffer} />
-              已拿到 Offer
-            </label>
-            {hasOffer && (
-              <div className="grid gap-2">
-                <Input
-                  value={offer.salary}
-                  placeholder="薪资，如：32k·16 薪"
-                  onChange={(event) => setOffer((prev) => ({ ...prev, salary: event.target.value }))}
-                />
-                <Input
-                  value={offer.equity}
-                  placeholder="期权 / 签字费等"
-                  onChange={(event) => setOffer((prev) => ({ ...prev, equity: event.target.value }))}
-                />
-                <Input
-                  value={offer.note}
-                  placeholder="其他条款备注（到岗时间、竞业…）"
-                  onChange={(event) => setOffer((prev) => ({ ...prev, note: event.target.value }))}
-                />
-              </div>
-            )}
+            <div className="border-t border-border/50 pt-3">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <Switch checked={hasOffer} onCheckedChange={setHasOffer} />
+                已拿到 Offer
+              </label>
+              {hasOffer && (
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <Input
+                    value={offer.salary}
+                    placeholder="薪资，如：32k·16 薪"
+                    aria-label="Offer 薪资"
+                    onChange={(event) =>
+                      setOffer((prev) => ({ ...prev, salary: event.target.value }))
+                    }
+                  />
+                  <Input
+                    value={offer.equity}
+                    placeholder="期权 / 签字费等"
+                    aria-label="Offer 期权或其他"
+                    onChange={(event) =>
+                      setOffer((prev) => ({ ...prev, equity: event.target.value }))
+                    }
+                  />
+                  <Input
+                    value={offer.note}
+                    placeholder="其他条款备注"
+                    aria-label="Offer 其他条款备注"
+                    onChange={(event) =>
+                      setOffer((prev) => ({ ...prev, note: event.target.value }))
+                    }
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

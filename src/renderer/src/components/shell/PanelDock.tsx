@@ -68,8 +68,8 @@ export function PanelDock({
 }: {
   state: WorkspaceUiState;
   onChange: (next: WorkspaceUiState) => void;
-  /** 面板内部的钩子；`onCloseSelf` 由这里按当前页签补上，父级不用关心。 */
-  host: Omit<PanelHostActions, "onCloseSelf">;
+  /** 面板内部的钩子；`onCloseSelf` / `onOpenCompany` 由这里按当前页签补上，父级不用关心。 */
+  host: Omit<PanelHostActions, "onCloseSelf" | "onOpenCompany">;
   /** 窄窗浮层抽屉形态：没有可拖的宽度，拖宽手柄不渲染。 */
   narrow?: boolean;
   /** 主 Agent 页当前选中的对话 key；null 表示还没加载出来。 */
@@ -248,6 +248,9 @@ export function PanelDock({
 
   const panelHost: PanelHostActions = {
     ...host,
+    onOpenCompany: (companyId) => {
+      openPanel({ id: `company:${companyId}`, kind: "company", targetId: companyId });
+    },
     onCloseSelf: () => {
       if (state.activePanelId !== null) closePanel(state.activePanelId);
     },
@@ -261,6 +264,7 @@ export function PanelDock({
     ) : active.kind === "jobs" ? (
       <JobsPanel
         onOpenJob={(jobId) => openPanel({ id: `job:${jobId}`, kind: "job", targetId: jobId })}
+        onOpenCompany={panelHost.onOpenCompany}
       />
     ) : active.kind === "job" && active.targetId !== undefined ? (
       <JobPanel jobId={active.targetId} host={panelHost} />
