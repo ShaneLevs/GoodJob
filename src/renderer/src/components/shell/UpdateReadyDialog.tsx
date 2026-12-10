@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { LoaderCircle, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 
 import type { UpdateState } from "@shared/types";
 
@@ -14,6 +14,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+import { InstallUpdateDialog } from "./InstallUpdateDialog";
+
 /**
  * 「更新已下载」提醒：自动下载完成后弹一次，让用户直接重启安装。
  *
@@ -23,7 +25,8 @@ import {
 export function UpdateReadyDialog() {
   const [state, setState] = useState<UpdateState | null>(null);
   const [open, setOpen] = useState(false);
-  const [installing, setInstalling] = useState(false);
+  /** 二次确认：重启会打断所有正在跑的任务，点了按钮还要再确认一次。 */
+  const [confirming, setConfirming] = useState(false);
   /** 同一个版本只提醒一次；中途点「稍后」关掉后不再反复弹。 */
   const prompted = useRef<string | null>(null);
 
@@ -40,21 +43,12 @@ export function UpdateReadyDialog() {
   }, []);
 
   useEffect(() => {
-    if (state === null || state.phase !== "downloaded") {
-      setInstalling(false);
-      return;
-    }
+    if (state === null || state.phase !== "downloaded") return;
     const version = state.latestVersion ?? state.currentVersion;
     if (prompted.current === version) return;
     prompted.current = version;
-    setInstalling(false);
     setOpen(true);
   }, [state]);
-
-  const install = (): void => {
-    setInstalling(true);
-    window.goodjob.update.install();
-  };
 
   return (
     <Dialog
@@ -79,16 +73,28 @@ export function UpdateReadyDialog() {
           <Button variant="outline" onClick={() => setOpen(false)}>
             稍后
           </Button>
-          <Button disabled={installing} onClick={install}>
-            {installing ? (
-              <LoaderCircle className="animate-spin" data-icon="inline-start" />
-            ) : (
-              <RotateCcw data-icon="inline-start" />
-            )}
+          <Button
+            onClick={() => {
+              // 先收起提醒再弹确认：两个模态叠在一起会盖两层遮罩。
+              setOpen(false);
+              setConfirming(true);
+            }}
+          >
+            <RotateCcw data-icon="inline-start" />
             重启并安装
           </Button>
         </DialogFooter>
       </DialogContent>
+
+      <InstallUpdateDialog
+        open={confirming}
+        version={state?.latestVersion ?? null}
+        onClose={() => {
+          // 取消确认不等于「稍后」：提醒还回去，用户还能从这里再点一次。
+          setConfirming(false);
+          setOpen(true);
+        }}
+      />
     </Dialog>
   );
 }

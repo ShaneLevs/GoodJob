@@ -26,6 +26,8 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 
+import { InstallUpdateDialog } from "@/components/shell/InstallUpdateDialog";
+
 /**
  * 设置 → 关于：版本、GitHub 仓库、自动更新。
  *
@@ -37,6 +39,8 @@ export function AboutSettings() {
   const [update, setUpdate] = useState<UpdateState | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** 重启会打断所有任务：安装前先确认一次。 */
+  const [confirmInstall, setConfirmInstall] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -87,6 +91,11 @@ export function AboutSettings() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6">
+      <InstallUpdateDialog
+        open={confirmInstall}
+        version={update?.latestVersion ?? null}
+        onClose={() => setConfirmInstall(false)}
+      />
       <h1 className="text-lg font-semibold tracking-tight">关于</h1>
       <p className="mt-1 text-sm text-muted-foreground">版本信息、官方网站、开源仓库与自动更新。</p>
 
@@ -160,7 +169,7 @@ export function AboutSettings() {
                 busy={busy}
                 onCheck={() => void check()}
                 onDownload={() => void download()}
-                onInstall={() => window.goodjob.update.install()}
+                onInstall={() => setConfirmInstall(true)}
               />
               {update !== null && update.releaseUrl !== null && (
                 <Button

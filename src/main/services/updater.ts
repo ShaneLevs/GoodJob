@@ -9,6 +9,7 @@ import {
   type UpdateState,
 } from "@shared/types";
 
+import { log } from "../logging/service";
 import type { PreferencesStore } from "../stores/preferences";
 
 const { autoUpdater } = electronUpdater;
@@ -19,6 +20,11 @@ const AUTO_CHECK_DELAY_MS = 15_000;
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 /** 单次检查的上限：GitHub 偶尔会挂住连接，不能让「检查中」永远转下去。 */
 const CHECK_TIMEOUT_MS = 30_000;
+/**
+ * 发起安装后多久强制退出。用户已经确认过「会中断所有任务」，这里只需要给 ShipIt
+ * 一点时间把安装进程拉起来，之后就不必等优雅退出——它被拦或卡住时 ShipIt 会一直空等。
+ */
+const INSTALL_FORCE_EXIT_MS = 1_500;
 
 interface UpdateServiceOptions {
   preferences: PreferencesStore;
@@ -47,6 +53,8 @@ export class UpdateService {
 
   private state: UpdateState;
   private started = false;
+  /** 已经在走退出安装：挡掉重复点击（QuitAndInstall 第二次调用不会再执行）。 */
+  private installing = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor({ preferences, send, onBeforeInstall }: UpdateServiceOptions) {
@@ -156,12 +164,34 @@ export class UpdateService {
     return this.getState();
   }
 
-  /** 退出并安装已下载的更新（只在 update-downloaded 之后有效）。 */
+  /**
+   * 退出并安装已下载的更新（只在 update-downloaded 之后有效）。
+   *
+   * 这里唯一的硬要求是「让进程真的退出」：ShipIt 启动后会一直等旧进程消失，等不到就
+   * 既不替换也不重启——用户看到的就是「窗口没了、程序还在、也没重新打开」。托盘模式下
+   * 窗口的 close 会被拦成 hide，退出链路上任何一环卡住都会把这个等待无限拉长，所以除了
+   * 先解掉拦截，还要挂一个强退兜底。
+   */
   install(): void {
-    if (!this.state.supported || this.state.phase !== "downloaded") return;
+    if (!this.state.supported || this.state.phase !== "downloaded") {
+      log("app", "update:install-skipped", { level: "warn", phase: this.state.phase });
+      return;
+    }
+    if (this.installing) return;
+    this.installing = true;
+    log("app", "update:install-requested", { version: this.state.latestVersion });
+
     // 先解除关闭窗口的拦截，否则托盘模式下窗口只会被 hide，安装器等不到应用退出。
     this.onBeforeInstall?.();
-    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    setImmediate(() => {
+      log("app", "update:quit-sent");
+      autoUpdater.quitAndInstall(false, true);
+    });
+    // 兜底：优雅退出没走通时自己收尾，不等用户去活动监视器里杀进程。
+    setTimeout(() => {
+      log("app", "update:force-exit", { level: "warn" });
+      app.exit(0);
+    }, INSTALL_FORCE_EXIT_MS).unref?.();
   }
 
   setAutoCheck(enabled: boolean): UpdateState {

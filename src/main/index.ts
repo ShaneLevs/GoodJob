@@ -50,6 +50,20 @@ function stackOf(value: unknown): string {
   return String(value);
 }
 
+/**
+ * 退出流程里的单步清理：任何一步抛错都不能让退出卡在半路。
+ *
+ * 卡住的后果不只是关不掉窗口：窗口已经没了、进程还在，ShipIt 就会一直等旧进程消失，
+ * 更新既不替换也不重启（update:install-requested 之后要等好几分钟才继续）。
+ */
+function safelyQuitStep(step: string, action: () => void): void {
+  try {
+    action();
+  } catch (error) {
+    log("crash", "quit-step-failed", { level: "error", step, error: stackOf(error) });
+  }
+}
+
 let mainWindow: BrowserWindow | null = null;
 let context: AppContext | null = null;
 let tray: TrayController | null = null;
@@ -180,7 +194,10 @@ if (!app.requestSingleInstanceLock()) {
       onActivateWindow: showMainWindow,
       // 「重启并安装」：托盘模式下窗口的 close 会被拦成 hide，这里先放行真正的退出。
       onBeforeInstallUpdate: () => {
+        // 真的退出：关窗不再被拦成 hide，托盘也一并收走——安装器在等这个进程消失。
         quitting = true;
+        tray?.destroy();
+        tray = null;
       },
     });
     context = appContext;
@@ -247,16 +264,18 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on("before-quit", () => {
     quitting = true;
-    context?.runtime.abortAll();
+    safelyQuitStep("runtime", () => context?.runtime.abortAll());
     // 浏览器任务：结束 EGO LITE 任务空间（停放中的一并回收）。
-    context?.browser.cleanup();
+    safelyQuitStep("browser", () => context?.browser.cleanup());
     // 后台任务不做断点续跑：退出即停（结果都已落库，重启后可重跑）。
-    context?.tasks.stopAll();
+    safelyQuitStep("tasks", () => context?.tasks.stopAll());
     // 通知调度与 IMAP 长连接同样退出即停；等待中的确认门按取消处理。
-    context?.notify.stopAll();
+    safelyQuitStep("notify", () => context?.notify.stopAll());
     // 语音：停麦克风 / 断连 / 销毁 AOQ 引擎（不等 Promise，退出流程不能挂住）。
-    context?.voice.dispose();
-    tray?.destroy();
-    tray = null;
+    safelyQuitStep("voice", () => context?.voice.dispose());
+    safelyQuitStep("tray", () => {
+      tray?.destroy();
+      tray = null;
+    });
   });
 }
