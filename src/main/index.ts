@@ -178,6 +178,10 @@ if (!app.requestSingleInstanceLock()) {
     const appContext = createAppContext({
       getWindow: () => mainWindow,
       onActivateWindow: showMainWindow,
+      // 「重启并安装」：托盘模式下窗口的 close 会被拦成 hide，这里先放行真正的退出。
+      onBeforeInstallUpdate: () => {
+        quitting = true;
+      },
     });
     context = appContext;
     // 设置页改「关闭窗口时留在后台」后立刻生效：建 / 拆托盘。

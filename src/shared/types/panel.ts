@@ -44,8 +44,13 @@ export interface WorkspaceUiState {
   panelOpen: boolean;
   /** `⤢` 临时放大：右栏占满主区，对话仍在（invisible）不卸载。 */
   panelExpanded: boolean;
-  /** 右栏宽度（px），420–760。 */
+  /** 右栏宽度（px），420–760；`panelWidthAuto=true` 时这个值只作为拖拽起点 / 兜底。 */
   panelWidth: number;
+  /**
+   * 右栏按默认比例（剩余空间 60%）排布。用户拖动过手柄后为 false，
+   * 改用 `panelWidth` 的像素宽度；双击手柄恢复比例排布。
+   */
+  panelWidthAuto: boolean;
   panels: PanelRef[];
   activePanelId: string | null;
 }
@@ -53,6 +58,8 @@ export interface WorkspaceUiState {
 export const DEFAULT_PANEL_WIDTH = 600;
 export const MIN_PANEL_WIDTH = 420;
 export const MAX_PANEL_WIDTH = 760;
+/** 默认比例：右侧面板占主区剩余空间的 60%，对话 40%。 */
+export const DEFAULT_PANEL_RATIO = 0.6;
 
 /**
  * 用户此刻在看什么：随每条消息带给主 Agent，免得它在"这个岗位""那份简历"上猜。
@@ -71,6 +78,7 @@ export function defaultWorkspaceUi(): WorkspaceUiState {
     panelOpen: true,
     panelExpanded: false,
     panelWidth: DEFAULT_PANEL_WIDTH,
+    panelWidthAuto: true,
     panels: [{ id: "resume", kind: "resume" }],
     activePanelId: "resume",
   };
@@ -104,6 +112,12 @@ export function reviveWorkspaceUi(raw: unknown): WorkspaceUiState {
   }
 
   const width = typeof record.panelWidth === "number" ? record.panelWidth : base.panelWidth;
+  const panelWidthAuto =
+    typeof record.panelWidthAuto === "boolean"
+      ? record.panelWidthAuto
+      : // 旧 ui.json 没有这个字段：600 视为旧默认宽度，升级后回到 40/60；
+        // 其它值视为用户拖过的自定义宽度，保留。
+        Math.round(width) === DEFAULT_PANEL_WIDTH;
   const activeId =
     typeof record.activePanelId === "string" ? record.activePanelId : base.activePanelId;
 
@@ -113,6 +127,7 @@ export function reviveWorkspaceUi(raw: unknown): WorkspaceUiState {
     panelExpanded:
       typeof record.panelExpanded === "boolean" ? record.panelExpanded : base.panelExpanded,
     panelWidth: Math.min(MAX_PANEL_WIDTH, Math.max(MIN_PANEL_WIDTH, Math.round(width))),
+    panelWidthAuto,
     panels,
     activePanelId: panels.some((panel) => panel.id === activeId)
       ? activeId

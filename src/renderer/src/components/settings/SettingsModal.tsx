@@ -141,7 +141,7 @@ export function SettingsModal({
     >
       <DialogContent
         showCloseButton={false}
-        className="gap-0 overflow-hidden p-0 sm:max-w-4xl"
+        className="gap-0 overflow-hidden p-0 sm:max-w-5xl"
         aria-describedby={undefined}
       >
         <DialogTitle className="sr-only">设置</DialogTitle>

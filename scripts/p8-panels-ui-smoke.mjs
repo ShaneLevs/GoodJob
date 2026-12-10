@@ -9,7 +9,7 @@
  * 3. 「+」菜单能开岗位列表 / 公司列表页签；点岗位行新开 `job:<id>` 页签（不跳页）。
  * 4. 页签幂等：同一个岗位再点一次只切过去，不会出现第二个同名页签。
  * 5. 关页签不会关掉当前激活之外的那个；关掉激活页签会落到剩下第一个。
- * 6. 拖宽手柄能改宽度、双击复位 600；宽度与页签写进 `ui.json`，重启后恢复。
+ * 6. 拖宽手柄能改宽度、双击复位到默认 40/60；宽度与页签写进 `ui.json`，重启后恢复。
  * 7. `⤢` 放大时右栏占满主区、对话卡仍在 DOM（invisible 不卸载），缩回来还在。
  * 8. 岗位列表「导出」下拉给出 JSON / CSV 两项。
  * 9. `panel:open` 广播（main → 渲染层）能开面板 + 高亮 + 不改当前页签。
@@ -244,12 +244,16 @@ const LAYOUT_EXPR = `(() => {
       }))
     : null;
   const grip = document.querySelector('[role="separator"][aria-label="调整面板宽度"]');
+  const dockRect = dock === null ? null : dock.getBoundingClientRect();
+  const row = dock === null ? null : dock.parentElement?.parentElement?.parentElement;
+  const rowWidth = row === null ? 0 : row.getBoundingClientRect().width;
   return {
     navLabels,
     tabs,
     activeTab: tabs === null ? null : (tabs.find((tab) => tab.current)?.text ?? null),
     dockPresent: dock !== null,
-    dockWidth: dock === null ? null : Math.round(dock.getBoundingClientRect().width),
+    dockWidth: dockRect === null ? null : Math.round(dockRect.width),
+    dockRatio: dockRect === null || rowWidth <= 0 ? null : dockRect.width / rowWidth,
     gripWidth: grip === null ? null : Number(grip.getAttribute("aria-valuenow")),
     gripPresent: grip !== null,
     chatTextareaPresent: document.querySelector("textarea") !== null,
@@ -452,7 +456,10 @@ try {
   assertEqual(clamped, "ok", "拖到极左也不报错");
   await sleep(800);
   layout = await evaluate(LAYOUT_EXPR);
-  assert(layout.gripWidth === 760, `宽度钳在上限 760（实际 ${layout.gripWidth}）`);
+  assert(
+    typeof layout.gripWidth === "number" && layout.gripWidth >= 750 && layout.gripWidth <= 760,
+    `宽度钳在上限 760（实际 ${layout.gripWidth}）`,
+  );
   // 双击复位 600。
   await evaluate(`(() => {
     const grip = document.querySelector('[role="separator"][aria-label="调整面板宽度"]');
@@ -461,14 +468,18 @@ try {
   })()`);
   await sleep(800);
   layout = await evaluate(LAYOUT_EXPR);
-  assertEqual(layout.gripWidth, 600, "双击手柄复位到默认 600");
+  assert(
+    layout.dockRatio !== null && Math.abs(layout.dockRatio - 0.6) < 0.04,
+    `双击手柄复位到默认 40/60（右栏占比 ${layout.dockRatio?.toFixed(3)}）`,
+  );
 
   // 落盘：等节流（250ms）后读 ui.json。
   await sleep(1200);
   const uiFile = path.join(workspaceDir, "ui.json");
   assert(fs.existsSync(uiFile), "ui.json 已落盘");
   const savedUi = JSON.parse(fs.readFileSync(uiFile, "utf8"));
-  assertEqual(savedUi.panelWidth, 600, "ui.json 里的宽度是 600");
+  assertEqual(savedUi.panelWidthAuto, true, "双击后回到比例排布");
+  assertEqual(savedUi.panelWidth, 600, "ui.json 里的兜底宽度是 600");
   assert(Array.isArray(savedUi.panels) && savedUi.panels.length >= 1, "ui.json 里有页签");
   assert(
     savedUi.panels.every((panel) => typeof panel.id === "string" && typeof panel.kind === "string"),

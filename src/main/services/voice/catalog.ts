@@ -283,3 +283,85 @@ export const BUILTIN_VOICES: Record<string, VoiceVoiceOption[]> = {
     { id: "longanlufeng", name: "龙安鲁风", description: "男 · 明亮开朗音" },
   ],
 };
+
+// —— 火山引擎（豆包语音）——
+
+/*
+ * 火山引擎没有「列出模型 / 音色」的 REST 接口，模型与音色都按官方文档整理成
+ * 内置清单。3.0 双向流式合成只支持 3.0 音色；实时识别模型目前固定为
+ * `seed-asr-realtime-2.0`。清单里预选最新的 3.0 模型 / 默认音色。
+ */
+
+export const VOLCENGINE_TTS_MODELS: VoiceModelOption[] = [
+  {
+    id: "doubao-seed-tts-3.0",
+    name: "豆包语音合成 3.0",
+    description: "双向流式 · 最新 3.0 大模型",
+  },
+];
+
+export const VOLCENGINE_ASR_MODELS: VoiceModelOption[] = [
+  {
+    id: "seed-asr-realtime-2.0",
+    name: "豆包实时语音识别 2.0",
+    description: "WebSocket 实时流式 · Server VAD 自动分句",
+  },
+];
+
+/** 默认模型：取清单第一项（最新的 3.0 / 2.0）。 */
+export const VOLCENGINE_DEFAULT_TTS_MODEL = VOLCENGINE_TTS_MODELS[0]!.id;
+export const VOLCENGINE_DEFAULT_ASR_MODEL = VOLCENGINE_ASR_MODELS[0]!.id;
+/** 默认音色：Tina老师 3.0，面试官口播清晰。 */
+export const VOLCENGINE_DEFAULT_VOICE = "multi_female_yingyujiaoxue_v3_uranus_bigtts";
+
+/** 官方 3.0 音色清单（按场景挑常用项，设置页仍可手动输入其它音色 ID）。 */
+export const VOLCENGINE_VOICES: VoiceVoiceOption[] = [
+  { id: "multi_female_wenrouxiaoya_v3_uranus_bigtts", name: "温柔小雅 3.0", description: "女 · 温和亲切" },
+  { id: "multi_female_zhixingnv_v3_uranus_bigtts", name: "知性女声 3.0", description: "女 · 知性沉稳" },
+  { id: "multi_female_wenroushunv_v3_uranus_bigtts", name: "温柔淑女 3.0", description: "女 · 温柔自然" },
+  { id: "multi_female_tuanzi_v3_uranus_bigtts", name: "团子 3.0", description: "女 · 通用" },
+  { id: "multi_female_xinlingjitang_v3_uranus_bigtts", name: "心灵鸡汤 3.0", description: "女 · 温暖治愈" },
+  { id: "multi_female_kefunvsheng_v3_uranus_bigtts", name: "暖阳女声 3.0", description: "女 · 客服场景" },
+  { id: "multi_female_huoliyingxiao_nv_v3_uranus_bigtts", name: "活力小满 3.0", description: "女 · 活力营销" },
+  { id: "multi_female_yingyujiaoxue_v3_uranus_bigtts", name: "Tina老师 3.0", description: "女 · 教学" },
+  { id: "multi_female_xiaoxue_v3_uranus_bigtts", name: "儿童绘本 3.0", description: "女 · 有声阅读" },
+  { id: "multi_female_shaoergushi_v3_uranus_bigtts", name: "少儿故事 3.0", description: "女 · 有声阅读" },
+  { id: "multi_female_tvbnv_v3_uranus_bigtts", name: "TVB女声 3.0", description: "女 · 视频配音" },
+  { id: "multi_female_qiaopinv_v3_uranus_bigtts", name: "俏皮女声 3.0", description: "女 · 俏皮" },
+  { id: "multi_female_peiqi_v3_uranus_bigtts", name: "佩奇猪 3.0", description: "女 · 童声" },
+  { id: "multi_male_taocheng_v3_uranus_bigtts", name: "小天 3.0", description: "男 · 通用" },
+  { id: "multi_male_m191_v3_uranus_bigtts", name: "云舟 3.0", description: "男 · 通用" },
+  { id: "multi_male_youyoujunzi_v3_uranus_bigtts", name: "悠悠君子 3.0", description: "男 · 从容" },
+  { id: "multi_male_yangguangqingnian_v3_uranus_bigtts", name: "阳光青年 3.0", description: "男 · 阳光" },
+  { id: "multi_male_xuanyijieshuo_v3_uranus_bigtts", name: "悬疑解说 3.0", description: "男 · 有声阅读" },
+  { id: "multi_male_shenyeboke_v3_uranus_bigtts", name: "深夜播客 3.0", description: "男 · 播客" },
+  { id: "multi_male_qingcang_v3_uranus_bigtts", name: "擎苍 3.0", description: "男 · 有声阅读" },
+  { id: "multi_male_yizhipiannan_v3_uranus_bigtts", name: "译制片男 3.0", description: "男 · 视频配音" },
+  { id: "multi_male_sunwukong_v3_uranus_bigtts", name: "猴哥 3.0", description: "男 · 角色扮演" },
+  { id: "multi_male_ruyayichen_v3_uranus_bigtts", name: "儒雅逸辰 3.0", description: "男 · 儒雅" },
+  { id: "multi_male_jamie_v3_uranus_bigtts", name: "Jamie 3.0", description: "男 · 英语（美式）" },
+  { id: "multi_female_sarah_v3_uranus_bigtts", name: "Sarah 3.0", description: "女 · 英语（美式）" },
+  { id: "multi_male_michael_kevin_v3_uranus_bigtts", name: "Michael_Kevin 3.0", description: "男 · 英语（美式）" },
+  { id: "multi_male_kevin_v3_uranus_bigtts", name: "Kevin 3.0", description: "男 · 英语（美式）" },
+  { id: "multi_female_myra_v3_uranus_bigtts", name: "Myra 3.0", description: "女 · 英语（美式）" },
+  { id: "multi_female_changshadialectfemalevoicedb_1_v3_uranus_bigtts", name: "长沙小湘 3.0", description: "女 · 长沙话" },
+  { id: "multi_male_cantonesemalevoicedb_3_v3_uranus_bigtts", name: "粤语小滨 3.0", description: "男 · 粤语" },
+  { id: "multi_female_henandialectfemalevoicedb_1_v3_uranus_bigtts", name: "豫州小妮 3.0", description: "女 · 河南话" },
+  { id: "multi_female_sichuandialectfemalevoicedb_3_v3_uranus_bigtts", name: "安逸川妹 3.0", description: "女 · 四川话" },
+];
+
+export function volcengineModels(kind: VoiceKind): VoiceModelOption[] {
+  return (kind === "tts" ? VOLCENGINE_TTS_MODELS : VOLCENGINE_ASR_MODELS).map((model) => ({
+    ...model,
+  }));
+}
+
+/** 火山引擎音色清单：同一份 3.0 音色对所有 3.0 模型可用。 */
+export function volcengineVoiceCatalog(model: string): VoiceVoiceCatalog {
+  return {
+    model,
+    voices: VOLCENGINE_VOICES.map((voice) => ({ ...voice })),
+    source: "static",
+    warning: null,
+  };
+}

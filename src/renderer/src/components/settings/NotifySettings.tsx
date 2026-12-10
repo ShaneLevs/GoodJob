@@ -318,7 +318,7 @@ export function NotifySettings() {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="notify-account" className="text-xs text-muted-foreground">
                   账户
                 </Label>
@@ -336,16 +336,17 @@ export function NotifySettings() {
                   onBlur={() => setTouched((prev) => ({ ...prev, account: true }))}
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="notify-password" className="text-xs text-muted-foreground">
                   密码 / 授权码
                 </Label>
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <Input
                     id="notify-password"
                     type="password"
                     autoComplete="off"
                     spellCheck={false}
+                    className="min-w-0 flex-1"
                     disabled={!settings.canStorePassword}
                     value={mailbox.password ?? ""}
                     placeholder={
@@ -371,6 +372,7 @@ export function NotifySettings() {
                     <Button
                       variant="outline"
                       size="sm"
+                      className="shrink-0"
                       onClick={() =>
                         update((prev) => ({
                           ...prev,
@@ -760,13 +762,13 @@ function ServerFields({
           <Label className="text-sm font-medium">{label} 服务器</Label>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</p>
         </div>
-        <Button variant="outline" size="sm" disabled={testing} onClick={onTest}>
+        <Button variant="outline" size="sm" className="shrink-0" disabled={testing} onClick={onTest}>
           {testing ? <LoaderCircle className="animate-spin" /> : null}
           测试连接
         </Button>
       </div>
-      <div className="grid grid-cols-[1fr_7rem] gap-3">
-        <div className="flex flex-col gap-1.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor={`notify-${kind}-host`} className="text-xs text-muted-foreground">
             服务器
           </Label>
@@ -785,7 +787,7 @@ function ServerFields({
             }
           />
         </div>
-        <div className="flex flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor={`notify-${kind}-port`} className="text-xs text-muted-foreground">
             端口
           </Label>

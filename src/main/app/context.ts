@@ -83,10 +83,16 @@ export interface AppContextOptions {
   getWindow: () => BrowserWindow | null;
   /** 点系统通知时把窗口叫回来（含从托盘隐藏 / 最小化恢复）。 */
   onActivateWindow?: () => void;
+  /** 重启安装更新前调用：先标记真正退出，别让托盘模式的关窗拦截卡住 quit。 */
+  onBeforeInstallUpdate?: () => void;
 }
 
 /** 构造所有跟随工作区的 store 与后台服务；窗口本身由 app/window.ts 负责。 */
-export function createAppContext({ getWindow, onActivateWindow }: AppContextOptions): AppContext {
+export function createAppContext({
+  getWindow,
+  onActivateWindow,
+  onBeforeInstallUpdate,
+}: AppContextOptions): AppContext {
   // 工作区必须先建：一个工作区就是一个文件夹，其余 store 的数据都挂在它下面。
   const workspaces = new WorkspacesStore();
   // 运行日志：根目录下的 logs/，按天分目录、保留 7 天、跨工作区统一。
@@ -101,6 +107,7 @@ export function createAppContext({ getWindow, onActivateWindow }: AppContextOpti
       if (win === null || win.isDestroyed()) return;
       win.webContents.send(IPC.updateState, state);
     },
+    onBeforeInstall: onBeforeInstallUpdate,
   });
   // 系统通知：Agent 关键节点（执行完成 / 需要审批 / 子任务结束）弹出。
   // 窗口在前台时静默（界面已经能看见），点通知把窗口叫回来。

@@ -30,6 +30,14 @@ export class VoiceError extends Error {
   }
 }
 
+/** 取消哨兵：stopAll / 切换面试时让在途 await 静默退出，不弹错误。 */
+export class VoiceCancelled extends Error {
+  constructor() {
+    super("voice cancelled");
+    this.name = "VoiceCancelled";
+  }
+}
+
 export function asVoiceError(
   cause: unknown,
   fallbackCode: VoiceErrorCode = "voice_task_failed",
@@ -436,6 +444,313 @@ export interface TranscriptUpdate {
   transcript: string;
   final: boolean;
   heartbeat: boolean;
+}
+
+// —— 3.5 火山引擎（豆包语音）——
+
+/*
+ * 火山引擎的两条协议与 AOQ 完全不同：普通 WebSocket + 纯 JSON 文本帧。
+ * - 合成：`wss://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice_id}/streaming-input`
+ *   → init / text / close，服务端回 ready / audio(Base64 PCM) / final。
+ * - 识别：`wss://openspeech.bytedance.com/api/v3/speech-to-text/realtime`
+ *   → session.create / input_audio_buffer.append / session.close，服务端回
+ *   partial / completed / session.closed。
+ *
+ * 这里只做纯构造与解析，音频设备 I/O 与编排在 `index.ts`、会话封装在 `volcengine.ts`。
+ */
+
+export const VOLC_TTS_HOST = "voice.cn-beijing.volces.com";
+export const VOLC_ASR_HOST = "openspeech.bytedance.com";
+export const VOLC_TTS_FINAL_CLOSED = "TTS_STREAM_FINAL_REASON_CLOSED";
+export const VOLC_TTS_FINAL_FLUSHED = "TTS_STREAM_FINAL_REASON_FLUSHED";
+
+export const VOLC_AUDIO = {
+  ttsSampleRate: 24000,
+  asrSampleRate: 16000,
+  /** 采集帧观察者按设备常用采样率取，再在 44.1/48k → 16k 转换。 */
+  captureSampleRate: 48000,
+  channels: 1,
+} as const;
+
+export function buildVolcTtsUrl(endpoint: string, voice: string): string {
+  const host = normalizeHost(endpoint) || VOLC_TTS_HOST;
+  const id = voice.trim();
+  if (id === "") throw new VoiceError("voice_not_configured", "语音合成还没有选音色。");
+  return `wss://${host}/api/v3/text-to-speech/${encodeURIComponent(id)}/streaming-input`;
+}
+
+export function buildVolcAsrUrl(endpoint: string): string {
+  const host = normalizeHost(endpoint) || VOLC_ASR_HOST;
+  return `wss://${host}/api/v3/speech-to-text/realtime`;
+}
+
+export interface VolcTtsInitEvent {
+  event: "init";
+  model_id: string;
+  output_format: { format: "pcm"; sample_rate: number };
+  enable_markdown_filter: boolean;
+  enable_inline_tag: boolean;
+}
+
+export function buildVolcTtsInit(model: string): VolcTtsInitEvent {
+  const id = model.trim();
+  if (id === "") throw new VoiceError("voice_not_configured", "语音合成模型还没有填模型名称。");
+  return {
+    event: "init",
+    model_id: id,
+    output_format: { format: "pcm", sample_rate: VOLC_AUDIO.ttsSampleRate },
+    // 文本已经由 toSpeechText 清洗过，不需要服务端再解析 Markdown / 情绪标签。
+    enable_markdown_filter: false,
+    enable_inline_tag: false,
+  };
+}
+
+export function buildVolcTtsText(content: string): { event: "text"; content: string } {
+  const text = content.trim();
+  if (text === "") throw new VoiceError("voice_task_failed", "没有可合成的文本。");
+  return { event: "text", content: text };
+}
+
+export function buildVolcTtsFlush(): { event: "flush" } {
+  return { event: "flush" };
+}
+
+export function buildVolcTtsClose(): { event: "close" } {
+  return { event: "close" };
+}
+
+export function buildVolcTtsInterrupt(): { event: "interrupt" } {
+  return { event: "interrupt" };
+}
+
+export interface VolcAsrCreateEvent {
+  type: "session.create";
+  event_id: string;
+  session: {
+    type: "transcription";
+    audio: {
+      input: {
+        format: { type: "pcm"; rate: number };
+        transcription: {
+          model: string;
+          delay: "low" | "medium" | "high";
+        };
+        turn_detection: { type: "server_vad"; silence_duration_ms: number };
+      };
+    };
+  };
+  extension: {
+    request: { enable_itn: boolean; enable_punc: boolean; enable_ddc: boolean };
+  };
+}
+
+export function buildVolcAsrCreate(input: {
+  model: string;
+  eventId: string;
+  silenceMs?: number;
+}): VolcAsrCreateEvent {
+  const model = input.model.trim();
+  if (model === "") throw new VoiceError("voice_not_configured", "语音识别模型还没有填模型名称。");
+  return {
+    type: "session.create",
+    event_id: input.eventId,
+    session: {
+      type: "transcription",
+      audio: {
+        input: {
+          format: {
+            type: "pcm",
+            rate: VOLC_AUDIO.asrSampleRate,
+          },
+          transcription: {
+            model,
+            delay: "high",
+          },
+          turn_detection: {
+            type: "server_vad",
+            silence_duration_ms: Math.min(5000, Math.max(100, input.silenceMs ?? 800)),
+          },
+        },
+      },
+    },
+    // 文本处理开关放在事件根部的 extension（与官方示例一致）。
+    extension: {
+      request: { enable_itn: true, enable_punc: true, enable_ddc: false },
+    },
+  };
+}
+
+export function buildVolcAsrAppend(
+  audioBase64: string,
+  eventId: string,
+): { type: "input_audio_buffer.append"; event_id: string; audio: string } {
+  return { type: "input_audio_buffer.append", event_id: eventId, audio: audioBase64 };
+}
+
+export function buildVolcAsrClose(eventId: string): { type: "session.close"; event_id: string } {
+  return { type: "session.close", event_id: eventId };
+}
+
+export type VolcTtsEvent =
+  | { type: "ready"; sessionId: string }
+  | { type: "audio"; audio: string }
+  | { type: "final"; isFinal: boolean; reason: string }
+  | { type: "error"; code: string; message: string }
+  | { type: "unknown"; event: string };
+
+export function parseVolcTtsEvent(raw: string | Uint8Array): VolcTtsEvent | null {
+  const text = typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8");
+  if (text.trim() === "") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const event = str(parsed.event);
+  switch (event) {
+    case "ready":
+      return { type: "ready", sessionId: str(parsed.session_id) };
+    case "audio":
+      return { type: "audio", audio: str(parsed.audio) };
+    case "final":
+      return {
+        type: "final",
+        isFinal: parsed.is_final === true,
+        reason: str(parsed.reason),
+      };
+    case "error": {
+      const error = isRecord(parsed.error) ? parsed.error : {};
+      return {
+        type: "error",
+        code: str(error.code) || "TTS_ERROR",
+        message: str(error.message) || "火山引擎语音合成失败。",
+      };
+    }
+    default:
+      return { type: "unknown", event };
+  }
+}
+
+export type VolcAsrEvent =
+  | { type: "session.created"; sessionId: string }
+  | { type: "partial"; itemId: string; text: string }
+  | { type: "completed"; itemId: string; text: string }
+  | { type: "speech-started"; itemId: string }
+  | { type: "speech-stopped"; itemId: string }
+  | { type: "committed"; itemId: string }
+  | { type: "item"; itemId: string }
+  | { type: "session.closed" }
+  | { type: "session.failed"; code: string; message: string }
+  | { type: "error"; code: string; message: string }
+  | { type: "unknown"; event: string };
+
+export function parseVolcAsrEvent(raw: string | Uint8Array): VolcAsrEvent | null {
+  const text = typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8");
+  if (text.trim() === "") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const type = str(parsed.type);
+  switch (type) {
+    case "session.created": {
+      const session = isRecord(parsed.session) ? parsed.session : {};
+      return { type: "session.created", sessionId: str(session.id) };
+    }
+    case "conversation.item.input_audio_transcription.partial":
+      return { type: "partial", itemId: str(parsed.item_id), text: str(parsed.partial_transcript) };
+    case "conversation.item.input_audio_transcription.completed":
+      return { type: "completed", itemId: str(parsed.item_id), text: str(parsed.transcript) };
+    case "input_audio_buffer.speech_started":
+      return { type: "speech-started", itemId: str(parsed.item_id) };
+    case "input_audio_buffer.speech_stopped":
+      return { type: "speech-stopped", itemId: str(parsed.item_id) };
+    case "input_audio_buffer.committed":
+      return { type: "committed", itemId: str(parsed.item_id) };
+    case "conversation.item.added":
+    case "conversation.item.done":
+      return { type: "item", itemId: str(parsed.item_id) };
+    case "session.closed":
+      return { type: "session.closed" };
+    case "session.failed":
+      return {
+        type: "session.failed",
+        code: readVolcErrorCode(parsed),
+        message: readVolcErrorMessage(parsed),
+      };
+    case "error":
+      return {
+        type: "error",
+        code: readVolcErrorCode(parsed),
+        message: readVolcErrorMessage(parsed),
+      };
+    default:
+      return { type: "unknown", event: type };
+  }
+}
+
+/**
+ * 火山识别按 `item_id` 分句：partial 覆盖同一句的临时文本，completed 定稿。
+ * 复用百炼的 `SentenceAccumulator`（按数字句序拼接），把 item_id 映射成递增序号。
+ */
+export class VolcAsrAccumulator {
+  private readonly sentences = new SentenceAccumulator();
+  private readonly ids = new Map<string, number>();
+  private nextId = 1;
+
+  partial(itemId: string, text: string): TranscriptUpdate {
+    return this.apply(itemId, text, false);
+  }
+
+  completed(itemId: string, text: string): TranscriptUpdate {
+    return this.apply(itemId, text, true);
+  }
+
+  get transcript(): string {
+    return this.sentences.transcript;
+  }
+
+  finalizeAll(): void {
+    this.sentences.finalizeAll();
+  }
+
+  reset(): void {
+    this.sentences.reset();
+    this.ids.clear();
+    this.nextId = 1;
+  }
+
+  private apply(itemId: string, text: string, end: boolean): TranscriptUpdate {
+    const key = itemId.trim() === "" ? `item-${this.nextId}` : itemId;
+    let id = this.ids.get(key);
+    if (id === undefined) {
+      id = this.nextId;
+      this.nextId += 1;
+      this.ids.set(key, id);
+    }
+    return this.sentences.apply({
+      sentenceId: id,
+      text,
+      begin: true,
+      end,
+      heartbeat: false,
+    });
+  }
+}
+
+function readVolcErrorCode(parsed: Record<string, unknown>): string {
+  const error = isRecord(parsed.error) ? parsed.error : {};
+  return str(error.code) || "ASR_ERROR";
+}
+
+function readVolcErrorMessage(parsed: Record<string, unknown>): string {
+  const error = isRecord(parsed.error) ? parsed.error : {};
+  return str(error.message) || "火山引擎语音识别失败。";
 }
 
 // —— 4. 语音会话状态机 ——

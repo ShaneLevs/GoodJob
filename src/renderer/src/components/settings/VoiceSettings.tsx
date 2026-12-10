@@ -14,6 +14,7 @@ import {
 import type {
   VoiceKind,
   VoiceModelOption,
+  VoiceProvider,
   VoiceSettings as VoiceSettingsState,
   VoiceSettingsDraft,
   VoiceVoiceOption,
@@ -21,6 +22,7 @@ import type {
 } from "@shared/types";
 
 import bailianLogo from "@/assets/bailian.svg";
+import volcengineLogo from "@/assets/volcengine.svg";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,12 +43,14 @@ import { useAutoSave } from "./use-autosave";
 /** 表单快照：一次改动把整份表单排进自动保存队列（旧快照自动作废）。 */
 interface VoiceForm {
   tts: {
+    provider: VoiceProvider;
     endpoint: string;
     model: string;
     voice: string;
     hasApiKey: boolean;
   };
   asr: {
+    provider: VoiceProvider;
     endpoint: string;
     model: string;
     hasApiKey: boolean;
@@ -69,6 +73,8 @@ interface VoiceCatalogState {
   /** 这份列表对应的模型；切模型时旧列表不再算数。 */
   model: string;
   voices: VoiceVoiceOption[];
+  /** official / builtin / static：提示文案按来源区分。 */
+  source: "official" | "builtin" | "static";
   warning: string | null;
   error: string | null;
 }
@@ -82,6 +88,7 @@ const EMPTY_VOICE_CATALOG: VoiceCatalogState = {
   status: "idle",
   model: "",
   voices: [],
+  source: "official",
   warning: null,
   error: null,
 };
@@ -93,17 +100,35 @@ const PREVIEW_TEXT = "你好，我是你的模拟面试官。请先用一分钟�
 
 const BAILIAN_CONSOLE = "https://bailian.console.aliyun.com/";
 const BAILIAN_API_KEYS = "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key";
+const VOLC_CONSOLE = "https://console.volcengine.com/speech/new/setting/apikeys?projectName=default";
+const VOLC_ACTIVATE =
+  "https://console.volcengine.com/speech/new/setting/activate?projectName=default";
+const VOLC_TTS_DOCS = "https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-websocket?lang=zh";
+const VOLC_ASR_DOCS =
+  "https://docs.volcengine.com/docs/doubao-voice/real-time-speech-recognition?lang=zh";
+
+const PROVIDER_META: Record<VoiceProvider, { name: string; logo: string }> = {
+  bailian: {
+    name: "阿里云百炼",
+    logo: bailianLogo,
+  },
+  volcengine: {
+    name: "火山引擎（豆包语音）",
+    logo: volcengineLogo,
+  },
+};
 
 /**
  * 语音模型（Agent 设置）：上面用 tab 分「语音识别 / 语音合成」，每个 tab 里
- * 左侧是供应商（当前只有阿里云百炼），右侧是这个供应商的模型参数。
+ * 左侧是供应商（阿里云百炼 / 火山引擎），右侧是这个供应商的模型参数。
  *
- * 配置顺序按使用顺序排：接入域名 → API Key → 模型 → 音色。模型和音色都从百炼
- * 的官方接口读（模型列表 API / 官方音色列表页），下拉选择，默认不用手填。
+ * 配置顺序按使用顺序排：接入域名（百炼）→ API Key → 模型 → 音色。百炼的模型与
+ * 音色来自官方接口 / 文档页；火山引擎只填 API Key，模型与 3.0 音色用官方清单，
+ * 默认预选最新模型，也可以手动输入。
  *
  * 和模型设置同一套纪律：没有保存按钮，改动停手 400ms 自动落盘；API Key 不回显，
- * 留空表示保持已存值，点「清除」才是删掉。所有调用都在 main（AOQ 原生引擎），
- * 渲染层只拿 `hasApiKey`、候选列表与播放状态。
+ * 留空表示保持已存值，点「清除」才是删掉。所有调用都在 main，渲染层只拿
+ * `hasApiKey`、候选列表与播放状态。
  */
 export function VoiceSettings() {
   const [settings, setSettings] = useState<VoiceSettingsState | null>(null);
@@ -122,6 +147,7 @@ export function VoiceSettings() {
     message: string;
   } | null>(null);
   const [micBusy, setMicBusy] = useState(false);
+  const [providerBusy, setProviderBusy] = useState<VoiceProvider | null>(null);
 
   const [modelCatalog, setModelCatalog] =
     useState<Record<VoiceKind, ModelCatalogState>>(EMPTY_MODEL_CATALOG);
@@ -141,7 +167,9 @@ export function VoiceSettings() {
   const modelSeq = useRef<Record<VoiceKind, number>>({ asr: 0, tts: 0 });
   const voiceSeq = useRef(0);
   /** 音色列表按模型缓存：来回切模型不重复请求官方页面。 */
-  const voiceCache = useRef(new Map<string, { voices: VoiceVoiceOption[]; warning: string | null }>());
+  const voiceCache = useRef(
+    new Map<string, { voices: VoiceVoiceOption[]; source: VoiceCatalogState["source"]; warning: string | null }>(),
+  );
 
   useEffect(() => {
     let alive = true;
@@ -183,6 +211,7 @@ export function VoiceSettings() {
   const save = useCallback(async (snapshot: VoiceForm): Promise<void> => {
     const next = await window.goodjob.voice.saveSettings({
       tts: {
+        provider: snapshot.tts.provider,
         endpoint: snapshot.tts.endpoint,
         model: snapshot.tts.model,
         voice: snapshot.tts.voice,
@@ -190,6 +219,7 @@ export function VoiceSettings() {
         ...(snapshot.ttsKey.trim() === "" ? {} : { apiKey: snapshot.ttsKey.trim() }),
       },
       asr: {
+        provider: snapshot.asr.provider,
         endpoint: snapshot.asr.endpoint,
         model: snapshot.asr.model,
         ...(snapshot.asrKey.trim() === "" ? {} : { apiKey: snapshot.asrKey.trim() }),
@@ -246,7 +276,38 @@ export function VoiceSettings() {
       });
   };
 
-  /** 模型列表来自百炼官方接口；调用前先 flush，保证用的是刚填的 Key / 域名。 */
+  /** 切换供应商：main 会回到该供应商的默认模型 / 音色；两边 Key 分开保存。 */
+  const switchProvider = async (kind: VoiceKind, provider: VoiceProvider): Promise<void> => {
+    if (formRef.current === null) return;
+    if (formRef.current[kind].provider === provider) return;
+    setProviderBusy(provider);
+    try {
+      await autosave.flush();
+      const next = await window.goodjob.voice.saveSettings(
+        kind === "tts" ? { tts: { provider } } : { asr: { provider } },
+      );
+      if (!mountedRef.current) return;
+      setSettings(next);
+      setForm(fromSettings(next));
+      setModelCatalog((prev) => ({
+        ...prev,
+        [kind]: { status: "idle", models: [], error: null },
+      }));
+      setCustomModel((prev) => ({ ...prev, [kind]: false }));
+      if (kind === "tts") {
+        setVoiceCatalog(EMPTY_VOICE_CATALOG);
+        setCustomVoice(false);
+      }
+      setAsrNotice(null);
+      setPreviewNotice(null);
+    } catch (cause) {
+      setAsrNotice({ tone: "error", message: ipcErrorMessage(cause) });
+    } finally {
+      if (mountedRef.current) setProviderBusy(null);
+    }
+  };
+
+  /** 模型列表来自百炼官方接口 / 火山引擎内置清单；调用前先 flush。 */
   const loadModels = async (kind: VoiceKind): Promise<void> => {
     const seq = ++modelSeq.current[kind];
     setModelCatalog((prev) => ({
@@ -276,6 +337,7 @@ export function VoiceSettings() {
           status: "ready",
           model,
           voices: cached.voices,
+          source: cached.source,
           warning: cached.warning,
           error: null,
         });
@@ -287,17 +349,23 @@ export function VoiceSettings() {
       status: "loading",
       model,
       voices: prev.model === model ? prev.voices : [],
+      source: prev.model === model ? prev.source : "official",
       warning: null,
       error: null,
     }));
     try {
       const catalog = await window.goodjob.voice.listVoices(model);
       if (seq !== voiceSeq.current || !mountedRef.current) return;
-      voiceCache.current.set(model, { voices: catalog.voices, warning: catalog.warning });
+      voiceCache.current.set(model, {
+        voices: catalog.voices,
+        source: catalog.source,
+        warning: catalog.warning,
+      });
       setVoiceCatalog({
         status: "ready",
         model,
         voices: catalog.voices,
+        source: catalog.source,
         warning: catalog.warning,
         error: null,
       });
@@ -313,19 +381,22 @@ export function VoiceSettings() {
         status: "error",
         model,
         voices: [],
+        source: "official",
         warning: null,
         error: ipcErrorMessage(cause),
       });
     }
   };
 
-  // 配好 Key 的 tab 第一次打开时自动读模型列表；失败后不自动重试（右边有刷新）。
+  // 配好 Key 的 tab 第一次打开时自动读模型列表；火山引擎的清单不需要 Key。
   useEffect(() => {
     if (form === null) return;
+    const provider = tab === "tts" ? form.tts.provider : form.asr.provider;
     const hasKey = tab === "tts" ? form.tts.hasApiKey : form.asr.hasApiKey;
-    if (!hasKey || modelCatalog[tab].status !== "idle") return;
+    if (provider === "bailian" && !hasKey) return;
+    if (modelCatalog[tab].status !== "idle") return;
     void loadModels(tab);
-  }, [tab, form?.tts.hasApiKey, form?.asr.hasApiKey]);
+  }, [tab, form?.tts.hasApiKey, form?.asr.hasApiKey, form?.tts.provider, form?.asr.provider]);
 
   // TTS 的模型一变就读它的音色列表（有缓存就直接用）。
   useEffect(() => {
@@ -423,12 +494,12 @@ export function VoiceSettings() {
     <Tabs
       value={tab}
       onValueChange={(value) => setTab(value as VoiceKind)}
-      className="min-h-0 flex-1 gap-0"
+      className="min-h-0 min-w-0 flex-1 gap-0"
     >
-      <div className="shrink-0 px-6 pt-6 pb-3">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold tracking-tight">语音模型</h1>
-          <Badge variant={ready.interview ? "secondary" : "outline"} className="gap-1">
+      <div className="min-w-0 shrink-0 px-6 pt-6 pb-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="shrink-0 text-lg font-semibold tracking-tight">语音模型</h1>
+          <Badge variant={ready.interview ? "secondary" : "outline"} className="shrink-0 gap-1">
             {ready.interview ? (
               <>
                 <CircleCheck className="size-3.5" />
@@ -438,7 +509,7 @@ export function VoiceSettings() {
               "未配置完"
             )}
           </Badge>
-          <span className="ml-auto text-[11px] text-muted-foreground">
+          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
             {autosave.state === "saving" || autosave.state === "pending"
               ? "保存中…"
               : autosave.state === "error"
@@ -467,8 +538,13 @@ export function VoiceSettings() {
       )}
 
       <TabsContent value="asr" className="flex min-h-0 flex-1 flex-col">
-        <ProviderPane ready={ready.asr}>
-          <ProviderHeading kind="asr" ready={ready.asr} />
+        <ProviderPane
+          active={form.asr.provider}
+          busy={providerBusy}
+          ready={ready.asr}
+          onSelect={(provider) => void switchProvider("asr", provider)}
+        >
+          <ProviderHeading kind="asr" provider={form.asr.provider} ready={ready.asr} />
 
           <section className="flex flex-col gap-2">
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -476,32 +552,30 @@ export function VoiceSettings() {
               参数配置
             </div>
             <div className="divide-y rounded-xl border">
-              <ConfigRow
-                label="接入域名"
-                htmlFor="voice-asr-endpoint"
-                hint="与语音合成共用同一个业务空间域名：试用填 trial.cn-beijing.maas.aliyuncs.com，正式业务空间填 {WorkspaceId}.cn-beijing.maas.aliyuncs.com。"
-              >
-                <Input
-                  id="voice-asr-endpoint"
-                  spellCheck={false}
-                  value={form.asr.endpoint}
-                  placeholder="trial.cn-beijing.maas.aliyuncs.com"
-                  onChange={(event) =>
-                    update((prev) => ({
-                      ...prev,
-                      asr: { ...prev.asr, endpoint: event.target.value },
-                    }))
-                  }
-                />
-              </ConfigRow>
+              {form.asr.provider === "bailian" && (
+                <ConfigRow
+                  label="接入域名"
+                  htmlFor="voice-asr-endpoint"
+                  hint="与语音合成共用同一个业务空间域名：试用填 trial.cn-beijing.maas.aliyuncs.com，正式业务空间填 {WorkspaceId}.cn-beijing.maas.aliyuncs.com。"
+                >
+                  <Input
+                    id="voice-asr-endpoint"
+                    spellCheck={false}
+                    value={form.asr.endpoint}
+                    placeholder="trial.cn-beijing.maas.aliyuncs.com"
+                    onChange={(event) =>
+                      update((prev) => ({
+                        ...prev,
+                        asr: { ...prev.asr, endpoint: event.target.value },
+                      }))
+                    }
+                  />
+                </ConfigRow>
+              )}
               <ConfigRow
                 label="API Key"
                 htmlFor="voice-asr-key"
-                hint={
-                  form.asr.hasApiKey
-                    ? "已加密保存；留空保持不变。模型列表用这把 Key 读取。"
-                    : "在百炼控制台创建，sk- 开头；保存后自动读取官方模型列表。"
-                }
+                hint={apiKeyHint(form.asr.provider, form.asr.hasApiKey)}
               >
                 <ApiKeyInput
                   id="voice-asr-key"
@@ -516,8 +590,13 @@ export function VoiceSettings() {
                 htmlFor="voice-asr-model"
                 hint={
                   customModel.asr
-                    ? manualModelHint("asr")
-                    : modelHint("asr", modelCatalog.asr, form.asr.hasApiKey)
+                    ? manualModelHint("asr", form.asr.provider)
+                    : modelHint(
+                        "asr",
+                        form.asr.provider,
+                        modelCatalog.asr,
+                        form.asr.hasApiKey,
+                      )
                 }
                 hintError={!customModel.asr && modelCatalog.asr.status === "error"}
                 hintAction={
@@ -532,6 +611,7 @@ export function VoiceSettings() {
                 <ModelSelect
                   id="voice-asr-model"
                   kind="asr"
+                  provider={form.asr.provider}
                   value={form.asr.model}
                   catalog={modelCatalog.asr}
                   hasApiKey={form.asr.hasApiKey}
@@ -572,6 +652,7 @@ export function VoiceSettings() {
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="shrink-0"
                   disabled={micBusy}
                   onClick={() => void requestMic()}
                 >
@@ -596,6 +677,7 @@ export function VoiceSettings() {
                 type="button"
                 size="sm"
                 variant="outline"
+                className="shrink-0"
                 disabled={!ready.asr || asrTesting}
                 onClick={() => void testAsr()}
               >
@@ -629,8 +711,13 @@ export function VoiceSettings() {
       </TabsContent>
 
       <TabsContent value="tts" className="flex min-h-0 flex-1 flex-col">
-        <ProviderPane ready={ready.tts}>
-          <ProviderHeading kind="tts" ready={ready.tts} />
+        <ProviderPane
+          active={form.tts.provider}
+          busy={providerBusy}
+          ready={ready.tts}
+          onSelect={(provider) => void switchProvider("tts", provider)}
+        >
+          <ProviderHeading kind="tts" provider={form.tts.provider} ready={ready.tts} />
 
           <section className="flex flex-col gap-2">
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -638,32 +725,30 @@ export function VoiceSettings() {
               参数配置
             </div>
             <div className="divide-y rounded-xl border">
-              <ConfigRow
-                label="接入域名"
-                htmlFor="voice-tts-endpoint"
-                hint="与语音识别共用同一个业务空间域名：试用填 trial.cn-beijing.maas.aliyuncs.com，正式业务空间填 {WorkspaceId}.cn-beijing.maas.aliyuncs.com。"
-              >
-                <Input
-                  id="voice-tts-endpoint"
-                  spellCheck={false}
-                  value={form.tts.endpoint}
-                  placeholder="trial.cn-beijing.maas.aliyuncs.com"
-                  onChange={(event) =>
-                    update((prev) => ({
-                      ...prev,
-                      tts: { ...prev.tts, endpoint: event.target.value },
-                    }))
-                  }
-                />
-              </ConfigRow>
+              {form.tts.provider === "bailian" && (
+                <ConfigRow
+                  label="接入域名"
+                  htmlFor="voice-tts-endpoint"
+                  hint="与语音识别共用同一个业务空间域名：试用填 trial.cn-beijing.maas.aliyuncs.com，正式业务空间填 {WorkspaceId}.cn-beijing.maas.aliyuncs.com。"
+                >
+                  <Input
+                    id="voice-tts-endpoint"
+                    spellCheck={false}
+                    value={form.tts.endpoint}
+                    placeholder="trial.cn-beijing.maas.aliyuncs.com"
+                    onChange={(event) =>
+                      update((prev) => ({
+                        ...prev,
+                        tts: { ...prev.tts, endpoint: event.target.value },
+                      }))
+                    }
+                  />
+                </ConfigRow>
+              )}
               <ConfigRow
                 label="API Key"
                 htmlFor="voice-tts-key"
-                hint={
-                  form.tts.hasApiKey
-                    ? "已加密保存；留空保持不变。模型列表用这把 Key 读取。"
-                    : "在百炼控制台创建，sk- 开头；保存后自动读取官方模型列表。"
-                }
+                hint={apiKeyHint(form.tts.provider, form.tts.hasApiKey)}
               >
                 <ApiKeyInput
                   id="voice-tts-key"
@@ -678,8 +763,13 @@ export function VoiceSettings() {
                 htmlFor="voice-tts-model"
                 hint={
                   customModel.tts
-                    ? manualModelHint("tts")
-                    : modelHint("tts", modelCatalog.tts, form.tts.hasApiKey)
+                    ? manualModelHint("tts", form.tts.provider)
+                    : modelHint(
+                        "tts",
+                        form.tts.provider,
+                        modelCatalog.tts,
+                        form.tts.hasApiKey,
+                      )
                 }
                 hintError={!customModel.tts && modelCatalog.tts.status === "error"}
                 hintAction={
@@ -694,6 +784,7 @@ export function VoiceSettings() {
                 <ModelSelect
                   id="voice-tts-model"
                   kind="tts"
+                  provider={form.tts.provider}
                   value={form.tts.model}
                   catalog={modelCatalog.tts}
                   hasApiKey={form.tts.hasApiKey}
@@ -708,11 +799,17 @@ export function VoiceSettings() {
               <ConfigRow
                 label="音色"
                 htmlFor="voice-tts-voice"
-                hint={voiceHint(voiceCatalog, form.tts.voice, form.tts.model, customVoice)}
+                hint={voiceHint(
+                  form.tts.provider,
+                  voiceCatalog,
+                  form.tts.voice,
+                  form.tts.model,
+                  customVoice,
+                )}
                 hintError={voiceCatalog.status === "error"}
               >
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-col gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     <Select
                       value={customVoice ? CUSTOM_VOICE : form.tts.voice}
                       onValueChange={(value) => {
@@ -779,6 +876,7 @@ export function VoiceSettings() {
                       aria-label="刷新音色列表"
                       title="从官方音色列表重新读取"
                       disabled={form.tts.model.trim() === "" || voiceCatalog.status === "loading"}
+                      className="shrink-0"
                       onClick={() => void loadVoices(form.tts.model.trim(), true)}
                     >
                       <RefreshCw
@@ -817,6 +915,7 @@ export function VoiceSettings() {
                 type="button"
                 size="sm"
                 variant="outline"
+                className="shrink-0"
                 disabled={!ready.tts || previewing}
                 onClick={() => void preview()}
               >
@@ -846,12 +945,14 @@ export function VoiceSettings() {
 function fromSettings(settings: VoiceSettingsState): VoiceForm {
   return {
     tts: {
+      provider: settings.tts.provider,
       endpoint: settings.tts.endpoint,
       model: settings.tts.model,
       voice: settings.tts.voice,
       hasApiKey: settings.tts.hasApiKey,
     },
     asr: {
+      provider: settings.asr.provider,
       endpoint: settings.asr.endpoint,
       model: settings.asr.model,
       hasApiKey: settings.asr.hasApiKey,
@@ -861,11 +962,33 @@ function fromSettings(settings: VoiceSettingsState): VoiceForm {
   };
 }
 
+function apiKeyHint(provider: VoiceProvider, hasKey: boolean): string {
+  if (provider === "volcengine") {
+    return hasKey
+      ? "已加密保存；留空保持不变。火山引擎的语音服务用这把 Key 鉴权。"
+      : "在火山引擎语音控制台创建 API Key；只需要这一项，接入地址由官方固定提供。";
+  }
+  return hasKey
+    ? "已加密保存；留空保持不变。模型列表用这把 Key 读取。"
+    : "在百炼控制台创建，sk- 开头；保存后自动读取官方模型列表。";
+}
+
 function modelHint(
   kind: VoiceKind,
+  provider: VoiceProvider,
   catalog: ModelCatalogState,
   hasApiKey: boolean,
 ): string {
+  if (provider === "volcengine") {
+    if (catalog.status === "loading") return "正在读取内置模型清单…";
+    if (catalog.status === "error") return catalog.error ?? "读取模型清单失败。";
+    if (catalog.status === "ready") {
+      return kind === "tts"
+        ? `当前双向流式合成接口固定使用豆包 3.0（共 ${catalog.models.length} 个模型）；已开通的其它语音模型见控制台「开通管理」。`
+        : `当前实时识别接口固定使用豆包 2.0（共 ${catalog.models.length} 个模型）；1.0 等旧模型走另一套协议。`;
+    }
+    return "火山引擎的模型清单来自官方接口约定；已开通情况见控制台「开通管理」。";
+  }
   if (catalog.status === "loading") return "正在从百炼读取模型列表…";
   if (catalog.status === "error") return catalog.error ?? "读取模型列表失败。";
   if (catalog.status === "ready") {
@@ -882,28 +1005,48 @@ function modelHint(
 }
 
 function voiceHint(
+  provider: VoiceProvider,
   catalog: VoiceCatalogState,
   current: string,
   model: string,
   custom: boolean,
 ): string {
   if (custom) return "手填音色 ID 仅用于声音复刻等自定义音色；官方音色请从列表选。";
-  if (catalog.status === "loading") return "正在读取官方音色列表…";
+  if (catalog.status === "loading") return "正在读取音色列表…";
   if (catalog.status === "error") return catalog.error ?? "读取音色列表失败。";
   if (catalog.status === "ready") {
-    if (catalog.voices.length === 0) return "官方音色列表里没有这个模型的系统音色，可手动输入音色 ID。";
+    if (catalog.voices.length === 0) {
+      return provider === "volcengine"
+        ? "内置清单里没有这个模型的音色，可手动输入音色 ID。"
+        : "官方音色列表里没有这个模型的系统音色，可手动输入音色 ID。";
+    }
     const known = catalog.voices.some((voice) => voice.id === current);
     const source =
-      catalog.warning === null
-        ? "来自百炼官方音色列表。"
-        : catalog.warning;
+      catalog.source === "static"
+        ? "火山引擎 3.0 音色内置清单（官方文档整理），可手动输入其它音色 ID。"
+        : catalog.warning === null
+          ? "来自百炼官方音色列表。"
+          : catalog.warning;
     const mismatch =
       current !== "" && !known
-        ? ` 当前音色不在 ${model} 的官方列表里，试听会失败，建议换一个。`
+        ? provider === "volcengine"
+          ? " 当前音色不在内置清单里，仍可能是有效的 3.0 音色，试听验证一下。"
+          : ` 当前音色不在 ${model} 的列表里，试听会失败，建议换一个。`
         : "";
     return `共 ${catalog.voices.length} 个音色 · ${source}${mismatch}`;
   }
-  return "选好模型后自动读取官方音色列表。";
+  return "选好模型后自动读取音色列表。";
+}
+
+function manualModelHint(kind: VoiceKind, provider: VoiceProvider): string {
+  if (provider === "volcengine") {
+    return kind === "tts"
+      ? "手动填写的模型 ID 会原样发给火山引擎；当前双向流式合成使用 doubao-seed-tts-3.0。"
+      : "手动填写的模型 ID 会原样发给火山引擎；实时识别模型为 seed-asr-realtime-2.0。";
+  }
+  return kind === "tts"
+    ? "手动填写的模型 ID 会原样发给百炼；AOQ 可用的是 qwen-audio-3.1 / 3.0 的 tts-plus / tts-flash。"
+    : "手动填写的模型 ID 会原样发给百炼；AOQ 需要 qwen-audio 的实时流式模型。";
 }
 
 function microphoneLabel(access: VoiceSettingsState["microphone"]): string {
@@ -923,42 +1066,86 @@ function microphoneLabel(access: VoiceSettingsState["microphone"]): string {
 
 /**
  * 一个 tab 的主体：左边供应商列表，右边选中供应商的参数。
- * 供应商目前只有阿里云百炼一个，列表按「将来会多」的形状保留。
+ * 百炼与火山引擎各自独立选择；切换时 main 会回到该供应商的默认模型 / 音色。
  */
-function ProviderPane({ ready, children }: { ready: boolean; children: React.ReactNode }) {
+function ProviderPane({
+  active,
+  busy,
+  ready,
+  onSelect,
+  children,
+}: {
+  active: VoiceProvider;
+  busy: VoiceProvider | null;
+  ready: boolean;
+  onSelect: (provider: VoiceProvider) => void;
+  children: React.ReactNode;
+}) {
   return (
     <div className="flex min-h-0 flex-1 border-t">
       <aside className="flex w-40 shrink-0 flex-col border-r bg-muted/30">
         <div className="flex h-10 items-center px-4 text-xs text-muted-foreground">供应商</div>
-        <div className="px-2">
-          <div className="flex w-full items-center gap-2 rounded-lg bg-accent px-2 py-1.5 text-left text-sm font-medium text-accent-foreground">
-            <img src={bailianLogo} alt="" className="size-5 shrink-0" />
-            <span className="truncate">阿里云百炼</span>
-            <span
-              aria-hidden="true"
-              className={cn(
-                "ml-auto size-1.5 shrink-0 rounded-full",
-                ready ? "bg-emerald-500" : "bg-muted-foreground/40",
-              )}
-            />
-          </div>
+        <div className="flex flex-col gap-1 px-2">
+          {(Object.keys(PROVIDER_META) as VoiceProvider[]).map((provider) => {
+            const meta = PROVIDER_META[provider];
+            const selected = provider === active;
+            return (
+              <button
+                key={provider}
+                type="button"
+                disabled={busy !== null}
+                onClick={() => onSelect(provider)}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium transition-colors",
+                  selected
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                  busy !== null && !selected && "opacity-60",
+                )}
+              >
+                <img src={meta.logo} alt="" className="size-5 shrink-0" />
+                <span className="truncate">{meta.name}</span>
+                {busy === provider ? (
+                  <LoaderCircle className="ml-auto size-3.5 shrink-0 animate-spin" />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "ml-auto size-1.5 shrink-0 rounded-full",
+                      selected && ready ? "bg-emerald-500" : "bg-muted-foreground/40",
+                    )}
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
       </aside>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        <div className="flex flex-col gap-4">{children}</div>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5">
+        <div className="flex min-w-0 flex-col gap-4">{children}</div>
       </div>
     </div>
   );
 }
 
-function ProviderHeading({ kind, ready }: { kind: VoiceKind; ready: boolean }) {
+function ProviderHeading({
+  kind,
+  provider,
+  ready,
+}: {
+  kind: VoiceKind;
+  provider: VoiceProvider;
+  ready: boolean;
+}) {
+  const meta = PROVIDER_META[provider];
+  const volc = provider === "volcengine";
   return (
     <div className="flex items-start gap-3">
-      <img src={bailianLogo} alt="阿里云百炼" className="size-10 shrink-0" />
+      <img src={meta.logo} alt={meta.name} className="size-10 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-semibold tracking-tight">阿里云百炼</h2>
+          <h2 className="text-base font-semibold tracking-tight">{meta.name}</h2>
           <Badge variant="secondary" className="text-[10px]">
             实时流式
           </Badge>
@@ -976,11 +1163,27 @@ function ProviderHeading({ kind, ready }: { kind: VoiceKind; ready: boolean }) {
         <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
           <span>{kind === "asr" ? "语音识别 · 边说边出字" : "语音合成 · 面试官开口说话"}</span>
           <span className="opacity-50">·</span>
-          <span>接入 AOQ 实时语音</span>
+          <span>{volc ? "官方 WebSocket 双向流式" : "接入 AOQ 实时语音"}</span>
           <span className="opacity-50">·</span>
-          <ExternalLink href={BAILIAN_API_KEYS}>API Key 获取</ExternalLink>
+          <ExternalLink href={volc ? VOLC_CONSOLE : BAILIAN_API_KEYS}>API Key 获取</ExternalLink>
+          {volc && (
+            <>
+              <span className="opacity-50">·</span>
+              <ExternalLink href={VOLC_ACTIVATE}>开通管理</ExternalLink>
+            </>
+          )}
           <span className="opacity-50">·</span>
-          <ExternalLink href={BAILIAN_CONSOLE}>百炼控制台</ExternalLink>
+          <ExternalLink
+            href={
+              volc
+                ? kind === "tts"
+                  ? VOLC_TTS_DOCS
+                  : VOLC_ASR_DOCS
+                : BAILIAN_CONSOLE
+            }
+          >
+            {volc ? "官方文档" : "百炼控制台"}
+          </ExternalLink>
         </p>
       </div>
     </div>
@@ -1004,18 +1207,18 @@ function ConfigRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[5.75rem_1fr] items-start gap-3 px-4 py-3">
+    <div className="grid grid-cols-[5.75rem_minmax(0,1fr)] items-start gap-3 px-4 py-3">
       <Label htmlFor={htmlFor} className="pt-1.5 text-sm font-medium">
         {label}
       </Label>
-      <div className="grid gap-1.5">
+      <div className="grid min-w-0 gap-1.5">
         {children}
         {(hint !== undefined || hintAction !== undefined) && (
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-start justify-between gap-2">
             {hint !== undefined && (
               <p
                 className={cn(
-                  "min-w-0 flex-1 text-[11px] leading-relaxed",
+                  "min-w-0 flex-1 break-words text-[11px] leading-relaxed",
                   hintError ? "text-destructive" : "text-muted-foreground",
                 )}
               >
@@ -1043,15 +1246,10 @@ function ManualModelToggle({ custom, onToggle }: { custom: boolean; onToggle: ()
   );
 }
 
-function manualModelHint(kind: VoiceKind): string {
-  return kind === "tts"
-    ? "手动填写的模型 ID 会原样发给百炼；AOQ 可用的是 qwen-audio-3.1 / 3.0 的 tts-plus / tts-flash。"
-    : "手动填写的模型 ID 会原样发给百炼；AOQ 需要 qwen-audio 的实时流式模型。";
-}
-
 function ModelSelect({
   id,
   kind,
+  provider,
   value,
   catalog,
   hasApiKey,
@@ -1061,6 +1259,7 @@ function ModelSelect({
 }: {
   id: string;
   kind: VoiceKind;
+  provider: VoiceProvider;
   value: string;
   catalog: ModelCatalogState;
   hasApiKey: boolean;
@@ -1070,6 +1269,7 @@ function ModelSelect({
   onRefresh: () => void;
 }) {
   const options = catalog.models;
+  const canSelect = provider === "volcengine" || hasApiKey;
   const missing = value.trim() !== "" && !options.some((model) => model.id === value);
   const refresh = (
     <Button
@@ -1077,8 +1277,13 @@ function ModelSelect({
       variant="outline"
       size="icon"
       aria-label="刷新模型列表"
-      title="从百炼官方接口读取模型列表"
-      disabled={!hasApiKey || catalog.status === "loading"}
+      title={
+        provider === "volcengine"
+          ? "重新读取火山引擎内置模型清单"
+          : "从百炼官方接口读取模型列表"
+      }
+      disabled={!canSelect || catalog.status === "loading"}
+      className="shrink-0"
       onClick={onRefresh}
     >
       <RefreshCw className={cn(catalog.status === "loading" && "animate-spin")} />
@@ -1087,11 +1292,11 @@ function ModelSelect({
 
   if (custom) {
     return (
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <Input
           id={id}
           spellCheck={false}
-          className="flex-1"
+          className="min-w-0 flex-1"
           value={value}
           placeholder="手动填写模型 ID"
           onChange={(event) => onChange(event.target.value)}
@@ -1102,15 +1307,15 @@ function ModelSelect({
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <Select value={value} onValueChange={onChange} disabled={!hasApiKey}>
+    <div className="flex min-w-0 items-center gap-2">
+      <Select value={value} onValueChange={onChange} disabled={!canSelect}>
         <SelectTrigger
           id={id}
           className="min-w-0 flex-1"
           aria-label={kind === "tts" ? "语音合成模型" : "语音识别模型"}
         >
           <SelectValue>
-            {value === "" ? (hasApiKey ? "选择模型" : "先配置 API Key") : value}
+            {value === "" ? (canSelect ? "选择模型" : "先配置 API Key") : value}
           </SelectValue>
         </SelectTrigger>
         <SelectContent position="popper" align="start" className="max-h-72">
@@ -1155,19 +1360,19 @@ function ApiKeyInput({
   onClear: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <Input
         id={id}
         type="password"
         autoComplete="off"
         spellCheck={false}
-        className="flex-1"
+        className="min-w-0 flex-1"
         value={value}
         placeholder={hasKey ? "已保存，留空保持不变" : "sk-..."}
         onChange={(event) => onChange(event.target.value)}
       />
       {hasKey && (
-        <Button type="button" size="sm" variant="outline" onClick={onClear}>
+        <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={onClear}>
           清除
         </Button>
       )}
@@ -1179,8 +1384,11 @@ function EngineInfo({ settings }: { settings: VoiceSettingsState }) {
   return (
     <div className="rounded-xl bg-muted/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
       <p>
-        语音引擎：AOQ（阿里云实时多模态 SDK）{settings.sdkVersion ?? "未加载"}
+        音频引擎：AOQ（本机采集 / 播放）{settings.sdkVersion ?? "未加载"}
         {settings.sdkError !== null && <span className="text-destructive"> · {settings.sdkError}</span>}
+      </p>
+      <p className="mt-0.5">
+        百炼走 AOQ 实时语音；火山引擎走官方 WebSocket，音频仍由本机 AOQ 采集与播放。
       </p>
       <p className="mt-0.5">录音不会被保存；识别出的文字随面试对话一起留在记录里。</p>
     </div>

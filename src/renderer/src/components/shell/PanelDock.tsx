@@ -4,7 +4,6 @@ import {
   Briefcase,
   Building2,
   FileText,
-  GripVertical,
   PanelRightOpen,
   Plus,
   Workflow as WorkflowIcon,
@@ -12,7 +11,7 @@ import {
 } from "lucide-react";
 
 import type { ConversationKey, PanelRef, WorkspaceUiState } from "@shared/types";
-import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "@shared/types";
+import { DEFAULT_PANEL_WIDTH, MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "@shared/types";
 
 import { SubagentLiveDialog } from "@/components/chat/SubagentLiveDialog";
 import { useDispatchBoard } from "@/components/chat/use-dispatch-board";
@@ -82,6 +81,60 @@ export function PanelDock({
   /** Agent 刚打开的页签 id：页签条横向溢出时把它滚进可见。 */
   const [revealId, setRevealId] = useState<string | null>(null);
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
+  /** 页签条横向溢出时的端点阴影：滚到头的那一侧就不显示。 */
+  const [tabOverflow, setTabOverflow] = useState({ start: false, end: false });
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const stripContentRef = useRef<HTMLDivElement | null>(null);
+  /** 面板实际渲染宽度：比例模式（60%）下也要给拖拽手柄一个真实起点。 */
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [actualWidth, setActualWidth] = useState(state.panelWidth);
+
+  useEffect(() => {
+    const node = sectionRef.current;
+    if (node === null) return;
+    const update = (): void => setActualWidth(Math.round(node.getBoundingClientRect().width));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  // 阴影取自滚动位置 + 内容宽度（标题异步加载会改宽度，所以要观测内容）。
+  useEffect(() => {
+    const strip = stripRef.current;
+    const content = stripContentRef.current;
+    if (strip === null || content === null) return;
+    const update = (): void => {
+      const max = strip.scrollWidth - strip.clientWidth;
+      const start = strip.scrollLeft > 1;
+      const end = max - strip.scrollLeft > 1;
+      setTabOverflow((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+    };
+    update();
+    strip.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    observer.observe(content);
+    return () => {
+      strip.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, []);
+
+  // 鼠标竖滚等效于页签条横滚；真正横向滚动与捏合缩放不拦。
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (strip === null) return;
+    const onWheel = (event: WheelEvent): void => {
+      if (event.ctrlKey) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      if (strip.scrollWidth <= strip.clientWidth + 1) return;
+      strip.scrollLeft += event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      event.preventDefault();
+    };
+    strip.addEventListener("wheel", onWheel, { passive: false });
+    return () => strip.removeEventListener("wheel", onWheel);
+  }, []);
 
   const flash = useCallback((id: string): void => {
     setPulseId(id);
@@ -202,7 +255,7 @@ export function PanelDock({
 
   const content =
     active === null ? (
-      <EmptyDock onPick={() => openPanel({ id: "resume", kind: "resume" })} />
+      <EmptyDock onPick={openPanel} />
     ) : active.kind === "resume" ? (
       <ResumePanel host={host} />
     ) : active.kind === "jobs" ? (
@@ -228,22 +281,32 @@ export function PanelDock({
         }
       />
     ) : (
-      <EmptyDock onPick={() => openPanel({ id: "resume", kind: "resume" })} />
+      <EmptyDock onPick={openPanel} />
     );
 
   return (
     <>
     <div className="flex h-full min-h-0 items-stretch">
-      {/* 拖宽的手柄：8px 间隙里的一条细线，和模块页里的分割线同一套观感。
-          放大时面板本来就占满整块，没有可拖的宽度；窄窗浮层抽屉同理。 */}
+      {/* 拖宽的手柄：不可见，但仍占 4px 的拖拽热区。放大时面板本来就占满整块，
+          没有可拖的宽度；窄窗浮层抽屉同理。 */}
       {!state.panelExpanded && !narrow && (
         <ResizeGrip
-          width={state.panelWidth}
-          onWidth={(panelWidth) => onChange({ ...state, panelWidth })}
+          width={actualWidth}
+          onWidth={(panelWidth) =>
+            onChange({ ...state, panelWidth, panelWidthAuto: false })
+          }
+          onReset={() =>
+            onChange({
+              ...state,
+              panelWidth: DEFAULT_PANEL_WIDTH,
+              panelWidthAuto: true,
+            })
+          }
         />
       )}
 
       <section
+        ref={sectionRef}
         className="flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card shadow-sm"
         aria-label="数据面板"
       >
@@ -252,50 +315,72 @@ export function PanelDock({
           透明度（bg-accent 在 shell 上不可见，这里是 card 上，沿用同一套语言）。
         */}
         <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {state.panels.map((panel) => {
-              const isActive = panel.id === state.activePanelId;
-              const Icon = PANEL_ICONS[panel.kind];
-              return (
-                <div
-                  key={panel.id}
-                  ref={(node) => {
-                    if (node === null) tabRefs.current.delete(panel.id);
-                    else tabRefs.current.set(panel.id, node);
-                  }}
-                  className={cn(
-                    "group/tab flex shrink-0 items-center rounded-lg pl-2 transition-colors",
-                    isActive
-                      ? "bg-foreground/[0.07] text-foreground"
-                      : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
-                    pulseId === panel.id && "ring-2 ring-primary/40",
-                  )}
-                >
-                  <button
-                    type="button"
-                    className="flex max-w-40 items-center gap-1.5 py-1.5 text-xs outline-none"
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={() => onChange({ ...state, activePanelId: panel.id })}
-                  >
-                    <Icon className="size-3.5 shrink-0" />
-                    <span className="truncate">
-                      <PanelTitle panel={panel} />
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="mr-0.5 grid size-5 place-items-center rounded-md opacity-0 transition-opacity group-hover/tab:opacity-100 focus-visible:opacity-100"
-                    aria-label={`关闭${PANEL_LABELS[panel.kind]}面板`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      closePanel(panel.id);
-                    }}
-                  >
-                    <X className="size-3" />
-                  </button>
-                </div>
-              );
-            })}
+          {/* 滚动容器 + 两侧渐隐阴影：溢出提示跟着滚动位置走，滚到头就消失。 */}
+          <div className="relative flex min-w-0 flex-1 items-center">
+            <div
+              ref={stripRef}
+              className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              <div ref={stripContentRef} className="flex items-center gap-1">
+                {state.panels.map((panel) => {
+                  const isActive = panel.id === state.activePanelId;
+                  const Icon = PANEL_ICONS[panel.kind];
+                  return (
+                    <div
+                      key={panel.id}
+                      ref={(node) => {
+                        if (node === null) tabRefs.current.delete(panel.id);
+                        else tabRefs.current.set(panel.id, node);
+                      }}
+                      className={cn(
+                        "group/tab flex shrink-0 items-center rounded-lg pl-2 transition-colors",
+                        isActive
+                          ? "bg-foreground/[0.07] text-foreground"
+                          : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+                        pulseId === panel.id && "ring-2 ring-primary/40",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        className="flex max-w-40 items-center gap-1.5 py-1.5 text-xs outline-none"
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={() => onChange({ ...state, activePanelId: panel.id })}
+                      >
+                        <Icon className="size-3.5 shrink-0" />
+                        <span className="truncate">
+                          <PanelTitle panel={panel} />
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="mr-0.5 grid size-5 place-items-center rounded-md opacity-0 transition-opacity group-hover/tab:opacity-100 focus-visible:opacity-100"
+                        aria-label={`关闭${PANEL_LABELS[panel.kind]}面板`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          closePanel(panel.id);
+                        }}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent transition-opacity duration-150",
+                tabOverflow.start ? "opacity-100" : "opacity-0",
+              )}
+            />
+            <div
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card to-transparent transition-opacity duration-150",
+                tabOverflow.end ? "opacity-100" : "opacity-0",
+              )}
+            />
           </div>
 
           <DropdownMenu>
@@ -351,17 +436,32 @@ export function PanelDock({
 }
 
 /** 占位：没有打开任何页签时给出「先开一个」的引导。 */
-function EmptyDock({ onPick }: { onPick: () => void }) {
+function EmptyDock({ onPick }: { onPick: (panel: PanelRef) => void }) {
+  const picks: Array<{ label: string; panel: PanelRef }> = [
+    { label: "打开简历", panel: { id: "resume", kind: "resume" } },
+    { label: "打开岗位", panel: { id: "jobs", kind: "jobs" } },
+    { label: "打开公司", panel: { id: "companies", kind: "companies" } },
+  ];
+
   return (
     <div className="grid h-full place-items-center p-6">
       <div className="max-w-xs text-center">
         <PanelRightOpen className="mx-auto mb-2 size-6 text-muted-foreground/60" />
         <p className="text-sm text-muted-foreground">
-          右栏是数据面板。用上面的「+」打开简历、岗位、公司或任务流，也可以直接让 Agent 帮你打开。
+          右栏是数据面板。用上面的「+」打开简历、岗位、公司或任务流，Agent 也会自己打开。
         </p>
-        <Button variant="outline" size="sm" className="mt-3" onClick={onPick}>
-          打开简历
-        </Button>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          {picks.map(({ label, panel }) => (
+            <Button
+              key={panel.id}
+              variant="outline"
+              size="sm"
+              onClick={() => onPick(panel)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -412,9 +512,11 @@ function CompanyTitle({ companyId }: { companyId: string }) {
 function ResizeGrip({
   width,
   onWidth,
+  onReset,
 }: {
   width: number;
   onWidth: (width: number) => void;
+  onReset: () => void;
 }) {
   const [dragging, setDragging] = useState(false);
   const startX = useRef(0);
@@ -442,18 +544,14 @@ function ResizeGrip({
       aria-orientation="vertical"
       aria-label="调整面板宽度"
       aria-valuenow={Math.round(width)}
-      className={cn(
-        "group mx-1 flex w-1 shrink-0 cursor-col-resize items-center justify-center rounded-full transition-colors",
-        dragging ? "bg-border" : "bg-border/60 hover:bg-border",
-      )}
+      className="w-2 shrink-0 cursor-col-resize bg-transparent"
       onPointerDown={(event) => {
+        const section = event.currentTarget.nextElementSibling as HTMLElement | null;
         startX.current = event.clientX;
-        startWidth.current = width;
+        startWidth.current = section?.getBoundingClientRect().width ?? width;
         setDragging(true);
       }}
-      onDoubleClick={() => onWidth(600)}
-    >
-      <GripVertical className="size-3 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground/70" />
-    </div>
+      onDoubleClick={onReset}
+    />
   );
 }

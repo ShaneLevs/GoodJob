@@ -24,6 +24,11 @@ interface UpdateServiceOptions {
   preferences: PreferencesStore;
   /** 状态变化推给渲染层；窗口未就绪时由调用方的 getState 补齐。 */
   send: (state: UpdateState) => void;
+  /**
+   * 重启安装前调用：托盘模式下关窗只是隐藏，窗口的 close 拦截会让
+   * `autoUpdater.quitAndInstall()` 的退出流程卡住，必须先把「正在真正退出」标记上。
+   */
+  onBeforeInstall?: () => void;
 }
 
 /**
@@ -38,14 +43,16 @@ interface UpdateServiceOptions {
 export class UpdateService {
   private readonly preferences: PreferencesStore;
   private readonly send: (state: UpdateState) => void;
+  private readonly onBeforeInstall: (() => void) | undefined;
 
   private state: UpdateState;
   private started = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor({ preferences, send }: UpdateServiceOptions) {
+  constructor({ preferences, send, onBeforeInstall }: UpdateServiceOptions) {
     this.preferences = preferences;
     this.send = send;
+    this.onBeforeInstall = onBeforeInstall;
 
     this.state = {
       phase: app.isPackaged ? "idle" : "unsupported",
@@ -152,6 +159,8 @@ export class UpdateService {
   /** 退出并安装已下载的更新（只在 update-downloaded 之后有效）。 */
   install(): void {
     if (!this.state.supported || this.state.phase !== "downloaded") return;
+    // 先解除关闭窗口的拦截，否则托盘模式下窗口只会被 hide，安装器等不到应用退出。
+    this.onBeforeInstall?.();
     setImmediate(() => autoUpdater.quitAndInstall(false, true));
   }
 

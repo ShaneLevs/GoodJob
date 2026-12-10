@@ -6,6 +6,7 @@ import egoLiteLogo from "@/assets/ego-lite.png";
 
 import {
   DEFAULT_MARKDOWN_THEME_ID,
+  DEFAULT_PANEL_RATIO,
   defaultWorkspaceUi,
   MAX_PANEL_WIDTH,
   MIN_PANEL_WIDTH,
@@ -30,6 +31,7 @@ import { PanelDock } from "@/components/shell/PanelDock";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { TasksBadge } from "@/components/shell/TasksBadge";
 import { ThemeApplier } from "@/components/shell/ThemeApplier";
+import { UpdateReadyDialog } from "@/components/shell/UpdateReadyDialog";
 import { WindowControls } from "@/components/shell/WindowControls";
 import { ModuleActiveContext } from "@/components/modules/shared/module-page";
 import { InterviewPage } from "@/components/modules/interview/InterviewPage";
@@ -571,7 +573,7 @@ export function App() {
               这个上下文也是模块层的边界：模块层是 absolute inset-0，少一层 relative
               就会逃到 body，以整窗尺寸盖上左栏。
             */}
-            <div className="relative flex min-h-0 min-w-0 flex-1 gap-2">
+            <div className="relative flex min-h-0 min-w-0 flex-1">
               <main
                 className={cn(
                   "relative min-h-0 min-w-0 flex-1",
@@ -602,7 +604,13 @@ export function App() {
               {panelsVisible && !narrow && (
                 <div
                   className={cn("min-h-0 shrink-0", expanded && "absolute inset-0")}
-                  style={{ width: expanded ? undefined : ui.panelWidth }}
+                  style={
+                    expanded
+                      ? undefined
+                      : ui.panelWidthAuto
+                        ? { width: `${DEFAULT_PANEL_RATIO * 100}%` }
+                        : { width: ui.panelWidth }
+                  }
                 >
                   <PanelDock
                     state={ui}
@@ -677,6 +685,8 @@ export function App() {
           onAppearanceChange={changeAppearance}
           onMarkdownChange={changeMarkdown}
         />
+
+        <UpdateReadyDialog />
       </TooltipProvider>
     </MarkdownThemeProvider>
   );

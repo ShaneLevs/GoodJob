@@ -273,9 +273,6 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
       <div className="flex shrink-0 items-center justify-between gap-3 px-6 pt-6 pb-4">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">模型设置</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            选中模型 ID 后，名称 / 窗口 / 能力会自动按 models.dev 补全。
-          </p>
         </div>
         <div className="flex items-center gap-3">
           <AutoFallbackControl value={autoFallback} onChange={changeAutoFallback} />
@@ -369,7 +366,7 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5">
           {providers.length === 0 ? (
             <Empty className="pt-10">
               <EmptyHeader>
@@ -642,8 +639,8 @@ function ProviderForm({
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-center gap-2">
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex min-w-0 items-center gap-2">
         <Input
           value={provider.name}
           placeholder="供应商名称"
@@ -711,12 +708,13 @@ function ProviderForm({
         <Label htmlFor="provider-key" className="text-xs text-muted-foreground">
           API Key
         </Label>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <Input
             id="provider-key"
             type="password"
             autoComplete="off"
             spellCheck={false}
+            className="min-w-0 flex-1"
             disabled={!canStoreKey}
             value={pendingKey ?? ""}
             placeholder={
@@ -729,7 +727,12 @@ function ProviderForm({
             onChange={(event) => onChange({ apiKey: event.target.value })}
           />
           {provider.hasApiKey && (
-            <Button variant="outline" size="sm" onClick={() => onChange({ apiKey: null })}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => onChange({ apiKey: null })}
+            >
               清除
             </Button>
           )}
@@ -779,81 +782,87 @@ function ProviderForm({
                 <GripVertical className="size-3.5" />
               </span>
               <div className="flex min-w-0 flex-1 items-center gap-2 px-2">
-                <span className="min-w-0 flex-1 truncate font-mono text-xs" title={model.id}>
-                  {model.name || model.id}
-                </span>
-              {model.contextWindow !== undefined && (
-                <Badge variant="secondary" className="text-[10px]">
-                  {formatContext(model.contextWindow) ?? "0"}
-                </Badge>
-              )}
-              {model.vision === true && (
-                <Badge variant="secondary" className="text-[10px]">
-                  视觉
-                </Badge>
-              )}
-              {model.inputModalities?.includes("pdf") === true && (
-                <Badge variant="secondary" className="text-[10px]">
-                  文件
-                </Badge>
-              )}
-              {model.reasoning === true && (
-                <Badge variant="secondary" className="text-[10px]">
-                  推理
-                </Badge>
-              )}
-              {model.toolCall === true && (
-                <Badge variant="secondary" className="text-[10px]">
-                  工具
-                </Badge>
-              )}
-              {model.structuredOutput === true && (
-                <Badge variant="secondary" className="text-[10px]">
-                  结构化
-                </Badge>
-              )}
-              <Switch
-                size="sm"
-                checked={model.enabled}
-                aria-label={`启用 ${model.id}`}
-                onCheckedChange={(checked) =>
-                  onChange({
-                    models: provider.models.map((item) =>
-                      item.id === model.id ? { ...item, enabled: checked } : item,
-                    ),
-                  })
-                }
-              />
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`测试连接 ${model.id}`}
-                title="测试连接"
-                disabled={probes[model.id]?.running === true}
-                onClick={() => void runTest(model.id)}
-              >
-                {probes[model.id]?.running === true ? (
-                  <LoaderCircle className="animate-spin" />
-                ) : (
-                  <PlugZap className={probeTone(probes[model.id]?.result)} />
-                )}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="编辑模型"
-                onClick={() => onEditModel(model)}
-              >
-                <Pencil />
-              </Button>
-              <DeleteButton
-                label="删除模型"
-                title="删除这个模型？"
-                description="只从当前供应商里移除，不影响其他配置。"
-                onConfirm={() =>
-                  onChange({ models: provider.models.filter((item) => item.id !== model.id) })
-                }
-              />
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
+                  <span className="min-w-0 grow basis-24 truncate font-mono text-xs" title={model.id}>
+                    {model.name || model.id}
+                  </span>
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    {model.contextWindow !== undefined && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        {formatContext(model.contextWindow) ?? "0"}
+                      </Badge>
+                    )}
+                    {model.vision === true && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        视觉
+                      </Badge>
+                    )}
+                    {model.inputModalities?.includes("pdf") === true && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        文件
+                      </Badge>
+                    )}
+                    {model.reasoning === true && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        推理
+                      </Badge>
+                    )}
+                    {model.toolCall === true && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        工具
+                      </Badge>
+                    )}
+                    {model.structuredOutput === true && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        结构化
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <Switch
+                    size="sm"
+                    checked={model.enabled}
+                    aria-label={`启用 ${model.id}`}
+                    onCheckedChange={(checked) =>
+                      onChange({
+                        models: provider.models.map((item) =>
+                          item.id === model.id ? { ...item, enabled: checked } : item,
+                        ),
+                      })
+                    }
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`测试连接 ${model.id}`}
+                    title="测试连接"
+                    disabled={probes[model.id]?.running === true}
+                    onClick={() => void runTest(model.id)}
+                  >
+                    {probes[model.id]?.running === true ? (
+                      <LoaderCircle className="animate-spin" />
+                    ) : (
+                      <PlugZap className={probeTone(probes[model.id]?.result)} />
+                    )}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="编辑模型"
+                    onClick={() => onEditModel(model)}
+                  >
+                    <Pencil />
+                  </Button>
+                  <DeleteButton
+                    label="删除模型"
+                    title="删除这个模型？"
+                    description="只从当前供应商里移除，不影响其他配置。"
+                    onConfirm={() =>
+                      onChange({ models: provider.models.filter((item) => item.id !== model.id) })
+                    }
+                  />
+                </div>
               </div>
             </div>
           ))}
@@ -1001,6 +1010,8 @@ function ModelEditor({
     "idle" | "loading" | "found" | "not-found" | "error"
   >("idle");
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  /** 这次匹配到的模型库信息是否已经自动填进表单（编辑已有模型时不覆盖原值）。 */
+  const [catalogApplied, setCatalogApplied] = useState(false);
   /** 新模型只自动填一次：用户之后手动改的字段不再被查询结果覆盖。 */
   const appliedFor = useRef<string | null>(null);
   const lookupSeq = useRef(0);
@@ -1039,7 +1050,9 @@ function ModelEditor({
     setCatalog(null);
     setCatalogState("idle");
     setCatalogError(null);
-    appliedFor.current = null;
+    setCatalogApplied(false);
+    // 编辑已有模型时，打开表单不该用模型库覆盖用户存过的值；只有模型 ID 变了才自动填。
+    appliedFor.current = model === null ? null : model.id.trim().toLowerCase() || null;
     lookupSeq.current += 1;
   }, [open, model]);
 
@@ -1057,21 +1070,14 @@ function ModelEditor({
     }
   };
 
-  /**
-   * 把 models.dev 的信息填进表单。`force=false` 时只补空字段，不打断用户已填的值；
-   * 点「填入模型信息」时 force=true，按模型库覆盖。
-   */
-  const applyCatalog = (info: ModelCatalogInfo, force: boolean): void => {
-    setName((current) => (force || current.trim() === "" ? info.name : current));
+  /** 把 models.dev 的信息填进表单；模型 ID 变化时直接用模型库的值覆盖。 */
+  const applyCatalog = (info: ModelCatalogInfo): void => {
+    setName(info.name);
     if (info.contextWindow !== undefined) {
-      setContextWindow((current) =>
-        force || current.trim() === "" ? String(info.contextWindow) : current,
-      );
+      setContextWindow(String(info.contextWindow));
     }
     if (info.maxOutputTokens !== undefined) {
-      setMaxOutputTokens((current) =>
-        force || current.trim() === "" ? String(info.maxOutputTokens) : current,
-      );
+      setMaxOutputTokens(String(info.maxOutputTokens));
     }
     setInputModalities(info.inputModalities.length > 0 ? info.inputModalities : ["text"]);
     setOutputModalities(info.outputModalities.length > 0 ? info.outputModalities : ["text"]);
@@ -1088,6 +1094,7 @@ function ModelEditor({
       setCatalog(null);
       setCatalogState("idle");
       setCatalogError(null);
+      setCatalogApplied(false);
       return;
     }
 
@@ -1096,6 +1103,7 @@ function ModelEditor({
     const timer = window.setTimeout(() => {
       setCatalogState("loading");
       setCatalogError(null);
+      setCatalogApplied(false);
       void window.goodjob.models
         .catalog({ modelId: trimmed, providerName, baseURL: providerBaseURL })
         .then((info) => {
@@ -1103,9 +1111,10 @@ function ModelEditor({
           setCatalog(info);
           setCatalogState(info === null ? "not-found" : "found");
           const key = trimmed.toLowerCase();
-          if (info !== null && model === null && appliedFor.current !== key) {
+          if (info !== null && appliedFor.current !== key) {
             appliedFor.current = key;
-            applyCatalog(info, false);
+            applyCatalog(info);
+            setCatalogApplied(true);
           }
         })
         .catch((caught: unknown) => {
@@ -1335,14 +1344,10 @@ function ModelEditor({
                     </p>
                     <CatalogBadges info={catalog} />
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() => applyCatalog(catalog, true)}
-                  >
-                    填入
-                  </Button>
+                  <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                    <CircleCheck className="size-3" />
+                    {catalogApplied ? "已自动填入" : "来自 models.dev"}
+                  </span>
                 </div>
               </div>
             )}

@@ -7,9 +7,11 @@ import type { VoiceListenResult, VoiceMicrophoneAccess, VoiceState } from "@shar
 import { createIdleVoiceState } from "@shared/types";
 
 import type { ResolvedVoiceModel, SdkStatus, VoiceSettingsStore } from "../../stores/voice";
-import { VoiceError, asVoiceError } from "./protocol";
+import { VoiceCancelled, VoiceError, asVoiceError } from "./protocol";
 import {
   SentenceAccumulator,
+  VOLC_AUDIO,
+  VolcAsrAccumulator,
   VOICE_AUDIO,
   buildContinueTask,
   buildCredentialRequest,
@@ -24,16 +26,20 @@ import {
   toSpeechText,
 } from "./protocol";
 import { loadAoqSdk, type AoqEngine, type AoqSdk } from "./sdk";
+import { VolcAsrSession, VolcTtsSession } from "./volcengine";
 
 /*
- * 语音服务（main）：把「百炼换凭证 → AOQ 建连 → 发任务事件 → 收识别/播放」编成
- * 两步对外的动作——`speak(text)` 朗读一段，`startListening()/stopListening()` 收一轮回答。
+ * 语音服务（main）：把「朗读 / 聆听」编成对外的两步动作。
  *
- * 为什么两条连接：建连凭证是按模型签发的（TTS 与 ASR 各一次），而原生引擎的连接
- * 是单条会话；所以一轮问答里先连 TTS（订阅 Audio 播放）、断开，再连 ASR（发布 Audio
- * 采集）。这也让麦克风只在「聆听」阶段真正打开，不会在朗读时把扬声器声音录回去。
+ * - 百炼：换凭证 → AOQ 建连 → 发任务事件 → 收识别/播放。
+ * - 火山引擎：官方 WebSocket（TTS 收 PCM / ASR 传 PCM），音频设备仍复用 AOQ：
+ *   TTS 通过外部音频流播放，ASR 通过采集帧观察者取 PCM。
  *
- * 这里只做编排；协议构造 / 解析在 `protocol.ts`（可被冒烟脚本直接驱动）。
+ * 两条链路互斥使用同一个 AOQ 引擎：一轮问答先朗读（播放），再聆听（采集）。
+ * 麦克风只在「聆听」阶段真正打开，不会在朗读时把扬声器声音录回去。
+ *
+ * 这里只做编排；协议构造 / 解析在 `protocol.ts`（可被冒烟脚本直接驱动），
+ * WebSocket 会话在 `volcengine.ts`。
  */
 
 /** 一次任务事件等待的超时（毫秒）。 */
@@ -77,9 +83,6 @@ interface TaskWaiter {
   timer: ReturnType<typeof setTimeout>;
 }
 
-/** 取消哨兵：stopAll / 切换面试时让在途 await 静默退出，不弹错误。 */
-class VoiceCancelled extends Error {}
-
 export class VoiceService {
   private readonly deps: VoiceServiceDeps;
   private state: VoiceState = createIdleVoiceState();
@@ -114,6 +117,23 @@ export class VoiceService {
   private playout = { samples: 0, startedAt: 0, endedAt: 0, sawAudible: false };
   /** 帧回调是否真的开启成功：开启后一帧都没有 = 网关没给音频，不能假装成功。 */
   private frameObserverReady = false;
+  /** 当前帧观察者观察的是播放还是采集（两条链路复用同一个回调开关）。 */
+  private observerSource: "playback" | "capture" | null = null;
+
+  /** 火山引擎 TTS / ASR 的当前会话（与 AOQ 的 connect 互斥使用）。 */
+  private volcTts: VolcTtsSession | null = null;
+  private volcAsr: VolcAsrSession | null = null;
+  /** 正在收尾（等 session.closed）时挡住重复的 stopListening。 */
+  private volcStopping = false;
+  private readonly volcAsrAccumulator = new VolcAsrAccumulator();
+  private volcAudio = {
+    streamId: "",
+    receivedBytes: 0,
+    pushedBytes: 0,
+    sequence: 0,
+    queue: [] as Uint8Array[],
+    pumping: false,
+  };
 
   private readonly sdkLoader: () => AoqSdk;
   private readonly micAccess: () => VoiceMicrophoneAccess;
@@ -174,7 +194,11 @@ export class VoiceService {
     const token = ++this.token;
     this.setPhase("connecting");
     try {
-      await this.runSpeak(target, trimmed, token);
+      if (target.provider === "volcengine") {
+        await this.runSpeakVolc(target, trimmed, token);
+      } else {
+        await this.runSpeak(target, trimmed, token);
+      }
       this.check(token);
       this.setPhase("idle");
     } catch (cause) {
@@ -190,6 +214,12 @@ export class VoiceService {
   /** 中断朗读：停播放 + 断连，相位回 idle。 */
   stopSpeaking(): void {
     this.token += 1;
+    if (this.volcTts !== null) {
+      const session = this.volcTts;
+      this.volcTts = null;
+      session.interrupt();
+      this.stopVolcAudio();
+    }
     const engine = this.engine;
     if (engine !== null) {
       try {
@@ -218,7 +248,11 @@ export class VoiceService {
       // 放在 connecting 之后：授权框等待期间界面能显示「等待授权」。
       await this.ensureMicrophoneAccess();
       this.check(token);
-      await this.runListen(target, token);
+      if (target.provider === "volcengine") {
+        await this.runListenVolc(target, token);
+      } else {
+        await this.runListen(target, token);
+      }
       this.check(token);
       this.setPhase("listening");
     } catch (cause) {
@@ -232,6 +266,9 @@ export class VoiceService {
 
   /** 结束这一轮聆听：等最后一批识别结果回来，返回定稿文本。 */
   async stopListening(): Promise<VoiceListenResult> {
+    if (this.volcAsr !== null) {
+      return await this.stopVolcListening();
+    }
     if (this.currentKind !== "asr") {
       return { text: this.accumulator.transcript };
     }
@@ -281,6 +318,8 @@ export class VoiceService {
     this.token += 1;
     this.taskId = null;
     this.accumulator.reset();
+    this.closeVolcSessions();
+    this.volcAsrAccumulator.reset();
     await this.teardown(true);
     this.state = createIdleVoiceState();
     this.publish();
@@ -296,6 +335,7 @@ export class VoiceService {
   dispose(): void {
     this.token += 1;
     this.taskId = null;
+    this.closeVolcSessions();
     const engine = this.engine;
     if (engine !== null) {
       // 采集卡在 RecordStarting（权限未答复）时 destroy 会阻塞主线程；这时保留引擎，
@@ -331,10 +371,13 @@ export class VoiceService {
           // ignore
         }
         this.engine = null;
+        this.observerSource = null;
+        this.frameObserverReady = false;
       }
     }
     this.currentKind = null;
     this.accumulator.reset();
+    this.volcAsrAccumulator.reset();
     this.state = createIdleVoiceState();
     this.publish();
     this.rejectAll(new VoiceError("voice_task_failed", "语音会话已结束。"));
@@ -348,6 +391,7 @@ export class VoiceService {
     token: number,
   ): Promise<void> {
     const { engine, sdk } = this.ensureEngine();
+    this.enableObserver("playback");
     const audio = sdk.AoqTrackType.AoqTrackTypeAudio;
     const data = sdk.AoqTrackType.AoqTrackTypeData;
 
@@ -488,6 +532,353 @@ export class VoiceService {
     engine.enableSendMediaStream(audio, true);
   }
 
+  // —— 火山引擎编排 ——
+
+  /**
+   * 火山引擎合成：WebSocket 收 Base64 PCM，经 AOQ 外部音频流播放。
+   * AOQ 只负责设备输出，不建立它自己的连接（所以不会和百炼的凭证流程混在一起）。
+   */
+  private async runSpeakVolc(
+    target: ResolvedVoiceModel,
+    text: string,
+    token: number,
+  ): Promise<void> {
+    const { engine, sdk } = this.ensureEngine();
+    this.enableObserver("playback");
+    const streamId = `volc-tts-${randomUUID()}`;
+    this.playout = { samples: 0, startedAt: 0, endedAt: 0, sawAudible: false };
+    this.volcAudio = {
+      streamId,
+      receivedBytes: 0,
+      pushedBytes: 0,
+      sequence: 0,
+      queue: [],
+      pumping: false,
+    };
+
+    const session = new VolcTtsSession(target, {
+      onAudio: (pcm) => this.pushVolcAudio(pcm),
+      onFailure: (error) => this.fail(error),
+    });
+    this.volcTts = session;
+
+    let playerStarted = false;
+    let streamAdded = false;
+    try {
+      await session.connect(TIMEOUTS.connect);
+      this.check(token);
+
+      const player = engine.startAudioPlayer({
+        channel: VOLC_AUDIO.channels,
+        isExternal: true,
+      });
+      if (player !== 0) {
+        throw new VoiceError("voice_task_failed", `音频播放器启动失败（错误码 ${player}）。`);
+      }
+      playerStarted = true;
+
+      const added = engine.addAudioExternalStream({
+        streamId,
+        trackType: sdk.AoqTrackType.AoqTrackTypeAudio,
+        codecType: sdk.AoqEncoderType.AoqEncoderTypeAudioPCM,
+        channels: VOLC_AUDIO.channels,
+        sampleRate: VOLC_AUDIO.ttsSampleRate,
+        playoutVolume: 100,
+        publishVolume: 0,
+        maxBufferDuration: 120_000,
+        enable3A: false,
+      });
+      if (added !== 0) {
+        throw new VoiceError("voice_task_failed", `外部音频流初始化失败（错误码 ${added}）。`);
+      }
+      streamAdded = true;
+
+      await session.start(target.model, TIMEOUTS.taskStarted);
+      this.check(token);
+      this.setPhase("speaking", truncate(text));
+      session.sendText(text);
+      await session.finish(TIMEOUTS.ttsFinished);
+      this.check(token);
+      if (this.volcAudio.receivedBytes === 0) {
+        throw new VoiceError(
+          "voice_task_failed",
+          "语音服务没有返回音频数据：确认合成模型与音色匹配，或换一个音色再试。",
+        );
+      }
+      await this.drainVolcPlayback(token);
+    } finally {
+      if (this.volcTts === session) this.volcTts = null;
+      session.close();
+      this.stopVolcAudio(streamId, streamAdded, playerStarted);
+    }
+  }
+
+  /** 火山引擎识别：AOQ 采集帧 → Base64 PCM 上行，服务端回临时 / 定稿文本。 */
+  private async runListenVolc(target: ResolvedVoiceModel, token: number): Promise<void> {
+    const { engine } = this.ensureEngine();
+    const session = new VolcAsrSession(target, {
+      onPartial: (itemId, text) => this.onVolcTranscript(itemId, text, false),
+      onCompleted: (itemId, text) => this.onVolcTranscript(itemId, text, true),
+      onFailure: (error) => this.fail(error),
+    });
+    this.volcAsr = session;
+    this.volcAsrAccumulator.reset();
+    try {
+      await session.connect(TIMEOUTS.connect);
+      this.check(token);
+      // 先建会话；收到 session.created 后才可以上传音频。
+      await session.start(target.model, TIMEOUTS.taskStarted);
+      this.check(token);
+
+      if (!this.enableObserver("capture")) {
+        throw new VoiceError(
+          "voice_task_failed",
+          "录音帧初始化失败：检查系统麦克风权限后重试。",
+        );
+      }
+      this.captureStarted = false;
+      const capture = engine.startAudioCapture({
+        channel: VOLC_AUDIO.channels,
+        isExternal: false,
+      });
+      if (capture !== 0) {
+        throw new VoiceError(
+          "voice_microphone_failed",
+          `麦克风启动失败（错误码 ${capture}）：检查系统麦克风权限后重试。`,
+        );
+      }
+      this.capturing = true;
+      this.currentKind = "asr";
+    } catch (cause) {
+      if (this.volcAsr === session) this.volcAsr = null;
+      session.abort();
+      throw cause;
+    }
+  }
+
+  private onVolcTranscript(itemId: string, text: string, final: boolean): void {
+    if (this.volcAsr === null) return;
+    const update = final
+      ? this.volcAsrAccumulator.completed(itemId, text)
+      : this.volcAsrAccumulator.partial(itemId, text);
+    if (update.heartbeat) return;
+    this.state = reduceVoiceState(this.state, {
+      type: "transcript",
+      interim: update.interim,
+      transcript: update.transcript,
+    });
+    this.publish();
+  }
+
+  private onCapturedAudioFrame(frame: {
+    buffer?: Uint8Array;
+    bytesPerSample?: number;
+    numOfChannels?: number;
+    samplesPerSec?: number;
+  }): void {
+    if (this.volcAsr === null || !this.capturing) return;
+    const pcm = frameToPcm16(frame);
+    if (pcm === null || pcm.length === 0) return;
+    this.volcAsr.append(pcm);
+  }
+
+  private pushVolcAudio(pcm: Uint8Array): void {
+    const engine = this.engine;
+    const state = this.volcAudio;
+    if (engine === null || state.streamId === "") return;
+    state.receivedBytes += pcm.byteLength;
+    state.queue.push(pcm);
+    this.pumpVolcAudio();
+  }
+
+  /**
+   * 外部音频流有缓冲上限（120 秒）：返回 110 时等 30ms 再推，不能丢帧。
+   * 合成音频通常比播放快，队列能吸收这段差。
+   */
+  private pumpVolcAudio(): void {
+    const state = this.volcAudio;
+    if (state.pumping) return;
+    state.pumping = true;
+    const tick = (): void => {
+      const engine = this.engine;
+      if (engine === null || this.volcAudio !== state || state.streamId === "") {
+        state.pumping = false;
+        state.queue = [];
+        return;
+      }
+      while (state.queue.length > 0) {
+        const pcm = state.queue[0];
+        if (pcm === undefined) break;
+        const samples = Math.floor(pcm.byteLength / 2);
+        if (samples === 0) {
+          state.queue.shift();
+          continue;
+        }
+        let code: number;
+        try {
+          code = engine.pushAudioExternalStreamData(
+            {
+              streamId: state.streamId,
+              numOfSamples: samples,
+              bytesPerSample: 2,
+              numOfChannels: VOLC_AUDIO.channels,
+              samplesPerSec: VOLC_AUDIO.ttsSampleRate,
+              pushSequence: state.sequence,
+            },
+            pcm,
+          );
+        } catch {
+          code = -1;
+        }
+        if (code === 110) {
+          setTimeout(tick, 30);
+          return;
+        }
+        state.queue.shift();
+        if (code === 0) {
+          state.sequence += 1;
+          state.pushedBytes += pcm.byteLength;
+        }
+      }
+      state.pumping = false;
+    };
+    tick();
+  }
+
+  private stopVolcAudio(
+    streamId = this.volcAudio.streamId,
+    streamAdded = streamId !== "",
+    playerStarted = streamId !== "",
+  ): void {
+    const engine = this.engine;
+    if (engine !== null && streamId !== "") {
+      if (playerStarted) {
+        try {
+          engine.stopAudioPlayer();
+        } catch {
+          // ignore
+        }
+      }
+      if (streamAdded) {
+        try {
+          engine.clearAudioExternalStreamBuffer(streamId, 0);
+        } catch {
+          // ignore
+        }
+        try {
+          engine.removeAudioExternalStream(streamId);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.volcAudio = {
+      streamId: "",
+      receivedBytes: 0,
+      pushedBytes: 0,
+      sequence: 0,
+      queue: [],
+      pumping: false,
+    };
+  }
+
+  private async stopVolcListening(): Promise<VoiceListenResult> {
+    const session = this.volcAsr;
+    if (session === null || this.volcStopping) {
+      return { text: this.volcAsrAccumulator.transcript };
+    }
+    this.volcStopping = true;
+    const token = ++this.token;
+    this.setPhase("recognizing");
+    this.stopCapture();
+    try {
+      await session.finish(TIMEOUTS.asrFinished);
+    } catch (cause) {
+      if (!(cause instanceof VoiceCancelled)) {
+        const error = asVoiceError(cause, "voice_timeout");
+        const text = this.volcAsrAccumulator.transcript.trim();
+        if (text === "") {
+          this.setError(error);
+          await this.teardown(false);
+          throw error;
+        }
+        // 已有定稿文本：超时也交出去，别让用户白说一遍。
+      }
+    } finally {
+      this.volcStopping = false;
+      if (this.volcAsr === session) this.volcAsr = null;
+      session.close();
+      await this.teardown(false);
+    }
+    // 用户可能在句子中途点「完成回答」：没等到 completed 的半句也要算数。
+    this.volcAsrAccumulator.finalizeAll();
+    const text = this.volcAsrAccumulator.transcript.trim();
+    this.volcAsrAccumulator.reset();
+    if (token === this.token) {
+      this.state = { ...this.state, interim: "", transcript: "" };
+      this.setPhase("idle");
+    }
+    return { text };
+  }
+
+  private closeVolcSessions(): void {
+    const tts = this.volcTts;
+    this.volcTts = null;
+    tts?.interrupt();
+    const asr = this.volcAsr;
+    this.volcAsr = null;
+    this.volcStopping = false;
+    asr?.abort();
+    this.stopVolcAudio();
+    this.volcAsrAccumulator.reset();
+  }
+
+  private stopCapture(): void {
+    if (!this.capturing) return;
+    const engine = this.engine;
+    if (engine !== null) {
+      try {
+        engine.stopAudioCapture();
+      } catch {
+        // ignore
+      }
+    }
+    this.capturing = false;
+    this.captureStarted = false;
+    this.currentKind = null;
+  }
+
+  private async drainVolcPlayback(token: number): Promise<void> {
+    // 先把外部流队列推完（缓冲区满时 pump 会每 30ms 重试），再按总时长等播放排空。
+    const queueStart = Date.now();
+    while (this.volcAudio.queue.length > 0 && Date.now() - queueStart < 15_000) {
+      this.check(token);
+      await sleep(30);
+    }
+    const audioMs = (this.volcAudio.pushedBytes / 2 / VOLC_AUDIO.ttsSampleRate) * 1000;
+    // 音频可能比 20 秒长：有真实总时长时按它放宽上限（最长 90 秒，和合成超时一致）。
+    const maxWait = Math.min(90_000, Math.max(PLAYBACK_MAX_WAIT_MS, audioMs + 2000));
+    const fallback = Math.min(maxWait, audioMs + 1200);
+    const startedAt = Date.now();
+    while (true) {
+      this.check(token);
+      const elapsed = Date.now() - startedAt;
+      if (this.frameObserverReady && this.playout.samples > 0) {
+        const playedMs =
+          this.playout.startedAt === 0 ? 0 : Date.now() - this.playout.startedAt;
+        if (this.playout.endedAt > 0) {
+          if (Date.now() - this.playout.endedAt >= PLAYBACK_TAIL_MS) return;
+        } else if (playedMs >= (this.playout.samples / VOLC_AUDIO.ttsSampleRate) * 1000 + 300) {
+          return;
+        }
+      } else if (elapsed >= fallback) {
+        return;
+      }
+      if (elapsed >= maxWait) return;
+      await sleep(80);
+    }
+  }
+
   // —— 引擎与事件 ——
 
   private ensureEngine(): { engine: AoqEngine; sdk: AoqSdk } {
@@ -514,6 +905,15 @@ export class VoiceService {
       engine.on("onAudioDeviceStateChanged", (state: { state: number }) =>
         this.onAudioDeviceState(state),
       );
+      engine.on(
+        "onCapturedAudioFrame",
+        (frame: {
+          buffer?: Uint8Array;
+          bytesPerSample?: number;
+          numOfChannels?: number;
+          samplesPerSec?: number;
+        }) => this.onCapturedAudioFrame(frame),
+      );
       engine.on("onPlaybackAudioFrame", (frame: { numOfSamples: number; autoGenMute?: boolean }) => {
         if (frame === null || typeof frame !== "object") return;
         if (frame.autoGenMute === true) {
@@ -530,22 +930,51 @@ export class VoiceService {
       this.listenerEngine = engine;
     }
 
+    this.engine = engine;
+    this.observerSource = null;
+    this.frameObserverReady = false;
+    return { engine, sdk };
+  }
+
+  /** 按需切换帧观察者（同一时刻只能观察一路）；返回是否成功。 */
+  private enableObserver(source: "playback" | "capture"): boolean {
+    const engine = this.engine;
+    if (engine === null) return false;
+    if (this.observerSource === source) {
+      return source === "playback" ? this.frameObserverReady : true;
+    }
+    const sdk = this.sdk();
     try {
+      // 切换观察源前先关一次，避免原生层保留上一条播放观察配置。
+      if (this.observerSource !== null) {
+        try {
+          engine.setAudioFrameObserver(false);
+        } catch {
+          // ignore
+        }
+      }
       const observer = engine.setAudioFrameObserver(true);
       const enabled = engine.enableAudioFrameObserver({
         enabled: true,
-        audioSource: sdk.AoqAudioSource.AoqAudioSourcePlayback,
-        sampleRate: VOICE_AUDIO.ttsSampleRate,
+        audioSource:
+          source === "playback"
+            ? sdk.AoqAudioSource.AoqAudioSourcePlayback
+            : sdk.AoqAudioSource.AoqAudioSourceCaptured,
+        sampleRate:
+          source === "playback" ? VOICE_AUDIO.ttsSampleRate : VOLC_AUDIO.captureSampleRate,
         channels: VOICE_AUDIO.channels,
       });
-      this.frameObserverReady = observer === 0 && enabled === 0;
+      if (observer === 0 && enabled === 0) {
+        this.observerSource = source;
+        this.frameObserverReady = source === "playback";
+        return true;
+      }
     } catch {
-      // 帧回调只用来判断播放排空：不可用时退回按字数估算。
-      this.frameObserverReady = false;
+      // 帧回调只用于播放排空 / 提取采集 PCM：失败时由调用方决定是否继续。
     }
-
-    this.engine = engine;
-    return { engine, sdk };
+    this.observerSource = null;
+    this.frameObserverReady = false;
+    return false;
   }
 
   private onConnectionStatus(status: number): void {
@@ -778,6 +1207,7 @@ export class VoiceService {
   }
 
   private async teardown(destroy: boolean): Promise<void> {
+    this.stopVolcAudio();
     const engine = this.engine;
     this.rejectAll(new VoiceCancelled());
     if (engine === null) return;
@@ -821,6 +1251,8 @@ export class VoiceService {
         // ignore
       }
       this.engine = null;
+      this.observerSource = null;
+      this.frameObserverReady = false;
     }
   }
 
@@ -895,8 +1327,89 @@ function microphoneHint(headline: string): string {
 function notConfigured(label: string): VoiceError {
   return new VoiceError(
     "voice_not_configured",
-    `还没有配置${label}：去 设置 → Agent 设置 → 语音模型 填好接入域名、模型与 API Key。`,
+    `还没有配置${label}：去 设置 → Agent 设置 → 语音模型 选好供应商、模型与 API Key。`,
   );
+}
+
+/**
+ * 帧观察者给的 PCM 统一成火山识别要求的 16kHz / 单声道 / 16-bit little-endian。
+ * 观察者配置只是「期望值」，原生层可能仍按设备采样率 / 双声道回调，所以这里按
+ * 每帧自带的 `samplesPerSec` / `numOfChannels` 再做一次转换，避免把 48k 当成 16k。
+ */
+function frameToPcm16(frame: {
+  buffer?: Uint8Array;
+  bytesPerSample?: number;
+  numOfChannels?: number;
+  samplesPerSec?: number;
+}): Uint8Array | null {
+  const buffer = frame.buffer;
+  if (!(buffer instanceof Uint8Array) || buffer.byteLength === 0) return null;
+  const bytesPerSample = frame.bytesPerSample ?? 2;
+  const channels = Math.max(1, frame.numOfChannels ?? 1);
+  const sampleRate = Math.max(1, frame.samplesPerSec ?? VOLC_AUDIO.asrSampleRate);
+
+  // 已经是目标格式：直接发，不做无谓拷贝。
+  if (bytesPerSample === 2 && channels === 1 && sampleRate === VOLC_AUDIO.asrSampleRate) {
+    return buffer;
+  }
+
+  let samples = readMonoSamples(buffer, bytesPerSample, channels);
+  if (samples === null || samples.length === 0) return null;
+  if (sampleRate !== VOLC_AUDIO.asrSampleRate) {
+    samples = resampleLinear(samples, sampleRate, VOLC_AUDIO.asrSampleRate);
+  }
+  const out = new Uint8Array(samples.length * 2);
+  const view = new DataView(out.buffer);
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]!));
+    view.setInt16(i * 2, Math.round(clamped * 32767), true);
+  }
+  return out;
+}
+
+/** 16-bit / float32 PCM → 单声道 Float32（-1..1）。 */
+function readMonoSamples(
+  buffer: Uint8Array,
+  bytesPerSample: number,
+  channels: number,
+): Float32Array | null {
+  const bytesPerFrame = bytesPerSample * channels;
+  if (bytesPerFrame <= 0) return null;
+  const frames = Math.floor(buffer.byteLength / bytesPerFrame);
+  if (frames === 0) return null;
+  const out = new Float32Array(frames);
+  const view = new DataView(buffer.buffer, buffer.byteOffset, frames * bytesPerFrame);
+  for (let i = 0; i < frames; i += 1) {
+    let sum = 0;
+    for (let c = 0; c < channels; c += 1) {
+      const offset = i * bytesPerFrame + c * bytesPerSample;
+      if (bytesPerSample === 2) {
+        sum += view.getInt16(offset, true) / 32768;
+      } else if (bytesPerSample === 4) {
+        sum += view.getFloat32(offset, true);
+      } else {
+        return null;
+      }
+    }
+    out[i] = sum / channels;
+  }
+  return out;
+}
+
+/** 线性插值重采样；面试语音只需要可懂，不需要带限滤波。 */
+function resampleLinear(input: Float32Array, from: number, to: number): Float32Array {
+  if (from === to || input.length === 0) return input;
+  const length = Math.max(1, Math.round((input.length * to) / from));
+  const out = new Float32Array(length);
+  const ratio = from / to;
+  for (let i = 0; i < length; i += 1) {
+    const position = i * ratio;
+    const index = Math.floor(position);
+    const next = Math.min(input.length - 1, index + 1);
+    const weight = position - index;
+    out[i] = input[index]! * (1 - weight) + input[next]! * weight;
+  }
+  return out;
 }
 
 /** 界面上只显示一句提示，不把整段面试官回复塞进状态里。 */

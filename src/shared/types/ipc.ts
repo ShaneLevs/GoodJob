@@ -491,17 +491,17 @@ export interface GoodjobApi {
   };
   /**
    * 语音模型（TTS / ASR）：设置读写 + 一场语音面试要用的朗读 / 聆听。
-   * 原生 AOQ 引擎只在 main；渲染层只收状态与定稿文本。
+   * 百炼走 AOQ 原生引擎；火山引擎走官方 WebSocket，音频设备仍由 main 的 AOQ 处理。
+   * 渲染层只收状态与定稿文本。
    */
   voice: {
     getSettings: () => Promise<VoiceSettings>;
     saveSettings: (draft: VoiceSettingsDraft) => Promise<VoiceSettings>;
     /**
-     * 用已保存的接入域名与 API Key 调百炼的模型列表接口。
-     * TTS 取实时语音合成模型，ASR 取 AOQ 可用的实时识别模型。
+     * 读当前供应商的模型清单：百炼调官方模型列表接口，火山引擎返回官方文档整理的内置清单。
      */
     listModels: (kind: VoiceKind) => Promise<VoiceModelOption[]>;
-    /** 读某个 TTS 模型的官方音色列表；取不到时回落到内置快照。 */
+    /** 读某个 TTS 模型的音色列表；百炼读官方页面，火山引擎返回 3.0 内置清单。 */
     listVoices: (model: string) => Promise<VoiceVoiceCatalog>;
     /** 显式请求麦克风权限（macOS 会弹系统框）；返回带最新 `microphone` 的设置。 */
     requestMicrophone: () => Promise<VoiceSettings>;

@@ -31,6 +31,32 @@ export interface AoqAudioFrameLike {
   samplesPerSec: number;
   /** 引擎在没有真实音频时补的静音帧（播放排空看这个标记）。 */
   autoGenMute?: boolean;
+  /** 帧观察者给的原始 PCM（采集 / 播放）。 */
+  bytesPerSample?: number;
+  numOfChannels?: number;
+  buffer?: Uint8Array;
+}
+
+export interface AoqAudioExternalStreamConfigLike {
+  streamId: string;
+  trackType?: number;
+  codecType?: number;
+  channels?: number;
+  sampleRate?: number;
+  playoutVolume?: number;
+  publishVolume?: number;
+  maxBufferDuration?: number;
+  enable3A?: boolean;
+}
+
+export interface AoqAudioExternalFrameMetaLike {
+  streamId: string;
+  numOfSamples: number;
+  bytesPerSample: number;
+  numOfChannels: number;
+  samplesPerSec: number;
+  pushSequence?: number;
+  timeStamp?: number;
 }
 
 export interface AoqEngine {
@@ -68,6 +94,10 @@ export interface AoqEngine {
     sampleRate?: number;
     channels?: number;
   }): number;
+  addAudioExternalStream(config: AoqAudioExternalStreamConfigLike): number;
+  removeAudioExternalStream(streamId: string): number;
+  pushAudioExternalStreamData(meta: AoqAudioExternalFrameMetaLike, buffer: Uint8Array): number;
+  clearAudioExternalStreamBuffer(streamId: string, fadeoutMs: number): number;
   // 原生事件签名按事件名各不相同；调用方按包内类型自证。
   on(event: string, handler: (...args: any[]) => void): void;
   off(event: string, handler: (...args: any[]) => void): void;
@@ -83,7 +113,7 @@ export interface AoqSdk {
     AoqConnectionStatusConnected: number;
     AoqConnectionStatusFailed: number;
   };
-  AoqAudioSource: { AoqAudioSourcePlayback: number };
+  AoqAudioSource: { AoqAudioSourcePlayback: number; AoqAudioSourceCaptured: number };
   AoqAudioDeviceStateCode: {
     AoqAudioDeviceRecordStarted: number;
     AoqAudioDeviceRecordFail: number;

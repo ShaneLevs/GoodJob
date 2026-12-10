@@ -350,7 +350,7 @@ export function BrowserAgentSettings() {
             )}
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="agent-daily-limit" className="text-xs text-muted-foreground">
                   单站每日提交上限（次）
                 </Label>
@@ -363,7 +363,7 @@ export function BrowserAgentSettings() {
                   }
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="agent-interval" className="text-xs text-muted-foreground">
                   两次提交的期望间隔（秒）
                 </Label>
@@ -395,7 +395,7 @@ export function BrowserAgentSettings() {
 
             {form.windowEnabled && (
               <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
+                <div className="flex min-w-0 flex-col gap-1.5">
                   <Label htmlFor="agent-window-start" className="text-xs text-muted-foreground">
                     开始（HH:MM）
                   </Label>
@@ -408,7 +408,7 @@ export function BrowserAgentSettings() {
                     }
                   />
                 </div>
-                <div className="flex flex-col gap-1.5">
+                <div className="flex min-w-0 flex-col gap-1.5">
                   <Label htmlFor="agent-window-end" className="text-xs text-muted-foreground">
                     结束（HH:MM）
                   </Label>

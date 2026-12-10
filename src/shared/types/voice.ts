@@ -5,7 +5,7 @@
  * 渲染层只看得到 `hasApiKey`。语音会话本身不落盘——音频只在 main 里进出 AOQ 引擎。
  */
 
-export type VoiceProvider = "bailian";
+export type VoiceProvider = "bailian" | "volcengine";
 
 /** 两个方向：识别（ASR）与合成（TTS）。 */
 export type VoiceKind = "tts" | "asr";
@@ -30,8 +30,11 @@ export interface VoiceVoiceOption {
 export interface VoiceVoiceCatalog {
   model: string;
   voices: VoiceVoiceOption[];
-  /** official = 官方音色列表页面；builtin = 页面取不到时的内置快照。 */
-  source: "official" | "builtin";
+  /**
+   * official = 官方音色列表页面；builtin = 百炼页面取不到时的内置快照；
+   * static = 供应商没有音色列表接口，用官方文档整理的内置清单（火山引擎）。
+   */
+  source: "official" | "builtin" | "static";
   /** 用了内置快照时的原因，设置页原样显示。 */
   warning: string | null;
 }
@@ -83,6 +86,8 @@ export interface VoiceSettings {
 }
 
 export interface VoiceModelDraft {
+  /** 切换供应商；切换时模型 / 音色 / 接入域名会回到该供应商的默认值。 */
+  provider?: VoiceProvider;
   endpoint?: string;
   model?: string;
   voice?: string;

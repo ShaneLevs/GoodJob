@@ -13,6 +13,11 @@ import type {
   VoiceTtsSettings,
 } from "@shared/types";
 
+import {
+  VOLCENGINE_DEFAULT_ASR_MODEL,
+  VOLCENGINE_DEFAULT_TTS_MODEL,
+  VOLCENGINE_DEFAULT_VOICE,
+} from "../services/voice/catalog";
 import { writeJsonFile, type RootPaths } from "../workspace/paths";
 
 const VERSION = 1;
@@ -29,10 +34,14 @@ const DEFAULT_TTS_MODEL = "qwen-audio-3.0-tts-flash";
 const DEFAULT_TTS_VOICE = "longanlingxi";
 const DEFAULT_ASR_MODEL = "qwen-audio-3.1-asr-flash-streaming";
 
+const PROVIDERS: readonly VoiceProvider[] = ["bailian", "volcengine"];
+
 /** 一份语音配置的落盘形态：Key 密文单独存，公开结构里只有 hasApiKey。 */
 interface StoredVoiceModel extends VoiceModelConfig {
   voice: string;
   apiKeyEncrypted: string | null;
+  /** 每个供应商各自的 Key：来回切换供应商时不必重填。 */
+  keys: Partial<Record<VoiceProvider, string | null>>;
 }
 
 interface StoredVoice {
@@ -58,6 +67,9 @@ export interface SdkStatus {
  * 和 ModelsStore 同一套结算规则：`apiKey` 省略表示保持原值，`null` / 空串表示清除，
  * 有值就重新加密。端点只做去协议头 / 去尾斜杠，不替用户改成本地域——写错了下次
  * 调用会以百炼的鉴权错误显式暴露，而不是悄悄连到另一个域名。
+ *
+ * 供应商（百炼 / 火山引擎）按 TTS、ASR 各自独立；切换供应商时回到该供应商的默认
+ * 模型 / 音色，并把两边的 Key 分开保存。
  */
 export class VoiceSettingsStore {
   private readonly root: RootPaths;
@@ -96,8 +108,8 @@ export class VoiceSettingsStore {
     const sdk = this.sdkStatus();
     const tts = toTtsPublic(this.doc.tts);
     const asr = toAsrPublic(this.doc.asr);
-    const ttsReady = tts.hasApiKey && tts.model !== "" && tts.endpoint !== "";
-    const asrReady = asr.hasApiKey && asr.model !== "" && asr.endpoint !== "";
+    const ttsReady = isReady(this.doc.tts);
+    const asrReady = isReady(this.doc.asr);
     return {
       version: this.doc.version,
       tts,
@@ -110,11 +122,16 @@ export class VoiceSettingsStore {
     };
   }
 
+  /** 某一类当前选择的供应商（设置页读模型 / 音色清单前用）。 */
+  providerFor(kind: "tts" | "asr"): VoiceProvider {
+    return this.doc[kind].provider;
+  }
+
   async save(draft: VoiceSettingsDraft): Promise<VoiceSettings> {
     this.doc = {
       version: VERSION,
-      tts: await this.nextModel(this.doc.tts, draft.tts),
-      asr: await this.nextModel(this.doc.asr, draft.asr),
+      tts: await this.nextModel("tts", this.doc.tts, draft.tts),
+      asr: await this.nextModel("asr", this.doc.asr, draft.asr),
     };
     await this.persist();
     return this.toPublic();
@@ -130,9 +147,9 @@ export class VoiceSettingsStore {
   }
 
   private async resolve(model: StoredVoiceModel): Promise<ResolvedVoiceModel | null> {
-    if (model.endpoint === "" || model.model === "" || model.apiKeyEncrypted === null) {
-      return null;
-    }
+    if (model.model === "" || model.apiKeyEncrypted === null) return null;
+    // 火山引擎的接入地址是固定的，不需要用户填域名。
+    if (model.provider !== "volcengine" && model.endpoint === "") return null;
     const apiKey = await this.decrypt(model.apiKeyEncrypted);
     if (apiKey === null) return null;
     return {
@@ -145,19 +162,46 @@ export class VoiceSettingsStore {
   }
 
   private async nextModel(
+    kind: "tts" | "asr",
     current: StoredVoiceModel,
     draft: VoiceModelDraft | undefined,
   ): Promise<StoredVoiceModel> {
     if (draft === undefined) return current;
-    const voice = draft.voice?.trim();
-    return {
-      provider: current.provider,
-      endpoint:
-        draft.endpoint === undefined ? current.endpoint : normalizeEndpoint(draft.endpoint),
-      model: draft.model === undefined ? current.model : normalizeText(draft.model),
-      voice: voice === undefined || voice === "" ? current.voice : voice,
-      apiKeyEncrypted: await this.nextKey(draft.apiKey, current.apiKeyEncrypted),
+    const provider = draft.provider === undefined ? current.provider : normalizeProvider(draft.provider);
+    const switching = provider !== current.provider;
+    const fallback = defaultModel(kind, provider);
+    const keys: Partial<Record<VoiceProvider, string | null>> = { ...current.keys };
+    // 切走前先把当前供应商的 Key 归档，切回来还能继续用。
+    keys[current.provider] = current.apiKeyEncrypted;
+
+    const next: StoredVoiceModel = {
+      provider,
+      endpoint: switching
+        ? fallback.endpoint
+        : draft.endpoint === undefined
+          ? current.endpoint
+          : normalizeEndpoint(draft.endpoint),
+      model: switching
+        ? fallback.model
+        : draft.model === undefined
+          ? current.model
+          : normalizeText(draft.model),
+      voice:
+        kind === "tts"
+          ? switching
+            ? fallback.voice
+            : resolveVoice(draft.voice, current.voice)
+          : "",
+      apiKeyEncrypted: keys[provider] ?? null,
+      keys,
     };
+
+    if (draft.apiKey !== undefined) {
+      const encrypted = await this.nextKey(draft.apiKey, next.apiKeyEncrypted);
+      next.apiKeyEncrypted = encrypted;
+      keys[provider] = encrypted;
+    }
+    return next;
   }
 
   private async nextKey(
@@ -185,9 +229,11 @@ export class VoiceSettingsStore {
         const refreshed = (await safeStorage.encryptStringAsync(result)).toString("base64");
         if (this.doc.tts.apiKeyEncrypted === encrypted) {
           this.doc.tts.apiKeyEncrypted = refreshed;
+          this.doc.tts.keys[this.doc.tts.provider] = refreshed;
           await this.persist();
         } else if (this.doc.asr.apiKeyEncrypted === encrypted) {
           this.doc.asr.apiKeyEncrypted = refreshed;
+          this.doc.asr.keys[this.doc.asr.provider] = refreshed;
           await this.persist();
         }
       }
@@ -211,43 +257,90 @@ export class VoiceSettingsStore {
     } catch {
       return {
         version: VERSION,
-        tts: defaultModel("tts"),
-        asr: defaultModel("asr"),
+        tts: defaultModel("tts", "bailian"),
+        asr: defaultModel("asr", "bailian"),
       };
     }
   }
 }
 
-function defaultModel(kind: "tts" | "asr"): StoredVoiceModel {
+function defaultModel(kind: "tts" | "asr", provider: VoiceProvider): StoredVoiceModel {
+  if (provider === "volcengine") {
+    return {
+      provider,
+      // 火山引擎的域名由协议固定，设置页不展示接入域名。
+      endpoint: "",
+      model: kind === "tts" ? VOLCENGINE_DEFAULT_TTS_MODEL : VOLCENGINE_DEFAULT_ASR_MODEL,
+      voice: kind === "tts" ? VOLCENGINE_DEFAULT_VOICE : "",
+      apiKeyEncrypted: null,
+      keys: { bailian: null, volcengine: null },
+    };
+  }
   return {
     provider: "bailian",
     endpoint: DEFAULT_ENDPOINT,
     model: kind === "tts" ? DEFAULT_TTS_MODEL : DEFAULT_ASR_MODEL,
     voice: kind === "tts" ? DEFAULT_TTS_VOICE : "",
     apiKeyEncrypted: null,
+    keys: { bailian: null, volcengine: null },
   };
 }
 
 function readModel(input: unknown, kind: "tts" | "asr"): StoredVoiceModel {
-  const fallback = defaultModel(kind);
-  if (!isRecord(input)) return fallback;
+  if (!isRecord(input)) return defaultModel(kind, "bailian");
+  const provider = normalizeProvider(input.provider);
+  const fallback = defaultModel(kind, provider);
   const voice =
     kind !== "tts"
       ? ""
       : typeof input.voice === "string" && input.voice.trim() !== ""
         ? input.voice.trim()
         : fallback.voice;
+  const encrypted =
+    typeof input.apiKeyEncrypted === "string" && input.apiKeyEncrypted !== ""
+      ? input.apiKeyEncrypted
+      : null;
+  const keys = readKeys(input.keys, provider, encrypted);
   return {
-    provider: normalizeProvider(input.provider),
+    provider,
     endpoint:
-      typeof input.endpoint === "string" ? normalizeEndpoint(input.endpoint) : fallback.endpoint,
+      provider === "volcengine"
+        ? ""
+        : typeof input.endpoint === "string"
+          ? normalizeEndpoint(input.endpoint)
+          : fallback.endpoint,
     model: typeof input.model === "string" ? normalizeText(input.model) : fallback.model,
     voice,
-    apiKeyEncrypted:
-      typeof input.apiKeyEncrypted === "string" && input.apiKeyEncrypted !== ""
-        ? input.apiKeyEncrypted
-        : null,
+    apiKeyEncrypted: keys[provider] ?? null,
+    keys,
   };
+}
+
+/** 旧文件的 Key 只有 `apiKeyEncrypted`，读的时候归到当前供应商名下。 */
+function readKeys(
+  input: unknown,
+  provider: VoiceProvider,
+  encrypted: string | null,
+): Partial<Record<VoiceProvider, string | null>> {
+  const keys: Partial<Record<VoiceProvider, string | null>> = {
+    bailian: null,
+    volcengine: null,
+  };
+  if (isRecord(input)) {
+    for (const item of PROVIDERS) {
+      const value = input[item];
+      if (typeof value === "string" && value !== "") keys[item] = value;
+    }
+  }
+  if (encrypted !== null && (keys[provider] === undefined || keys[provider] === null)) {
+    keys[provider] = encrypted;
+  }
+  return keys;
+}
+
+function isReady(model: StoredVoiceModel): boolean {
+  if (model.model === "" || model.apiKeyEncrypted === null) return false;
+  return model.provider === "volcengine" || model.endpoint !== "";
 }
 
 function toTtsPublic(model: StoredVoiceModel): VoiceTtsSettings {
@@ -271,7 +364,7 @@ function toAsrPublic(model: StoredVoiceModel): VoiceAsrSettings {
 }
 
 function normalizeProvider(input: unknown): VoiceProvider {
-  return input === "bailian" ? "bailian" : "bailian";
+  return input === "volcengine" ? "volcengine" : "bailian";
 }
 
 /** 只存域名：用户把 `https://...` 整段贴进来也能用。 */
@@ -286,12 +379,23 @@ function normalizeText(value: string): string {
   return value.trim();
 }
 
+function resolveVoice(patch: string | undefined, current: string): string {
+  if (patch === undefined) return current;
+  const voice = patch.trim();
+  return voice === "" ? current : voice;
+}
+
 /** 给冒烟脚本用的默认值（不在公开结构里暴露，只用来对齐断言）。 */
 export const VOICE_DEFAULTS = {
   endpoint: DEFAULT_ENDPOINT,
   ttsModel: DEFAULT_TTS_MODEL,
   ttsVoice: DEFAULT_TTS_VOICE,
   asrModel: DEFAULT_ASR_MODEL,
+  volcengine: {
+    ttsModel: VOLCENGINE_DEFAULT_TTS_MODEL,
+    ttsVoice: VOLCENGINE_DEFAULT_VOICE,
+    asrModel: VOLCENGINE_DEFAULT_ASR_MODEL,
+  },
 } as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
