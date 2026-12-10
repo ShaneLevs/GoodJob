@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Circle,
+  CircleStop,
   LoaderCircle,
   MonitorPlay,
   XCircle,
@@ -98,11 +99,36 @@ function taskLine(task: DispatchActivityTask): string | null {
   return null;
 }
 
-function TaskRow({ task }: { task: DispatchActivityTask }) {
+function TaskRow({
+  task,
+  onAbort,
+  onOpen,
+}: {
+  task: DispatchActivityTask;
+  onAbort?: () => void;
+  /** 左上角「查看实时活动」按钮打开该子 Agent 的实时运行弹窗；卡片本体不打开弹窗。 */
+  onOpen?: () => void;
+}) {
   const line = taskLine(task);
   return (
     <div className="rounded-lg border border-border/60 bg-card px-2.5 py-2">
       <div className="flex items-center gap-1.5">
+        {onOpen !== undefined && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="shrink-0 text-muted-foreground"
+            aria-label={`查看实时活动：${task.title}`}
+            title="查看实时活动"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen();
+            }}
+          >
+            <MonitorPlay className="size-3.5" />
+          </Button>
+        )}
         <StatusIcon
           status={task.status}
           className={cn(
@@ -120,6 +146,22 @@ function TaskRow({ task }: { task: DispatchActivityTask }) {
         <span className="shrink-0 text-[11px] text-muted-foreground/70">
           {SUBAGENT_STATUS_LABELS[task.status]}
         </span>
+        {task.status === "running" && onAbort !== undefined && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="shrink-0 gap-1 text-[11px] text-muted-foreground hover:text-destructive"
+            onClick={(event) => {
+              event.stopPropagation();
+              onAbort();
+            }}
+            title="手动终止这个子 Agent"
+          >
+            <CircleStop className="size-3.5" />
+            终止
+          </Button>
+        )}
       </div>
       {line !== null && <p className="mt-1 pl-[18px] text-xs text-muted-foreground">{line}</p>}
       {task.error !== null && task.error !== "" && (
@@ -139,9 +181,12 @@ function TaskRow({ task }: { task: DispatchActivityTask }) {
 function ActivityRow({
   activity,
   onOpenLive,
+  onAbortTask,
 }: {
   activity: DispatchActivity;
-  onOpenLive: (activityId: string) => void;
+  /** 打开实时运行弹窗；带 taskId 时从页面大活动里定位到那一个子任务。 */
+  onOpenLive: (activityId: string, taskId?: string) => void;
+  onAbortTask?: (activityId: string, taskId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const running = activity.status === "running";
@@ -186,6 +231,7 @@ function ActivityRow({
             variant="ghost"
             size="xs"
             className="shrink-0 gap-1 text-[11px] text-muted-foreground"
+            title="查看子 Agent 的实时运行输出"
             onClick={() => onOpenLive(activity.id)}
           >
             <MonitorPlay className="size-3.5" />
@@ -195,7 +241,16 @@ function ActivityRow({
         <CollapsibleContent>
           <div className="flex flex-col gap-1.5 px-2.5 pb-2.5">
             {activity.tasks.map((task) => (
-              <TaskRow key={task.id} task={task} />
+              <TaskRow
+                key={task.id}
+                task={task}
+                onOpen={() => onOpenLive(activity.id, task.id)}
+                onAbort={
+                  onAbortTask === undefined
+                    ? undefined
+                    : () => onAbortTask(activity.id, task.id)
+                }
+              />
             ))}
             {!running && (
               <p className="px-0.5 text-[11px] text-muted-foreground/70">
@@ -219,16 +274,24 @@ function ActivityRow({
 export function DispatchBar({
   activities,
   onOpenLive,
+  onAbortTask,
 }: {
   activities: DispatchActivity[];
-  /** 打开纯展示的实时运行弹窗。 */
-  onOpenLive: (activityId: string) => void;
+  /** 打开纯展示的实时运行弹窗；带 taskId 时定位到具体的那个子任务。 */
+  onOpenLive: (activityId: string, taskId?: string) => void;
+  /** 手动终止某个正在跑的子 Agent。 */
+  onAbortTask?: (activityId: string, taskId: string) => void;
 }) {
   if (activities.length === 0) return null;
   return (
     <div className="flex flex-col gap-2" data-slot="dispatch-bar">
       {activities.map((activity) => (
-        <ActivityRow key={activity.id} activity={activity} onOpenLive={onOpenLive} />
+        <ActivityRow
+          key={activity.id}
+          activity={activity}
+          onOpenLive={onOpenLive}
+          onAbortTask={onAbortTask}
+        />
       ))}
     </div>
   );

@@ -175,13 +175,16 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
                                   自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）、
                                   新手引导完成标记
-  models.json               0600  Agent 设置：模型供应商 + safeStorage 加密 Key
+  models.json               0600  Agent 设置：模型供应商 + 模型能力 + 全局自动压缩阈值
+                                  （默认 50%）+ safeStorage 加密 Key
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
   agent-browser.json        0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
                                   投递护栏规则（发送时段 / 单站提交与导航额度 / 期望间隔）+
                                   今日各站用量 + 失败熔断锁（跨重启生效，version 2）
   browser-playbooks.md      0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
+  cache/                    0700  根级可再生缓存（不跟工作区走）：models-dev.json
+                                  = models.dev 模型库（设置页自动补全模型信息）
   logs/                     0700  运行日志（跨工作区统一，保留 7 天）：
                                   <YYYY-MM-DD>/runs.jsonl 主 / 子 Agent、工作流、后台任务、
                                   单次 AI 调用、浏览器动作、崩溃事件（JSONL，正文截断、Key 脱敏）
@@ -276,7 +279,10 @@ pnpm build                      # 必须无警告级错误
 - 子任务链路改完跑 `node scripts/p6-inbox-dispatch-smoke.mjs`：它覆盖收件箱落盘 / 原子认领 /
  hooks 收尾（包括失败也写回执）。Agent 工具循环（`stopWhen` / `prepareStep` / 中途裁剪）改完跑
  `node scripts/p9-step-limit-smoke.mjs`：它用 mock 模型验证长任务不撞默认 20 步、接近预算时裁剪旧
- 工具结果、裁剪后 steering 回执仍能投递。
+ 工具结果、裁剪后 steering 回执仍能投递。单次 AI 调用超时 / 重试改完跑
+ `node scripts/p11-model-timeout-smoke.mjs`：验证超时后换连接重试、重试用尽报错、用户主动中止不重试；
+ 子 Agent 手动终止改完跑 `node scripts/p11-subagent-abort-smoke.mjs`：验证只停指定任务、失败原因标明
+ 用户手动终止、回执钩子照常触发、HTTP 连接确实被中止。
 - 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级）与
   `node scripts/p6-prefs-fix-smoke.mjs light|dark`（隔离实例 + CDP：单边薪资、数字框
   非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新）。

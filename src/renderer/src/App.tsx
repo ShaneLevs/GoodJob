@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react";
 
+import egoLiteLogo from "@/assets/ego-lite.png";
+
 import {
   DEFAULT_MARKDOWN_THEME_ID,
   defaultWorkspaceUi,
@@ -267,6 +269,11 @@ export function App() {
     void window.goodjob.models.selectDefault(selection).then(setModels);
   };
 
+  // 全局自动压缩阈值：设置页与对话区的模型弹层共用同一个落盘入口。
+  const setCompactionThreshold = (value: number): void => {
+    void window.goodjob.models.setCompactionThreshold(value).then(setModels);
+  };
+
   const openSettings = (section: SettingsSection = "appearance"): void => {
     setSettingsSection(section);
     setSettingsOpen(true);
@@ -428,6 +435,7 @@ export function App() {
     models,
     onSelectModel: selectModel,
     onOpenModelSettings: () => openSettings("models"),
+    onSetCompactionThreshold: setCompactionThreshold,
     onOpenVoiceSettings: () => openSettings("voice"),
   };
 
@@ -687,7 +695,7 @@ function BackendPill({
   mode: Extract<BrowserTopbarMode, { kind: "pill" }>;
 }) {
   const status = mode.installed ? statusLabel(mode.running) : "未安装";
-  const label = "EGO LITE";
+  const label = "ego lite";
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -701,9 +709,13 @@ function BackendPill({
               : "no-drag inline-flex shrink-0 cursor-default items-center gap-1.5 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
           }
         >
-          {mode.running && (
-            <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
-          )}
+          <img
+            src={egoLiteLogo}
+            alt=""
+            aria-hidden
+            draggable={false}
+            className="size-4 shrink-0 rounded-[4px]"
+          />
           <span className="font-semibold tracking-wide">{label}</span>
           <span aria-hidden>·</span>
           <span>{status}</span>

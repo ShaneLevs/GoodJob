@@ -4,6 +4,23 @@ import type { ConversationKey } from "./chat";
 export const MAX_WORKFLOW_TASKS = 20;
 
 /**
+ * 用户手动终止子 Agent 时写入任务 error 的原因。
+ *
+ * 后台派发与工作流共用同一套流程：终止信号带这个原因，任务按失败收尾，
+ * 回执正文 / 主 Agent 看到的就是「用户手动终止」，与真正的执行失败区分开。
+ */
+export const SUBAGENT_USER_CANCELED_REASON = "用户手动终止了该子任务。";
+
+/** 渲染层「终止某个子 Agent」的 IPC 入参。 */
+export interface DispatchAbortPayload {
+  key: ConversationKey;
+  /** 派发活动 id：单任务派发是 taskId，工作流是 workflowId。 */
+  activityId: string;
+  /** 只终止工作流里的某一个任务；省略时终止该活动的全部在跑任务。 */
+  taskId?: string;
+}
+
+/**
  * GoodJob Agent 可以派发的子 Agent 角色。每个角色对应一个已有模块的能力边界：
  * resume = 简历，companies = 公司档案，jobs = 岗位档案与投递状态，
  * job = 某个岗位的二级工作台（定制简历 / 话术）。

@@ -77,11 +77,7 @@ const subagentTaskSchema = z
  * - subagent_run / workflow_run 阻塞派发，只给「这一轮必须拿到结果」的场景；
  * - subagent_status / subagent_cancel 对应「进行到哪了」「停下来」。
  */
-export function mainAgentTools(
-  deps: AgentDeps,
-  key: ConversationKey,
-  touch: () => void,
-): ToolSet {
+export function mainAgentTools(deps: AgentDeps, key: ConversationKey): ToolSet {
   return {
     workspace_overview: tool({
       description:
@@ -139,7 +135,6 @@ export function mainAgentTools(
           title,
           instruction,
           targetId: targetId ?? null,
-          touch,
         });
         return {
           taskId,
@@ -177,7 +172,6 @@ export function mainAgentTools(
             targetId: task.targetId ?? null,
             parallelKey: task.parallelKey ?? null,
           })),
-          touch,
         });
         return {
           workflowId: result.workflowId,
@@ -252,7 +246,6 @@ export function mainAgentTools(
           instruction,
           targetId: targetId ?? null,
           signal: abortSignal,
-          touch,
         }),
     }),
 
@@ -281,7 +274,6 @@ export function mainAgentTools(
             parallelKey: task.parallelKey ?? null,
           })),
           signal: abortSignal,
-          touch,
         }),
     }),
   };

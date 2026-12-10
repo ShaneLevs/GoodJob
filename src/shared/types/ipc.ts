@@ -37,7 +37,15 @@ import type {
   JobSearchPreferencesDraft,
   PreferenceOperations,
 } from "./job-search";
-import type { ModelProbeResult, ModelSelection, ModelsConfig, ModelsDraft, RemoteModelInfo } from "./models";
+import type {
+  ModelCatalogInfo,
+  ModelCatalogQuery,
+  ModelProbeResult,
+  ModelSelection,
+  ModelsConfig,
+  ModelsDraft,
+  RemoteModelInfo,
+} from "./models";
 import type { OnboardingState } from "./onboarding";
 import type { LogDayInfo, LogPage, LogQuery } from "./log";
 import type {
@@ -70,7 +78,7 @@ import type {
   VoiceVoiceCatalog,
 } from "./voice";
 import type { WindowState } from "./window";
-import type { DispatchBoardState, WorkflowState } from "./workflow";
+import type { DispatchAbortPayload, DispatchBoardState, WorkflowState } from "./workflow";
 import type { InboxItem, InboxState } from "./inbox";
 import type { AppearanceSettings, AppInfo, WorkspacesState } from "./workspace";
 
@@ -145,6 +153,8 @@ export const IPC = {
   // 派发活动（对话顶部的活动条）：后台派发的子任务从派发那一刻起就可见。
   dispatchGet: "dispatch:get",
   dispatchEvent: "dispatch:event",
+  // 用户手动终止某个子 Agent（按活动 + 任务）。终止后照常写回执给主 Agent。
+  dispatchAbort: "dispatch:abort",
   agentStepEvent: "agent:step",
   agentAbort: "agent:abort",
   agentSettingsGet: "agent:settings-get",
@@ -166,6 +176,8 @@ export const IPC = {
   modelsSelect: "models:select",
   modelsProbeList: "models:probe-list",
   modelsProbeTest: "models:probe-test",
+  modelsCatalog: "models:catalog",
+  modelsSetCompaction: "models:set-compaction",
   appearanceGet: "appearance:get",
   appearanceSave: "appearance:save",
   // 新手引导完成标记（机器级偏好，preferences.json）：看过一次后不再自动打开。
@@ -385,6 +397,8 @@ export interface GoodjobApi {
   dispatch: {
     get: (key: ConversationKey) => Promise<DispatchBoardState>;
     onEvent: (listener: (state: DispatchBoardState) => void) => () => void;
+    /** 手动终止某个子 Agent（不传 taskId 时终止该活动里全部在跑任务）。 */
+    abort: (payload: DispatchAbortPayload) => void;
   };
   /** 简历 / 定制稿导出 PDF：main 起隐藏窗口走渲染层导出路由排版。取消返回 null。 */
   pdf: {
@@ -443,6 +457,10 @@ export interface GoodjobApi {
     probeList: (providerId: string) => Promise<RemoteModelInfo[]>;
     /** 拿已存配置对一个模型发一次最小请求，只回结论与耗时。 */
     probeModel: (providerId: string, modelId: string) => Promise<ModelProbeResult>;
+    /** 从 models.dev 查模型基础信息（名称 / 窗口 / 输出上限 / 能力）；查不到返回 null。 */
+    catalog: (query: ModelCatalogQuery) => Promise<ModelCatalogInfo | null>;
+    /** 全局自动压缩阈值（百分比 10–95）。 */
+    setCompactionThreshold: (value: number) => Promise<ModelsConfig>;
   };
   appearance: {
     get: () => Promise<AppearanceSettings>;

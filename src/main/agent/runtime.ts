@@ -19,6 +19,7 @@ import { z } from "zod";
 
 import {
   DEFAULT_REASONING_EFFORT,
+  conversationScope,
   inboxItemText,
   isImageUploadName,
   type ChatSendPayload,
@@ -56,11 +57,11 @@ import { toolsFor as buildTools } from "./tools";
 type Emit = (event: ChatStreamEvent) => void;
 
 /**
- * 首字节 / 空闲看门狗：流式期间超过这么久没有任何 chunk 就判定网关卡死并中断。
- * 没有它的时候，中转网关（如 CCConfig 自动网关）不回数据就等于 UI 永远停在
- * 「正在思考…」——用户只能靠猜，日志里也留不下任何痕迹。
+ * 结束通知里带一段正文预览：只给系统通知用，不参与上下文、不落盘。
+ * 真正的「单次 AI 调用 15 分钟超时」在模型中间件里（model-timeout.ts），
+ * 这里不再有首字节看门狗或整轮时长上限。
  */
-const STREAM_IDLE_TIMEOUT_MS = 90_000;
+const NOTIFICATION_PREVIEW_CHARS = 160;
 /** 裁剪时保留最近这么多条消息里的工具调用 / 结果，其余的工具结果全部丢掉。 */
 const INLINE_PRUNE_KEEP_MESSAGES = 6;
 /** 视觉模型单张图片的最长边：1024px 足够读文字 / 看证件照，又不会把请求撑大。 */
@@ -164,23 +165,24 @@ export class AgentRuntime {
     let firstChunkMs: number | null = null;
     /** 流内错误（不像 catch 那个会抛）：网关 400 之类只以 error chunk 出现，得记下来。 */
     let streamError: string | null = null;
-    let idleTimer: NodeJS.Timeout | null = null;
-    let idleFired = false;
-    // 每次收到 chunk 就重新计时；超时直接打断本次 run（AbortError 由 catch 接手）。
-    const armIdleWatchdog = (): void => {
-      if (idleTimer !== null) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        idleFired = true;
-        controller.abort();
-      }, STREAM_IDLE_TIMEOUT_MS);
+    /** 结束通知的失败原因（catch / 流内错误都能填）。 */
+    let failure: string | null = null;
+    /** 结束通知的正文预览：只从 text-delta 攒一小段，不参与上下文。 */
+    let preview = "";
+    /** 同一工具审批可能被多次求值，只通知第一次。 */
+    const notifiedApprovals = new Set<string>();
+    /** 本轮以「等待用户审批」结尾：已经发过确认通知，别再补一条「执行完成」。 */
+    let approvalRequested = false;
+    const notifyApproval = (toolCallId: string, body: string): void => {
+      if (notifiedApprovals.has(toolCallId)) return;
+      notifiedApprovals.add(toolCallId);
+      this.deps.systemNotify({ title: "GoodJob · 需要你的确认", body: clipNotification(body) });
     };
 
     try {
       // 以渲染层装配好的完整历史为准（含新用户消息），再做压缩与截尾。
       // 这几步必须在 try 内：任何一步抛错都要走到 finally 的 done，
       // 否则渲染层的流永远关不掉，UI 就卡在「正在思考…」。
-      // 看门狗从头盯到尾：压缩那一次 generateText 也会掉进同一个坑。
-      armIdleWatchdog();
       this.deps.conversations.updateMessages(key, payload.messages);
       await this.maybeCompact(key, target, controller.signal);
 
@@ -223,9 +225,7 @@ export class AgentRuntime {
       const agent = new ToolLoopAgent({
         model: createLanguageModel(target, { source: "agent", trace: runId, fields: { key } }),
         instructions,
-        // GoodJob 的 workflow_run / subagent_run 可能跑很久且没有父流 chunk：
-        // 把看门狗的重置入口交给工具，子 agent 期间持续续命。
-        tools: this.toolsFor(key, armIdleWatchdog),
+        tools: this.toolsFor(key),
         // 输出上限来自模型配置（默认 64K）：不传则供应商按自己的默认值截断。
         maxOutputTokens: target.maxOutputTokens,
         // 不设步数上限：长任务（整站搜岗、逐条抓 JD）本来就该一直跑下去，用户在
@@ -279,12 +279,25 @@ export class AgentRuntime {
         // - 「自动通过所有请求」（设置 → 浏览器，默认关）打开时上面这些全部不弹。
         toolApproval: ({ toolCall }) => {
           if (this.deps.browserSettings.isAutoApprove()) return undefined;
-          if (toolCall.toolName === "notify") return "user-approval";
-          if (toolCall.toolName === "browser_act") return "user-approval";
+          if (toolCall.toolName === "notify") {
+            notifyApproval(toolCall.toolCallId, "Agent 想发送一封邮件，等你确认。");
+            return "user-approval";
+          }
+          if (toolCall.toolName === "browser_act") {
+            notifyApproval(toolCall.toolCallId, "Agent 想在 EGO LITE 里执行写操作，等你确认。");
+            return "user-approval";
+          }
           if (toolCall.toolName === "browser_submit") {
             const input = toolCall.input as { mode?: unknown; summary?: unknown };
             if (input.mode === "offline") return undefined;
-            const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary : undefined;
+            const summary =
+              typeof input.summary === "string" && input.summary.trim() !== ""
+                ? input.summary
+                : undefined;
+            notifyApproval(
+              toolCall.toolCallId,
+              summary ?? "Agent 即将在 EGO LITE 里提交，等你确认。",
+            );
             return { type: "user-approval", reason: summary ?? "即将在 EGO LITE 里执行提交动作。" };
           }
           return undefined;
@@ -322,7 +335,6 @@ export class AgentRuntime {
           };
         },
       });
-      armIdleWatchdog();
       const result = await agent.stream({
         messages: modelMessages,
         abortSignal: controller.signal,
@@ -340,9 +352,14 @@ export class AgentRuntime {
         }
         chunkTypes.set(chunk.type, (chunkTypes.get(chunk.type) ?? 0) + 1);
         if (chunk.type === "error") streamError = chunk.errorText;
-        armIdleWatchdog();
+        if (chunk.type === "tool-approval-request") approvalRequested = true;
+        if (chunk.type === "text-delta" && preview.length < NOTIFICATION_PREVIEW_CHARS) {
+          const delta = (chunk as { delta?: unknown }).delta;
+          if (typeof delta === "string") preview += delta;
+        }
         emit({ key, runId, type: "chunk", chunk });
       }
+      if (streamError !== null) failure = streamError;
       this.logChat({
         event: "run:finish",
         key,
@@ -354,34 +371,24 @@ export class AgentRuntime {
         ...(streamError === null ? {} : { error: streamError }),
       });
     } catch (error) {
+      failure = describeError(error);
       this.logChat({
         event: "run:finish",
         key,
         runId,
-        status: idleFired ? "idle-timeout" : controller.signal.aborted ? "aborted" : "error",
+        status: controller.signal.aborted ? "aborted" : "error",
         ms: Date.now() - startedAt,
         firstChunkMs,
         chunkTypes: Object.fromEntries(chunkTypes),
         error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-        // 栈只给真实错误配：主动停止 / 看门狗超时的那份栈是 abort 的内部调用，没用。
+        // 栈只给真实错误配：主动停止的那份栈是 abort 的内部调用，没用。
         ...(!controller.signal.aborted && error instanceof Error ? { stack: error.stack } : {}),
       });
       // 用户主动停止：渲染层经 abortSignal 已知情，不必再发错误块。
-      if (idleFired) {
-        emit({
-          key,
-          runId,
-          type: "chunk",
-          chunk: {
-            type: "error",
-            errorText: `模型网关 ${Math.round(STREAM_IDLE_TIMEOUT_MS / 1000)} 秒没有任何数据返回（供应商「${target.providerName}」/ 模型 ${target.modelName}），已中断本次请求。请求确实发出去了，卡在网关或上游：去中转服务看一眼它的日志，或换一个模型再试。`,
-          },
-        });
-      } else if (!controller.signal.aborted) {
+      if (!controller.signal.aborted) {
         emit({ key, runId, type: "chunk", chunk: { type: "error", errorText: describeError(error) } });
       }
     } finally {
-      if (idleTimer !== null) clearTimeout(idleTimer);
       // 先摘 steering 再清 running：这之后到达的回执只能走界面续跑。
       const active = this.steerings.get(key);
       if (active !== undefined && active.runId === runId) this.steerings.delete(key);
@@ -391,6 +398,26 @@ export class AgentRuntime {
       // 还有没投出去的回执：推一次收件箱状态，让渲染层决定要不要自动续跑
       // （设置里关掉自动续跑时它就只留在收件箱，等用户下次发消息）。
       this.deps.inbox.refresh(key);
+      // 只在主 Agent 会话、且不是「用户主动停止 / 正在等审批」时提醒：
+      // 停止说明人就在场，等审批的那一轮已经发过确认通知。
+      if (
+        conversationScope(key) === "agent" &&
+        !controller.signal.aborted &&
+        !approvalRequested
+      ) {
+        const text = preview.trim();
+        this.deps.systemNotify(
+          failure === null
+            ? {
+                title: "GoodJob · 执行完成",
+                body: text === "" ? "本轮处理完成，回到 GoodJob 查看结果。" : clipNotification(text),
+              }
+            : {
+                title: "GoodJob · 执行出错",
+                body: clipNotification(failure),
+              },
+        );
+      }
       emit({ key, runId, type: "done" });
     }
   }
@@ -512,8 +539,8 @@ export class AgentRuntime {
   }
 
   /** 当前会话的工具集；也公开给冒烟测试检查工具白名单。 */
-  toolsFor(key: ConversationKey, touch?: () => void): ToolSet {
-    return buildTools(this.deps, key, () => this.lastActivityAt, touch);
+  toolsFor(key: ConversationKey): ToolSet {
+    return buildTools(this.deps, key, () => this.lastActivityAt);
   }
 
   /** 当前 GoodJob 对话最近一次工作流；渲染层挂载 / 切对话时拉一次。 */
@@ -528,7 +555,7 @@ export class AgentRuntime {
 
   /**
    * 压缩：把更早的消息并入摘要，输入预算只留「摘要 + 最近若干轮」。
-   * 触发条件按模型的 contextWindow 算（默认到 90% 就压），保留量也是 token 预算
+   * 触发条件按模型的 contextWindow 与全局压缩阈值算（默认 50%），保留量也是 token 预算
    * 而不是固定条数——窗口 200K 和 1M 的模型本来就不该共用一个「保留 12 轮」。
    * 摘要失败只跳过本次压缩，不影响本次回复：宁可多花一次上下文，不让摘要故障挡住对话。
    */
@@ -627,5 +654,12 @@ export class AgentRuntime {
     }
     return await this.context(key);
   }
+}
 
+/** 系统通知正文的单行截断：通知横幅放不下长段落。 */
+function clipNotification(text: string): string {
+  const single = text.replace(/\s+/g, " ").trim();
+  return single.length > NOTIFICATION_PREVIEW_CHARS
+    ? `${single.slice(0, NOTIFICATION_PREVIEW_CHARS)}…`
+    : single;
 }

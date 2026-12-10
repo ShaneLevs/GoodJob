@@ -18,6 +18,11 @@ declare module "*.svg" {
   export default url;
 }
 
+declare module "*.png" {
+  const url: string;
+  export default url;
+}
+
 declare module "*.css";
 
 /** Vite 的 `?inline`：文件经过处理（含 url() 重写）后以字符串返回。 */

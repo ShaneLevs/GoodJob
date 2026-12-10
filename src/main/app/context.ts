@@ -2,7 +2,15 @@ import path from "node:path";
 
 import type { BrowserWindow } from "electron";
 
-import { IPC, type ConversationKey, type DispatchBoardState, type DomainEntity, type InboxState, type WorkflowTask } from "@shared/types";
+import {
+  IPC,
+  SUBAGENT_USER_CANCELED_REASON,
+  type ConversationKey,
+  type DispatchBoardState,
+  type DomainEntity,
+  type InboxState,
+  type WorkflowTask,
+} from "@shared/types";
 
 import type { AgentDeps } from "../agent/deps";
 import { DispatchBoard } from "../agent/dispatch-board";
@@ -16,6 +24,7 @@ import { NotifyService } from "../services/notify";
 import { TaskManager } from "../services/tasks";
 import { VoiceService } from "../services/voice";
 import { UpdateService } from "../services/updater";
+import { SystemNotifier } from "./system-notify";
 import { initRunLog, log } from "../logging/service";
 import { ConversationsStore } from "../stores/conversations";
 import { CompaniesStore } from "../stores/domain/companies";
@@ -32,8 +41,11 @@ import { ResumeStore } from "../stores/resumes";
 import { UiStore } from "../stores/ui";
 import { VoiceSettingsStore } from "../stores/voice";
 import { WorkspacesStore } from "../stores/workspaces";
+import type { RootPaths } from "../workspace/paths";
 
 export interface AppContext {
+  /** 根目录路径表（设置 / 缓存 / 日志，不跟工作区走）。 */
+  root: RootPaths;
   workspaces: WorkspacesStore;
   preferences: PreferencesStore;
   models: ModelsStore;
@@ -66,10 +78,12 @@ export interface AppContext {
 
 export interface AppContextOptions {
   getWindow: () => BrowserWindow | null;
+  /** 点系统通知时把窗口叫回来（含从托盘隐藏 / 最小化恢复）。 */
+  onActivateWindow?: () => void;
 }
 
 /** 构造所有跟随工作区的 store 与后台服务；窗口本身由 app/window.ts 负责。 */
-export function createAppContext({ getWindow }: AppContextOptions): AppContext {
+export function createAppContext({ getWindow, onActivateWindow }: AppContextOptions): AppContext {
   // 工作区必须先建：一个工作区就是一个文件夹，其余 store 的数据都挂在它下面。
   const workspaces = new WorkspacesStore();
   // 运行日志：根目录下的 logs/，按天分目录、保留 7 天、跨工作区统一。
@@ -84,6 +98,20 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
       if (win === null || win.isDestroyed()) return;
       win.webContents.send(IPC.updateState, state);
     },
+  });
+  // 系统通知：Agent 关键节点（执行完成 / 需要审批 / 子任务结束）弹出。
+  // 窗口在前台时静默（界面已经能看见），点通知把窗口叫回来。
+  const notifier = new SystemNotifier({
+    getWindow,
+    onActivate:
+      onActivateWindow ??
+      (() => {
+        const win = getWindow();
+        if (win === null || win.isDestroyed()) return;
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+      }),
   });
   // 设置（基础设置 / Agent 设置）全在根目录，所有工作区共用一份，构造后不再换文件。
   const models = new ModelsStore(workspaces.root);
@@ -221,8 +249,8 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
   const retireDelivered = (state: InboxState): void => {
     for (const item of state.items) {
       if (item.deliveredAt === null) continue;
-      const activityId = item.activityId ?? item.workflowId;
-      if (activityId !== null) workflow.dropActivity(state.key, activityId);
+      // 中途的手动终止回执 activityId 显式为 null：活动还在跑，不能退场。
+      if (item.activityId !== null) workflow.dropActivity(state.key, item.activityId);
     }
   };
   inbox.onChange = (state) => {
@@ -279,6 +307,7 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
       if (win === null || win.isDestroyed()) return;
       win.webContents.send(IPC.panelClose, panel);
     },
+    systemNotify: (input) => notifier.notify(input),
     get workflow() {
       return workflow;
     },
@@ -297,6 +326,34 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
       // 单任务派发：一个子任务一条回执；活动 id 就是派发时给的 taskId。
       onSubagentDone: ({ key, task }) => {
         recordInbox({ key, activityId: task.id, workflowId: null, title: task.title, task });
+        const canceled = isUserCanceled(task.error);
+        const failed = task.status !== "done";
+        notifier.notify({
+          title: canceled
+            ? "GoodJob · 子任务已终止"
+            : failed
+              ? "GoodJob · 子任务未完成"
+              : "GoodJob · 子任务完成",
+          body: failed
+            ? clipNotification(`${task.title}：${task.error ?? "执行失败"}`)
+            : clipNotification(`${task.title} 已完成`),
+        });
+      },
+      // 工作流里的某个任务被用户单独终止：工作流可能还在跑，先回一条即时回执，
+      // 别让主 Agent 干等整条工作流结束。
+      onTaskCanceled: ({ key, workflowId, task }) => {
+        recordInbox({
+          key,
+          // 工作流可能还在跑：这条即时回执不代表活动结束，不能让它把活动条退场。
+          activityId: null,
+          workflowId,
+          title: `已终止：${task.title}`,
+          task,
+        });
+        notifier.notify({
+          title: "GoodJob · 子任务已终止",
+          body: clipNotification(`${task.title} 已被你手动终止。`),
+        });
       },
       // 工作流：整条结束后合成一条回执（逐任务各发一条会把对话刷成收据）。
       onWorkflowDone: ({ key, state }) => {
@@ -310,6 +367,14 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
             tasks: state.tasks.map(toInboxTask),
           }),
         );
+        const failed = state.tasks.filter((task) => task.status !== "done").length;
+        notifier.notify({
+          title: failed === 0 ? "GoodJob · 工作流完成" : "GoodJob · 工作流结束",
+          body:
+            failed === 0
+              ? clipNotification(`${state.title} 已完成`)
+              : clipNotification(`${state.title}：${failed} 个任务未完成`),
+        });
       },
     },
     board,
@@ -320,6 +385,7 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
   notify.setDigestRunner((kind) => runtime.runDigest(kind).then(() => undefined));
 
   return {
+    root: workspaces.root,
     workspaces,
     preferences,
     models,
@@ -345,4 +411,14 @@ export function createAppContext({ getWindow }: AppContextOptions): AppContext {
     dispatchSnapshot,
     updates,
   };
+}
+
+function isUserCanceled(error: string | null): boolean {
+  return error !== null && error.includes(SUBAGENT_USER_CANCELED_REASON);
+}
+
+/** 系统通知正文的单行截断：通知横幅放不下长段落。 */
+function clipNotification(text: string): string {
+  const single = text.replace(/\s+/g, " ").trim();
+  return single.length > 160 ? `${single.slice(0, 160)}…` : single;
 }

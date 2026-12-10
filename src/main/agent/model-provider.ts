@@ -6,6 +6,7 @@ import type { LanguageModel } from "ai";
 
 import type { ModelsStore, ResolvedModel } from "../stores/models";
 import { withLogging, type LogContext } from "../logging/middleware";
+import { withCallTimeout } from "./model-timeout";
 
 /**
  * 请求头里的标识。AI SDK 的 `ToolLoopAgent` 会追加 `ai-sdk-agent/tool-loop`，
@@ -40,7 +41,10 @@ const identifyAgent: typeof fetch = async (input, init) => {
  * in these constructor calls, so adding a new one is a case here plus a preset entry.
  */
 export function createLanguageModel(target: ResolvedModel, ctx?: LogContext): LanguageModel {
-  const model = buildModel(target);
+  // 传输层的两道保险，与 Agent 的步数 / 总时长无关：
+  // - withCallTimeout（内层）：单次接口调用 15 分钟，超时换新连接重试；
+  // - withLogging（外层）：一次逻辑调用记 request / response，重试算在同一条里。
+  const model = withCallTimeout(buildModel(target), ctx);
   return ctx === undefined ? model : withLogging(model, ctx);
 }
 

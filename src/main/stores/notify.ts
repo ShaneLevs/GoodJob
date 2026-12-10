@@ -44,7 +44,6 @@ interface StoredNotifications {
   version: number;
   /** 接收邮箱：通知 / 报告 / 确认邮件的收件地址（用户自己的邮箱）。 */
   recipient: string;
-  fromAddress: string;
   smtp: StoredMailAccount;
   imap: StoredMailAccount;
   digest: StoredDigest;
@@ -92,7 +91,6 @@ export class NotifyStore {
   async toPublic(): Promise<NotificationSettings> {
     return {
       recipient: this.doc.recipient,
-      fromAddress: this.doc.fromAddress,
       smtp: toPublicAccount(this.doc.smtp),
       imap: toPublicAccount(this.doc.imap),
       digest: {
@@ -109,9 +107,6 @@ export class NotifyStore {
       // 免得一份历史配置里的手填内容把这张表单整体锁死（改日报时刻也存不了）。
       requireEmailFormat(draft.recipient, this.doc.recipient, "接收邮箱");
       this.doc.recipient = draft.recipient.trim();
-    }
-    if (draft.fromAddress !== undefined) {
-      this.doc.fromAddress = draft.fromAddress.trim();
     }
 
     // 先把两份账户的校验都跑完再落字段：SMTP 过了、IMAP 抛错时不留半份写入。
@@ -151,9 +146,9 @@ export class NotifyStore {
     return this.doc.recipient;
   }
 
-  /** 用户填的发件人（显示名或完整地址）；没填时为空串（发送时用 SMTP 账户）。 */
-  configuredFrom(): string {
-    return this.doc.fromAddress;
+  /** SMTP 认证账户地址；发件人显示名固定为 GoodJob 拼在它前面。 */
+  smtpUser(): string {
+    return this.doc.smtp.user;
   }
 
   /** 「测试连接」用：表单账户 + 已存密码（password 省略时）合成一份待测配置。 */
@@ -260,7 +255,6 @@ function freshDoc(): StoredNotifications {
   return {
     version: VERSION,
     recipient: "",
-    fromAddress: "",
     smtp: emptyAccount(465),
     imap: emptyAccount(993),
     digest: {
@@ -290,7 +284,6 @@ function revive(raw: unknown): StoredNotifications {
   if (typeof raw !== "object" || raw === null) return doc;
   const record = raw as Record<string, unknown>;
   if (typeof record.recipient === "string") doc.recipient = record.recipient.trim();
-  if (typeof record.fromAddress === "string") doc.fromAddress = record.fromAddress.trim();
   const smtp = readAccount(record.smtp, 465);
   if (smtp !== null) doc.smtp = smtp;
   const imap = readAccount(record.imap, 993);

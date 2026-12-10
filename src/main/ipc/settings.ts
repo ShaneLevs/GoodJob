@@ -6,6 +6,7 @@ import {
   type BrowserAgentSettingsDraft,
   type DigestKind,
   type MarkdownSettings,
+  type ModelCatalogQuery,
   type ModelSelection,
   type ModelsDraft,
   type NotificationDraft,
@@ -17,12 +18,22 @@ import {
 
 import { listSkillInfos } from "../agent/skills";
 import { exportPdf } from "../services/pdf-export";
+import { lookupModelCatalog } from "../services/model-catalog";
 import { fetchModelList, testModel } from "../services/model-probe";
 import type { IpcDeps } from "./deps";
 
 export function registerSettingsIpc(deps: IpcDeps): void {
-  const { tasks, notify, notifyStore, browser, browserSettings, models, preferences, getWindow } =
-    deps;
+  const {
+    tasks,
+    notify,
+    notifyStore,
+    browser,
+    browserSettings,
+    models,
+    preferences,
+    root,
+    getWindow,
+  } = deps;
 
   // —— 后台任务：状态事件主动推，重跑 / 发起用 invoke 拿即时回执 ——
   ipcMain.handle(IPC.tasksList, () => tasks.list());
@@ -79,6 +90,13 @@ export function registerSettingsIpc(deps: IpcDeps): void {
     if (target === null) throw new Error("这个模型还没有保存，稍等一下再试。");
     return testModel(target);
   });
+  // models.dev 模型库：设置页输入 / 选中模型 ID 后查基础信息（不需要 Key）。
+  ipcMain.handle(IPC.modelsCatalog, (_event, query: ModelCatalogQuery) =>
+    lookupModelCatalog(root, query),
+  );
+  ipcMain.handle(IPC.modelsSetCompaction, (_event, value: number) =>
+    models.setCompactionThreshold(value),
+  );
 
   ipcMain.handle(IPC.appearanceGet, () => preferences.appearance);
   ipcMain.handle(IPC.appearanceSave, (_event, patch: Partial<AppearanceSettings>) =>

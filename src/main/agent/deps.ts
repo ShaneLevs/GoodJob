@@ -1,5 +1,7 @@
 import type { PanelRef } from "@shared/types";
 
+import type { SystemNotifyInput } from "../app/system-notify";
+
 import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { NotifyService } from "../services/notify";
@@ -52,4 +54,6 @@ export interface AgentDeps {
   openPanel: (panel: PanelRef) => void;
   /** 让渲染层关掉一个右栏面板（不关当前聚焦那个）。 */
   closePanel: (panel: PanelRef) => void;
+  /** 系统通知（OS 通知中心）：执行完成 / 需要审批 / 后台子任务结束。 */
+  systemNotify: (input: SystemNotifyInput) => void;
 }

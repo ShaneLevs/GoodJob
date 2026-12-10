@@ -156,7 +156,7 @@ export function notifyTools(deps: AgentDeps): ToolSet {
   return {
     notify: tool({
       description:
-        "把一段摘要发到用户自己配置的邮箱（设置 → 通知）。会弹界面审批，用户批准后才会真正发出。",
+        "把一段摘要发到用户自己配置的邮箱（设置 → 邮箱配置）。会弹界面审批，用户批准后才会真正发出。",
       inputSchema: z.object({
         summary: z.string().describe("要发送的正文（Markdown）"),
       }),

@@ -25,11 +25,14 @@ import type { ResumeStore } from "../stores/resumes";
 import type { UiStore } from "../stores/ui";
 import type { VoiceSettingsStore } from "../stores/voice";
 import type { WorkspacesStore } from "../stores/workspaces";
+import type { RootPaths } from "../workspace/paths";
 
 export type SendToUi = (channel: string, payload: unknown) => void;
 
 export interface IpcDeps {
   getWindow: () => BrowserWindow | null;
+  /** 根目录路径表（设置 / 缓存 / 日志）。 */
+  root: RootPaths;
   runtime: AgentRuntime;
   workflow: WorkflowService;
   /** 子任务回执（后台派发的子 agent 结果）。 */

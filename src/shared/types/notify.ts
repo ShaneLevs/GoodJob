@@ -37,8 +37,6 @@ export interface DigestSchedule {
 export interface NotificationSettings {
   /** 接收邮箱：通知 / 报告 / 确认邮件发到这里，用户在这里回信。 */
   recipient: string;
-  /** 发件人：显示名或完整地址；为空时用 SMTP 账户。 */
-  fromAddress: string;
   smtp: PublicNotifyMailAccount;
   imap: PublicNotifyMailAccount;
   digest: {
@@ -52,7 +50,6 @@ export interface NotificationSettings {
 /** 保存通知设置：只传要改的部分。 */
 export interface NotificationDraft {
   recipient?: string;
-  fromAddress?: string;
   smtp?: NotifyMailAccountDraft;
   imap?: NotifyMailAccountDraft;
   digest?: {

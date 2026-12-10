@@ -165,6 +165,12 @@ workspaces/<id>/
   邮件外发、浏览器写动作（browser_act）走 `toolApproval` 界面审批；浏览器提交
   （browser_submit）双重门——在场（默认）界面审批并展示「将要提交的内容摘要」，
   离场（用户 ≥10 分钟无操作才允许）走 request_confirmation 邮件确认门。
+- 运行边界：主 / 子 Agent 都不设步数与总时长上限；唯一的硬限制是**单次 AI 接口调用
+  15 分钟**（`agent/model-timeout.ts`）。超时只结束这一次请求，换新连接重试；
+  已经开始出正文的调用不重放，避免重复内容。
+- 系统通知：主 Agent 执行完成 / 出错、需要界面审批、后台子任务与工作流结束、
+  子任务被用户手动终止时发一条 OS 通知；窗口在前台时静默，点通知把窗口叫回来。
+  后台子任务可在对话顶部活动条 / 实时弹窗里逐个终止，回执会标明「用户手动终止」。
 
 ## 4.1 子任务回执：派发不阻塞，结果走消息队列
 
@@ -236,7 +242,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 - 日报 / 周报 = 调度器到点发起一次 Agent 运行（`AgentRuntime.runDigest`：generateText +
   notify 工具，汇总 P2 实体快照，无内容时如实说）；到点即记账、当日不重试，补发走
   设置页「立即生成」。配置存 `~/.goodjob/notifications.json`（0600，密码 safeStorage
-  密文），设置窗「Agent 设置 → 通知」维护并带逐项「测试连接」（SMTP verify / IMAP verifyOnly）。
+  密文），设置窗「Agent 设置 → 邮箱配置」维护并带逐项「测试连接」（SMTP verify / IMAP verifyOnly）。
 
 ## 7. 代码落点
 
@@ -312,7 +318,7 @@ NotifyService + 调度 + 确认门。
 > 会话 / 点评卡三栏）。**M3 通知同日实现**——`src/main/stores/notify.ts` / `src/main/services/notify.ts`
 > （SMTP 发送 + IMAP 收信监控 + 确认门状态机 + 分钟级调度）、notify / request_confirmation
 > 工具（jobs 会话，notify 挂 toolApproval 界面审批）、ChatPanel 批准 / 拒绝按钮（P1 预留位兑现）、
-> 设置窗「通知」节与逐项测试连接。M2 语音等厂商清单；真邮箱联调待凭据。
+> 设置窗「邮箱配置」节与逐项测试连接。M2 语音等厂商清单；真邮箱联调待凭据。
 
 **P4 浏览器自动化 ✅（2026-10-25；EGO LITE 唯一后端 2026-12-07）**：按 BROWSER-AGENT.md
 接入 EGO LITE。任务走 `ego-browser` 命令行在用户本机的 EGO LITE TaskSpace 里执行；

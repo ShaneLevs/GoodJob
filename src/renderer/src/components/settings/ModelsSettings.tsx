@@ -10,11 +10,15 @@ import {
   Plus,
   RefreshCw,
   Settings2,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 
 import type {
+  ModelCatalogInfo,
   ModelEntry,
+  ModelModality,
   ModelProbeResult,
   ModelsConfig,
   ProviderConfig,
@@ -22,7 +26,13 @@ import type {
   PublicProvider,
   RemoteModelInfo,
 } from "@shared/types";
-import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_OUTPUT_TOKENS } from "@shared/types";
+import {
+  DEFAULT_COMPACTION_THRESHOLD,
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_OUTPUT_TOKENS,
+  MAX_COMPACTION_THRESHOLD,
+  MIN_COMPACTION_THRESHOLD,
+} from "@shared/types";
 
 import {
   AlertDialog,
@@ -37,6 +47,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -73,6 +84,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { formatContext } from "@/lib/format";
 import { cn, ipcErrorMessage } from "@/lib/utils";
@@ -215,10 +227,24 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
     scheduleSave(next);
   };
 
+  const editingProvider =
+    editingModel === null
+      ? null
+      : (providers.find((item) => item.id === editingModel.providerId) ?? null);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 px-6 pt-6 pb-4">
-        <h1 className="text-lg font-semibold tracking-tight">模型设置</h1>
+      <div className="flex shrink-0 items-center justify-between gap-3 px-6 pt-6 pb-4">
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight">模型设置</h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            选中模型 ID 后，名称 / 窗口 / 能力会自动按 models.dev 补全。
+          </p>
+        </div>
+        <CompactionThresholdControl
+          value={models.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD}
+          onSaved={onSaved}
+        />
       </div>
 
       {autosave.error !== null && (
@@ -336,6 +362,8 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
       <ModelEditor
         open={editingModel !== null}
         model={editingModel?.model ?? null}
+        providerName={editingProvider?.name ?? ""}
+        providerBaseURL={editingProvider?.baseURL ?? ""}
         onCancel={() => setEditingModel(null)}
         onFetchModels={
           editingModel === null ? undefined : () => probeModels(editingModel.providerId)
@@ -362,6 +390,120 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * 全局自动压缩阈值：放在模型设置右上角，所有模型共用。
+ * 拖动条 / 数字框都只改本地草稿，松手或回车才落盘，避免每拖一格写一次盘。
+ */
+function CompactionThresholdControl({
+  value,
+  onSaved,
+}: {
+  value: number;
+  onSaved: (models: ModelsConfig) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  const commit = (next: number): void => {
+    const clamped = Math.min(
+      MAX_COMPACTION_THRESHOLD,
+      Math.max(MIN_COMPACTION_THRESHOLD, Math.round(next)),
+    );
+    setDraft(clamped);
+    if (clamped === value || saving) return;
+    setSaving(true);
+    void window.goodjob.models
+      .setCompactionThreshold(clamped)
+      .then(onSaved)
+      .finally(() => setSaving(false));
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" title="统一设置模型的自动压缩阈值">
+          <SlidersHorizontal />
+          自动压缩 {value}%
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 gap-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="font-medium">上下文自动压缩</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              所有模型共用。用到窗口的 {draft}% 时，把更早的消息压进摘要。
+            </p>
+          </div>
+          <Badge variant="secondary" className="shrink-0 tabular-nums">
+            {draft}%
+          </Badge>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Slider
+            min={MIN_COMPACTION_THRESHOLD}
+            max={MAX_COMPACTION_THRESHOLD}
+            step={5}
+            value={[draft]}
+            onValueChange={([next]) => {
+              if (typeof next === "number") setDraft(next);
+            }}
+            onValueCommit={([next]) => {
+              if (typeof next === "number") commit(next);
+            }}
+            aria-label="上下文自动压缩阈值"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-muted-foreground">
+              默认 {DEFAULT_COMPACTION_THRESHOLD}%
+            </span>
+            <div className="flex items-center gap-1">
+              <Input
+                inputMode="numeric"
+                className="h-7 w-14 text-right"
+                value={draft}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  if (Number.isFinite(next)) {
+                    setDraft(
+                      Math.min(MAX_COMPACTION_THRESHOLD, Math.max(MIN_COMPACTION_THRESHOLD, next)),
+                    );
+                  }
+                }}
+                onBlur={() => commit(draft)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") commit(draft);
+                }}
+                aria-label="自动压缩百分比"
+              />
+              <span className="text-xs text-muted-foreground">%</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t pt-2">
+          <p className="max-w-52 text-[11px] leading-relaxed text-muted-foreground">
+            窗口只是可用输入的一部分；输出预留较多时，实际触发点会更早。
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={saving}
+            onClick={() => commit(DEFAULT_COMPACTION_THRESHOLD)}
+          >
+            恢复默认
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -545,9 +687,24 @@ function ProviderForm({
                   视觉
                 </Badge>
               )}
+              {model.inputModalities?.includes("pdf") === true && (
+                <Badge variant="secondary" className="text-[10px]">
+                  文件
+                </Badge>
+              )}
               {model.reasoning === true && (
                 <Badge variant="secondary" className="text-[10px]">
                   推理
+                </Badge>
+              )}
+              {model.toolCall === true && (
+                <Badge variant="secondary" className="text-[10px]">
+                  工具
+                </Badge>
+              )}
+              {model.structuredOutput === true && (
+                <Badge variant="secondary" className="text-[10px]">
+                  结构化
                 </Badge>
               )}
               <Switch
@@ -703,20 +860,45 @@ function DeleteButton({
 interface ModelEditorProps {
   open: boolean;
   model: ModelEntry | null;
+  /** 当前供应商：查 models.dev 时用来在同一个模型 ID 的多个来源里挑最匹配的。 */
+  providerName: string;
+  providerBaseURL: string;
   onCancel: () => void;
   onSubmit: (model: ModelEntry) => void;
   /** 从这个供应商的接口读候选模型；拿不到时仍可手填模型 ID。 */
   onFetchModels?: () => Promise<RemoteModelInfo[]>;
 }
 
-function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEditorProps) {
+function ModelEditor({
+  open,
+  model,
+  providerName,
+  providerBaseURL,
+  onCancel,
+  onSubmit,
+  onFetchModels,
+}: ModelEditorProps) {
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [contextWindow, setContextWindow] = useState("");
   const [maxOutputTokens, setMaxOutputTokens] = useState("");
-  const [vision, setVision] = useState(false);
+  const [inputModalities, setInputModalities] = useState<ModelModality[]>(["text"]);
+  const [outputModalities, setOutputModalities] = useState<ModelModality[]>(["text"]);
   const [reasoning, setReasoning] = useState(false);
+  const [toolCall, setToolCall] = useState(false);
+  const [structuredOutput, setStructuredOutput] = useState(false);
   const [enabled, setEnabled] = useState(true);
+
+  // models.dev 查询结果：自动填表单，也展示匹配到的来源与能力摘要。
+  const [catalog, setCatalog] = useState<ModelCatalogInfo | null>(null);
+  const [catalogState, setCatalogState] = useState<
+    "idle" | "loading" | "found" | "not-found" | "error"
+  >("idle");
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  /** 新模型只自动填一次：用户之后手动改的字段不再被查询结果覆盖。 */
+  const appliedFor = useRef<string | null>(null);
+  const lookupSeq = useRef(0);
+  const vision = inputModalities.includes("image");
 
   // 模型 ID 的可选项：从供应商接口读一次，选完不重复读（要重读有刷新按钮）。
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -734,14 +916,25 @@ function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEd
     setMaxOutputTokens(
       model?.maxOutputTokens === undefined ? "" : String(model.maxOutputTokens),
     );
-    setVision(model?.vision === true);
+    setInputModalities(
+      model?.inputModalities ??
+        (model?.vision === true ? ["text", "image"] : ["text"]),
+    );
+    setOutputModalities(model?.outputModalities ?? ["text"]);
     setReasoning(model?.reasoning === true);
+    setToolCall(model?.toolCall === true);
+    setStructuredOutput(model?.structuredOutput === true);
     setEnabled(model?.enabled !== false);
     setPickerOpen(false);
     setRemote(null);
     setFetchError(null);
     setFetching(false);
     setQuery("");
+    setCatalog(null);
+    setCatalogState("idle");
+    setCatalogError(null);
+    appliedFor.current = null;
+    lookupSeq.current += 1;
   }, [open, model]);
 
   const loadModels = async (): Promise<void> => {
@@ -758,9 +951,74 @@ function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEd
     }
   };
 
+  /**
+   * 把 models.dev 的信息填进表单。`force=false` 时只补空字段，不打断用户已填的值；
+   * 点「填入模型信息」时 force=true，按模型库覆盖。
+   */
+  const applyCatalog = (info: ModelCatalogInfo, force: boolean): void => {
+    setName((current) => (force || current.trim() === "" ? info.name : current));
+    if (info.contextWindow !== undefined) {
+      setContextWindow((current) =>
+        force || current.trim() === "" ? String(info.contextWindow) : current,
+      );
+    }
+    if (info.maxOutputTokens !== undefined) {
+      setMaxOutputTokens((current) =>
+        force || current.trim() === "" ? String(info.maxOutputTokens) : current,
+      );
+    }
+    setInputModalities(info.inputModalities.length > 0 ? info.inputModalities : ["text"]);
+    setOutputModalities(info.outputModalities.length > 0 ? info.outputModalities : ["text"]);
+    setReasoning(info.reasoning);
+    setToolCall(info.toolCall);
+    setStructuredOutput(info.structuredOutput);
+  };
+
+  // 输入模型 ID 后停顿一下再查 models.dev（每次输入都请求太吵）。
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = id.trim();
+    if (trimmed === "") {
+      setCatalog(null);
+      setCatalogState("idle");
+      setCatalogError(null);
+      return;
+    }
+
+    const seq = lookupSeq.current + 1;
+    lookupSeq.current = seq;
+    const timer = window.setTimeout(() => {
+      setCatalogState("loading");
+      setCatalogError(null);
+      void window.goodjob.models
+        .catalog({ modelId: trimmed, providerName, baseURL: providerBaseURL })
+        .then((info) => {
+          if (lookupSeq.current !== seq) return;
+          setCatalog(info);
+          setCatalogState(info === null ? "not-found" : "found");
+          const key = trimmed.toLowerCase();
+          if (info !== null && model === null && appliedFor.current !== key) {
+            appliedFor.current = key;
+            applyCatalog(info, false);
+          }
+        })
+        .catch((caught: unknown) => {
+          if (lookupSeq.current !== seq) return;
+          setCatalog(null);
+          setCatalogState("error");
+          setCatalogError(ipcErrorMessage(caught));
+        });
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+    // applyCatalog 只做 state 更新，不需要进依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, id, providerName, providerBaseURL, model]);
+
   /** 选中一个候选：填 ID，顺手把空的展示名 / 上下文窗口补上。 */
   const pick = (item: RemoteModelInfo): void => {
     setId(item.id);
+    appliedFor.current = null;
     if (name.trim() === "" && item.name !== item.id) setName(item.name);
     if (contextWindow.trim() === "" && item.contextWindow !== undefined) {
       setContextWindow(String(item.contextWindow));
@@ -797,6 +1055,10 @@ function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEd
           : DEFAULT_MAX_OUTPUT_TOKENS,
       vision,
       reasoning,
+      inputModalities,
+      outputModalities,
+      toolCall,
+      structuredOutput,
     });
   };
 
@@ -807,7 +1069,7 @@ function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEd
         if (!next) onCancel();
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{model === null ? "添加模型" : "编辑模型"}</DialogTitle>
           <DialogDescription>模型 ID 会作为请求里的 `model` 字段发给供应商。</DialogDescription>
@@ -826,7 +1088,10 @@ function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEd
                 className="flex-1"
                 value={id}
                 placeholder="例如 gpt-4o、claude-sonnet-4-5"
-                onChange={(event) => setId(event.target.value)}
+                onChange={(event) => {
+                  appliedFor.current = null;
+                  setId(event.target.value);
+                }}
               />
               <Popover
                 open={pickerOpen}
@@ -933,8 +1198,60 @@ function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEd
               </Popover>
             </div>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              可以从接口读取列表里选，也可以直接手填任意模型 ID。
+              可以从接口读取列表里选，也可以直接手填任意模型 ID。匹配到 models.dev
+              的模型会自动补全名称、窗口与能力。
             </p>
+
+            {catalogState === "loading" && (
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <LoaderCircle className="size-3 animate-spin" />
+                正在查 models.dev…
+              </div>
+            )}
+
+            {catalogState === "found" && catalog !== null && (
+              <div className="rounded-lg border bg-muted/30 px-2.5 py-2 text-xs">
+                <div className="flex items-start gap-2">
+                  <Sparkles className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">
+                      {catalog.name}
+                      <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                        {catalog.providerName}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {catalog.contextWindow !== undefined
+                        ? `${formatContext(catalog.contextWindow)} 上下文`
+                        : "窗口未知"}
+                      {catalog.maxOutputTokens !== undefined &&
+                        ` · 最多输出 ${formatContext(catalog.maxOutputTokens)}`}
+                    </p>
+                    <CatalogBadges info={catalog} />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => applyCatalog(catalog, true)}
+                  >
+                    填入
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {catalogState === "not-found" && (
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                models.dev 没有这个模型 ID，按手填的值保存（中转站的私有别名很常见）。
+              </p>
+            )}
+
+            {catalogState === "error" && catalogError !== null && (
+              <p className="text-[11px] leading-relaxed break-words text-muted-foreground">
+                models.dev 查询失败，手填的值照常保存：{catalogError}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -979,19 +1296,54 @@ function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEd
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Switch size="sm" checked={vision} onCheckedChange={setVision} />
-              视觉输入
-            </label>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Switch size="sm" checked={reasoning} onCheckedChange={setReasoning} />
-              推理模型
-            </label>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Switch size="sm" checked={enabled} onCheckedChange={setEnabled} />
-              启用
-            </label>
+          <div className="flex flex-col gap-3 rounded-lg border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium">模型能力</span>
+              <span className="text-[11px] text-muted-foreground">
+                {catalog !== null ? "来自 models.dev，可手动修改" : "可手动填写"}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch size="sm" checked={reasoning} onCheckedChange={setReasoning} />
+                思考过程
+              </label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch size="sm" checked={toolCall} onCheckedChange={setToolCall} />
+                工具调用
+              </label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch
+                  size="sm"
+                  checked={structuredOutput}
+                  onCheckedChange={setStructuredOutput}
+                />
+                结构化输出
+              </label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch size="sm" checked={enabled} onCheckedChange={setEnabled} />
+                启用
+              </label>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ModalityPicker
+                label="输入类型"
+                value={inputModalities}
+                onChange={setInputModalities}
+              />
+              <ModalityPicker
+                label="输出类型"
+                value={outputModalities}
+                onChange={setOutputModalities}
+              />
+            </div>
+            {!vision && (
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                输入类型里没有「图片」时，上传的图片只保存成文件，不会交给模型看。
+              </p>
+            )}
           </div>
         </div>
 
@@ -1005,6 +1357,80 @@ function ModelEditor({ open, model, onCancel, onSubmit, onFetchModels }: ModelEd
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const MODALITY_LABELS: Record<ModelModality, string> = {
+  text: "文本",
+  image: "图片",
+  pdf: "PDF",
+  audio: "音频",
+  video: "视频",
+};
+
+function ModalityPicker({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: ModelModality[];
+  onChange: (next: ModelModality[]) => void;
+}) {
+  const toggle = (modality: ModelModality, checked: boolean): void => {
+    if (checked && !value.includes(modality)) {
+      onChange([...value, modality]);
+    } else if (!checked && value.includes(modality)) {
+      const next = value.filter((item) => item !== modality);
+      // 至少留一种类型，否则模型既不能读也不能写。
+      onChange(next.length > 0 ? next : value);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+        {(Object.keys(MODALITY_LABELS) as ModelModality[]).map((modality) => (
+          <label
+            key={modality}
+            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <Checkbox
+              checked={value.includes(modality)}
+              onCheckedChange={(checked) => toggle(modality, checked === true)}
+            />
+            {MODALITY_LABELS[modality]}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CatalogBadges({ info }: { info: ModelCatalogInfo }) {
+  const badges: string[] = [];
+  for (const modality of info.inputModalities) {
+    if (modality !== "text") badges.push(`${MODALITY_LABELS[modality]}输入`);
+  }
+  if (info.reasoning) badges.push("思考");
+  if (info.toolCall) badges.push("工具");
+  if (info.structuredOutput) badges.push("结构化");
+  if (info.attachment && !info.inputModalities.includes("pdf")) badges.push("附件");
+  if (info.openWeights) badges.push("开放权重");
+
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {badges.length === 0 ? (
+        <span className="text-[11px] text-muted-foreground">纯文本</span>
+      ) : (
+        badges.map((label) => (
+          <Badge key={label} variant="secondary" className="text-[10px] font-normal">
+            {label}
+          </Badge>
+        ))
+      )}
+    </div>
   );
 }
 
@@ -1027,6 +1453,9 @@ function fromPresetModel(preset: PresetModel): ModelEntry {
     maxOutputTokens: preset.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
     vision: preset.vision,
     reasoning: preset.reasoning,
+    inputModalities: preset.vision === true ? ["text", "image"] : ["text"],
+    outputModalities: ["text"],
+    toolCall: true,
   };
 }
 

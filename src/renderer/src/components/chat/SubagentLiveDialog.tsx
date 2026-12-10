@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Ban, CheckCircle2, ChevronDown, Circle, LoaderCircle, XCircle } from "lucide-react";
+import {
+  Ban,
+  CheckCircle2,
+  ChevronDown,
+  Circle,
+  CircleStop,
+  LoaderCircle,
+  XCircle,
+} from "lucide-react";
 
 import type {
   DispatchActivity,
@@ -9,6 +17,8 @@ import type {
   SubagentStatus,
 } from "@shared/types";
 import { SUBAGENT_ROLE_LABELS, SUBAGENT_STATUS_LABELS } from "@shared/types";
+
+import { Button } from "@/components/ui/button";
 
 import {
   Collapsible,
@@ -29,20 +39,25 @@ import { AssistantMarkdown } from "./AssistantMarkdown";
 import { toolLabel } from "./ToolTrace";
 
 /**
- * 子 Agent 的实时运行弹窗（纯展示）。
+ * 子 Agent 的实时运行弹窗。
  *
  * 派发活动条只给一行「谁在跑、跑到哪个工具」；这个弹窗把流式正文、思考、工具调用
- * 与结果按发生顺序摊开，用户不用等回执回来才知道子 Agent 干了什么。它是只读的：
- * 没有批准、停止、重试——那些动作仍然留在对话与顶栏。
+ * 与结果按发生顺序摊开，用户不用等回执回来才知道子 Agent 干了什么。它不参与
+ * 审批，但允许手动终止正在跑的子任务；终止后照常回执给主 Agent。
  */
 export function SubagentLiveDialog({
   open,
   onOpenChange,
   activity,
+  focusTaskId,
+  onAbortTask,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   activity: DispatchActivity | null;
+  /** 从某个子任务行点进来时定位到的任务 id；从活动头「实时」进来时为 null。 */
+  focusTaskId?: string | null;
+  onAbortTask?: (activityId: string, taskId: string) => void;
 }) {
   // 活动在回执投递后会退场：保留最后一份快照，别让正看着的弹窗瞬间变空白。
   const [snapshot, setSnapshot] = useState<DispatchActivity | null>(activity);
@@ -78,12 +93,17 @@ export function SubagentLiveDialog({
               ? "没有正在运行的后台任务。"
               : retired
                 ? "任务已结束，结果已整理成回执带回对话。"
-                : "实时展示子 Agent 的正文、思考与工具调用；这里只读，不会影响任务。"}
+                : "实时展示子 Agent 的正文、思考与工具调用；正在跑的任务可以手动终止。"}
           </DialogDescription>
         </DialogHeader>
 
         {shown !== null && shown.tasks.length > 0 && (
-          <ActivityTrace activity={shown} live={activity !== null} />
+          <ActivityTrace
+            activity={shown}
+            live={activity !== null}
+            focusTaskId={focusTaskId ?? null}
+            onAbortTask={onAbortTask}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -91,15 +111,38 @@ export function SubagentLiveDialog({
 }
 
 /** 弹窗主体：滚到底时自动跟随最新输出，用户往上翻就不再抢滚动。 */
-function ActivityTrace({ activity, live }: { activity: DispatchActivity; live: boolean }) {
+function ActivityTrace({
+  activity,
+  live,
+  focusTaskId,
+  onAbortTask,
+}: {
+  activity: DispatchActivity;
+  live: boolean;
+  focusTaskId: string | null;
+  onAbortTask?: (activityId: string, taskId: string) => void;
+}) {
   const bodyRef = useRef<HTMLDivElement>(null);
-  const atBottomRef = useRef(true);
+  const atBottomRef = useRef(focusTaskId === null);
+  // 从某个子任务行点进来时只定位一次：之后用户往上翻就不该每个流式更新都把人拽回去。
+  const focusPendingRef = useRef(focusTaskId !== null);
 
   useEffect(() => {
     const body = bodyRef.current;
     if (body === null) return;
+    if (focusPendingRef.current && focusTaskId !== null) {
+      const target = body.querySelector<HTMLElement>(
+        `[data-task-id="${CSS.escape(focusTaskId)}"]`,
+      );
+      if (target !== null) {
+        body.scrollTop = Math.max(0, target.offsetTop - 8);
+        atBottomRef.current = false;
+        focusPendingRef.current = false;
+        return;
+      }
+    }
     if (live && atBottomRef.current) body.scrollTop = body.scrollHeight;
-  }, [activity.updatedAt, live]);
+  }, [activity.updatedAt, focusTaskId, live]);
 
   return (
     <div
@@ -109,24 +152,52 @@ function ActivityTrace({ activity, live }: { activity: DispatchActivity; live: b
         if (body === null) return;
         atBottomRef.current = body.scrollTop + body.clientHeight >= body.scrollHeight - 24;
       }}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1"
+      className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1"
     >
       <div className="flex flex-col gap-5 pb-1">
         {activity.tasks.map((task) => (
-          <TaskSection key={task.id} task={task} live={live} />
+          <TaskSection
+            key={task.id}
+            task={task}
+            live={live}
+            focused={task.id === focusTaskId}
+            onAbort={
+              onAbortTask === undefined
+                ? undefined
+                : () => onAbortTask(activity.id, task.id)
+            }
+          />
         ))}
       </div>
     </div>
   );
 }
 
-function TaskSection({ task, live }: { task: DispatchActivityTask; live: boolean }) {
+function TaskSection({
+  task,
+  live,
+  focused = false,
+  onAbort,
+}: {
+  task: DispatchActivityTask;
+  live: boolean;
+  /** 点进来时定位到的任务：框出来，别让人对着几段输出猜哪个是刚点的那个。 */
+  focused?: boolean;
+  onAbort?: () => void;
+}) {
   const running = task.status === "running";
   const now = useNow(running);
   const elapsed = elapsedOf(task, now);
 
   return (
-    <section className="flex flex-col gap-2" data-slot="subagent-live-task">
+    <section
+      className={cn(
+        "flex flex-col gap-2",
+        focused && "rounded-lg p-2 ring-1 ring-primary/30",
+      )}
+      data-slot="subagent-live-task"
+      data-task-id={task.id}
+    >
       <div className="flex items-center gap-1.5">
         <StatusIcon
           status={task.status}
@@ -151,6 +222,19 @@ function TaskSection({ task, live }: { task: DispatchActivityTask; live: boolean
         <span className="shrink-0 text-[11px] text-muted-foreground/70">
           {SUBAGENT_STATUS_LABELS[task.status]}
         </span>
+        {running && onAbort !== undefined && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="shrink-0 gap-1 text-[11px] text-muted-foreground hover:text-destructive"
+            onClick={onAbort}
+            title="手动终止这个子 Agent"
+          >
+            <CircleStop className="size-3.5" />
+            终止
+          </Button>
+        )}
       </div>
 
       {task.error !== null && task.error !== "" && (

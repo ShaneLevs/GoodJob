@@ -92,7 +92,6 @@ await assert.rejects(
 // 只配 SMTP 不配 IMAP：确认门收不了回信，必须拒绝。
 await store.save({
   recipient: "me@personal.example",
-  fromAddress: "me@example.com",
   smtp: { host: "smtp.example.com", port: 587, secure: false, user: "me@example.com", password: "s3cret-密码" },
 });
 await assert.rejects(
@@ -227,7 +226,6 @@ fs.writeFileSync(
   JSON.stringify({
     version: 1,
     recipient: "also-legacy",
-    fromAddress: "",
     smtp: { host: "smtp.legacy.example", port: 465, secure: true, user: "legacy-box", passwordEncrypted: null },
     imap: { host: "imap.legacy.example", port: 993, secure: true, user: "legacy-box", passwordEncrypted: null },
     digest: {
@@ -254,11 +252,11 @@ await legacy.save({ smtp: { host: "h.example", port: 465, secure: true, user: "m
 assert.equal((await legacy.toPublic()).smtp.user, "me@example.com", "改成合法地址可以保存");
 fs.rmSync(legacyRoot.root, { recursive: true, force: true });
 
-// 收件人 = 接收邮箱；发件人显示地址传给了 mailer；正文同时有 HTML 与纯文本。
+// 收件人 = 接收邮箱；发件人固定为 GoodJob + 发信账户；正文同时有 HTML 与纯文本。
 const notice = await service.sendNotification("## 今日进展\n\n- 投递 **2** 份\n\n<script>alert(1)</script>");
 const noticeMail = mailer.sent.at(-1);
 assert.equal(noticeMail.to, "me@personal.example", "通知发到接收邮箱");
-assert.equal(noticeMail.from, "me@example.com", "有发件人地址时用它");
+assert.equal(noticeMail.from, '"GoodJob" <me@example.com>', "发件人固定为 GoodJob + 发信账户");
 assert.match(notice, /me@personal\.example/);
 assert.match(noticeMail.subject, /^GoodJob 通知 · \d{4}-\d{2}-\d{2}$/);
 assert.match(noticeMail.text, /今日进展/);
@@ -275,11 +273,9 @@ await service.sendNotification("## 周报正文", undefined, "weekly");
 assert.match(mailer.sent.at(-1).subject, /^GoodJob 周报 · \d{4}-\d{2}-\d{2}$/);
 assert.match(mailer.sent.at(-1).html, /你的求职周报/);
 
-// 只填显示名时拼上发信账户，避免 From 变成没有 @ 的非法地址。
-await store.save({ fromAddress: "GoodJob" });
-await service.sendNotification("显示名");
-assert.equal(mailer.sent.at(-1).from, '"GoodJob" <me@example.com>', "显示名要拼成合法 From");
-await store.save({ fromAddress: "me@example.com" });
+// 发件人固定为 GoodJob，不再可配置。
+await service.sendNotification("固定发件人");
+assert.equal(mailer.sent.at(-1).from, '"GoodJob" <me@example.com>', "每封邮件都是 GoodJob + 发信账户");
 
 // 没填接收邮箱时回退到已配置账户（这里 IMAP 优先）。
 await store.save({ recipient: "" });

@@ -70,6 +70,7 @@ export function InterviewPage({
   models,
   onSelectModel,
   onOpenModelSettings,
+  onSetCompactionThreshold,
   onOpenVoiceSettings,
   focusId,
   onFocusConsumed,
@@ -213,6 +214,7 @@ export function InterviewPage({
             modelReady={modelReady}
             onSelectModel={onSelectModel}
             onOpenModelSettings={onOpenModelSettings}
+            onSetCompactionThreshold={onSetCompactionThreshold}
             onOpenVoiceSettings={onOpenVoiceSettings}
             onRequireModel={() => setGateOpen(true)}
             onChanged={reload}
@@ -333,6 +335,7 @@ function InterviewChatCard({
   modelReady,
   onSelectModel,
   onOpenModelSettings,
+  onSetCompactionThreshold,
   onOpenVoiceSettings,
   onRequireModel,
   onChanged,
@@ -343,6 +346,7 @@ function InterviewChatCard({
   modelReady: boolean;
   onSelectModel: ModulePageProps["onSelectModel"];
   onOpenModelSettings: () => void;
+  onSetCompactionThreshold: ModulePageProps["onSetCompactionThreshold"];
   onOpenVoiceSettings: () => void;
   onRequireModel: () => void;
   onChanged: () => void;
@@ -360,6 +364,7 @@ function InterviewChatCard({
       modelReady={modelReady}
       onSelectModel={onSelectModel}
       onOpenModelSettings={onOpenModelSettings}
+      onSetCompactionThreshold={onSetCompactionThreshold}
       onOpenVoiceSettings={onOpenVoiceSettings}
       onRequireModel={onRequireModel}
       onChanged={onChanged}
@@ -375,6 +380,7 @@ function InterviewChatLoaded({
   modelReady,
   onSelectModel,
   onOpenModelSettings,
+  onSetCompactionThreshold,
   onOpenVoiceSettings,
   onRequireModel,
   onChanged,
@@ -472,6 +478,7 @@ function InterviewChatLoaded({
         placeholder="回答面试官的问题；想提前结束就点右上角「结束并出总评」"
         onSelectModel={onSelectModel}
         onOpenModelSettings={onOpenModelSettings}
+        onSetCompactionThreshold={onSetCompactionThreshold}
         onSend={chat.send}
         onStop={chat.stop}
         onApprovalResponse={chat.respondApproval}

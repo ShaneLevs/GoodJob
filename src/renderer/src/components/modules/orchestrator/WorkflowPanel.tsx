@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Circle,
   LoaderCircle,
+  MonitorPlay,
   Square,
   Workflow as WorkflowIcon,
   XCircle,
@@ -163,10 +164,13 @@ function WorkflowGraph({
   tasks,
   selectedId,
   onSelect,
+  onOpenLive,
 }: {
   tasks: WorkflowTask[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** 节点左上角「查看实时活动」按钮回调；没有实时记录（活动已退场）时为 undefined，按钮禁用。 */
+  onOpenLive?: (taskId: string) => void;
 }) {
   const layout = useMemo(() => layoutWorkflow(tasks), [tasks]);
 
@@ -207,13 +211,23 @@ function WorkflowGraph({
           const { task } = node;
           const selected = task.id === selectedId;
           return (
-            <button
+            // 单击卡片只切换下方详情（运行结果）；打开实时弹窗必须点左上角的专用按钮，
+            // 两件事分开，免得想看摘要时误开弹窗、想看实时输出时还要猜双击。
+            <div
               key={task.id}
-              type="button"
+              role="button"
+              tabIndex={0}
               onClick={() => onSelect(task.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelect(task.id);
+                }
+              }}
+              title="查看这个子 Agent 的运行结果"
               aria-pressed={selected}
               className={cn(
-                "absolute flex flex-col justify-between rounded-xl border px-3 py-2 text-left transition-[box-shadow,border-color,background-color] outline-none",
+                "absolute flex cursor-pointer flex-col justify-between rounded-xl border px-3 py-2 text-left transition-[box-shadow,border-color,background-color] outline-none",
                 "focus-visible:ring-[3px] focus-visible:ring-ring/30",
                 statusTone(task.status),
                 selected && "ring-2 ring-primary/25",
@@ -227,11 +241,28 @@ function WorkflowGraph({
               }}
             >
               <div className="flex w-full items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={onOpenLive === undefined}
+                  aria-label={`查看实时活动：${task.title}`}
+                  title={
+                    onOpenLive === undefined
+                      ? "这次运行的实时记录已结束，无法再查看"
+                      : "查看实时活动"
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenLive?.(task.id);
+                  }}
+                  className="grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                >
+                  <MonitorPlay className="size-3.5" />
+                </button>
                 <StatusIcon
                   status={task.status}
                   className={cn("size-3 shrink-0", task.status === "running" && "text-primary")}
                 />
-                <span className="truncate text-[10px] font-medium tracking-wide">
+                <span className="min-w-0 truncate text-[10px] font-medium tracking-wide">
                   {AGENT_LABELS[task.agent]}
                 </span>
                 <span className="ml-auto shrink-0 text-[10px] opacity-70">
@@ -241,7 +272,7 @@ function WorkflowGraph({
               <div className="line-clamp-2 text-xs leading-snug font-medium text-foreground">
                 {task.title}
               </div>
-            </button>
+            </div>
           );
         })}
       </div>
@@ -270,9 +301,24 @@ function StatusCount({ status, count }: { status: SubagentStatus; count: number 
  * 有正在运行的就展示运行中的，没有就展示上一次结束的；两者都没有时给空态。
  * 它挂在 `PanelDock` 的 `workflow` 页签里，和简历 / 岗位 / 公司并列。
  */
-export function WorkflowPanel({ workflow }: { workflow: WorkflowState | null }) {
+export function WorkflowPanel({
+  workflow,
+  liveActivityId,
+  onOpenLive,
+}: {
+  workflow: WorkflowState | null;
+  /**
+   * 与这条工作流同 id 的派发活动 id。实时记录只活在内存的派发活动表里，
+   * 这份落盘快照没有 trace；活动还在（在跑或刚跑完回执未投递）时才拿得到。
+   */
+  liveActivityId?: string | null;
+  /** 打开只读的实时运行弹窗（由上层 PanelDock 持有弹窗状态）。 */
+  onOpenLive?: (activityId: string, taskId?: string) => void;
+}) {
   if (workflow === null) return <EmptyWorkflow />;
-  return <WorkflowDetail workflow={workflow} />;
+  return (
+    <WorkflowDetail workflow={workflow} liveActivityId={liveActivityId} onOpenLive={onOpenLive} />
+  );
 }
 
 function EmptyWorkflow() {
@@ -288,7 +334,15 @@ function EmptyWorkflow() {
   );
 }
 
-function WorkflowDetail({ workflow }: { workflow: WorkflowState }) {
+function WorkflowDetail({
+  workflow,
+  liveActivityId,
+  onOpenLive,
+}: {
+  workflow: WorkflowState;
+  liveActivityId?: string | null;
+  onOpenLive?: (activityId: string, taskId?: string) => void;
+}) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // 默认跟着运行中的任务走；用户点过节点后保持自己的选择。
@@ -362,6 +416,11 @@ function WorkflowDetail({ workflow }: { workflow: WorkflowState }) {
             tasks={workflow.tasks}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onOpenLive={
+              liveActivityId == null || onOpenLive === undefined
+                ? undefined
+                : (taskId) => onOpenLive(liveActivityId, taskId)
+            }
           />
 
           {selected !== null && (
@@ -370,10 +429,12 @@ function WorkflowDetail({ workflow }: { workflow: WorkflowState }) {
                 <span className="text-[11px] font-medium text-muted-foreground">
                   {AGENT_LABELS[selected.agent]}
                 </span>
-                <span className="text-xs font-medium">{selected.title}</span>
+                <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                  {selected.title}
+                </span>
                 <span
                   className={cn(
-                    "ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                    "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
                     statusTone(selected.status),
                   )}
                 >

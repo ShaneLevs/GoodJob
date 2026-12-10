@@ -37,8 +37,6 @@ export function toolsFor(
   deps: AgentDeps,
   key: ConversationKey,
   lastActivityAt: () => number,
-  /** 子任务运行期间重置流式看门狗；普通模块会话不需要。 */
-  touch: () => void = () => {},
 ): ToolSet {
   // 场景决定工具集；key 里的线程后缀只影响会话落盘 / 浏览器任务绑定。
   const scope = conversationScope(key);
@@ -73,7 +71,7 @@ export function toolsFor(
     ...uploadTools(deps),
     ...skillLibraryTools(key),
     // 派发（workspace_overview + 后台 / 阻塞两种派发 + 状态 / 中止）
-    ...mainAgentTools(deps, key, touch),
+    ...mainAgentTools(deps, key),
     // 面板
     ...panelTools(deps),
     // 求职偏好

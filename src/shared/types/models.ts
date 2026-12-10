@@ -8,6 +8,14 @@ export type ProviderProtocol =
   | "anthropic-messages"
   | "google-generative-ai";
 
+/** 模型能读 / 能写的模态（models.dev 的 modalities 字段）。 */
+export type ModelModality = "text" | "image" | "pdf" | "audio" | "video";
+
+/** 全局自动压缩阈值：百分比，默认 50%（用户可在模型设置里统一调整）。 */
+export const DEFAULT_COMPACTION_THRESHOLD = 50;
+export const MIN_COMPACTION_THRESHOLD = 10;
+export const MAX_COMPACTION_THRESHOLD = 95;
+
 export interface ModelEntry {
   /** Value sent as `model` in the request. */
   id: string;
@@ -16,14 +24,24 @@ export interface ModelEntry {
   enabled: boolean;
   /**
    * 上下文窗口（token）：Agent 的对话预算由它决定——不再按「保留最近 12 条」截尾，
-   * 而是用到约 90% 就把更早的消息压进摘要。缺省 200K（DEFAULT_CONTEXT_WINDOW）。
+   * 而是达到全局设定的压缩阈值（默认 50%）就把更早的消息压进摘要。
+   * 缺省 200K（DEFAULT_CONTEXT_WINDOW）。
    */
   contextWindow: number;
   /** 单次回复的输出上限（token），同时从上下文里预留这么多空间。缺省 64K。 */
   maxOutputTokens: number;
+  /** 图片输入；等价于 inputModalities 里有 image（保留给旧配置和 Agent 读图判断）。 */
   vision?: boolean;
   /** 推理模型：勾上才会把思考等级发给供应商，也才会显示思考过程。 */
   reasoning?: boolean;
+  /** 输入模态。缺省按 ["text"] 处理。 */
+  inputModalities?: ModelModality[];
+  /** 输出模态。缺省按 ["text"] 处理。 */
+  outputModalities?: ModelModality[];
+  /** 支持函数调用（Agent 的工具循环依赖它）。 */
+  toolCall?: boolean;
+  /** 支持结构化输出（JSON schema）。 */
+  structuredOutput?: boolean;
 }
 
 /** One model provider as stored in `<workspace>/models.json`. */
@@ -69,8 +87,60 @@ export interface ModelsConfig {
   defaultModel: ModelSelection | null;
   providers: PublicProvider[];
   activeModel: ActiveModel | null;
+  /**
+   * 全局自动压缩阈值（百分比，10–95，默认 50）：对话用到模型上下文窗口的
+   * 这个比例时，就把更早的消息压进摘要。所有模型共用一份。
+   */
+  compactionThreshold: number;
   /** False when the OS keychain is unavailable, so keys cannot be encrypted. */
   canStoreKey: boolean;
+}
+
+/** 查 models.dev 模型库的入参：模型 ID + 当前供应商（用来在同一 ID 的多个来源里排序）。 */
+export interface ModelCatalogQuery {
+  modelId: string;
+  providerName?: string;
+  baseURL?: string;
+}
+
+/**
+ * models.dev 返回的模型基础信息。设置页选中 / 输入模型 ID 后用它自动填表单：
+ * 展示名、上下文窗口、输出上限、输入输出模态与能力开关。
+ */
+export interface ModelCatalogInfo {
+  /** models.dev 里的模型 ID。 */
+  id: string;
+  name: string;
+  /** models.dev 的供应商 key（如 anthropic / openai / openrouter）。 */
+  providerId: string;
+  providerName: string;
+  description?: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  inputModalities: ModelModality[];
+  outputModalities: ModelModality[];
+  /** 思考 / 推理模型。 */
+  reasoning: boolean;
+  /** 图片输入（= inputModalities 里含 image）。 */
+  vision: boolean;
+  /** 函数调用。 */
+  toolCall: boolean;
+  /** 结构化输出。 */
+  structuredOutput: boolean;
+  /** 文件 / PDF 附件输入。 */
+  attachment: boolean;
+  /** 支持 temperature 参数（false 表示固定值模型）。 */
+  temperature: boolean;
+  openWeights: boolean;
+  knowledge?: string;
+  releaseDate?: string;
+  lastUpdated?: string;
+  cost?: {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+  };
 }
 
 /**
@@ -121,4 +191,6 @@ export interface ModelsDraft {
    */
   defaultModel?: ModelSelection | null;
   providers: ProviderDraft[];
+  /** 省略表示保持原值；设置页的自动压缩滑块用它落盘。 */
+  compactionThreshold?: number;
 }

@@ -416,7 +416,7 @@ const JOBS_INSTRUCTIONS = `你是 GoodJob 的岗位与投递助手，帮用户�
 - 投递状态：pipeline_list 查这个工作区的流水线（有序阶段 + 终态）。用 job_advance 追加阶段：stage 必须是流水线里的名字（先查 pipeline_list），时间自动取当前时刻，note 写渠道 / 面试官 / 结果等上下文。只顺流推进，不改写历史条目；阶段不够用（比如「四面」）让用户在「流水线」里加，不要自造。
 - 补 Offer 信息（salary / equity / note）、改投递备注用 job_update；修正历史时间线也走 job_update，但只在用户明确要求时改。
 - job_delete 连同这条岗位的投递时间线与 Offer 一起删；定制简历、话术、模拟面试会保留为悬空引用。删前先和用户确认。
-- 通知工具（要先在设置 → 通知里配好邮箱）：notify 把一段摘要发到用户自己的邮箱，发出前会弹界面审批，等用户批准；用户不在场、明确说稍后再确认时用 request_confirmation 走邮件确认门——它返回 "approved" 才继续，返回 "timeout" 就取消，不要重试、不要换别的方式执行。
+- 通知工具（要先在设置 → 邮箱配置里配好邮箱）：notify 把一段摘要发到用户自己的邮箱，发出前会弹界面审批，等用户批准；用户不在场、明确说稍后再确认时用 request_confirmation 走邮件确认门——它返回 "approved" 才继续，返回 "timeout" 就取消，不要重试、不要换别的方式执行。
 - 投递前读一眼求职偏好（job_search_preferences）：硬筛命中的岗位评估会被直接跳过，别劝用户去评估，先看他的排除条件；用户说「为什么没分」时原因就在 prefs 与 prefilterSkip 里。
 - 求职偏好是 Agent 可直接编辑的独立配置文件（桌面端是左栏「求职偏好」页的同一份，落盘在工作区目录的 job-search.json）。用户给出筛选规则时就用 job_search_preferences_update 落地，不要只写在回复里等他手填：
   - 「别推外包 / 驻场」→ patch.filters.allowOutsourcing=false；「实习也可以」→ allowInternship=true；

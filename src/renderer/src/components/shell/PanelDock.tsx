@@ -14,6 +14,8 @@ import {
 import type { ConversationKey, PanelRef, WorkspaceUiState } from "@shared/types";
 import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "@shared/types";
 
+import { SubagentLiveDialog } from "@/components/chat/SubagentLiveDialog";
+import { useDispatchBoard } from "@/components/chat/use-dispatch-board";
 import { CompaniesPanel, CompanyPanel } from "@/components/modules/companies/CompaniesPanel";
 import { JobPanel, type PanelHostActions } from "@/components/modules/jobs/JobPanel";
 import { JobsPanel } from "@/components/modules/jobs/JobsPanel";
@@ -171,6 +173,26 @@ export function PanelDock({
   // 任务流页签：按当前对话订阅；没有对话 / 没有工作流时给空态。
   const workflow = useWorkflow(conversationKey);
 
+  // 子 Agent 实时运行弹窗（任务流页签里点节点 / 详情卡进来）：记录只在派发活动表里，
+  // 与落盘的 WorkflowState 同 id 对上；活动退场后弹窗自己保留最后一份快照。
+  const dispatchActivities = useDispatchBoard(conversationKey ?? undefined)?.activities ?? [];
+  const [liveFocus, setLiveFocus] = useState<{ activityId: string; taskId: string | null } | null>(
+    null,
+  );
+  const liveActivity =
+    dispatchActivities.find((activity) => activity.id === liveFocus?.activityId) ?? null;
+  const liveWorkflowActivityId =
+    workflow === null
+      ? null
+      : (dispatchActivities.find((activity) => activity.id === workflow.id)?.id ?? null);
+  const abortDispatchTask = useCallback(
+    (activityId: string, taskId: string): void => {
+      if (conversationKey === null) return;
+      window.goodjob.dispatch.abort({ key: conversationKey, activityId, taskId });
+    },
+    [conversationKey],
+  );
+
   const panelHost: PanelHostActions = {
     ...host,
     onCloseSelf: () => {
@@ -198,12 +220,19 @@ export function PanelDock({
     ) : active.kind === "company" && active.targetId !== undefined ? (
       <CompanyPanel companyId={active.targetId} onCloseSelf={panelHost.onCloseSelf} />
     ) : active.kind === "workflow" ? (
-      <WorkflowPanel workflow={workflow} />
+      <WorkflowPanel
+        workflow={workflow}
+        liveActivityId={liveWorkflowActivityId}
+        onOpenLive={(activityId, taskId) =>
+          setLiveFocus({ activityId, taskId: taskId ?? null })
+        }
+      />
     ) : (
       <EmptyDock onPick={() => openPanel({ id: "resume", kind: "resume" })} />
     );
 
   return (
+    <>
     <div className="flex h-full min-h-0 items-stretch">
       {/* 拖宽的手柄：8px 间隙里的一条细线，和模块页里的分割线同一套观感。
           放大时面板本来就占满整块，没有可拖的宽度；窄窗浮层抽屉同理。 */}
@@ -306,6 +335,18 @@ export function PanelDock({
         <div className="min-h-0 flex-1">{content}</div>
       </section>
     </div>
+
+    {/* 任务流页签的子 Agent 实时运行弹窗：只读看运行输出，正在跑的任务可终止。 */}
+    <SubagentLiveDialog
+      open={liveFocus !== null}
+      onOpenChange={(open) => {
+        if (!open) setLiveFocus(null);
+      }}
+      activity={liveActivity}
+      focusTaskId={liveFocus?.taskId ?? null}
+      onAbortTask={abortDispatchTask}
+    />
+    </>
   );
 }
 

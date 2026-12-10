@@ -214,15 +214,15 @@ try {
     })()`);
     await sleep(600);
     await evaluate(`(() => {
-      const item = [...document.querySelectorAll('button')].find((n) => n.textContent.trim() === "通知");
-      if (!item) throw new Error("导航里没有「通知」");
+      const item = [...document.querySelectorAll('button')].find((n) => n.textContent.trim() === "邮箱配置");
+      if (!item) throw new Error("导航里没有「邮箱配置」");
       item.click();
       return true;
     })()`);
     await sleep(700);
     assert(
       await evaluate(`Boolean(document.querySelector("#notify-account"))`),
-      "设置 → 通知页打开，发信账户输入框在位",
+      "设置 → 邮箱配置页打开，发信账户输入框在位",
     );
   };
 
@@ -245,7 +245,7 @@ try {
   const clearSettings = async () => {
     await evaluate(`(async () => {
       await window.goodjob.notify.save({
-        recipient: "", fromAddress: "",
+        recipient: "",
         smtp: { host: "", port: 465, secure: true, user: "" },
         imap: { host: "", port: 993, secure: true, user: "" },
       });

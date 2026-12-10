@@ -5,6 +5,8 @@
 
 export const APP_REPOSITORY_URL = "https://github.com/ShaneLevs/GoodJob";
 export const APP_RELEASES_URL = `${APP_REPOSITORY_URL}/releases`;
+/** 产品官网（GitHub Pages）：安装、使用文档与功能介绍。 */
+export const APP_WEBSITE_URL = "https://shanelevs.github.io/GoodJob/";
 
 /** 自动检查更新是机器级偏好，跟外观设置一起放在 preferences.json。 */
 export interface UpdatePreferences {

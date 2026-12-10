@@ -17,6 +17,7 @@ import { app } from "electron";
  *   notifications.json        0600  Agent 设置：通知 SMTP / IMAP 账户 + 日报 / 周报调度
  *   agent-browser.json        0600  Agent 设置：浏览器自动化开关 + 提交限速参数
  *   browser-playbooks.md      0600  Agent 设置：投递平台适配指令模板（用户可编辑）
+ *   cache/                    0700  根级可再生缓存（models-dev.json 模型库）
  *   workspaces/               0700
  *     <workspaceId>/          0700  目录名一律用 ID，人类可读的名字只在索引里
  *       ui.json               0600  右栏页签 / 宽度 / 开合（谁在看什么）
@@ -63,6 +64,10 @@ export interface RootPaths {
   agentBrowser: string;
   /** Agent 设置：投递平台适配指令模板（用户可编辑，Agent 投递前读进指令）。 */
   browserPlaybooks: string;
+  /** 根级缓存目录（可再生的数据，不跟工作区走）。 */
+  cache: string;
+  /** models.dev 模型库缓存（`cache/models-dev.json`），设置页自动填模型信息用。 */
+  modelCatalog: string;
   /** 运行日志根目录（`<root>/logs`）：按天分目录，只保留最近 7 天。 */
   logs: string;
 }
@@ -107,6 +112,7 @@ export function createRootPaths(): RootPaths {
   ensureDir(root);
   const paths = rootPaths(root);
   ensureDir(paths.workspaces);
+  ensureDir(paths.cache);
   ensureDir(paths.logs);
   return paths;
 }
@@ -123,6 +129,8 @@ export function rootPaths(root: string): RootPaths {
     notifications: path.join(root, "notifications.json"),
     agentBrowser: path.join(root, "agent-browser.json"),
     browserPlaybooks: path.join(root, "browser-playbooks.md"),
+    cache: path.join(root, "cache"),
+    modelCatalog: path.join(root, "cache", "models-dev.json"),
     logs: path.join(root, "logs"),
   };
 }

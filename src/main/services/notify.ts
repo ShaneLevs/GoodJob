@@ -185,7 +185,7 @@ export class NotifyService {
     const imap = await this.store.resolveImap();
     if (imap === null || imap.host === "") {
       throw new Error(
-        "邮箱确认门还需要 IMAP 收信配置（要靠它收回信）。请到设置 → 通知里补上 IMAP。",
+        "邮箱确认门还需要 IMAP 收信配置（要靠它收回信）。请到设置 → 邮箱配置里补上 IMAP。",
       );
     }
     const to = await this.recipient();
@@ -350,7 +350,7 @@ export class NotifyService {
     if (this.imapClient !== null) return this.imapClient;
     const imap = await this.store.resolveImap();
     if (imap === null || imap.host === "") {
-      throw new Error("还没有配置 IMAP 收信邮箱。请到设置 → 通知里补上。");
+      throw new Error("还没有配置 IMAP 收信邮箱。请到设置 → 邮箱配置里补上。");
     }
     const client = new imapflow.ImapFlow({
       host: imap.host,
@@ -483,7 +483,7 @@ export class NotifyService {
   private async mustSmtp(): Promise<ResolvedMailAccount> {
     const smtp = await this.store.resolveSmtp();
     if (smtp === null) {
-      throw new Error("还没有配置发信邮箱（SMTP）。请到设置 → 通知里填写。");
+      throw new Error("还没有配置发信邮箱（SMTP）。请到设置 → 邮箱配置里填写。");
     }
     return smtp;
   }
@@ -499,20 +499,17 @@ export class NotifyService {
     if (imap !== null && imap.user !== "") return imap.user;
     const smtp = await this.store.resolveSmtp();
     if (smtp !== null && smtp.user !== "") return smtp.user;
-    throw new Error("还没有配置邮箱账户，不知道该发给谁。请到设置 → 通知里填写。");
+    throw new Error("还没有配置邮箱账户，不知道该发给谁。请到设置 → 邮箱配置里填写。");
   }
 
   /**
-   * 发件人：留空时不给，由 SMTP 服务器用认证账户补。
-   * 只填了显示名（没有 @）时拼成 `"名字" <发信账户>`；完整地址原样使用。
+   * 发件人固定为 `"GoodJob" <发信账户>`：显示名不再可配置，收件人看到的始终是
+   * 「GoodJob <你的邮箱>」。没填发信账户时不给，由 SMTP 服务器用认证账户补。
    */
   private async senderHeader(): Promise<string | undefined> {
-    const from = this.store.configuredFrom().trim();
-    if (from === "") return undefined;
-    if (from.includes("@")) return from;
-    const user = (await this.store.resolveSmtp())?.user ?? "";
+    const user = this.store.smtpUser().trim();
     if (user === "") return undefined;
-    return `"${from.replace(/["\\]/g, "")}" <${user}>`;
+    return `"GoodJob" <${user}>`;
   }
 
   /** transporter 按配置缓存：配置没变就复用，省去每封邮件一次握手。 */

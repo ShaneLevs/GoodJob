@@ -1,8 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { ArrowUp, Check, ChevronDown, Plus, Settings2, Square } from "lucide-react";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Plus,
+  Settings2,
+  SlidersHorizontal,
+  Square,
+} from "lucide-react";
 
-import { DEFAULT_REASONING_EFFORT, isImageUploadName } from "@shared/types";
+import {
+  DEFAULT_COMPACTION_THRESHOLD,
+  DEFAULT_REASONING_EFFORT,
+  MAX_COMPACTION_THRESHOLD,
+  MIN_COMPACTION_THRESHOLD,
+  isImageUploadName,
+} from "@shared/types";
 import type {
   ContextUsage,
   ConversationKey,
@@ -54,6 +68,8 @@ interface ComposerProps {
   onStop: () => void;
   onSelectModel: (selection: ModelSelection) => void;
   onOpenModelSettings: () => void;
+  /** 全局自动压缩阈值（百分比）；不传时只展示默认值。 */
+  onSetCompactionThreshold?: (value: number) => void;
   /** 一次手动压缩成功落盘后通知外层，好在消息流里插入系统提示。 */
   onCompacted: () => void;
 }
@@ -94,10 +110,19 @@ export function Composer({
   onStop,
   onSelectModel,
   onOpenModelSettings,
+  onSetCompactionThreshold,
   onCompacted,
 }: ComposerProps) {
   const [draft, setDraft] = useState("");
   const [effort, setEffort] = useState<ReasoningEffort>(DEFAULT_REASONING_EFFORT);
+  // 模型弹层右上角的「自动压缩」：和设置页共用同一个全局阈值。
+  const [compactionOpen, setCompactionOpen] = useState(false);
+  const [compactionDraft, setCompactionDraft] = useState(
+    models?.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD,
+  );
+  useEffect(() => {
+    setCompactionDraft(models?.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD);
+  }, [models?.compactionThreshold]);
   const effortIndex = Math.max(
     0,
     EFFORT_OPTIONS.findIndex((option) => option.value === effort),
@@ -355,20 +380,33 @@ export function Composer({
                    * 第一个可聚焦元素（就是这个齿轮），而 Tooltip 在 focus 时也会展开，
                    * 于是弹层刚出现就会自己弹出一个「模型设置」气泡。
                    */}
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    className="text-muted-foreground"
-                    aria-label="模型设置"
-                    title="模型设置"
-                    onClick={() => {
-                      setModelOpen(false);
-                      onOpenModelSettings();
-                    }}
-                  >
-                    <Settings2 />
-                  </Button>
+                  <div className="flex items-center gap-0.5">
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant={compactionOpen ? "secondary" : "ghost"}
+                      className="text-muted-foreground"
+                      aria-label="自动压缩设置"
+                      title={`自动压缩 ${compactionDraft}%`}
+                      onClick={() => setCompactionOpen((open) => !open)}
+                    >
+                      <SlidersHorizontal />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      className="text-muted-foreground"
+                      aria-label="模型设置"
+                      title="模型设置"
+                      onClick={() => {
+                        setModelOpen(false);
+                        onOpenModelSettings();
+                      }}
+                    >
+                      <Settings2 />
+                    </Button>
+                  </div>
                 </div>
 
                 {hasOptions ? (
@@ -454,6 +492,43 @@ export function Composer({
                     </>
                   )}
                 </div>
+
+                {/* 右上角滑杆展开的全局设置：所有模型共用同一个压缩阈值。 */}
+                {compactionOpen && (
+                  <div className="border-t border-border/60 px-3 pt-2 pb-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        自动压缩
+                      </span>
+                      <span className="text-xs tabular-nums">{compactionDraft}%</span>
+                    </div>
+                    <Slider
+                      className="mt-2"
+                      min={MIN_COMPACTION_THRESHOLD}
+                      max={MAX_COMPACTION_THRESHOLD}
+                      step={5}
+                      value={[compactionDraft]}
+                      aria-label="自动压缩阈值"
+                      onValueChange={([next]) => {
+                        if (typeof next === "number") setCompactionDraft(next);
+                      }}
+                      onValueCommit={([next]) => {
+                        if (typeof next !== "number") return;
+                        const clamped = Math.min(
+                          MAX_COMPACTION_THRESHOLD,
+                          Math.max(MIN_COMPACTION_THRESHOLD, Math.round(next)),
+                        );
+                        setCompactionDraft(clamped);
+                        if (clamped !== (models?.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD)) {
+                          onSetCompactionThreshold?.(clamped);
+                        }
+                      }}
+                    />
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                      对话用到上下文窗口的这个比例时，更早的消息会压进摘要。
+                    </p>
+                  </div>
+                )}
               </PopoverContent>
             </Popover>
           </div>

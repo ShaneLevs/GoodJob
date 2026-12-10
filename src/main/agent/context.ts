@@ -1,6 +1,6 @@
 import { generateText, type LanguageModel, type ModelMessage } from "ai";
 
-import type { WireMessage } from "@shared/types";
+import { DEFAULT_COMPACTION_THRESHOLD, type WireMessage } from "@shared/types";
 
 import type { ResolvedModel } from "../stores/models";
 
@@ -18,8 +18,12 @@ export function contextBudget(target: ResolvedModel): {
   const reserve = Math.min(Math.max(0, Math.floor(target.maxOutputTokens)), Math.floor(limit * 0.5));
   // 输入可用量：给回复让出它的输出上限，但不允许低于窗口的一半（输出上限填得离谱时兜底）。
   const usableInput = Math.max(limit - reserve, Math.floor(limit * 0.5));
-  // 用户要的「到 90% 自动压缩」：既看比例，也看是不是已经挤进输出预留区。
-  const threshold = Math.min(Math.floor(limit * 0.9), usableInput);
+  // 全局压缩阈值（设置里默认 50%）：既看比例，也看是不是已经挤进输出预留区。
+  const configured = Number.isFinite(target.compactionThreshold)
+    ? target.compactionThreshold
+    : DEFAULT_COMPACTION_THRESHOLD;
+  const ratio = Math.min(0.95, Math.max(0.1, configured / 100));
+  const threshold = Math.min(Math.floor(limit * ratio), usableInput);
   // 压完保留的尾部预算：阈值的一半不到，压一次能撑一阵，不会下一条消息又超。
   const keep = Math.max(1, Math.floor(threshold * 0.45));
   return { limit, maxOutputTokens: reserve, threshold, keep };

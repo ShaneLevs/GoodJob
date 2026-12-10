@@ -7,6 +7,7 @@ import {
   type ChatSendPayload,
   type ConversationKey,
   type ConversationScope,
+  type DispatchAbortPayload,
   type WireMessage,
 } from "@shared/types";
 
@@ -40,6 +41,10 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
 
   // 派发活动：派发那一刻起就有东西可看（活动 + 回执一次取齐），之后靠事件增量。
   ipcMain.handle(IPC.dispatchGet, (_event, key: ConversationKey) => dispatchSnapshot(key));
+  // 用户手动终止某个子 Agent：只停那一个任务；回执照常写回主对话。
+  ipcMain.on(IPC.dispatchAbort, (_event, payload: DispatchAbortPayload) => {
+    workflow.abortTask(payload.key, payload.activityId, payload.taskId);
+  });
 
   ipcMain.handle(IPC.conversationsGet, (_event, key: ConversationKey) => {
     const doc = conversations.get(key);

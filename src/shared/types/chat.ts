@@ -168,7 +168,7 @@ export interface ContextUsage {
   limit: number;
   /** 单次回复预留的输出上限（token）。 */
   maxOutputTokens: number;
-  /** 到多少就自动压缩（约等于窗口 90%，并为输出预留空间）。 */
+  /** 到多少就自动压缩（全局阈值百分比 × 窗口，并为输出预留空间）。 */
   threshold: number;
   /** 指令（系统提示 + 记忆 + 摘要）占用的 token。 */
   instructions: number;

@@ -240,7 +240,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 - 日报 / 周报 = 调度器到点发起一次 Agent 运行（`AgentRuntime.runDigest`：generateText +
   notify 工具，汇总 P2 实体快照，无内容时如实说）；到点即记账、当日不重试，补发走
   设置页「立即生成」。配置存 `~/.goodjob/notifications.json`（0600，密码 safeStorage
-  密文），设置窗「Agent 设置 → 通知」维护并带逐项「测试连接」（SMTP verify / IMAP verifyOnly）。
+  密文），设置窗「Agent 设置 → 邮箱配置」维护并带逐项「测试连接」（SMTP verify / IMAP verifyOnly）。
 
 ## 7. 代码落点
 
@@ -316,7 +316,7 @@ NotifyService + 调度 + 确认门。
 > 会话 / 点评卡三栏）。**M3 通知同日实现**——`src/main/stores/notify.ts` / `src/main/services/notify.ts`
 > （SMTP 发送 + IMAP 收信监控 + 确认门状态机 + 分钟级调度）、notify / request_confirmation
 > 工具（jobs 会话，notify 挂 toolApproval 界面审批）、ChatPanel 批准 / 拒绝按钮（P1 预留位兑现）、
-> 设置窗「通知」节与逐项测试连接。M2 语音等厂商清单；真邮箱联调待凭据。
+> 设置窗「邮箱配置」节与逐项测试连接。M2 语音等厂商清单；真邮箱联调待凭据。
 
 **P4 浏览器自动化 ✅（2026-10-25；EGO LITE 唯一后端 2026-12-07）**：按 BROWSER-AGENT.md
 接入 EGO LITE。任务走 `ego-browser` 命令行在用户本机的 EGO LITE TaskSpace 里执行；

@@ -111,7 +111,7 @@ export function renderNotificationEmail(input: {
               <div style="height:1px;background:${COLOR.line};margin-bottom:16px;font-size:0;line-height:0;">&nbsp;</div>
               <p style="margin:0;font-family:${FONT};font-size:12px;line-height:1.7;color:${COLOR.muted};">
                 这封邮件由 GoodJob 根据当前工作区的数据自动生成并发送。<br />
-                想调整内容或发送时间，去「设置 → 通知」。
+                想调整内容或发送时间，去「设置 → 邮箱配置」。
               </p>
             </td>
           </tr>

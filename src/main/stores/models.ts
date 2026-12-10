@@ -6,6 +6,7 @@ import { safeStorage } from "electron";
 import type {
   ActiveModel,
   ModelEntry,
+  ModelModality,
   ModelSelection,
   ModelsConfig,
   ModelsDraft,
@@ -13,7 +14,13 @@ import type {
   ProviderDraft,
   ProviderProtocol,
 } from "@shared/types";
-import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_OUTPUT_TOKENS } from "@shared/types";
+import {
+  DEFAULT_COMPACTION_THRESHOLD,
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_OUTPUT_TOKENS,
+  MAX_COMPACTION_THRESHOLD,
+  MIN_COMPACTION_THRESHOLD,
+} from "@shared/types";
 
 import { writeJsonFile, type RootPaths } from "../workspace/paths";
 
@@ -48,6 +55,8 @@ interface StoredModels {
   version: number;
   defaultModel: ModelSelection | null;
   providers: StoredProvider[];
+  /** 全局自动压缩阈值（百分比），所有模型共用。 */
+  compactionThreshold: number;
 }
 
 /** Everything the chat service needs to build an AI SDK model instance. */
@@ -68,6 +77,8 @@ export interface ResolvedModel {
   reasoning: boolean;
   /** 视觉输入：勾上才把上传的图片交给模型。 */
   vision: boolean;
+  /** 全局自动压缩阈值（百分比，10–95）。 */
+  compactionThreshold: number;
 }
 
 /** 供应商级凭证（设置页「获取模型列表」只要这些，跟具体模型无关）。 */
@@ -122,8 +133,19 @@ export class ModelsStore {
         hasApiKey: provider.apiKeyEncrypted !== null,
       })),
       activeModel: active === null ? null : this.toActiveModel(active),
+      compactionThreshold: this.doc.compactionThreshold,
       canStoreKey: this.keyStorageAvailable !== false,
     };
+  }
+
+  /** 只改全局自动压缩阈值；供应商 / Key 原样保留。 */
+  async setCompactionThreshold(value: number): Promise<ModelsConfig> {
+    this.doc = {
+      ...this.doc,
+      compactionThreshold: normalizeCompactionThreshold(value),
+    };
+    await this.persist();
+    return this.toPublic();
   }
 
   async save(draft: ModelsDraft): Promise<ModelsConfig> {
@@ -155,6 +177,10 @@ export class ModelsStore {
       version: VERSION,
       defaultModel,
       providers,
+      compactionThreshold:
+        draft.compactionThreshold === undefined
+          ? this.doc.compactionThreshold
+          : normalizeCompactionThreshold(draft.compactionThreshold),
     };
     await this.persist();
     return this.toPublic();
@@ -234,6 +260,7 @@ export class ModelsStore {
       maxOutputTokens: model.maxOutputTokens,
       reasoning: model.reasoning === true,
       vision: model.vision === true,
+      compactionThreshold: this.doc.compactionThreshold,
     };
   }
 
@@ -326,9 +353,19 @@ export class ModelsStore {
         : [];
 
       const defaultModel = readSelection(record.defaultModel);
-      return { version: VERSION, defaultModel, providers };
+      return {
+        version: VERSION,
+        defaultModel,
+        providers,
+        compactionThreshold: normalizeCompactionThreshold(record.compactionThreshold),
+      };
     } catch {
-      return { version: VERSION, defaultModel: null, providers: [] };
+      return {
+        version: VERSION,
+        defaultModel: null,
+        providers: [],
+        compactionThreshold: DEFAULT_COMPACTION_THRESHOLD,
+      };
     }
   }
 }
@@ -377,6 +414,10 @@ function readModel(input: unknown): ModelEntry | null {
         : DEFAULT_MAX_OUTPUT_TOKENS,
     vision: input.vision === true,
     reasoning: input.reasoning === true,
+    inputModalities: readModalities(input.inputModalities),
+    outputModalities: readModalities(input.outputModalities),
+    toolCall: input.toolCall === true,
+    structuredOutput: input.structuredOutput === true,
   });
 }
 
@@ -400,6 +441,9 @@ function normalizeModels(models: ModelEntry[]): ModelEntry[] {
 
 function normalizeModel(model: ModelEntry): ModelEntry {
   const id = model.id.trim();
+  // 旧配置只有 vision：升级成模态列表，读写都继续用 vision 判断图片输入。
+  const inputModalities = normalizeModalities(model.inputModalities, model.vision === true);
+  const outputModalities = normalizeModalities(model.outputModalities, false);
   const entry: ModelEntry = {
     id,
     name: normalizeModelName(model),
@@ -413,10 +457,46 @@ function normalizeModel(model: ModelEntry): ModelEntry {
       typeof model.maxOutputTokens === "number" && model.maxOutputTokens > 0
         ? Math.round(model.maxOutputTokens)
         : DEFAULT_MAX_OUTPUT_TOKENS,
+    inputModalities,
+    outputModalities,
   };
-  if (model.vision === true) entry.vision = true;
+  if (inputModalities.includes("image")) entry.vision = true;
   if (model.reasoning === true) entry.reasoning = true;
+  if (model.toolCall === true) entry.toolCall = true;
+  if (model.structuredOutput === true) entry.structuredOutput = true;
   return entry;
+}
+
+const MODALITIES: ModelModality[] = ["text", "image", "pdf", "audio", "video"];
+
+/** 只保留认识的模态；旧配置没有列表时按 vision 补 image，否则缺省 text。 */
+function normalizeModalities(
+  input: ModelModality[] | undefined,
+  vision: boolean,
+): ModelModality[] {
+  const result: ModelModality[] = [];
+  for (const item of input ?? []) {
+    if (MODALITIES.includes(item) && !result.includes(item)) result.push(item);
+  }
+  if (vision && !result.includes("image")) result.push("image");
+  if (result.length === 0) result.push("text");
+  return result;
+}
+
+function readModalities(input: unknown): ModelModality[] | undefined {
+  if (!Array.isArray(input)) return undefined;
+  return normalizeModalities(
+    input.filter((item): item is ModelModality => MODALITIES.includes(item as ModelModality)),
+    false,
+  );
+}
+
+function normalizeCompactionThreshold(input: unknown): number {
+  if (typeof input !== "number" || !Number.isFinite(input)) return DEFAULT_COMPACTION_THRESHOLD;
+  return Math.min(
+    MAX_COMPACTION_THRESHOLD,
+    Math.max(MIN_COMPACTION_THRESHOLD, Math.round(input)),
+  );
 }
 
 function normalizeModelName(model: ModelEntry): string {

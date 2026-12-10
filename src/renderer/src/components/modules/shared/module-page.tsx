@@ -19,6 +19,8 @@ export interface ModulePageProps {
   models: ModelsConfig | null;
   onSelectModel: (selection: ModelSelection) => void;
   onOpenModelSettings: () => void;
+  /** 全局自动压缩阈值（百分比）；模型弹层里可直接调。 */
+  onSetCompactionThreshold: (value: number) => void;
   /** 跳到「设置 → Agent 设置 → 语音模型」（语音面试没配好时的引导）。 */
   onOpenVoiceSettings: () => void;
 }

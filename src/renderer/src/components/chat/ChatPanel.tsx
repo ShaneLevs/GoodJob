@@ -48,6 +48,8 @@ interface ChatPanelProps {
   onSelectModel: (selection: ModelSelection) => void;
   /** 模型下拉里的「模型设置」跳转。 */
   onOpenModelSettings: () => void;
+  /** 模型下拉右上角的自动压缩阈值（百分比）；不传时用默认值展示。 */
+  onSetCompactionThreshold?: (value: number) => void;
   
   /** 各模块的空状态文案。 */
   emptyTitle?: string;
@@ -191,6 +193,7 @@ export function ChatPanel({
   onStop,
   onSelectModel,
   onOpenModelSettings,
+  onSetCompactionThreshold,
   emptyTitle = "今天想找什么样的工作？",
   emptyDescription = "说说你的目标岗位、城市和年限，我来帮你梳理。",
   placeholder = "说说你想找什么岗位，或者直接问我",
@@ -237,9 +240,22 @@ export function ChatPanel({
   const empty = messages.length === 0;
   // 后台派发活动：派发那一刻就出现，活干完、回执带进对话后退场。
   const activities = useDispatchBoard(conversationKey)?.activities ?? [];
-  // 实时运行弹窗：按活动 id 打开；活动退场后弹窗自己保留最后一份快照。
-  const [liveActivityId, setLiveActivityId] = useState<string | null>(null);
-  const liveActivity = activities.find((activity) => activity.id === liveActivityId) ?? null;
+  // 实时运行弹窗：按活动 id 打开（可带子任务 id 定位）；活动退场后弹窗自己保留最后一份快照。
+  const [liveFocus, setLiveFocus] = useState<{ activityId: string; taskId: string | null } | null>(
+    null,
+  );
+  const liveActivity = activities.find((activity) => activity.id === liveFocus?.activityId) ?? null;
+  const openLive = useCallback((activityId: string, taskId?: string): void => {
+    setLiveFocus({ activityId, taskId: taskId ?? null });
+  }, []);
+  // 手动终止某个子 Agent：只停这一个任务，回执仍会带回主对话。
+  const abortDispatchTask = useCallback(
+    (activityId: string, taskId: string): void => {
+      if (conversationKey === undefined) return;
+      window.goodjob.dispatch.abort({ key: conversationKey, activityId, taskId });
+    },
+    [conversationKey],
+  );
 
   // min-h-0：带头部的卡片里（面试）本面板是 flex 子项，默认的 auto 最小高度
   // 会按 h-full 撑满，把底部的输入框顶出卡片；允许收缩后才能让消息区先让位。
@@ -257,7 +273,11 @@ export function ChatPanel({
       {activities.length > 0 && (
         <div className={cn("shrink-0 px-5", conversation === undefined ? "pt-4" : "pt-12")}>
           <div className="mx-auto w-full max-w-3xl">
-            <DispatchBar activities={activities} onOpenLive={setLiveActivityId} />
+            <DispatchBar
+              activities={activities}
+              onOpenLive={openLive}
+              onAbortTask={abortDispatchTask}
+            />
           </div>
         </div>
       )}
@@ -471,17 +491,20 @@ export function ChatPanel({
             onStop={onStop}
             onSelectModel={onSelectModel}
             onOpenModelSettings={onOpenModelSettings}
+            onSetCompactionThreshold={onSetCompactionThreshold}
             onCompacted={handleCompacted}
           />
         </div>
       </div>
 
       <SubagentLiveDialog
-        open={liveActivityId !== null}
+        open={liveFocus !== null}
         onOpenChange={(open) => {
-          if (!open) setLiveActivityId(null);
+          if (!open) setLiveFocus(null);
         }}
         activity={liveActivity}
+        focusTaskId={liveFocus?.taskId ?? null}
+        onAbortTask={abortDispatchTask}
       />
     </div>
   );

@@ -181,7 +181,9 @@ export function buildInboxItem(input: {
     id: input.id,
     key: input.key,
     workflowId: input.workflowId,
-    activityId: input.activityId ?? input.workflowId ?? null,
+    // 显式 null 表示「这条回执不代表活动结束」：工作流中途的手动终止回执就是这种情况，
+    // 不能让它退场整条活动。只有省略（undefined）时才回落到 workflowId。
+    activityId: input.activityId === undefined ? (input.workflowId ?? null) : input.activityId,
     title: input.title,
     tasks: input.tasks,
     createdAt: new Date().toISOString(),

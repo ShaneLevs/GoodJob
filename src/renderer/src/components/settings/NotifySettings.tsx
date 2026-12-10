@@ -44,7 +44,6 @@ interface MailboxDraft {
 /** 表单快照：一次改动把整份表单排进自动保存队列（旧快照自动作废）。 */
 interface NotifySnapshot {
   recipient: string;
-  fromAddress: string;
   mailbox: MailboxDraft;
   smtp: ServerDraft;
   imap: ServerDraft;
@@ -65,7 +64,7 @@ interface EmailBaseline {
 }
 
 /**
- * 通知设置（P3 M3）：发信邮箱（SMTP / IMAP 共用账户）+ 接收邮箱 + 日报 / 周报调度。
+ * 邮箱配置（P3 M3）：发信邮箱（SMTP / IMAP 共用账户）+ 接收邮箱 + 日报 / 周报调度。
  * 密码与模型 API Key 同一纪律：不回显（只显示有没有已存），留空即保持原值。
  *
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），右上角只读状态。
@@ -147,7 +146,7 @@ export function NotifySettings() {
   if (loadError !== null) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <h1 className="text-lg font-semibold tracking-tight">通知</h1>
+        <h1 className="text-lg font-semibold tracking-tight">邮箱配置</h1>
         <div className="mt-6 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span>{loadError}</span>
@@ -158,8 +157,8 @@ export function NotifySettings() {
   if (settings === null || form === null) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <h1 className="text-lg font-semibold tracking-tight">通知</h1>
-        <p className="mt-1 text-sm text-muted-foreground">正在读取通知配置…</p>
+        <h1 className="text-lg font-semibold tracking-tight">邮箱配置</h1>
+        <p className="mt-1 text-sm text-muted-foreground">正在读取邮箱配置…</p>
       </div>
     );
   }
@@ -240,7 +239,7 @@ export function NotifySettings() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-baseline gap-2 px-6 pt-6 pb-4">
-        <h1 className="text-lg font-semibold tracking-tight">通知</h1>
+        <h1 className="text-lg font-semibold tracking-tight">邮箱配置</h1>
         <span
           className={cn(
             "ml-auto text-[11px]",
@@ -269,10 +268,9 @@ export function NotifySettings() {
             这里配两个邮箱：<strong className="font-medium text-foreground">发信邮箱</strong>
             （通知从它发出，你的确认回信也回到它）和
             <strong className="font-medium text-foreground">接收邮箱</strong>
-            （你自己收信、回信的那个）。邮件只发给你，不替你对外发求职邮件。
-            密码加密后只保存在这台电脑上；留空表示保持已存的密码。
+            （你自己收信、回信的那个）。邮件只发给你，不替你对外发求职邮件；发件人固定显示为
+            GoodJob。密码加密后只保存在这台电脑上；留空表示保持已存的密码。
           </p>
-
 
           <section className="flex flex-col gap-1.5">
             <Label htmlFor="notify-recipient" className="text-xs text-muted-foreground">
@@ -302,25 +300,6 @@ export function NotifySettings() {
                 通知、日报 / 周报、确认邮件都发到这里。确认时直接回复那封邮件即可，回信会到达下面的发信邮箱，由 IMAP 收取。留空时发到已配置的账户。
               </p>
             )}
-          </section>
-
-          <section className="flex flex-col gap-1.5">
-            <Label htmlFor="notify-from" className="text-xs text-muted-foreground">
-              发件人（可选，留空时用发信账户）
-            </Label>
-            <Input
-              id="notify-from"
-              type="text"
-              spellCheck={false}
-              value={form.fromAddress}
-              placeholder="GoodJob"
-              onChange={(event) =>
-                update((prev) => ({ ...prev, fromAddress: event.target.value }))
-              }
-            />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              填显示名（如 GoodJob）或完整邮箱地址。纯显示名会自动拼上发信账户，收件人看到的是「GoodJob &lt;你的邮箱&gt;」。
-            </p>
           </section>
 
           <section className="flex flex-col gap-4 rounded-xl border p-4">
@@ -588,7 +567,6 @@ function fromSettings(settings: NotificationSettings): NotifySnapshot {
   const preset = mailServerPreset(user);
   return {
     recipient: settings.recipient,
-    fromAddress: settings.fromAddress,
     mailbox: {
       user,
       password: undefined,
@@ -615,7 +593,6 @@ function toAccountDraft(server: ServerDraft, mailbox: MailboxDraft) {
 function toDraftRequest(snapshot: NotifySnapshot): NotificationDraft {
   return {
     recipient: snapshot.recipient,
-    fromAddress: snapshot.fromAddress,
     smtp: toAccountDraft(snapshot.smtp, snapshot.mailbox),
     imap: toAccountDraft(snapshot.imap, snapshot.mailbox),
     digest: {
@@ -691,7 +668,6 @@ function fingerprint(snapshot: NotifySnapshot): string {
     [draft.host, draft.port, draft.secure ? "1" : "0"].join("\u0000");
   return JSON.stringify([
     snapshot.recipient,
-    snapshot.fromAddress,
     snapshot.mailbox.user,
     snapshot.mailbox.password ?? "k",
     snapshot.mailbox.hasPassword ? "1" : "0",

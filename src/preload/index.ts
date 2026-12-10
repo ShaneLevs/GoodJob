@@ -38,6 +38,8 @@ import type {
   MarkdownSettings,
   ModelSelection,
   ModelProbeResult,
+  ModelCatalogInfo,
+  ModelCatalogQuery,
   ModelsConfig,
   ModelsDraft,
   RemoteModelInfo,
@@ -48,6 +50,7 @@ import type {
   OnboardingState,
   DigestKind,
   DigestRunResult,
+  DispatchAbortPayload,
   DispatchBoardState,
   DomainChangedEvent,
   PdfExportPayload,
@@ -234,6 +237,7 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.dispatchGet, key) as Promise<DispatchBoardState>,
     onEvent: (listener: (state: DispatchBoardState) => void) =>
       subscribe(IPC.dispatchEvent, listener),
+    abort: (payload: DispatchAbortPayload) => ipcRenderer.send(IPC.dispatchAbort, payload),
   },
   pdf: {
     export: (payload: PdfExportPayload) =>
@@ -279,6 +283,10 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.modelsProbeList, providerId) as Promise<RemoteModelInfo[]>,
     probeModel: (providerId: string, modelId: string) =>
       ipcRenderer.invoke(IPC.modelsProbeTest, providerId, modelId) as Promise<ModelProbeResult>,
+    catalog: (query: ModelCatalogQuery) =>
+      ipcRenderer.invoke(IPC.modelsCatalog, query) as Promise<ModelCatalogInfo | null>,
+    setCompactionThreshold: (value: number) =>
+      ipcRenderer.invoke(IPC.modelsSetCompaction, value) as Promise<ModelsConfig>,
   },
   appearance: {
     get: () => ipcRenderer.invoke(IPC.appearanceGet) as Promise<AppearanceSettings>,

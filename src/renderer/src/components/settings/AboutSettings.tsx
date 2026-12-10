@@ -5,6 +5,7 @@ import {
   CircleCheck,
   Download,
   ExternalLink,
+  Globe,
   Info,
   LoaderCircle,
   RefreshCw,
@@ -14,6 +15,7 @@ import { siGithub } from "simple-icons";
 import bee from "@/assets/bee.svg";
 import {
   APP_REPOSITORY_URL,
+  APP_WEBSITE_URL,
   type AppInfo,
   type UpdateState,
 } from "@shared/types";
@@ -86,7 +88,7 @@ export function AboutSettings() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6">
       <h1 className="text-lg font-semibold tracking-tight">关于</h1>
-      <p className="mt-1 text-sm text-muted-foreground">版本信息、开源仓库与自动更新。</p>
+      <p className="mt-1 text-sm text-muted-foreground">版本信息、官方网站、开源仓库与自动更新。</p>
 
       <div className="mt-6 flex items-center gap-3 rounded-xl border p-4">
         <img src={bee} alt="" className="size-12 shrink-0" />
@@ -107,11 +109,18 @@ export function AboutSettings() {
               v{version} · {platformLabel(info?.platform)}
             </p>
           </div>
-          <Button variant="outline" onClick={() => openExternal(APP_REPOSITORY_URL)}>
-            <GithubMark />
-            GitHub 仓库
-            <ExternalLink data-icon="inline-end" />
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <Button variant="outline" onClick={() => openExternal(APP_WEBSITE_URL)}>
+              <Globe data-icon="inline-start" />
+              官方网站
+              <ExternalLink data-icon="inline-end" />
+            </Button>
+            <Button variant="outline" onClick={() => openExternal(APP_REPOSITORY_URL)}>
+              <GithubMark />
+              GitHub 仓库
+              <ExternalLink data-icon="inline-end" />
+            </Button>
+          </div>
         </div>
 
         <div className="p-4">

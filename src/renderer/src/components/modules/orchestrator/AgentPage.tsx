@@ -113,6 +113,7 @@ function AgentSession({
         placeholder="例如：把这个岗位的 JD 存进岗位库，再按它改一版定制简历"
         onSelectModel={props.onSelectModel}
         onOpenModelSettings={props.onOpenModelSettings}
+        onSetCompactionThreshold={props.onSetCompactionThreshold}
         onSend={chat.send}
         onStop={chat.stop}
         onApprovalResponse={chat.respondApproval}
