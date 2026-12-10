@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>GoodJob：本地优先的求职桌面 Agent</title>
-<meta name="description" content="主简历是一份本机 Markdown，岗位库、定制稿、匹配度、模拟面试与投递记录都从它派生。数据留在 ~/.goodjob，模型由你自备。">
+<title>GoodJob：装在你自己电脑上的 AI 求职助手</title>
+<meta name="description" content="改简历、管岗位、跟投递、练面试，都在一个聊天框里完成。软件装在你自己的电脑上，简历和岗位数据只存在本机，AI 用你自己申请的账号。">
 <meta name="site-kind" content="software">
 <meta name="page-type" content="software">
 <meta property="og:type" content="website">
-<meta property="og:title" content="GoodJob：本地优先的求职桌面 Agent">
-<meta property="og:description" content="一份 Markdown 主简历，公司库、岗位库和一条投递流水线，聊天里改，右栏里看。数据只写在本机。">
+<meta property="og:title" content="GoodJob：装在你自己电脑上的 AI 求职助手">
+<meta property="og:description" content="一份简历，一个岗位库，一条投递进度。打字提需求，它去干活；数据不出你的电脑。">
 <meta property="og:image" content="https://shanelevs.github.io/GoodJob/assets/captures/agent-job-light.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/brand/logo-64.png" type="image/png">
@@ -39,6 +39,10 @@
 /* 汉字在负字距下会贴在一起：标题的字距只留给拉丁字母与数字 */
 :is(h1, h2, h3) { letter-spacing: 0; }
 :is(h1, h2) { letter-spacing: -0.01em; }
+
+/* 首屏要点：三颗并排的小标签，窄屏换行 */
+.hero__points { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-2); }
+.hero__points .pill { height: auto; min-height: 32px; padding: 6px var(--s-3); font-size: var(--t-small); line-height: 1.35; text-align: left; }
 
 /* 真机截图：light / dark 两张，跟随页面色调只换图，不加遮罩或滤镜 */
 .shot { position: relative; overflow: hidden; border-radius: var(--r-lg); background: var(--surface); }
@@ -75,6 +79,11 @@
   }
 }
 
+/* 下载区：装好之后的三步 */
+#download .steps-block { margin-top: var(--s-6); }
+#download .steps-block > .t-label { margin-bottom: var(--s-4); color: var(--muted); }
+#download .steps-block + .grid { margin-top: var(--s-6); }
+
 /* 下载区下方：数据与导出 */
 #download .data-block { margin-top: var(--s-8); }
 #download .data-block > .t-label { margin-bottom: var(--s-4); color: var(--muted); }
@@ -93,7 +102,7 @@
 /* 卡片截图按 4:3 出图（与素材同比例），别用 cover 把窗口顶部的图标裁掉 */
 #data .card > .panel { aspect-ratio: 4 / 3; min-height: 0; flex: none; }
 
-/* GitHub 头像：顶栏与页脚都指向作者主页，圆形，细环随悬停加深 */
+/* 作者头像：顶栏指向个人主页，页脚指向 GitHub，圆形，细环随悬停加深 */
 .nav__avatar, .footer__author { display: inline-flex; align-items: center; flex: none; }
 .nav__avatar { border-radius: 50%; }
 .nav__avatar img, .footer__author img {
@@ -130,19 +139,19 @@
           <div class="wrap grid">
             <div class="menu-col span-3">
               <p class="t-label">对话与右栏</p>
-              <a href="#product">一条对话<span>左栏只有三个入口</span></a>
-              <a href="#data">右栏页签<span>简历、岗位、公司、任务流</span></a>
+              <a href="#product">一个聊天框<span>左边说话，右边看结果</span></a>
+              <a href="#data">右边面板<span>简历、岗位、公司、任务进度</span></a>
             </div>
             <div class="menu-col span-3">
               <p class="t-label">数据</p>
-              <a href="#companies">公司库<span>档案与调研快照</span></a>
-              <a href="#applications">投递与 Offer<span>流水线、时间线、对比</span></a>
-              <a href="#preferences">求职偏好<span>先过滤，再花 token</span></a>
+              <a href="#companies">公司库<span>每家公司一份档案和 AI 整理的调研笔记</span></a>
+              <a href="#applications">投递与 Offer<span>进度自己走，Offer 并排比</span></a>
+              <a href="#preferences">求职偏好<span>不合适的先筛掉，不花 AI 的钱</span></a>
             </div>
             <a class="menu-card span-3 start-10" href="#data">
               <div class="panel"><img class="frame__img" src="assets/captures/card-jobs.jpg" alt="岗位表：匹配度、投递阶段与当前页签" width="840" height="630" loading="lazy"></div>
               <span class="t-card">岗位库</span>
-              <span class="t-small muted">一个岗位一条记录</span>
+              <span class="t-small muted">一个岗位一张档案卡</span>
             </a>
           </div>
         </div>
@@ -153,7 +162,7 @@
     </nav>
     <div class="nav__actions">
       <a class="nav__link" href="https://github.com/ShaneLevs/GoodJob">去 GitHub 上给一个 Star ⭐</a>
-      <a class="nav__avatar" href="https://github.com/ShaneLevs" aria-label="ShaneLevs 的 GitHub 主页" title="ShaneLevs 的 GitHub 主页"><img src="assets/brand/avatar.jpg" alt="" width="30" height="30"></a>
+      <a class="nav__avatar" href="https://shanelevs.github.io/" aria-label="ShaneLevs 的个人主页" title="ShaneLevs 的个人主页"><img src="assets/brand/avatar.jpg" alt="" width="30" height="30"></a>
       <a class="btn btn--primary" href="https://github.com/ShaneLevs/GoodJob/releases">下载安装包<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="菜单"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
@@ -164,12 +173,17 @@
   <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
     <div class="wrap"><div class="hero-text">
       <div class="hero__c">
-        <p class="pill"><span>macOS 与 Windows</span></p>
-        <h1 id="hero-h">求职全流程的本地桌面 Agent</h1>
-        <p class="hero__lead">一份 Markdown 主简历，一个岗位库和一条投递流水线：在对话里改，在右栏里看。数据只写在本机 <span class="mono">~/.goodjob</span>，模型由你自备。</p>
+        <p class="pill"><span>macOS 与 Windows · 开源免费 · 数据只存你自己的电脑</span></p>
+        <h1 id="hero-h">从改简历到拿 Offer，都在这一个聊天框里完成</h1>
+        <p class="hero__lead">跟它说一句话，它就动手——把简历改成适合某个岗位的版本、抓岗位 JD、算你和这个岗位有多匹配、记下投递进度、陪你模拟面试。软件装在你自己的电脑上，简历和岗位数据都只写进本机文件夹；AI 用你自己申请的账号，请求直接发给你选的服务商，不经过我们的服务器。</p>
+        <div class="hero__points">
+          <span class="pill">装在自己电脑上 — 数据只写进本机，不上传</span>
+          <span class="pill">AI 用你自己的 — 填自己的模型 Key，没有中间商</span>
+          <span class="pill">关键动作你点头 — 点网页、投简历都要你批准</span>
+        </div>
         <div class="btn-row">
           <a class="btn btn--primary" href="https://github.com/ShaneLevs/GoodJob/releases">下载安装包<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
-          <a class="btn btn--secondary" href="https://shanelevs.github.io/GoodJob/docs/">读用户手册</a>
+          <a class="btn btn--secondary" href="https://shanelevs.github.io/GoodJob/docs/">先看 5 分钟上手手册</a>
         </div>
       </div>
       <div class="hero__window" role="img" aria-label="GoodJob 主界面：左侧只有 GoodJob、求职偏好、模拟面试三个入口，中间是唯一的一条对话，右栏是岗位详情页签">
@@ -184,8 +198,8 @@
     <div class="wrap">
       <div class="section-head section-head--split">
         <div>
-          <h2 id="product-h">一条对话，右栏是它改出来的数据</h2>
-          <p>左栏只有三项：GoodJob、求职偏好、模拟面试。简历、岗位、公司、任务流都是右栏页签；对话卡常驻，切页签、放大右栏都不打断正在跑的一轮。</p>
+          <h2 id="product-h">只有一个聊天框：左边说话，右边看结果</h2>
+          <p>整个软件就一个聊天框。你在里面打字提需求——「把简历改成适合这个岗位的版本」「这个岗位我匹配多少」「把投递状态改成已面试」——它去干活，结果直接显示在右边的面板里。左边菜单只有三项：回到对话、求职偏好、模拟面试。右边面板用页签切换：简历、岗位、公司、任务进度。它正在干活的时候，你切页签、把面板放大，都不会打断它。</p>
         </div>
       </div>
       <div class="shot-fit">
@@ -199,27 +213,28 @@
   <section class="section" id="data" aria-labelledby="data-h">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="data-h">一份主简历，四处都用得上</h2>
+        <h2 id="data-h">一份简历，改一次，处处生效</h2>
+        <p>你只需要维护<strong>一份</strong>简历。它是你电脑上普通的文本文件，你和 AI 改的是同一份；针对不同岗位的版本、面试话术、匹配度打分，都从这一份派生，不用你复制粘贴。</p>
       </div>
       <div class="grid">
         <article class="card card--row card--open span-6">
-          <h3 class="t-card">改同一个 Markdown 文件</h3>
-          <p>编辑器和 Agent 写的是同一个 <span class="mono">resume.md</span>：三套模板预览、导出 PDF，覆盖前自动留快照。</p>
+          <h3 class="t-card">简历只有一份，人和 AI 一起改</h3>
+          <p>你直接改，或者让 AI 改，改的是同一个文件，不会出现两个版本打架。内置三套排版模板可以预览，一键导出 PDF；AI 每次覆盖之前自动存一份旧版，改错了能翻回去。</p>
           <div class="panel"><img class="frame__img" src="assets/captures/card-resume.jpg" alt="简历页签：编辑器与模板预览" width="840" height="630" loading="lazy"></div>
         </article>
         <article class="card card--row card--open span-6">
-          <h3 class="t-card">给每个岗位建一条记录</h3>
-          <p>JD、薪资带、匹配度、话术与投递时间线在同一条记录里。</p>
+          <h3 class="t-card">一个岗位，一张档案卡</h3>
+          <p>岗位描述（JD）、薪资范围、你和它的匹配度、针对它改的简历、面试话术、投递进度，全部记在同一条记录里。不用在几个表格和几个文件夹之间来回找。</p>
           <div class="panel"><img class="frame__img" src="assets/captures/card-jobs.jpg" alt="岗位页签：五个岗位与匹配度" width="840" height="630" loading="lazy"></div>
         </article>
         <article class="card card--row card--open span-6">
-          <h3 class="t-card">把活拆给子 Agent 并行</h3>
-          <p>派发立刻返回，结果写回收件箱；失败也留回执。</p>
+          <h3 class="t-card">活多了，它自己分给几个帮手</h3>
+          <p>你要它一次查五家公司，它不会一件件排着队等：它会拆成几个小任务，分给几个「帮手」同时去做，做完把结果汇总交回来；哪一个失败了也会如实告诉你，不会假装成功。</p>
           <div class="panel"><img class="frame__img" src="assets/captures/card-workflow.jpg" alt="任务流页签：三个子任务、依赖关系与完成状态" width="840" height="630" loading="lazy"></div>
         </article>
         <article class="card card--row card--open span-6">
-          <h3 class="t-card">在对话里批准每一步</h3>
-          <p>点页面和填表单要你点批准，提交是第二道门。</p>
+          <h3 class="t-card">它要动真格之前，先问你</h3>
+          <p>读网页、查资料这类只看不动的事，它自己就做了；但只要涉及点按钮、填表单、投简历，都会在聊天里弹出一张卡片问你「同意吗」，你点批准它才继续。投递提交是单独一道关。</p>
           <div class="panel"><img class="frame__img" src="assets/captures/card-approval.jpg" alt="对话里的一张审批卡与当天提交额度" width="840" height="630" loading="lazy"></div>
         </article>
       </div>
@@ -230,14 +245,14 @@
     <div class="wrap grid grid--top">
       <div class="span-5">
         <div class="section-head">
-          <h2 id="companies-h">公司单独建档，岗位挂在它下面</h2>
+          <h2 id="companies-h">公司单独记一份，岗位挂在它下面</h2>
         </div>
-        <p class="t-lead">公司库在右栏页签里，和岗位分开放：档案存行业、规模、城市与官网，调研快照也写进这一条。岗位记录只存公司 id，改名一次，引用它的岗位跟着变。</p>
+        <p class="t-lead">每家公司只建一次档案：行业、规模、城市、官网。之后你看到的每个岗位都挂在公司下面，不用一条条重复填。公司改名只改一次，底下所有岗位自动跟着变；把公司删掉，岗位一条不少，只是显示「公司已删除」，不会连你的投递记录一起丢。</p>
         <ul class="rows">
-          <li><span class="rows__name">公司档案<small>行业、规模、城市、官网</small></span><span class="rows__value">右栏页签</span></li>
-          <li><span class="rows__name">调研快照<small>子 Agent 读官网整理要点，只读不点</small></span><span class="rows__value">写进档案</span></li>
-          <li><span class="rows__name">判重<small>全名与核心名确定性匹配</small></span><span class="rows__value">宁新建不误并</span></li>
-          <li><span class="rows__name">删除<small>岗位保留，显示「公司已删除」</small></span><span class="rows__value">不级联</span></li>
+          <li><span class="rows__name">公司档案<small>行业、规模、城市、官网，存成公司自己的一份档案</small></span><span class="rows__value">右栏页签</span></li>
+          <li><span class="rows__name">调研快照<small>AI 自己去公司官网，把业务、规模、融资这些要点整理成一段笔记存进档案（只看不点，不替你操作）</small></span><span class="rows__value">写进档案</span></li>
+          <li><span class="rows__name">不会重复建<small>同一家公司不会建出两条；拿不准就宁可新建一条，也不把两家误并成一家</small></span><span class="rows__value">宁新建不误并</span></li>
+          <li><span class="rows__name">删除不连带<small>删掉公司，挂在它下面的岗位一条不少</small></span><span class="rows__value">不级联</span></li>
         </ul>
         <p><a class="link" href="https://shanelevs.github.io/GoodJob/docs/06-companies.html">看公司与调研怎么用</a></p>
       </div>
@@ -250,19 +265,19 @@
   <section class="section" id="applications" aria-labelledby="applications-h">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="applications-h">投出之后，进度自己走</h2>
-        <p>投递不是勾一个「已投」：流水线阶段自己增删、自己标终态，岗位详情里留着完整时间线，表头的漏斗从时间线推出来。拿到 Offer 就记进岗位，几个 Offer 可以并排对比。</p>
+        <h2 id="applications-h">投出去之后，进度自己会走</h2>
+        <p>投简历最麻烦的是「然后呢」。在这里投递不是打个勾就完事：每个岗位都有一条时间线，投递、回复、面试、Offer 每次变化都记一笔带时间的记录。表头的漏斗图（投了多少、回了几家、面了几家、拿了几个 Offer）是根据时间线自动算出来的，你不用自己数。拿到 Offer 就记进这个岗位，手上有几个 Offer 时可以勾出来并排比较。</p>
       </div>
       <div class="grid">
         <ul class="rows span-6">
-          <li><span class="rows__name">投递状态<small>阶段可增删，终态自己标</small></span><span class="rows__value">流水线</span></li>
-          <li><span class="rows__name">时间线<small>每条记录带阶段、时间与备注</small></span><span class="rows__value">逐条可查</span></li>
-          <li><span class="rows__name">漏斗<small>已投递、有回复、面试、Offer</small></span><span class="rows__value">从时间线推导</span></li>
+          <li><span class="rows__name">投递状态<small>阶段名可以自己改、自己增删（比如加一个「四面」），流程结束时自动标成最终状态</small></span><span class="rows__value">流水线</span></li>
+          <li><span class="rows__name">时间线<small>每一步都留着时间、阶段和备注，以后回头看知道当时发生了什么</small></span><span class="rows__value">逐条可查</span></li>
+          <li><span class="rows__name">漏斗<small>投了多少、回了几家、面了几家、拿了几个 Offer</small></span><span class="rows__value">自动算出</span></li>
         </ul>
         <ul class="rows span-5 start-7">
-          <li><span class="rows__name">Offer<small>薪资、期权与条款记进岗位</small></span><span class="rows__value">单条记录</span></li>
-          <li><span class="rows__name">Offer 对比<small>勾选两个以上，按维度并排看</small></span><span class="rows__value">维度对齐</span></li>
-          <li><span class="rows__name">招呼语<small>生成后你确认再复制</small></span><span class="rows__value">不自动发</span></li>
+          <li><span class="rows__name">Offer<small>薪资、期权、条款都记在这个岗位名下</small></span><span class="rows__value">一条记录</span></li>
+          <li><span class="rows__name">Offer 对比<small>勾选两个以上，按薪资、期权这些维度并排看</small></span><span class="rows__value">维度对齐</span></li>
+          <li><span class="rows__name">打招呼的话<small>AI 帮你写好开场白，你看一眼确认再复制去发</small></span><span class="rows__value">不自动发</span></li>
         </ul>
       </div>
       <p><a class="link" href="https://shanelevs.github.io/GoodJob/docs/08-applications.html">看投递与 Offer 怎么用</a></p>
@@ -273,15 +288,15 @@
     <div class="wrap grid grid--top">
       <div class="span-5">
         <div class="section-head">
-          <h2 id="interview-h">模拟面试按岗位出题</h2>
+          <h2 id="interview-h">面试前，先跟 AI 练几轮</h2>
         </div>
-        <p class="t-lead">从岗位页发起，面试官用的是这个岗位的 JD 和它的定制稿。每轮一个主问题加最多两条追问，逐轮记录可回看；结束出四维总评、亮点与风险。</p>
+        <p class="t-lead">在某个岗位的页面点「模拟面试」，AI 面试官会拿这个岗位的 JD 和你为它改的那版简历来提问——所以问的是你真正要面的那家，不是网上抄的通用题。每轮一个主问题，看你答得不够再追问一两句。结束后给你一份总评：表达、深度、结构、匹配度四个维度打分，外加亮点和风险提示。每一轮的问答都存下来，随时回看。</p>
         <ul class="rows">
-          <li><span class="rows__name">轮次<small>发起时自己定</small></span><span class="rows__value">1-12</span></li>
-          <li><span class="rows__name">语音模式<small>朗读问题，麦克风转写</small></span><span class="rows__value">可选</span></li>
-          <li><span class="rows__name">总评<small>表达、深度、结构、匹配</small></span><span class="rows__value">四维</span></li>
-          <li><span class="rows__name">题目来源<small>岗位 JD 加上它的定制稿</small></span><span class="rows__value">按岗出题</span></li>
-          <li><span class="rows__name">记录<small>逐轮问答与总评存在工作区里</small></span><span class="rows__value">可回看</span></li>
+          <li><span class="rows__name">轮次<small>想练几轮自己定</small></span><span class="rows__value">1-12</span></li>
+          <li><span class="rows__name">语音模式<small>它念题，你用麦克风回答，自动转成文字，像真的在面试</small></span><span class="rows__value">可选</span></li>
+          <li><span class="rows__name">总评<small>表达、深度、结构、匹配度四个维度 + 亮点 + 风险</small></span><span class="rows__value">四维</span></li>
+          <li><span class="rows__name">题目来源<small>这个岗位的 JD，加上你为它改的那版简历</small></span><span class="rows__value">按岗出题</span></li>
+          <li><span class="rows__name">记录<small>每一轮的问答和总评都存在工作区里</small></span><span class="rows__value">可回看</span></li>
         </ul>
         <p><a class="link" href="https://shanelevs.github.io/GoodJob/docs/09-interview.html">看模拟面试怎么用</a></p>
       </div>
@@ -295,15 +310,16 @@
     <div class="wrap grid grid--top">
       <div class="span-5">
         <div class="section-head">
-          <h2 id="approval-h">写动作等你点批准。浏览器在 EGO LITE 里跑</h2>
+          <h2 id="approval-h">它替你操作网页，但每一步都要你点头</h2>
         </div>
-        <p>应用里没有内嵌浏览器。抓 JD、读公司官网、填表和投递都交给你本机安装的 EGO LITE，用你自己的登录态；点击、填写这类写动作逐步审批，提交表单是单独一道门，每一步都写进审计日志。</p>
+        <p>GoodJob 自己不内置浏览器。要抓 JD、看公司官网、填投递表单时，它会调用你电脑上装的 EGO LITE——一个独立的浏览器窗口，用你已经登录好的账号，所以不用重新登录，也不会被招聘网站当成机器人。只看不动的事（打开、读、滚动、截图）它直接做；一旦要点击、填字、按键、选下拉，都会在聊天里等你批准；最后「提交」这一下是单独一道关，必须你点。每一步都写进日志，事后能查。</p>
+        <p class="t-small muted">EGO LITE 需要你另外装一次的小工具，装好后在「设置 → 浏览器」里能看到检测结果。没装也不影响改简历、管岗位、练面试，只是不能用自动抓 JD 和填表。安装入口：<a class="link" href="https://lite.ego.app/">https://lite.ego.app/</a></p>
         <ul class="rows">
-          <li><span class="rows__name">读页面<small>打开、读取、滚动、截图</small></span><span class="rows__value">免审批</span></li>
-          <li><span class="rows__name">写动作<small>点击、填写、按键、选择</small></span><span class="rows__value">逐步审批</span></li>
-          <li><span class="rows__name">提交<small>投出简历或发出消息</small></span><span class="rows__value">单独一道门</span></li>
+          <li><span class="rows__name">读页面<small>打开、读取、滚动、截图</small></span><span class="rows__value">不用批准</span></li>
+          <li><span class="rows__name">写动作<small>点击、填写、按键、选择</small></span><span class="rows__value">每步都要你批准</span></li>
+          <li><span class="rows__name">提交<small>投出简历或发出消息</small></span><span class="rows__value">单独一道关</span></li>
         </ul>
-        <p class="t-small muted">护栏可调：发送时段、单站每日提交与导航额度；失败熔断跨重启生效。</p>
+        <p class="t-small muted">它还会自己踩刹车：可以设只在某个时间段发送、每个网站每天最多提交几次、连续失败就自动停下来，重启也不会忘。</p>
       </div>
       <figure class="span-6 start-7 shot">
         <img src="assets/captures/approval-dark.jpg" alt="深色界面里的一轮投递：读取页面、等待批准的点击动作与审批卡" width="1100" height="687" loading="lazy">
@@ -315,13 +331,13 @@
     <div class="wrap grid grid--top">
       <div class="span-5">
         <div class="section-head">
-          <h2 id="preferences-h">先用规则过滤，再花模型的钱</h2>
+          <h2 id="preferences-h">不合适的先筛掉，不花 AI 的钱</h2>
         </div>
-        <p class="t-lead">薪资区间、城市、屏蔽公司与标题排除词在调模型之前生效。命中的岗位直接跳过并在表里写明原因，不消耗 token。</p>
+        <p class="t-lead">先说清你要什么：薪资范围、城市、不想去的公司、标题里不想看到的词。这些条件在 AI 出手之前就生效——不符合的岗位直接跳过，并在表里写明「为什么跳过」，不消耗你在 AI 服务商那里的额度。条件可以在页面上改，也可以直接跟它说「以后别推外包」，两边改的是同一份。</p>
         <ul class="rows">
-          <li><span class="rows__name">薪资与城市<small>单边留空表示那一侧不限</small></span><span class="rows__value">硬筛</span></li>
-          <li><span class="rows__name">公司与关键词<small>公司名完整相等才算命中</small></span><span class="rows__value">硬筛</span></li>
-          <li><span class="rows__name">二次复核<small>临界分多一次模型调用</small></span><span class="rows__value">可选</span></li>
+          <li><span class="rows__name">薪资与城市<small>薪资下限、城市；哪一边留空就表示那边不限</small></span><span class="rows__value">直接排除</span></li>
+          <li><span class="rows__name">公司与关键词<small>屏蔽公司要公司名完全一样才算命中；标题排除词按词匹配</small></span><span class="rows__value">直接排除</span></li>
+          <li><span class="rows__name">二次复核<small>匹配度卡在临界线上的岗位，再多让 AI 判一次（多花一点额度）</small></span><span class="rows__value">可选</span></li>
         </ul>
         <p><a class="link" href="https://shanelevs.github.io/GoodJob/docs/13-search-and-filter.html">看筛选规则</a></p>
       </div>
@@ -336,11 +352,20 @@
       <div class="section-head section-head--split">
         <div>
           <h2 id="download-h">下载</h2>
-          <p>安装包没有 Apple Developer ID 签名（CI 用一张固定的自签证书），首次打开要按手册放行一次；之后版本自动更新。首次启动会自动建一个默认工作区。</p>
+          <p>安装包开源免费（MIT）。因为没有购买苹果的开发者签名，Mac 第一次打开会提示「无法验证开发者」——这是正常现象，按手册点一次「仍要打开」就行，之后版本会自动更新。装好第一次启动会自动建一个工作区，里面自带一份简历模板。</p>
         </div>
         <div class="btn-row">
           <a class="btn btn--primary" href="https://github.com/ShaneLevs/GoodJob/releases">去 GitHub Releases 下载<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
         </div>
+      </div>
+      <div class="steps-block">
+        <p class="t-label">装好之后，三步就能用起来</p>
+        <ul class="rows">
+          <li><span class="rows__name">装 GoodJob<small>下载安装包，按提示点完</small></span><span class="rows__value">1</span></li>
+          <li><span class="rows__name">填自己的模型 Key<small>设置 → 模型设置，选 OpenAI / Anthropic / Google / DeepSeek，或任何 OpenAI 兼容的服务</small></span><span class="rows__value">2</span></li>
+          <li><span class="rows__name">上传旧简历<small>PDF、Word、Markdown 都行，它会整理成一份可以继续编辑的简历</small></span><span class="rows__value">3</span></li>
+        </ul>
+        <p class="t-small muted">浏览器自动化另外要装一次 EGO LITE；语音面试要另配语音模型。两样都可以以后再补，不影响前面三步。</p>
       </div>
       <div class="grid grid--top">
         <div class="span-6">
@@ -352,26 +377,26 @@
           <p class="t-small muted">安装包、更新日志都在 <a class="link" href="https://github.com/ShaneLevs/GoodJob/releases">GitHub Releases</a>，下载以那里为准；装好后的版本看「设置 → 关于」。</p>
         </div>
         <div class="span-6 start-7">
-          <p class="t-label">模型自己配，请求直连你的端点</p>
+          <p class="t-label">AI 用你自己的账号，请求直接发给服务商</p>
           <div class="ic-row">
             <span class="ic-chip"><img class="ic ic-24 ic-ink" src="assets/icons/openai.svg" alt="" width="24" height="25">OpenAI 兼容</span>
             <span class="ic-chip"><img class="ic ic-24 ic-ink" src="assets/icons/openai.svg" alt="" width="24" height="25">OpenAI Responses</span>
             <span class="ic-chip"><img class="ic ic-24 ic-ink" src="assets/icons/anthropic.svg" alt="" width="24" height="17">Anthropic</span>
             <span class="ic-chip"><img class="ic ic-24" src="assets/icons/googlegemini.svg" alt="" width="24" height="24">Google</span>
           </div>
-          <p class="t-small muted">没有服务端中转，也没有内置的假模型：没配模型时，所有 AI 操作会明确返回未配置并引导去设置。</p>
+          <p class="t-small muted">OpenAI 兼容这一类基本覆盖了市面上的中转站、DeepSeek、Ollama 本地模型等。软件自己不带模型，也没有试用额度：没填 Key 之前，所有 AI 功能会明确提示「还没有可用的模型」并带你去设置，不会用假数据糊弄你。</p>
         </div>
       </div>
       <div class="data-block">
         <p class="t-label">数据在自己手里</p>
         <div class="grid">
           <ul class="rows span-6">
-            <li><span class="rows__name">数据位置<small>简历、岗位、公司与面试按工作区存在 <span class="mono">~/.goodjob</span></small></span><span class="rows__value">本机</span></li>
-            <li><span class="rows__name">凭据<small>API Key、邮箱与语音 Key 用系统钥匙串加密，界面只显示是否已配置</small></span><span class="rows__value">加密落盘</span></li>
+            <li><span class="rows__name">数据在哪<small>简历、岗位、公司、面试记录都按工作区存在你电脑的 <span class="mono">~/.goodjob</span> 文件夹里</small></span><span class="rows__value">本机</span></li>
+            <li><span class="rows__name">密码钥匙<small>模型 Key、邮箱密码、语音 Key 用系统钥匙串加密保存，界面上只显示「已保存 / 未保存」，看不到明文</small></span><span class="rows__value">加密落盘</span></li>
           </ul>
           <ul class="rows span-5 start-7">
-            <li><span class="rows__name">导出<small>简历 PDF，岗位 JSON 与 CSV</small></span><span class="rows__value">系统保存对话框</span></li>
-            <li><span class="rows__name">备份<small>退出后复制整个目录，换机再放回去</small></span><span class="rows__value">整目录恢复</span></li>
+            <li><span class="rows__name">导出<small>简历导出 PDF，岗位导出 JSON 与 CSV</small></span><span class="rows__value">系统保存对话框</span></li>
+            <li><span class="rows__name">备份<small>关掉软件后把整个文件夹拷走，换电脑再放回原位就恢复</small></span><span class="rows__value">整目录恢复</span></li>
           </ul>
         </div>
       </div>
@@ -384,8 +409,8 @@
     <div class="closing__cta close--word">
       <div class="section-head section-head--split">
         <div>
-          <h2 id="close-h">把下一份工作跑成一条流水线</h2>
-          <p class="t-small muted">macOS 与 Windows · MIT License</p>
+          <h2 id="close-h">下一份工作，别再靠记性和十几个表格</h2>
+          <p class="t-small muted">macOS 与 Windows · 开源免费（MIT）· 数据只存本机</p>
         </div>
         <div class="btn-row">
           <a class="btn btn--primary" href="https://github.com/ShaneLevs/GoodJob/releases">下载安装包<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
@@ -397,7 +422,7 @@
       <div class="grid">
         <div class="span-3">
           <a class="nav__logo" href="#top"><img class="nav__mark" src="assets/brand/logo-64.png" alt="" width="26" height="26">GoodJob</a>
-          <p class="footer__lede">求职全流程跑在本机。</p>
+          <p class="footer__lede">从简历到 Offer，都跑在你自己的电脑上。</p>
           <a class="footer__author" href="https://github.com/ShaneLevs"><img src="assets/brand/avatar.jpg" alt="" width="28" height="28" loading="lazy"><span>ShaneLevs · GitHub</span></a>
         </div>
         <div class="span-3 footer__col">
