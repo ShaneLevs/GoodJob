@@ -175,6 +175,7 @@ console.log("子任务回执冒烟");
       }),
       get: () => null,
     },
+    modelSessions: { chainFor: async () => [], commit() {} },
     conversations: { get: () => ({ messages: [], summarizedFrom: 0, summary: null }) },
     resumes: { list: () => ({ items: [], currentId: null }), listTailoredNames: () => [] },
     memory: { read: () => "" },

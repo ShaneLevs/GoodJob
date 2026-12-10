@@ -33,7 +33,7 @@ import {
 
 import { readUploadImageDataUrl } from "../workspace/uploads";
 
-import { createLanguageModel } from "./model-provider";
+import { createLanguageModel, createLanguageModelChain, requireModelChain } from "./model-provider";
 import type { ResolvedModel } from "../stores/models";
 import {
   chooseCutoff,
@@ -147,15 +147,19 @@ export class AgentRuntime {
       return;
     }
 
-    const target = await this.deps.models.resolveActive();
-    if (target === null) {
-      fail("还没有可用的模型（llm_not_configured）。请在设置里添加一个启用的供应商和模型。");
+    // 选模型前先算图片：带图的消息只能交给链里的视觉候选，非视觉模型在构建时就跳过。
+    const needsVision = imageAttachmentsForModel(payload.messages).size > 0;
+    let chain: ResolvedModel[];
+    try {
+      chain = await requireModelChain(
+        this.deps.models,
+        await this.deps.modelSessions.chainFor(key, { needsVision }),
+      );
+    } catch (error) {
+      fail(describeError(error));
       return;
     }
-    if (target.missingApiKey) {
-      fail(`供应商「${target.providerName}」还没有填写 API Key。`);
-      return;
-    }
+    const target = chain[0]!;
 
     const controller = new AbortController();
     this.running.set(key, { runId, controller });
@@ -221,9 +225,43 @@ export class AgentRuntime {
 
       // 单轮可用输入预算：超过它就该停下来交给下一轮（下一轮开始前会 maybeCompact
       // 把旧段落并进摘要），否则供应商会用 context length exceeded 直接顶回来。
-      const budget = contextBudget(target);
+      // 预算跟着「当前生效候选」走：切到窗口更小的备用模型时门槛也要跟着降。
+      let activeTarget = target;
       const agent = new ToolLoopAgent({
-        model: createLanguageModel(target, { source: "agent", trace: runId, fields: { key } }),
+        model: createLanguageModelChain(chain, {
+          ctx: { source: "agent", trace: runId, fields: { key } },
+          onSwitch: (event) => {
+            activeTarget = event.to;
+            const reason = describeError(event.error);
+            this.logChat({
+              event: "model:fallback",
+              key,
+              runId,
+              from: { provider: event.from.providerName, model: event.from.modelName },
+              to: { provider: event.to.providerName, model: event.to.modelName },
+              mode: event.mode,
+              error: reason,
+            });
+            // 随消息落盘（不加 transient）：重新打开对话也能看到这轮切过模型。
+            emit({
+              key,
+              runId,
+              type: "chunk",
+              chunk: {
+                type: "data-model-fallback",
+                data: {
+                  from: { providerName: event.from.providerName, modelName: event.from.modelName },
+                  to: { providerName: event.to.providerName, modelName: event.to.modelName },
+                  reason,
+                },
+              },
+            });
+          },
+          onSuccess: (success) => {
+            activeTarget = success;
+            this.deps.modelSessions.commit(key, success);
+          },
+        }),
         instructions,
         tools: this.toolsFor(key),
         // 输出上限来自模型配置（默认 64K）：不传则供应商按自己的默认值截断。
@@ -238,7 +276,7 @@ export class AgentRuntime {
         prepareStep: async ({ messages, stepNumber }) => {
           if (stepNumber === 0) return {};
           const used = modelMessagesTokens(messages);
-          if (used < budget.threshold) return {};
+          if (used < contextBudget(activeTarget).threshold) return {};
           const pruned = pruneMessages({
             messages,
             reasoning: "all",
@@ -609,7 +647,7 @@ export class AgentRuntime {
    * 和自动压缩用的阈值完全一致，不会出现「界面说 88%，实际上已经不压了」。
    */
   async context(key: ConversationKey): Promise<ContextUsage> {
-    const target = await this.deps.models.resolveActive();
+    const target = await this.sessionTarget(key);
     const doc = this.deps.conversations.get(key);
     if (target === null) {
       return {
@@ -648,11 +686,22 @@ export class AgentRuntime {
    */
   async compact(key: ConversationKey): Promise<ContextUsage> {
     this.lastActivityAt = Date.now();
-    const target = await this.deps.models.resolveActive();
+    const target = await this.sessionTarget(key);
     if (target !== null && !this.running.has(key)) {
       await this.maybeCompact(key, target, undefined, true);
     }
     return await this.context(key);
+  }
+
+  /**
+   * 会话生效模型：自动切换后它就是下一次的起点；链为空（没有模型 / 全缺 Key）
+   * 时退回 `resolveActive`，让用量面板仍能显示当前窗口而不是一串零。
+   */
+  private async sessionTarget(key: ConversationKey): Promise<ResolvedModel | null> {
+    const chain = await this.deps.modelSessions.chainFor(key);
+    const first = chain[0];
+    if (first !== undefined) return first;
+    return this.deps.models.resolveActive();
   }
 }
 

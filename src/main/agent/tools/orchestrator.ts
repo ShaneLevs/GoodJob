@@ -241,6 +241,7 @@ export function mainAgentTools(deps: AgentDeps, key: ConversationKey): ToolSet {
         .superRefine(requireTargetForJob),
       execute: async ({ agent, title, instruction, targetId }, { abortSignal }) =>
         deps.workflow.runSubagent({
+          key,
           agent: agent as SubagentRole,
           title,
           instruction,

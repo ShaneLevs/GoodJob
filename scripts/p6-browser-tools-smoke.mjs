@@ -232,11 +232,12 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
       }),
       get: () => null,
     },
+    modelSessions: { chainFor: async () => [], commit() {} },
     browser: { ...deps.browser, endTask: (key) => ended.push(key) },
   };
   const wf = new WorkflowService(workflowDeps, paths, () => {});
   // 模型调用必然失败（没有真实网关），但 finally 里的解锁必须照样执行。
-  await wf.runSubagent({ agent: "companies", title: "t", instruction: "查一下" }).catch(() => {});
+  await wf.runSubagent({ key: "agent", agent: "companies", title: "t", instruction: "查一下" }).catch(() => {});
   assert.deepEqual(
     ended,
     [subagentBrowserKey("companies", null)],

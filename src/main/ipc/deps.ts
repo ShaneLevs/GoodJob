@@ -4,6 +4,7 @@ import type { ConversationKey, DispatchBoardState } from "@shared/types";
 
 import type { AgentRuntime } from "../agent/runtime";
 import type { InboxStore } from "../agent/inbox";
+import type { ModelSessionStore } from "../agent/model-fallback";
 import type { WorkflowService } from "../agent/workflow";
 import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
@@ -43,6 +44,8 @@ export interface IpcDeps {
   resumes: ResumeStore;
   memory: MemoryStore;
   models: ModelsStore;
+  /** 会话级生效模型：删除对话 / 切工作区 / 手动选模型时清空。 */
+  modelSessions: ModelSessionStore;
   preferences: PreferencesStore;
   workspaces: WorkspacesStore;
   companies: CompaniesStore;

@@ -184,6 +184,17 @@ export interface ContextUsage {
   summarizedMessages: number;
 }
 
+/**
+ * 自动切换模型时随消息落盘的一条提示（UI 的 `data-model-fallback` part）。
+ * `convertToModelMessages` 默认忽略未知 data part，不会进模型上下文。
+ */
+export interface ModelFallbackNoticeData {
+  from: { providerName: string; modelName: string };
+  to: { providerName: string; modelName: string };
+  /** 失败原因（已截断，可直接展示 / 悬停查看）。 */
+  reason: string;
+}
+
 /** main → 渲染层的流事件：chunk 是 UIMessageChunk（可序列化线协议）；done 表示 run 结束。 */
 export type ChatStreamEvent =
   | { key: ConversationKey; runId: string; type: "chunk"; chunk: unknown }

@@ -14,6 +14,7 @@ export function registerWorkspaceIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     notify,
     workspaces,
     conversations,
+    modelSessions,
     resumes,
     memory,
     ui,
@@ -35,6 +36,8 @@ export function registerWorkspaceIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     // 设置本身是全局的，不随工作区变，所以 notifyStore / browserSettings / models
     // 都不需要 useWorkspace。
     notify.stopAll();
+    // 生效模型是会话级的：切工作区时清空，新工作区从用户选的默认模型开始。
+    modelSessions.resetAll();
     const state = workspaces.switchTo(id);
     // 一切数据跟着工作区走：切完换文件重读，并广播给渲染层刷新。
     const paths = workspaces.currentPaths;

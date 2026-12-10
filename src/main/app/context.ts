@@ -15,6 +15,7 @@ import {
 import type { AgentDeps } from "../agent/deps";
 import { DispatchBoard } from "../agent/dispatch-board";
 import { buildInboxItem, InboxStore } from "../agent/inbox";
+import { ModelSessionStore } from "../agent/model-fallback";
 import { AgentRuntime } from "../agent/runtime";
 import { toInboxTask, WorkflowService } from "../agent/workflow";
 import { BrowserAutomationService } from "../browser/automation/controller";
@@ -49,6 +50,8 @@ export interface AppContext {
   workspaces: WorkspacesStore;
   preferences: PreferencesStore;
   models: ModelsStore;
+  /** 会话级生效模型（自动切换后写回；重启 / 切工作区清空）。 */
+  modelSessions: ModelSessionStore;
   conversations: ConversationsStore;
   resumes: ResumeStore;
   memory: MemoryStore;
@@ -115,6 +118,8 @@ export function createAppContext({ getWindow, onActivateWindow }: AppContextOpti
   });
   // 设置（基础设置 / Agent 设置）全在根目录，所有工作区共用一份，构造后不再换文件。
   const models = new ModelsStore(workspaces.root);
+  // 自动切换后的生效模型只留在内存：新对话 / 重启 / 切工作区回到全局默认。
+  const modelSessions = new ModelSessionStore(models);
   const conversations = new ConversationsStore(workspaces.currentPaths);
   const memory = new MemoryStore(workspaces.currentPaths);
   // 右栏页签（ui.json）：跟着工作区走，切工作区时 useWorkspace 重读。
@@ -280,6 +285,7 @@ export function createAppContext({ getWindow, onActivateWindow }: AppContextOpti
   };
   const agentDeps: AgentDeps = {
     models,
+    modelSessions,
     conversations,
     resumes,
     memory,
@@ -389,6 +395,7 @@ export function createAppContext({ getWindow, onActivateWindow }: AppContextOpti
     workspaces,
     preferences,
     models,
+    modelSessions,
     conversations,
     resumes,
     memory,

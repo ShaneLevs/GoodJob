@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 
 import {
   ChevronDown,
   CircleAlert,
   CircleCheck,
+  GripVertical,
   LoaderCircle,
   Pencil,
   PlugZap,
@@ -100,6 +101,7 @@ interface ModelsSettingsProps {
 /** 一次改动把整份供应商列表排进自动保存队列（旧快照自动作废）。 */
 interface ModelsSnapshot {
   providers: ProviderDraft[];
+  autoFallback: boolean;
 }
 
 /** Provider state while editing: stored key presence plus a pending key change. */
@@ -114,6 +116,8 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
   const [selectedId, setSelectedId] = useState<string | null>(
     () => models.providers[0]?.id ?? null,
   );
+  /** 主模型报错时自动切换备用模型；顺序就是下方列表顺序。 */
+  const [autoFallback, setAutoFallback] = useState(models.autoFallback);
   const [editingModel, setEditingModel] = useState<{
     providerId: string;
     model: ModelEntry | null;
@@ -134,11 +138,21 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
    */
   const providersRef = useRef(providers);
   providersRef.current = providers;
+  const autoFallbackRef = useRef(autoFallback);
+  autoFallbackRef.current = autoFallback;
 
   const save = useCallback(
     async (snapshot: ModelsSnapshot): Promise<void> => {
-      const next = await window.goodjob.models.save({ providers: snapshot.providers });
+      const next = await window.goodjob.models.save({
+        providers: snapshot.providers,
+        autoFallback: snapshot.autoFallback,
+      });
       onSaved(next);
+      // 只回填这次快照里的开关：落盘期间用户又拨了一下，就等下一次保存。
+      if (autoFallbackRef.current === snapshot.autoFallback) {
+        autoFallbackRef.current = next.autoFallback;
+        setAutoFallback(next.autoFallback);
+      }
 
       /*
        * 只把主进程才知道的字段（hasApiKey）贴回去，并按「哪一项确实被这份快照
@@ -174,7 +188,29 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
   const scheduleSave = (next: ProviderEdit[]): void => {
     providersRef.current = next;
     setProviders(next);
-    autosave.schedule({ providers: next.map(toDraft) });
+    autosave.schedule({
+      providers: next.map(toDraft),
+      autoFallback: autoFallbackRef.current,
+    });
+  };
+
+  /** 自动切换开关：只改本地值并排一次保存，不需要单独 IPC。 */
+  const changeAutoFallback = (value: boolean): void => {
+    autoFallbackRef.current = value;
+    setAutoFallback(value);
+    autosave.schedule({
+      providers: providersRef.current.map(toDraft),
+      autoFallback: value,
+    });
+  };
+
+  /** 供应商拖动排序：数组顺序就是候选链 / 选择器的顺序。 */
+  const moveProvider = (sourceId: string, targetId: string): void => {
+    const list = providersRef.current;
+    const from = list.findIndex((item) => item.id === sourceId);
+    const to = list.findIndex((item) => item.id === targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    scheduleSave(moveItem(list, from, to));
   };
 
   const patchProvider = (id: string, patch: Partial<ProviderEdit>): void => {
@@ -241,10 +277,13 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
             选中模型 ID 后，名称 / 窗口 / 能力会自动按 models.dev 补全。
           </p>
         </div>
-        <CompactionThresholdControl
-          value={models.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD}
-          onSaved={onSaved}
-        />
+        <div className="flex items-center gap-3">
+          <AutoFallbackControl value={autoFallback} onChange={changeAutoFallback} />
+          <CompactionThresholdControl
+            value={models.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD}
+            onSaved={onSaved}
+          />
+        </div>
       </div>
 
       {autosave.error !== null && (
@@ -285,28 +324,46 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
             {providers.map((item) => {
               const status = providerStatus(item);
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => setSelectedId(item.id)}
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors",
-                    item.id === selectedId
-                      ? "bg-accent font-medium text-accent-foreground"
-                      : "text-muted-foreground hover:bg-accent/50",
-                  )}
+                  className="flex items-center gap-0.5"
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => {
+                    const sourceId = event.dataTransfer.getData("text/plain");
+                    if (sourceId !== "") moveProvider(sourceId, item.id);
+                  }}
                 >
-                  <span className="truncate">{item.name || "未命名供应商"}</span>
                   <span
+                    draggable
+                    onDragStart={(event) => startDrag(event, item.id)}
+                    className="flex size-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/40 hover:text-foreground active:cursor-grabbing"
+                    title="拖动调整顺序（越靠前越优先）"
+                    aria-hidden
+                  >
+                    <GripVertical className="size-3.5" />
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(item.id)}
                     className={cn(
-                      "ml-auto size-1.5 shrink-0 rounded-full",
-                      status.tone === "on" && "bg-emerald-500",
-                      status.tone === "warn" && "bg-amber-500",
-                      status.tone === "off" && "bg-muted-foreground/40",
+                      "flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors",
+                      item.id === selectedId
+                        ? "bg-accent font-medium text-accent-foreground"
+                        : "text-muted-foreground hover:bg-accent/50",
                     )}
-                    title={status.label}
-                  />
-                </button>
+                  >
+                    <span className="truncate">{item.name || "未命名供应商"}</span>
+                    <span
+                      className={cn(
+                        "ml-auto size-1.5 shrink-0 rounded-full",
+                        status.tone === "on" && "bg-emerald-500",
+                        status.tone === "warn" && "bg-amber-500",
+                        status.tone === "off" && "bg-muted-foreground/40",
+                      )}
+                      title={status.label}
+                    />
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -390,6 +447,32 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * 自动切换开关：顺序就是下方供应商 / 模型列表（可拖动排序）的嵌套顺序。
+ * 切换只写会话内存，不改变默认模型；关掉后行为与旧版一致。
+ */
+function AutoFallbackControl({
+  value,
+  onChange,
+}: {
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label
+      className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+      title="按下方供应商 / 模型列表的顺序尝试：某个模型报错（网络、401、429、5xx、超时）就换下一个。只对当前对话生效，不改变默认模型。"
+    >
+      <Switch
+        checked={value}
+        aria-label="主模型报错时自动切换备用模型"
+        onCheckedChange={onChange}
+      />
+      <span className="whitespace-nowrap">主模型报错时自动切换</span>
+    </label>
   );
 }
 
@@ -673,10 +756,32 @@ function ProviderForm({
       ) : (
         <div className="divide-y rounded-lg border">
           {provider.models.map((model) => (
-            <div key={model.id} className="flex items-center gap-2 px-3 py-2">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs" title={model.id}>
-                {model.name || model.id}
+            <div
+              key={model.id}
+              className="flex items-center gap-1 px-1 py-2"
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                const sourceId = event.dataTransfer.getData("text/plain");
+                const from = provider.models.findIndex((item) => item.id === sourceId);
+                const to = provider.models.findIndex((item) => item.id === model.id);
+                if (from >= 0 && to >= 0 && from !== to) {
+                  onChange({ models: moveItem(provider.models, from, to) });
+                }
+              }}
+            >
+              <span
+                draggable
+                onDragStart={(event) => startDrag(event, model.id)}
+                className="flex size-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/40 hover:text-foreground active:cursor-grabbing"
+                title="拖动调整顺序（越靠前越优先）"
+                aria-hidden
+              >
+                <GripVertical className="size-3.5" />
               </span>
+              <div className="flex min-w-0 flex-1 items-center gap-2 px-2">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs" title={model.id}>
+                  {model.name || model.id}
+                </span>
               {model.contextWindow !== undefined && (
                 <Badge variant="secondary" className="text-[10px]">
                   {formatContext(model.contextWindow) ?? "0"}
@@ -749,6 +854,7 @@ function ProviderForm({
                   onChange({ models: provider.models.filter((item) => item.id !== model.id) })
                 }
               />
+              </div>
             </div>
           ))}
         </div>
@@ -1432,6 +1538,20 @@ function CatalogBadges({ info }: { info: ModelCatalogInfo }) {
       )}
     </div>
   );
+}
+
+/** 原生 HTML5 拖动只传一个 id：供应商与模型各自在自己的列表里解析。 */
+function startDrag(event: DragEvent, id: string): void {
+  event.dataTransfer.setData("text/plain", id);
+  event.dataTransfer.effectAllowed = "move";
+}
+
+/** 数组内前移 / 后移一项；`from` / `to` 由调用方保证在范围内。 */
+function moveItem<T>(items: T[], from: number, to: number): T[] {
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  if (moved !== undefined) next.splice(to, 0, moved);
+  return next;
 }
 
 function toEdit(provider: PublicProvider): ProviderEdit {

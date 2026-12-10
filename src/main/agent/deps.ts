@@ -16,10 +16,13 @@ import type { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
 import type { ResumeStore } from "../stores/resumes";
 import type { InboxStore } from "./inbox";
+import type { ModelSessionStore } from "./model-fallback";
 import type { WorkflowService } from "./workflow";
 
 export interface AgentDeps {
   models: ModelsStore;
+  /** 会话级生效模型（自动切换后写回，只在 main 内存里）。 */
+  modelSessions: ModelSessionStore;
   conversations: ConversationsStore;
   resumes: ResumeStore;
   memory: MemoryStore;

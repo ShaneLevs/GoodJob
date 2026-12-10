@@ -6,6 +6,11 @@ import type { LanguageModel } from "ai";
 
 import type { ModelsStore, ResolvedModel } from "../stores/models";
 import { withLogging, type LogContext } from "../logging/middleware";
+import {
+  withModelFallback,
+  type ModelCandidate,
+  type ModelFallbackCallbacks,
+} from "./model-fallback";
 import { withCallTimeout } from "./model-timeout";
 
 /**
@@ -48,6 +53,32 @@ export function createLanguageModel(target: ResolvedModel, ctx?: LogContext): La
   return ctx === undefined ? model : withLogging(model, ctx);
 }
 
+export interface LanguageModelChainOptions extends ModelFallbackCallbacks {
+  /** 运行日志上下文：每个候选各自挂 timeout + logging。 */
+  ctx?: LogContext;
+  /** 测试用替身：替换「ResolvedModel → 模型实例」的默认组装。 */
+  build?: (target: ResolvedModel) => LanguageModel;
+}
+
+/**
+ * 候选链版本的模型组装：每个候选各自挂 timeout + logging，最外层挂 fallback。
+ * 与 `createLanguageModel` 的区别只在「失败后换下一个」；单候选时行为完全一致。
+ */
+export function createLanguageModelChain(
+  targets: ResolvedModel[],
+  options: LanguageModelChainOptions = {},
+): LanguageModel {
+  const build = options.build ?? ((target: ResolvedModel) => createLanguageModel(target, options.ctx));
+  const candidates: ModelCandidate[] = targets.map((target) => ({
+    target,
+    model: build(target) as ModelCandidate["model"],
+  }));
+  return withModelFallback(candidates, {
+    onSwitch: options.onSwitch,
+    onSuccess: options.onSuccess,
+  });
+}
+
 function buildModel(target: ResolvedModel): LanguageModel {
   const { baseURL, apiKey, modelId, providerName: name } = target;
 
@@ -85,4 +116,23 @@ function buildModel(target: ResolvedModel): LanguageModel {
     throw new Error(`供应商「${target.providerName}」还没有填写 API Key，请先到设置里补上。`);
   }
   return target;
+}
+
+/**
+ * 会话候选链的入口校验：链为空时按「没有模型 / 缺 Key / 能力不满足」给可操作的提示，
+ * 非空原样返回，方便在 `send` / 子 Agent 里直接 `const [target] = await ...`。
+ */
+export async function requireModelChain(
+  models: ModelsStore,
+  chain: ResolvedModel[],
+): Promise<ResolvedModel[]> {
+  if (chain.length > 0) return chain;
+  const active = await models.resolveActive();
+  if (active === null) {
+    throw new Error("还没有可用的模型（llm_not_configured）。请先在设置里添加并启用一个供应商和模型。");
+  }
+  if (active.missingApiKey) {
+    throw new Error(`供应商「${active.providerName}」还没有填写 API Key，请先到设置里补上。`);
+  }
+  return [active];
 }

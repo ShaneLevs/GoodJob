@@ -18,7 +18,16 @@ import type { IpcDeps, SendToUi } from "./deps";
 const UPLOAD_PREVIEW_WIDTH = 320;
 
 export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
-  const { getWindow, runtime, workflow, inbox, dispatchSnapshot, conversations, workspaces } = deps;
+  const {
+    getWindow,
+    runtime,
+    workflow,
+    inbox,
+    dispatchSnapshot,
+    conversations,
+    workspaces,
+    modelSessions,
+  } = deps;
 
   ipcMain.handle(IPC.chatSend, async (_event, payload: ChatSendPayload) => {
     // Fire and forget：chunk 流走 IPC.chatChunk，UI 保持响应。
@@ -73,6 +82,8 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     workflow.dropActivities(key);
     inbox.remove(key);
     conversations.remove(key);
+    // 会话的生效模型跟着对话一起消失，不留到下一次同 key 的新对话。
+    modelSessions.reset(key);
   });
   // 写入带工作区校验：页面卸载时的收尾写入可能晚于「切换工作区」发生，那时绝不能
   // 把上一个工作区的消息写进新工作区。id 对不上就静默丢弃。

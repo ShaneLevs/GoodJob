@@ -93,6 +93,7 @@ try {
       }),
       get: () => null,
     },
+    modelSessions: { chainFor: async () => [], commit() {} },
     conversations: { get: () => ({ messages: [], summarizedFrom: 0, summary: null }) },
     resumes: { list: () => ({ items: [], currentId: null }), listTailoredNames: () => [] },
     memory: { read: () => "" },

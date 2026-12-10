@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
-import { BellRing, CircleAlert, MessageCircleDashed } from "lucide-react";
+import { ArrowLeftRight, BellRing, CircleAlert, MessageCircleDashed } from "lucide-react";
 
 import type { ChatStatus, UIMessage } from "ai";
 import type {
   ConversationKey,
+  ModelFallbackNoticeData,
   ModelSelection,
   ModelsConfig,
   ReasoningEffort,
@@ -129,6 +130,35 @@ function CompactNoticeRow() {
       <span className="h-px w-10 bg-border" />
       <span>上下文已压缩</span>
       <span className="h-px w-10 bg-border" />
+    </div>
+  );
+}
+
+/** `data-model-fallback` part：自动切换模型后留在消息里的系统提示。 */
+interface ModelFallbackPartView {
+  type: "data-model-fallback";
+  data: ModelFallbackNoticeData;
+}
+
+function modelFallbackParts(message: UIMessage): ModelFallbackPartView[] {
+  return message.parts.filter(
+    (part) => (part as { type?: string } | undefined)?.type === "data-model-fallback",
+  ) as unknown as ModelFallbackPartView[];
+}
+
+function ModelFallbackNoticeRow({ notice }: { notice: ModelFallbackNoticeData }) {
+  const { from, to } = notice;
+  return (
+    <div
+      role="status"
+      className="flex items-center justify-center gap-2 px-4 py-0.5 text-xs text-muted-foreground"
+      title={notice.reason}
+    >
+      <ArrowLeftRight className="size-3.5 shrink-0" />
+      <span className="text-center">
+        {from.providerName} / {from.modelName} 调用失败，本次对话已切换到 {to.providerName} /{" "}
+        {to.modelName}
+      </span>
     </div>
   );
 }
@@ -360,6 +390,7 @@ export function ChatPanel({
                   // 只把「消息里最后一个 part」当作还在流：它前面出现正文 / 工具调用，
                   // 就说明那段思考已经结束，不能再跟着整轮 busy 一直显示「思考中」。
                   const tailPart = message.parts[message.parts.length - 1];
+                  const fallbacks = modelFallbackParts(message);
                   const groups = groupTraceParts(message.parts);
                   // 等待批准的工具不进思维链：它们是「等你回答的问题」，不是活动。
                   const pendingParts = message.parts.filter((part) => {
@@ -394,6 +425,11 @@ export function ChatPanel({
 
                   return (
                     <Fragment key={message.id}>
+                      {fallbacks.map((part, partIndex) => (
+                        <MessageScrollerItem key={`${message.id}-fallback-${partIndex}`}>
+                          <ModelFallbackNoticeRow notice={part.data} />
+                        </MessageScrollerItem>
+                      ))}
                       <MessageScrollerItem>
                         <Message>
                           <MessageContent className="gap-3">

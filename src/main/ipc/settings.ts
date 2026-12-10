@@ -30,6 +30,7 @@ export function registerSettingsIpc(deps: IpcDeps): void {
     browser,
     browserSettings,
     models,
+    modelSessions,
     preferences,
     root,
     getWindow,
@@ -73,9 +74,11 @@ export function registerSettingsIpc(deps: IpcDeps): void {
 
   ipcMain.handle(IPC.modelsGet, () => models.toPublic());
   ipcMain.handle(IPC.modelsSave, (_event, draft: ModelsDraft) => models.save(draft));
-  ipcMain.handle(IPC.modelsSelect, (_event, selection: ModelSelection | null) =>
-    models.selectDefault(selection),
-  );
+  ipcMain.handle(IPC.modelsSelect, (_event, selection: ModelSelection | null) => {
+    // 手动选模型优先：清掉所有会话的自动切换结果，下一次一律从用户选的开始。
+    modelSessions.resetAll();
+    return models.selectDefault(selection);
+  });
 
   // —— 设置页的两个「试一下」：拉模型列表 + 测连通性。
   // 两者都只用已存配置：设置页在发请求前会先 flush 一次自动保存，

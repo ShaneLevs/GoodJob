@@ -282,7 +282,10 @@ pnpm build                      # 必须无警告级错误
  工具结果、裁剪后 steering 回执仍能投递。单次 AI 调用超时 / 重试改完跑
  `node scripts/p11-model-timeout-smoke.mjs`：验证超时后换连接重试、重试用尽报错、用户主动中止不重试；
  子 Agent 手动终止改完跑 `node scripts/p11-subagent-abort-smoke.mjs`：验证只停指定任务、失败原因标明
- 用户手动终止、回执钩子照常触发、HTTP 连接确实被中止。
+ 用户手动终止、回执钩子照常触发、HTTP 连接确实被中止。模型自动切换 / 候选链 / 会话生效模型改完跑
+ `node scripts/p13-model-fallback-smoke.mjs`：验证 401 切下一个、全失败聚合错误、用户中止不切、
+ 流式出正文前切 / 出正文后不重放、视觉与停用 / 缺 Key 过滤、参数适配、关闭开关只有起点、
+ 以及子 Agent 与主 Agent 共享会话状态。
 - 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级）与
   `node scripts/p6-prefs-fix-smoke.mjs light|dark`（隔离实例 + CDP：单边薪资、数字框
   非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新）。

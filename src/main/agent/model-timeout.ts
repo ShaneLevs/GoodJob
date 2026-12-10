@@ -294,8 +294,11 @@ function createRetryingStream<T>(input: {
   });
 }
 
-/** 这些 part 只是「即将开始」的标记，还没产生正文，缓冲它们以便安全重试。 */
-function isContentOrTerminalPart(part: unknown): boolean {
+/**
+ * 这些 part 只是「即将开始」的标记，还没产生正文，缓冲它们以便安全重试。
+ * 超时重试与模型 fallback 共用这一个判断，避免两份清单走岔。
+ */
+export function isContentOrTerminalPart(part: unknown): boolean {
   if (typeof part !== "object" || part === null) return true;
   const type = (part as { type?: unknown }).type;
   switch (type) {

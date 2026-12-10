@@ -24,7 +24,7 @@ import type { AgentDeps } from "./deps";
 import type { DispatchBoard } from "./dispatch-board";
 import { buildInstructions } from "./instructions";
 import { createTaskLiveTrace, type TaskLiveTrace } from "./live-trace";
-import { createLanguageModel, requireActiveModel } from "./model-provider";
+import { createLanguageModelChain, requireModelChain } from "./model-provider";
 import { scenarioOf } from "./skills";
 import { subagentSkillIndex, subagentToolsFor } from "./tools";
 
@@ -120,6 +120,8 @@ export interface WorkflowRunResult {  workflowId: string;
 }
 
 export interface SubagentRunInput {
+  /** 发起这条子任务的对话 key：子 Agent 与主 Agent 共用同一份会话生效模型。 */
+  key: ConversationKey;
   agent: SubagentRole;
   title: string;
   instruction: string;
@@ -127,9 +129,8 @@ export interface SubagentRunInput {
   signal?: AbortSignal;
 }
 
-/** 后台派发一条子任务：多了发起它的对话 key 与调用方给的 taskId。 */
+/** 后台派发一条子任务：多了调用方给的 taskId。 */
 export interface SubagentDispatchInput extends SubagentRunInput {
-  key: ConversationKey;
   taskId: string;
 }
 
@@ -317,6 +318,7 @@ export class WorkflowService {
   }> {
     this.validateRole(input.agent, input.targetId ?? null);
     const summary = await this.executeSubagent(
+      input.key,
       input.agent,
       normalizeTarget(input.targetId),
       null,
@@ -467,6 +469,7 @@ export class WorkflowService {
         try {
           const trace = createTaskLiveTrace(this.board, key, workflowId, task.id);
           const summary = await this.executeSubagent(
+            key,
             task.agent,
             task.targetId,
             task.parallelKey,
@@ -828,6 +831,7 @@ export class WorkflowService {
     try {
       const trace = createTaskLiveTrace(this.board, state.key, state.id, task.id);
       const summary = await this.executeSubagent(
+        state.key,
         task.agent,
         task.targetId,
         task.parallelKey,
@@ -885,6 +889,8 @@ export class WorkflowService {
   }
 
   private async executeSubagent(
+    /** 发起对话的 key：与主 Agent 共用会话生效模型（自动切换会写回它）。 */
+    originKey: ConversationKey,
     role: SubagentRole,
     targetId: string | null,
     parallelKey: string | null,
@@ -900,19 +906,43 @@ export class WorkflowService {
     this.validateRole(role, targetId);
     if (instruction.trim() === "") throw new Error("子任务说明不能为空。");
 
-    const target = await requireActiveModel(this.deps.models);
+    const chain = await requireModelChain(
+      this.deps.models,
+      await this.deps.modelSessions.chainFor(originKey),
+    );
+    const target = chain[0]!;
     const key = subagentConversationKey(role, targetId);
     const instructions = buildSubagentInstructions(this.deps, key);
     // 浏览器任务的会话 key 与模块会话分开：子 agent 与用户各用一个 EGO LITE
     // 任务空间，互不影响。任务结束必须 endTask 释放这个会话的空间，否则它一直
     // 挂着不进入停放表，下一轮就要重开新空间。
     const browserKey = subagentBrowserKey(role, targetId, parallelKey);
-    const budget = contextBudget(target);
+    // 预算跟着当前生效候选走：切到窗口更小的备用模型时门槛也要跟着降。
+    let activeTarget = target;
     const agent = new ToolLoopAgent({
-      model: createLanguageModel(target, {
-        source: "subagent",
-        trace: key,
-        fields: { role, targetId },
+      model: createLanguageModelChain(chain, {
+        ctx: {
+          source: "subagent",
+          trace: key,
+          fields: { role, targetId },
+        },
+        onSwitch: (event) => {
+          activeTarget = event.to;
+          log("subagent", "model:fallback", {
+            trace: key,
+            key: originKey,
+            role,
+            targetId,
+            from: { provider: event.from.providerName, model: event.from.modelName },
+            to: { provider: event.to.providerName, model: event.to.modelName },
+            mode: event.mode,
+            error: errorMessage(event.error),
+          });
+        },
+        onSuccess: (success) => {
+          activeTarget = success;
+          this.deps.modelSessions.commit(originKey, success);
+        },
       }),
       instructions,
       tools: subagentToolsFor(this.deps, role, targetId, browserKey),
@@ -926,7 +956,7 @@ export class WorkflowService {
       // 工具结果，让子 agent 能把任务做完再写总结。
       prepareStep: async ({ messages, stepNumber }) => {
         if (stepNumber === 0) return {};
-        if (modelMessagesTokens(messages) < budget.threshold) return {};
+        if (modelMessagesTokens(messages) < contextBudget(activeTarget).threshold) return {};
         return {
           messages: pruneMessages({
             messages,

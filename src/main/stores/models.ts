@@ -57,6 +57,15 @@ interface StoredModels {
   providers: StoredProvider[];
   /** 全局自动压缩阈值（百分比），所有模型共用。 */
   compactionThreshold: number;
+  /** 单次调用失败时是否自动切换候选（会话级切换，不写回 defaultModel）。 */
+  autoFallback: boolean;
+}
+
+/** `resolveChain` 的可选入参：省略 autoFallback 时沿用 `models.json` 的开关。 */
+export interface ResolveChainOptions {
+  autoFallback?: boolean;
+  /** 当前消息带图片：只保留视觉模型。 */
+  needsVision?: boolean;
 }
 
 /** Everything the chat service needs to build an AI SDK model instance. */
@@ -134,8 +143,25 @@ export class ModelsStore {
       })),
       activeModel: active === null ? null : this.toActiveModel(active),
       compactionThreshold: this.doc.compactionThreshold,
+      autoFallback: this.doc.autoFallback,
       canStoreKey: this.keyStorageAvailable !== false,
     };
+  }
+
+  /** 全局自动切换开关（`models.json` 里的值，默认开）。 */
+  get autoFallback(): boolean {
+    return this.doc.autoFallback;
+  }
+
+  /**
+   * 当前默认选择：`defaultModel` 仍可用就用它，否则退化成第一个启用模型。
+   * 供会话状态在「用户没选过 / 原模型已失效」时确定起点，不包含 Key 校验。
+   */
+  defaultSelection(): ModelSelection | null {
+    const active = this.pickActive();
+    return active === null
+      ? null
+      : { providerId: active.provider.id, modelId: active.model.id };
   }
 
   /** 只改全局自动压缩阈值；供应商 / Key 原样保留。 */
@@ -181,6 +207,10 @@ export class ModelsStore {
         draft.compactionThreshold === undefined
           ? this.doc.compactionThreshold
           : normalizeCompactionThreshold(draft.compactionThreshold),
+      autoFallback:
+        draft.autoFallback === undefined
+          ? this.doc.autoFallback
+          : draft.autoFallback !== false,
     };
     await this.persist();
     return this.toPublic();
@@ -217,6 +247,42 @@ export class ModelsStore {
     const active = this.pickActive();
     if (active === null) return null;
     return this.toResolved(active.provider, active.model);
+  }
+
+  /**
+   * 展开一次调用的候选链：起点优先，其余按设置页的嵌套顺序（供应商数组顺序，
+   * 供应商内模型数组顺序）拍平。停用 / 缺 Key / 非视觉（带图时）的候选跳过；
+   * `toolCall` 未填按可用处理，只有显式 false 才排除。
+   *
+   * `autoFallback === false` 时只返回起点一个候选——其余逻辑（起点回退、过滤）
+   * 不变，这样关掉开关时行为与旧版一致。
+   */
+  async resolveChain(
+    start: ModelSelection | null,
+    options: ResolveChainOptions = {},
+  ): Promise<ResolvedModel[]> {
+    const autoFallback = options.autoFallback ?? this.doc.autoFallback;
+    const needsVision = options.needsVision === true;
+
+    const first = await this.resolveStart(start, needsVision);
+    if (first === null) return [];
+    if (!autoFallback) return [first];
+
+    const chain: ResolvedModel[] = [first];
+    const seen = new Set<string>([selectionKey(first)]);
+
+    for (const provider of this.doc.providers) {
+      if (!provider.enabled) continue;
+      for (const model of provider.models) {
+        if (!model.enabled) continue;
+        const key = `${provider.id}\u0000${model.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const target = await this.resolveUsable(provider, model, needsVision);
+        if (target !== null) chain.push(target);
+      }
+    }
+    return chain;
   }
 
   /**
@@ -262,6 +328,56 @@ export class ModelsStore {
       vision: model.vision === true,
       compactionThreshold: this.doc.compactionThreshold,
     };
+  }
+
+  /**
+   * 起点：会话里的生效模型 → `defaultModel` → 第一个启用模型。
+   * 前一级被删除 / 停用 / 缺 Key / 能力不满足时自动落到下一级，
+   * 不让会话卡在已失效的模型上。
+   */
+  private async resolveStart(
+    start: ModelSelection | null,
+    needsVision: boolean,
+  ): Promise<ResolvedModel | null> {
+    for (const selection of [start, this.doc.defaultModel]) {
+      const pair = this.lookupSelection(selection);
+      if (pair === null) continue;
+      const target = await this.resolveUsable(pair.provider, pair.model, needsVision);
+      if (target !== null) return target;
+    }
+
+    for (const provider of this.doc.providers) {
+      if (!provider.enabled) continue;
+      for (const model of provider.models) {
+        if (!model.enabled) continue;
+        const target = await this.resolveUsable(provider, model, needsVision);
+        if (target !== null) return target;
+      }
+    }
+    return null;
+  }
+
+  /** 候选是否可用：启停、显式能力、视觉输入与 Key 都在这里一次判掉。 */
+  private async resolveUsable(
+    provider: StoredProvider,
+    model: ModelEntry,
+    needsVision: boolean,
+  ): Promise<ResolvedModel | null> {
+    if (!provider.enabled || !model.enabled) return null;
+    // 未填能力时按可用处理：只有用户显式关掉 toolCall 才排除。
+    if (model.toolCall === false) return null;
+    if (needsVision && model.vision !== true) return null;
+    const target = await this.toResolved(provider, model);
+    return target.missingApiKey ? null : target;
+  }
+
+  private lookupSelection(
+    selection: ModelSelection | null,
+  ): { provider: StoredProvider; model: ModelEntry } | null {
+    if (selection === null) return null;
+    const provider = this.doc.providers.find((item) => item.id === selection.providerId);
+    const model = provider?.models.find((item) => item.id === selection.modelId);
+    return provider === undefined || model === undefined ? null : { provider, model };
   }
 
   /**
@@ -358,6 +474,7 @@ export class ModelsStore {
         defaultModel,
         providers,
         compactionThreshold: normalizeCompactionThreshold(record.compactionThreshold),
+        autoFallback: record.autoFallback !== false,
       };
     } catch {
       return {
@@ -365,9 +482,14 @@ export class ModelsStore {
         defaultModel: null,
         providers: [],
         compactionThreshold: DEFAULT_COMPACTION_THRESHOLD,
+        autoFallback: true,
       };
     }
   }
+}
+
+function selectionKey(target: Pick<ResolvedModel, "providerId" | "modelId">): string {
+  return `${target.providerId}\u0000${target.modelId}`;
 }
 
 function toProviderConfig(provider: StoredProvider): ProviderConfig {
@@ -416,7 +538,8 @@ function readModel(input: unknown): ModelEntry | null {
     reasoning: input.reasoning === true,
     inputModalities: readModalities(input.inputModalities),
     outputModalities: readModalities(input.outputModalities),
-    toolCall: input.toolCall === true,
+    // false 是用户显式关掉的能力（Agent 候选链会跳过），undefined 才是「还没填」。
+    toolCall: typeof input.toolCall === "boolean" ? input.toolCall : undefined,
     structuredOutput: input.structuredOutput === true,
   });
 }
@@ -463,6 +586,7 @@ function normalizeModel(model: ModelEntry): ModelEntry {
   if (inputModalities.includes("image")) entry.vision = true;
   if (model.reasoning === true) entry.reasoning = true;
   if (model.toolCall === true) entry.toolCall = true;
+  else if (model.toolCall === false) entry.toolCall = false;
   if (model.structuredOutput === true) entry.structuredOutput = true;
   return entry;
 }

@@ -92,6 +92,11 @@ export interface ModelsConfig {
    * 这个比例时，就把更早的消息压进摘要。所有模型共用一份。
    */
   compactionThreshold: number;
+  /**
+   * 主模型调用失败时自动切换到下一个候选（默认开）。候选顺序就是设置页里
+   * 供应商 / 模型列表的顺序；切换只对当前对话生效，不改 `defaultModel`。
+   */
+  autoFallback: boolean;
   /** False when the OS keychain is unavailable, so keys cannot be encrypted. */
   canStoreKey: boolean;
 }
@@ -193,4 +198,6 @@ export interface ModelsDraft {
   providers: ProviderDraft[];
   /** 省略表示保持原值；设置页的自动压缩滑块用它落盘。 */
   compactionThreshold?: number;
+  /** 省略表示保持原值；设置页的自动切换开关用它落盘。 */
+  autoFallback?: boolean;
 }
