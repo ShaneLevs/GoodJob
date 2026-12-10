@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { CircleAlert, ListChecks, LoaderCircle, RotateCw } from "lucide-react";
 
@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
+import { registerTaskBadge } from "./task-flight";
+
 const TYPE_LABELS: Record<TaskState["type"], string> = {
   "job-match": "简历评估",
   "resume-integrity": "简历完整性",
@@ -28,6 +30,12 @@ const TYPE_LABELS: Record<TaskState["type"], string> = {
  */
 export function TasksBadge({ tasks }: { tasks: TaskState[] }) {
   const [error, setError] = useState<string | null>(null);
+  /** 登记为「任务起飞」的落点：别处的按钮点下去会飞到这里。 */
+  const badgeRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    registerTaskBadge(badgeRef.current);
+    return () => registerTaskBadge(null);
+  }, []);
   const running = tasks.filter((task) => task.status === "running").length;
   const shown = tasks.slice(0, 8);
 
@@ -44,6 +52,7 @@ export function TasksBadge({ tasks }: { tasks: TaskState[] }) {
     <DropdownMenu onOpenChange={() => setError(null)}>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={badgeRef}
           variant="ghost"
           size="xs"
           className={cn(

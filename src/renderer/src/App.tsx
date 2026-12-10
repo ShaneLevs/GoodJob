@@ -28,6 +28,7 @@ import { getDocumentTemplate } from "@/components/document/templates";
 import { OnboardingDialog } from "@/components/onboarding/OnboardingDialog";
 import { SettingsModal, type SettingsSection } from "@/components/settings/SettingsModal";
 import { PanelDock } from "@/components/shell/PanelDock";
+import { TaskFlightLayer } from "@/components/shell/task-flight";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { TasksBadge } from "@/components/shell/TasksBadge";
 import { ThemeApplier } from "@/components/shell/ThemeApplier";
@@ -543,6 +544,8 @@ export function App() {
     <MarkdownThemeProvider themeId={markdown.themeId} previewDark={previewDark}>
       <TooltipProvider delayDuration={300}>
         <ThemeApplier dark={dark} fontSize={appearance.fontSize} />
+        {/* 后台任务起飞的落点层：`flyToTasks()` 在这里渲染幽灵，落地后脉冲顶栏角标。 */}
+        <TaskFlightLayer />
         {/*
          * 窗口 = 48px 顶栏（交通灯 + 我们的操作按钮）+ 下面分块的内容。
          * 左栏直接铺在窗口底色上（没有卡片、没有描边）；中栏是对话卡，右栏是数据面板卡，
