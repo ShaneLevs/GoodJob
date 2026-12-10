@@ -34,7 +34,11 @@ import { app } from "electron";
  *       workflows/            0700  Agent 工作流快照：一条对话一个
  *                                   <encodeURIComponent(key)>.json
  *       uploads/              0700  唯一上传落点：用户从任何面板上传的文件都在这里
- *       memory.md             0600  工作区级长期记忆，Agent 会话自动加载
+ *       Memory/               0700  记忆目录：主 Agent 与所有子 Agent 共用这一份
+ *         Memory.md           0600  长期记忆，每次会话自动注入 instructions；只在用户
+ *                                    明确要求「记住」时才写
+ *         worklog/            0700  每日工作日志，一天一份 <YYYY-MM-DD>.md；后台任务
+ *                                    自动生成，Agent 按需用工具查
  *       cache/                0700  可再生数据
  *       logs/                 0700  诊断日志
  * ```
@@ -95,8 +99,12 @@ export interface WorkspacePaths {
   workflows: string;
   /** 唯一上传落点：用户从任何面板上传的文件都进这里（父子 agent、面试共用一份）。 */
   uploads: string;
-  /** 工作区级长期记忆，Agent 每次会话自动加载。 */
+  /** 记忆目录（Memory/）：主 Agent 与所有子 Agent 共用一份。 */
+  memoryDir: string;
+  /** 长期记忆正文（Memory/Memory.md），每次会话自动注入 instructions。 */
   memory: string;
+  /** 每日工作日志目录（Memory/worklog/<YYYY-MM-DD>.md），由后台任务生成、按需查。 */
+  worklog: string;
   cache: string;
   logs: string;
 }
@@ -150,7 +158,9 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
     interviews: path.join(dir, "interviews"),
     workflows: path.join(dir, "workflows"),
     uploads: path.join(dir, "uploads"),
-    memory: path.join(dir, "memory.md"),
+    memoryDir: path.join(dir, "Memory"),
+    memory: path.join(dir, "Memory", "Memory.md"),
+    worklog: path.join(dir, "Memory", "worklog"),
     cache: path.join(dir, "cache"),
     logs: path.join(dir, "logs"),
   };
@@ -166,6 +176,8 @@ export function ensureWorkspaceDirs(paths: WorkspacePaths): void {
   ensureDir(paths.interviews);
   ensureDir(paths.workflows);
   ensureDir(paths.uploads);
+  ensureDir(paths.memoryDir);
+  ensureDir(paths.worklog);
   ensureDir(paths.cache);
   ensureDir(paths.logs);
 }

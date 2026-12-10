@@ -27,8 +27,8 @@ export function AgentPage({
   ui,
   draftPrompt,
   onDraftConsumed,
-  onboardingMessage,
-  onOnboardingMessageConsumed,
+  autoSend,
+  onAutoSendConsumed,
   onActiveKeyChange,
   ...props
 }: ModulePageProps & {
@@ -37,11 +37,11 @@ export function AgentPage({
   draftPrompt: string | null;
   onDraftConsumed: () => void;
   /**
-   * 新手引导选完简历后要自动发送的第一条消息（附件 + 固定提示词）。
-   * 等对话挂载好再由 AgentSession 发送；同一 id 只发一次。
+   * 要自动发送的一条消息（附件 + 固定提示词）：新手引导的第一条、或面板里
+   * 用户已确认过的任务。等对话挂载好再由 AgentSession 发送；同一 id 只发一次。
    */
-  onboardingMessage?: { id: string; text: string; uploads: UploadedFileMeta[] } | null;
-  onOnboardingMessageConsumed?: () => void;
+  autoSend?: { id: string; text: string; uploads: UploadedFileMeta[] } | null;
+  onAutoSendConsumed?: () => void;
   /** 当前对话 key 变化时上报：右栏任务流页签按它订阅工作流。 */
   onActiveKeyChange?: (key: ConversationKey | null) => void;
 }) {
@@ -66,8 +66,8 @@ export function AgentPage({
           conversation={conversation}
           draftPrompt={draftPrompt}
           onDraftConsumed={onDraftConsumed}
-          onboardingMessage={onboardingMessage}
-          onOnboardingMessageConsumed={onOnboardingMessageConsumed}
+          autoSend={autoSend}
+          onAutoSendConsumed={onAutoSendConsumed}
           {...props}
         />
       )}
@@ -80,26 +80,29 @@ function AgentSession({
   conversation,
   draftPrompt,
   onDraftConsumed,
-  onboardingMessage,
-  onOnboardingMessageConsumed,
+  autoSend,
+  onAutoSendConsumed,
   ...props
 }: ModulePageProps & {
   chat: ModuleChat;
   conversation: ConversationControl;
   draftPrompt: string | null;
   onDraftConsumed: () => void;
-  onboardingMessage?: { id: string; text: string; uploads: UploadedFileMeta[] } | null;
-  onOnboardingMessageConsumed?: () => void;
+  autoSend?: { id: string; text: string; uploads: UploadedFileMeta[] } | null;
+  onAutoSendConsumed?: () => void;
 }) {
-  // 同一份引导消息只发一次：StrictMode 的双 effect 与后续重渲染都不能重复发送。
-  const sentOnboardingRef = useRef<string | null>(null);
+  // 同一条消息只发一次：StrictMode 的双 effect 与后续重渲染都不能重复发送。
+  const sentAutoSendRef = useRef<string | null>(null);
   useEffect(() => {
-    if (onboardingMessage === null || onboardingMessage === undefined) return;
-    if (sentOnboardingRef.current === onboardingMessage.id) return;
-    sentOnboardingRef.current = onboardingMessage.id;
-    chat.send(onboardingMessage.text, onboardingMessage.uploads);
-    onOnboardingMessageConsumed?.();
-  }, [onboardingMessage, chat, onOnboardingMessageConsumed]);
+    if (autoSend === null || autoSend === undefined) return;
+    if (sentAutoSendRef.current === autoSend.id) return;
+    // 正在跑的一轮里不能插队（AI SDK 流式中发消息会直接失败、任务静默丢掉）：
+    // 等这一轮收尾，下次渲染再发。
+    if (chat.status === "submitted" || chat.status === "streaming") return;
+    sentAutoSendRef.current = autoSend.id;
+    chat.send(autoSend.text, autoSend.uploads);
+    onAutoSendConsumed?.();
+  }, [autoSend, chat, onAutoSendConsumed]);
 
   return (
     <div className="h-full overflow-hidden rounded-2xl bg-card shadow-sm">

@@ -20,6 +20,28 @@ export function migrateApplicationsToJobs(workspace: WorkspacePaths): void {
   archiveLegacyDir(legacyDir);
 }
 
+/**
+ * 旧版长期记忆是工作区根目录的 `memory.md`，现在统一收进 `Memory/Memory.md`
+ * （和每日工作日志同一个目录，主 Agent 与子 Agent 共用一份）。
+ *
+ * 只在新位置还没有文件时搬过去，不覆盖用户已经写在新文件里的内容；
+ * 旧文件改名成 `memory.md.migrated` 留档，不删除用户数据。
+ */
+export function migrateLegacyMemory(workspace: WorkspacePaths): void {
+  const legacy = path.join(workspace.dir, "memory.md");
+  if (!fs.existsSync(legacy)) return;
+  try {
+    ensureDir(workspace.memoryDir);
+    if (!fs.existsSync(workspace.memory)) {
+      fs.copyFileSync(legacy, workspace.memory);
+      fs.chmodSync(workspace.memory, 0o600);
+    }
+    fs.renameSync(legacy, `${legacy}.migrated`);
+  } catch {
+    // 迁移失败时 MemoryStore 读到的是空记忆，旧文件仍在原处，下次启动会再试。
+  }
+}
+
 function migratePipeline(workspace: WorkspacePaths, legacyDir: string): void {
   const source = path.join(legacyDir, "pipeline.json");
   if (!fs.existsSync(source) || fs.existsSync(workspace.pipeline)) return;

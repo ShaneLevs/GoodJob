@@ -31,6 +31,13 @@ const check = (label, fn) => {
   console.log(`  ✓ ${label}`);
 };
 
+/** 按天目录用的是本地日期（dateKey），测试也照这个口径取"今天"。 */
+const localToday = () => {
+  const date = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-p10-log-"));
 const logsRoot = path.join(tmp, "logs");
 service.initRunLog(logsRoot);
@@ -98,7 +105,7 @@ console.log("③ 按天落盘与查询");
   const days = service.listLogDays();
   check("列出当天、条数与字节数正确", () => {
     assert(days.length >= 1);
-    assert(days[0].date === new Date().toISOString().slice(0, 10));
+    assert(days[0].date === localToday());
     assert(days[0].entries === 3);
     assert(days[0].bytes > 0);
   });
@@ -133,6 +140,45 @@ console.log("③ 按天落盘与查询");
   check("不存在的日期返回空页", () => {
     assert.equal(missing.total, 0);
     assert.equal(missing.entries.length, 0);
+  });
+}
+
+// ———————————————— 3. 工作区标记 ————————————————
+
+console.log("③ 工作区标记与过滤");
+{
+  // 日志文件跨工作区统一一份：写入时带上当前工作区，工作日志按它回读。
+  service.setLogWorkspace("ws_aaaaaaaaaaaa");
+  service.log("agent", "workspace:a", { trace: "t1" });
+  const date = localToday();
+
+  const mine = service.queryLogs({ date, workspace: "ws_aaaaaaaaaaaa" });
+  check("按工作区过滤命中自己的条目", () => {
+    assert.equal(mine.entries.filter((entry) => entry.event === "workspace:a").length, 1);
+  });
+
+  const other = service.queryLogs({ date, workspace: "ws_bbbbbbbbbbbb" });
+  check("别的工作区读不到这条", () => {
+    assert.equal(other.entries.filter((entry) => entry.event === "workspace:a").length, 0);
+  });
+
+  service.setLogWorkspace("ws_bbbbbbbbbbbb");
+  service.log("agent", "workspace:b");
+  const both = service.queryLogs({ date, workspace: "ws_bbbbbbbbbbbb" });
+  check("切换工作区后新条目归到新工作区", () => {
+    const events = both.entries.map((entry) => entry.event);
+    assert(events.includes("workspace:b"), "新工作区条目在");
+    assert(!events.includes("workspace:a"), "旧工作区条目不混进来");
+  });
+
+  // 旧版本写的条目没有 workspace 字段：仍算命中，升级当天不会整天读不到。
+  fs.appendFileSync(
+    path.join(logsRoot, date, "runs.jsonl"),
+    JSON.stringify({ at: new Date().toISOString(), source: "agent", event: "legacy:no-workspace" }) + "\n",
+  );
+  const legacy = service.queryLogs({ date, workspace: "ws_bbbbbbbbbbbb" });
+  check("缺 workspace 的旧条目仍然算命中", () => {
+    assert(legacy.entries.some((entry) => entry.event === "legacy:no-workspace"));
   });
 }
 

@@ -41,6 +41,11 @@ export interface LogEntry {
   /** ISO 时间戳。 */
   at: string;
   source: LogSource;
+  /**
+   * 写这条日志时所在的工作区 id。日志文件跨工作区统一，工作日志这类"某个工作区
+   * 的视角"读的时候要按它过滤；旧版本写的条目没有这个字段。
+   */
+  workspace?: string;
   /** 同一次 run / 子任务 / 工作流的关联 id（可选）。 */
   trace?: string;
   /** 事件名，例如 `run:start` / `ai:request` / `task:finish`。 */
@@ -65,6 +70,8 @@ export interface LogQuery {
   /** `YYYY-MM-DD`。 */
   date: string;
   source?: LogSource;
+  /** 只取这个工作区的条目（缺字段的旧条目仍算命中，避免升级当天丢掉整天的记录）。 */
+  workspace?: string;
   /** 关键词（在整行 JSON 文本上做大小写不敏感匹配）。 */
   keyword?: string;
   /** 最多返回多少条（默认 200，上限 1000）。 */

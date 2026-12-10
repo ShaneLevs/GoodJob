@@ -1,7 +1,7 @@
 import { asSchema, jsonSchema, tool, type JSONSchema7, type ToolSet } from "ai";
 import { z } from "zod";
 
-import type { ConversationKey } from "@shared/types";
+import { LOG_SOURCES, type ConversationKey } from "@shared/types";
 
 import {
   browserActActionSchema,
@@ -10,7 +10,10 @@ import {
   describeSubmitAction,
   tabActionSchema,
 } from "../../browser/automation/actions";
+import { queryLogs } from "../../logging/service";
 import { listUploadFiles, readUploadFile } from "../../workspace/uploads";
+import type { MemoryStore } from "../../stores/memory";
+
 import type { AgentDeps } from "../deps";
 
 /** 离场模式的空闲门槛：用户 10 分钟内有操作就不允许走邮件确认门。 */
@@ -102,10 +105,14 @@ export function browserTools(
       : {
           browser_act: tool({
             description:
-              "在 EGO LITE 里执行一条写动作（点击 / 填写 / 勾选等）。每一步都会弹界面审批，等用户批准才执行。EGO LITE 的 click / fill / hover 会自动把目标滚入视口，不用先滚。想把链接开到新标签就用 click 的 newTab=true。",
+              "在 EGO LITE 里执行一条写动作（点击 / 填写 / 勾选 / 上传文件）。每一步都会弹界面审批，等用户批准才执行。EGO LITE 的 click / fill / hover 会自动把目标滚入视口，不用先滚。想把链接开到新标签就用 click 的 newTab=true。" +              "上传附件用 kind=upload：ref 指向页面上的「上传 / 选择文件」按钮（mode=chooser，默认，点它再塞文件），或真正的 input[type=file]（mode=input）；file 只能填工作区里已有的文件名（用户上传的在 uploads/，简历用 resume_pdf_export 先生成），不带路径、只支持 PDF / PNG / JPG、20MB 以内。上传完成后要 snapshot 确认平台回显（附件名 / 解析结果 / 确认弹窗），再决定下一步。",
             inputSchema: objectInputSchema(browserActActionSchema),
-            execute: async (action, { abortSignal }) =>
-              deps.browser.execute({ tool: "browser_act", action, key, signal: abortSignal }),
+            execute: async (action, { abortSignal }) => {
+              // 上传前先在本地确认文件合法：路径 / 后缀 / 体积不对就别进护栏，
+              // 否则一次手误就白扣该站的每日额度。
+              if (action.kind === "upload") deps.resolveAttachment(action.file);
+              return deps.browser.execute({ tool: "browser_act", action, key, signal: abortSignal });
+            },
           }),
           browser_submit: tool({
             description:
@@ -178,22 +185,134 @@ export function notifyTools(deps: AgentDeps): ToolSet {
   };
 }
 
-export function memoryTools(deps: AgentDeps): ToolSet {
+/**
+ * 记忆的**只读面**：主 Agent 与所有子 Agent 共用这一份 `Memory/`。
+ *
+ * 子 agent 只拿这三个（没有写入口）：AI SDK 的子 agent 没有审批门，让它们改写
+ * 跨会话记忆的风险远大于收益。写入只发生在主 Agent，并且只在用户明确要求时。
+ */
+export function memoryReadTools(deps: AgentDeps): ToolSet {
   const { memory } = deps;
   return {
     memory_read: tool({
-      description: "读取长期记忆（memory.md）的当前内容。",
-      inputSchema: z.object({}),
-      execute: () => memory.read(),
-    }),
-    memory_write: tool({
       description:
-        "整体覆写长期记忆。先读、合并、再写完整内容；只沉淀长期有效的偏好与约定，不要写流水账。",
-      inputSchema: z.object({ content: z.string() }),
-      execute: ({ content }) => {
-        memory.write(content);
-        return "已保存。";
+        "读取长期记忆（Memory/Memory.md）的原文。系统提示里已经注入过一份，这里用于确认当前内容或查看别人刚改过的版本。",
+      inputSchema: z.object({}),
+      execute: () => {
+        const text = memory.read();
+        return text.trim() === "" ? "（记忆还是空的）" : text;
+      },
+    }),
+    worklog_list: tool({
+      description:
+        "列出已有工作日志的日期（最新在前）。工作日志在 Memory/worklog/<日期>.md，一天一份，由后台任务生成；需要回顾「上周做了什么」时先列日期，再按日期读。",
+      inputSchema: z.object({}),
+      execute: () => {
+        const days = memory.listWorklogs();
+        if (days.length === 0) {
+          return "（还没有工作日志。它由后台任务在每天结束时自动生成，也可以让用户在右栏「记忆」页签里手动生成。）";
+        }
+        return days
+          .map((day) => `${day.date}　${day.bytes} 字节　更新于 ${day.updatedAt}`)
+          .join("\n");
+      },
+    }),
+    worklog_read: tool({
+      description:
+        "读某一天的工作日志正文。date 用 worklog_list 给出的 YYYY-MM-DD。",
+      inputSchema: z.object({ date: z.string().describe("YYYY-MM-DD") }),
+      execute: ({ date }) => {
+        const key = date.trim();
+        const text = memory.readWorklog(key);
+        return text.trim() === "" ? `（${key} 还没有工作日志）` : text;
       },
     }),
   };
 }
+
+/**
+ * 记忆工具（主 Agent）：只读面 + 唯一的写入口。
+ *
+ * **写入规则是硬约定**（AGENTS.md）：Agent 不主动沉淀记忆，只有用户明确说
+ * 「记住……」时才写 Memory.md。所以 description 就把这条写死，指令里也再提醒一次。
+ */
+export function memoryTools(deps: AgentDeps): ToolSet {
+  const { memory } = deps;
+  return {
+    ...memoryReadTools(deps),
+    memory_write: tool({
+      description:
+        "整体覆写长期记忆（Memory/Memory.md）。**只在用户明确要求记住某事时调用**，不要主动沉淀、不要顺手记流水账。写入前先 memory_read，把新内容合并进原文后写完整内容。",
+      inputSchema: z.object({ content: z.string() }),
+      execute: ({ content }) => {
+        memory.write(content);
+        return "已保存到 Memory/Memory.md，之后的会话会自动带上。";
+      },
+    }),
+  };
+}
+
+/**
+ * 工作日志生成任务的工具面（后台定时任务派出的子 Agent 专用）。
+ *
+ * 三个工具，边界都收紧到「这一天」：
+ * - system_log_read：只读目标日期的运行日志（logs/<date>/runs.jsonl，已脱敏 + 截断）；
+ * - worklog_read_current：看这一天已经写好的内容（重跑时先读，别覆盖）；
+ * - worklog_write：写到 Memory/worklog/<date>.md，**日期由 main 注入**，模型改不了文件名。
+ *
+ * 它没有记忆写入口，也没有别的业务工具：这个任务的交付物只有一份日志文件。
+ */
+export function worklogTools(memory: MemoryStore, date: string): ToolSet {
+  return {
+    system_log_read: tool({
+      description: `读 ${date} 的运行日志（runs.jsonl）：主 / 子 Agent、工作流、后台任务、单次 AI 调用、浏览器动作的记录，正文已脱敏截断。最新在前，一次返回 120 条。`,
+      inputSchema: z.object({
+        source: z
+          .string()
+          .optional()
+          .describe("按来源筛选：agent / subagent / workflow / task / digest / browser / crash / app"),
+        keyword: z.string().optional().describe("关键词，在整行 JSON 上做大小写不敏感匹配"),
+        offset: z.number().optional().describe("跳过多少条，翻页用（返回 hasMore 为 true 时再取）"),
+      }),
+      execute: ({ source, keyword, offset }) => {
+        const sourceFilter = LOG_SOURCES.find((item) => item === source);
+        const skip = Math.max(0, Math.round(offset ?? 0));
+        const page = queryLogs({
+          date,
+          // 运行日志跨工作区统一一份：只整理当前工作区这一天的事。
+          workspace: memory.workspaceId(),
+          ...(sourceFilter === undefined ? {} : { source: sourceFilter }),
+          ...(keyword === undefined ? {} : { keyword }),
+          offset: skip,
+          limit: 120,
+        });
+        if (page.total === 0) return `（${date} 没有可读的运行日志）`;
+        return [
+          `共 ${page.total} 条，本次返回第 ${skip + 1} 条起的 ${page.entries.length} 条${page.hasMore ? "（还有更多，传 offset 继续）" : ""}：`,
+          JSON.stringify(page.entries, null, 1),
+        ].join("\n");
+      },
+    }),
+    worklog_read_current: tool({
+      description: "读这一天已经写好的工作日志；还没生成时返回空提示（重跑时先读，别覆盖已有内容）。",
+      inputSchema: z.object({}),
+      execute: () => {
+        const text = memory.readWorklog(date);
+        return text.trim() === "" ? `（${date} 还没有日志，可以从头写）` : text;
+      },
+    }),
+    worklog_write: tool({
+      description: `把整理好的工作日志写入 Memory/worklog/${date}.md（整体覆写这一天）。重跑时先用 worklog_read_current 看现有内容，别丢之前写的部分。`,
+      inputSchema: z.object({
+        content: z.string().describe('Markdown 全文，第一行形如 "# 工作日志 2026-12-10"'),
+      }),
+      execute: ({ content }) => {
+        const body = content.trim();
+        if (body === "") return "内容为空，没有写入。";
+        memory.writeWorklog(date, `${body}\n`);
+        return `已写入 Memory/worklog/${date}.md（${body.length} 字符）。`;
+      },
+    }),
+  };
+}
+

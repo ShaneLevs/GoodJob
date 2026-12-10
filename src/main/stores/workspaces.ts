@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import type { WorkspaceInfo, WorkspacesState } from "@shared/types";
 
-import { migrateApplicationsToJobs } from "../workspace/migrate";
+import { migrateApplicationsToJobs, migrateLegacyMemory } from "../workspace/migrate";
 import {
   createRootPaths,
   ensureDir,
@@ -62,6 +62,7 @@ export class WorkspacesStore {
     const paths = workspacePaths(this.root.root, target.id);
     ensureWorkspaceDirs(paths);
     migrateApplicationsToJobs(paths);
+    migrateLegacyMemory(paths);
 
     this.doc.currentId = target.id;
     this.persist();
@@ -80,6 +81,7 @@ export class WorkspacesStore {
       const paths = workspacePaths(this.root.root, created.id);
       ensureWorkspaceDirs(paths);
       migrateApplicationsToJobs(paths);
+      migrateLegacyMemory(paths);
       this.migrateLegacyRoot(paths);
       this.migrateGlobalSettings(paths);
       this.persist();
@@ -95,6 +97,7 @@ export class WorkspacesStore {
       const paths = workspacePaths(this.root.root, item.id);
       ensureWorkspaceDirs(paths);
       migrateApplicationsToJobs(paths);
+      migrateLegacyMemory(paths);
     }
     // 设置改存根目录后：把当前工作区里的旧副本搬到根目录（见 migrateGlobalSettings）。
     this.migrateGlobalSettings(this.currentPaths);

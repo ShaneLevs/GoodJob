@@ -1,4 +1,4 @@
-import type { PanelRef } from "@shared/types";
+import type { PanelRef, PdfExportPayload } from "@shared/types";
 
 import type { SystemNotifyInput } from "../app/system-notify";
 
@@ -46,6 +46,21 @@ export interface AgentDeps {
    * 子 agent 与面试会话读写的都是这一份，所以不需要按会话 key 分流。
    */
   uploadDir: () => string;
+  /**
+   * 工作区缓存里的导出目录（`cache/exports/`）：Agent 用 `resume_pdf_export`
+   * 生成的待上传简历 PDF 落在这里，上传动作只认这里的文件名。
+   */
+  exportsDir: () => string;
+  /**
+   * 把附件文件名解析成可上传的绝对路径（只认 uploads/ 与 cache/exports/）。
+   * 工具层先调一次：文件名错了不该先扣掉护栏的每日额度。
+   */
+  resolveAttachment: (fileName: string) => string;
+  /**
+   * 把一份 Markdown 简历渲染成 PDF 写进指定文件（复用界面的导出路由，
+   * 不弹保存对话框）。只在 main 有实现——渲染依赖 Electron 的隐藏窗口。
+   */
+  writeResumePdf: (payload: PdfExportPayload, targetPath: string) => Promise<void>;
   /** GoodJob agent 的子任务调度与工作流状态（单 agent 派发也走它）。 */
   workflow: WorkflowService;
   /** 子任务回执收件箱：后台派发的子 agent 跑完后写这里，等投递给主会话。 */

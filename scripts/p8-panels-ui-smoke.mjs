@@ -4,7 +4,7 @@
  * 用 CDP 驱动隔离实例（自带 electron-profile 与数据目录），不调真模型。
  * 覆盖 P8 §15 验收清单里可以客观断言的部分：
  *
- * 1. 左栏只有 GoodJob / 求职偏好 / 模拟面试三项；简历 / 岗位 / 公司不在左栏。
+ * 1. 左栏只有 GoodJob / 求职偏好 / 模拟面试 / 记忆四项；简历 / 岗位 / 公司不在左栏。
  * 2. 右栏默认停着「简历」页签；顶栏按钮能收起 / 展开右栏。
  * 3. 「+」菜单能开岗位列表 / 公司列表页签；点岗位行新开 `job:<id>` 页签（不跳页）。
  * 4. 页签幂等：同一个岗位再点一次只切过去，不会出现第二个同名页签。
@@ -290,6 +290,7 @@ try {
   assert(layout.navLabels.includes("GoodJob"), "左栏有 GoodJob 品牌位");
   assert(layout.navLabels.includes("求职偏好"), "左栏有 求职偏好");
   assert(layout.navLabels.includes("模拟面试"), "左栏有 模拟面试");
+  assert(layout.navLabels.includes("记忆"), "左栏有 记忆");
   for (const gone of ["简历", "岗位", "公司"]) {
     assert(!layout.navLabels.includes(gone), `左栏不再有「${gone}」`);
   }
@@ -315,7 +316,7 @@ try {
     assert(ok, `点左栏「${label}」`);
     await sleep(900);
   };
-  for (const moduleLabel of ["求职偏好", "模拟面试"]) {
+  for (const moduleLabel of ["求职偏好", "模拟面试", "记忆"]) {
     await navClick(moduleLabel);
     const hidden = await evaluate(`(() => ({
       dock: document.querySelector('section[aria-label="数据面板"]') !== null,

@@ -42,6 +42,9 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
      `BrowserAutomationService` 必须复用同一个 `EgoBrowserService` 实例（任务表与停放表在实例里）；
      退出 / 切工作区 / 超过 10 分钟 TTL 才 `finish`。每次任务新建实例会让第二句话回到空白页。
      同一会话自己的动作串行执行（AI SDK 默认并行同 step 工具调用）。
+   - 附件上传（`browser_act` 的 `kind=upload`）是受控动作：模型只给文件名，main 只认
+     工作区 `uploads/` 与 `cache/exports/`（`resume_pdf_export` 生成），realpath 越界 /
+     非 PDF·PNG·JPG / 超 20MB 一律拒；上传单独计数，不占该站每日投递次数。
    - 禁止 `eval` / `cookies` / `storage` / `state` / 网络劫持 / `install` / `upgrade`
      这类能力。细节见 `docs/BROWSER-AGENT.md`。
 8. **AI 能力只走 AI SDK。** 模型调用、流式、工具循环、结构化输出、embedding、多模态、
@@ -94,9 +97,10 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
    bg-shell         白卡片 rounded-2xl         白卡片 rounded-2xl
 ```
 
-- **左栏只有三项**：`🐝 GoodJob`（品牌位 + 唯一对话入口）、`求职偏好`、`模拟面试`。
-  简历 / 岗位 / 公司不再是左栏模块，它们在右栏页签里。第一行就是品牌位
-  （`brand: true`），点它回到 Agent 首页；一列只出现一次 GoodJob。
+- **左栏只有四项**：`🐝 GoodJob`（品牌位 + 唯一对话入口）、`求职偏好`、`模拟面试`、
+  `记忆`。简历 / 岗位 / 公司不再是左栏模块，它们在右栏页签里；记忆和求职偏好同理，
+  是工作区级的一整页，不占右栏页签。第一行就是品牌位（`brand: true`），点它回到
+  Agent 首页；一列只出现一次 GoodJob。
 - **右栏只属于主 Agent**：切到求职偏好或模拟面试时不渲染右栏、顶栏也不给面板按钮；
   左栏模块页（`jobSearch` / `interview`）各自占满内容区。页签状态留在 `ui.json`，
   切回 GoodJob 原样恢复。
@@ -153,10 +157,11 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
                 ipc/（index + 分域注册）；workspace/（paths 路径登记、uploads）
 src/preload/    contextBridge -> window.goodjob
 src/renderer/   App / main / globals.css；config/modules 左栏菜单（GoodJob / 求职偏好 /
-                模拟面试）；
+                模拟面试 / 记忆）；
                 components/{shell, chat, browser, document, settings, onboarding, modules, ui}；
                 shell/PanelDock 是右栏页签容器；modules/<域>/ 下既有模块页
-                （orchestrator/AgentPage、interview/InterviewPage、job-search/JobSearchPage）
+                （orchestrator/AgentPage、interview/InterviewPage、job-search/JobSearchPage、
+                memory/MemoryPage）
                 也有右栏面板（resume/ResumePanel、jobs/JobsPanel 与 JobPanel、
                 companies/CompaniesPanel 与 CompanyPanel）；
                 components/ui/ai-elements 放 AI Elements 组件；routes/ExportRoute
@@ -213,7 +218,12 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   面试共用）。对话里的图片缩略图也从这里读
       ui.json               0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度（默认 40/60 比例，
                                   拖拽后为像素宽）/ 页签 / 当前页签
-      memory.md             0600  工作区级长期记忆，每次会话注入 instructions
+      Memory/               0700  记忆目录：主 Agent 与所有子 Agent 共用一份
+        Memory.md           0600  长期记忆，每次会话注入 instructions；**只在用户明确
+                                    要求「记住」时才写**，Agent 不主动沉淀
+        worklog/            0700  每日工作日志 <YYYY-MM-DD>.md：后台任务到点派子 Agent
+                                    读当天运行日志生成，会话里只读（worklog_list /
+                                    worklog_read），界面是左栏「记忆」页
       cache/  logs/         0700  cache/agent-screenshots；agent.log 浏览器审计、
                                   chat.log 每次 run 的收发元数据（不含 prompt 与正文）。
                                   完整运行日志（含截断正文）在根目录 logs/<date>/runs.jsonl
@@ -294,9 +304,17 @@ pnpm build                      # 必须无警告级错误
 - 界面结构 / 右栏面板改完跑 `pnpm build && node scripts/p8-panels-ui-smoke.mjs light|dark`：
   它覆盖左栏裁剪、右栏只在主 Agent 页、页签开 / 关 / 幂等、拖宽与 `ui.json` 持久化、
   放大不卸载对话、导出菜单、窄窗浮层抽屉、坏状态收敛。
+- 附件上传（`browser_act` 的 `upload` / `resume_pdf_export` / 附件解析边界）改完跑
+  `node scripts/p14-attachment-smoke.mjs`：它断言附件只来自工作区 `uploads/` 与
+  `cache/exports/`、带路径 / 软链接越界 / 非白名单后缀 / 超 20MB 一律拒绝，以及生成的 EGO
+  脚本确实走 `setInputFiles` + `waitForFileChooser`、附件路径由 main 注入。
 - 上传落点 / 配图查找 / 派发指令上限改完跑 `node scripts/p8-acceptance-smoke.mjs`（纯函数级，
   jiti 直跑 main 侧 TS）：它断言上传只有工作区 `uploads/` 一个落点、12000 字符的
   `instruction` 上限、`readPhotoDataUrl` 的两级查找与越界拒绝，以及旧模块页确实下线。
+- 记忆系统（Memory/ 迁移 / 记忆与日志读写 / 左栏「记忆」页 / 无模型时不伪造日志）改完跑
+  `pnpm build && node scripts/p15-memory-smoke.mjs`：隔离实例 + CDP，断言旧 `memory.md`
+  迁成 `Memory/Memory.md`、页签能列出记忆与日志日期、日志按日期读得到、保存落盘、
+  没有模型时生成日志如实报错，并留下浅色 / 深色截图。
 - 运行日志（统一日志层 / 截断 / 脱敏 / 7 天清理）改完跑 `node scripts/p10-log-smoke.mjs`
   （纯函数级，jiti 直跑 `src/main/logging/service.ts`）：断言正文截断与 data URL 占位、
   key / authorization 脱敏、按天目录的 7 天保留边界、按日期 / 来源 / 关键词查询。

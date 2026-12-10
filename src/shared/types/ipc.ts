@@ -46,6 +46,7 @@ import type {
   ModelsDraft,
   RemoteModelInfo,
 } from "./models";
+import type { MemoryState } from "./memory";
 import type { OnboardingState } from "./onboarding";
 import type { LogDayInfo, LogPage, LogQuery } from "./log";
 import type {
@@ -185,6 +186,12 @@ export const IPC = {
   onboardingSave: "onboarding:save",
   markdownGet: "markdown:get",
   markdownSave: "markdown:save",
+  // 工作区记忆（Memory/）：长记忆正文 + 每日工作日志（读写 / 手动生成）。
+  memoryGet: "memory:get",
+  memorySave: "memory:save",
+  memoryWorklogRead: "memory:worklog-read",
+  memoryWorklogSave: "memory:worklog-save",
+  memoryWorklogGenerate: "memory:worklog-generate",
   skillsList: "skills:list",
   // 运行日志（诊断）：按天列出 / 按条件查询 / 打开日志目录。
   logsDays: "logs:days",
@@ -478,6 +485,20 @@ export interface GoodjobApi {
   markdown: {
     get: () => Promise<MarkdownSettings>;
     save: (patch: Partial<MarkdownSettings>) => Promise<MarkdownSettings>;
+  };
+  /**
+   * 工作区记忆（右栏「记忆」页签）：Memory.md 与每日工作日志。
+   * 和 Agent 的工具读的是同一批文件——界面上手改，下一轮对话就会生效。
+   */
+  memory: {
+    get: () => Promise<MemoryState>;
+    /** 整体覆写 Memory.md（写入即生效，下一轮会话注入的就是新内容）。 */
+    save: (content: string) => Promise<MemoryState>;
+    /** 某天的工作日志正文；还没生成时返回空字符串。 */
+    readWorklog: (date: string) => Promise<string>;
+    saveWorklog: (date: string, content: string) => Promise<MemoryState>;
+    /** 手动生成某天（默认今天）的工作日志：派一次子 Agent 读运行日志写。 */
+    generateWorklog: (date?: string) => Promise<MemoryState>;
   };
   /** 内置技能库（设置 → Skill 管理）：只读列表，含 SKILL.md 与 references 正文。 */
   skills: {

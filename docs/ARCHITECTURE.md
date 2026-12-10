@@ -72,7 +72,7 @@ workspaces/<id>/
                                          interview:<id> 会话里
   workflows/<key>.json                   GoodJob 工作流快照：任务 / 依赖 / 逐任务状态 / 交付摘要；
                                          单 agent 任务不落盘（key 做 encodeURIComponent）
-  memory.md  cache/  logs/
+  Memory/  cache/  logs/          Memory/Memory.md（长期记忆）+ Memory/worklog/（每日日志）
 ```
 
 - 运行日志（诊断）：根目录 `logs/<YYYY-MM-DD>/runs.jsonl`（跨工作区一份，只保留 7 天）记

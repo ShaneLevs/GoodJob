@@ -62,6 +62,12 @@ export interface EgoAgentDeps {
   settings: BrowserAgentSettingsStore;
   logsDir: () => string;
   cacheDir: () => string;
+  /**
+   * 把模型给的附件文件名解析成可上传的绝对路径（只认工作区 uploads/ 与
+   * cache/exports/，见 attachments.ts）。放在 deps 里是因为 ego 层不持有工作区
+   * 路径，而解析失败必须在这里就抛出、不要白建一个任务空间。
+   */
+  resolveAttachment: (fileName: string) => string;
   sendToUi: (channel: string, payload: unknown) => void;
 }
 
@@ -234,6 +240,11 @@ export class EgoBrowserService {
       });
       throw new Error(unsupported);
     }
+    // 附件先在 main 侧解析成绝对路径：路径不合法就别开任务空间、别起进程。
+    const attachmentPath =
+      input.action.kind === "upload"
+        ? this.deps.resolveAttachment(input.action.file)
+        : undefined;
     const task = await this.prepare(input);
     this.lastKey = input.key;
     try {
@@ -244,6 +255,7 @@ export class EgoBrowserService {
         pageLabel: task.pageLabel,
         screenshotPath:
           input.action.kind === "screenshot" ? this.nextScreenshotPath() : undefined,
+        attachmentPath,
         signal: input.signal,
       });
       this.applyState(task, result);
@@ -501,6 +513,8 @@ export class EgoBrowserService {
     spaceName?: string;
     adoptActive?: boolean;
     screenshotPath?: string | null;
+    /** upload 动作要塞进文件选择器的绝对路径（已在 main 侧校验过）。 */
+    attachmentPath?: string | null;
     signal?: AbortSignal;
   }): Promise<EgoScriptResult> {
     const command = this.info.command;
@@ -702,6 +716,7 @@ export function buildEgoScript(
     spaceName?: string;
     adoptActive?: boolean;
     screenshotPath?: string | null;
+    attachmentPath?: string | null;
   },
   current: CurrentEgoTask | null,
 ): string {
@@ -931,6 +946,27 @@ const pageAction = async (task, page, input, tabIds) => {
       else await page.mouse.wheel(action.dx ?? 0, action.dy ?? 0, { label: "滚动页面" });
       result = { mouse: action.op };
       break;
+    case "upload": {
+      if (!input.attachmentPath) throw new Error("上传动作缺少文件路径。");
+      if (action.mode === "input") {
+        await page.setInputFiles(action.ref, [input.attachmentPath]);
+        result = { uploaded: input.attachmentPath, via: "input" };
+        break;
+      }
+      // 招聘站点的上传按钮自己挂 chooser：先点，再等系统选择器，最后塞文件。
+      // chooserPromise 先挂 .catch，避免 click 抛错后留下一个没人 await 的拒绝。
+      const chooserPromise = page.waitForFileChooser({ timeout: 15000 }).catch(() => null);
+      await page.click(action.ref, { label: "选择要上传的文件" });
+      const chooser = await chooserPromise;
+      if (!chooser) {
+        throw new Error(
+          '点了这个元素，但没等到文件选择器。确认 @ref 是「上传 / 选择文件」按钮；如果它其实是 input[type=file]，改用 mode="input"。',
+        );
+      }
+      await chooser.setFiles(input.attachmentPath);
+      result = { uploaded: input.attachmentPath, via: "chooser" };
+      break;
+    }
     case "find": {
       const selector = selectorFor(action);
       if (action.action === "click") await page.click(selector, { label: "定位并点击" });

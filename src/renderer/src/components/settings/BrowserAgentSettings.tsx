@@ -378,6 +378,11 @@ export function BrowserAgentSettings() {
               </div>
             </div>
 
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              提交与「上传附件」分开计数：上传简历附件不占这里的提交次数，也不受发送时段与
+              提交间隔限制，但同样受锁定与失败退避约束。
+            </p>
+
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <Label className="text-sm font-medium">发送时段</Label>
@@ -444,7 +449,7 @@ export function BrowserAgentSettings() {
             <div className="flex flex-col gap-1.5">
               <Label className="text-xs text-muted-foreground">今日用量</Label>
               {guard === null || guard.today.length === 0 ? (
-                <p className="text-xs text-muted-foreground">今天还没有提交或导航记录。</p>
+                <p className="text-xs text-muted-foreground">今天还没有提交、上传或导航记录。</p>
               ) : (
                 <div className="overflow-hidden rounded-lg border">
                   <table className="w-full text-xs">
@@ -452,6 +457,7 @@ export function BrowserAgentSettings() {
                       <tr>
                         <th className="px-2.5 py-1.5 text-left font-medium">站点</th>
                         <th className="px-2.5 py-1.5 text-right font-medium">提交</th>
+                        <th className="px-2.5 py-1.5 text-right font-medium">上传</th>
                         <th className="px-2.5 py-1.5 text-right font-medium">导航</th>
                         <th className="px-2.5 py-1.5 text-right font-medium">上次提交</th>
                       </tr>
@@ -470,6 +476,9 @@ export function BrowserAgentSettings() {
                           </td>
                           <td className="px-2.5 py-1.5 text-right tabular-nums">
                             {site.submissions}/{guard.rules.dailyLimitPerSite}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right tabular-nums">
+                            {site.uploads}
                           </td>
                           <td className="px-2.5 py-1.5 text-right tabular-nums">
                             {guard.rules.navigateDailyLimit === 0

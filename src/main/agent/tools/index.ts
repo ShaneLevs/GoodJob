@@ -16,7 +16,14 @@ import { mainAgentTools } from "./orchestrator";
 import { panelTools } from "./panels";
 import { preferenceTools } from "./preferences";
 import { resumeTools, scoringTools, skillTools } from "./resume";
-import { browserTools, memoryTools, notifyTools, uploadTools, uploadToolsAt } from "./shared";
+import {
+  browserTools,
+  memoryReadTools,
+  memoryTools,
+  notifyTools,
+  uploadTools,
+  uploadToolsAt,
+} from "./shared";
 import { skillLibraryTools, subagentSkillTools } from "./skills";
 
 /**
@@ -88,8 +95,9 @@ export function toolsFor(
 /**
  * 子 agent 的工具集：按角色复用对应模块的业务工具。
  *
- * 不含 conversation / memory / notify / 面板：
- * - 子 agent 的上下文是独立的，没有「当前对话」可查；
+ * 不含 conversation / notify / 面板，记忆只有只读面（memory_read / worklog_list / worklog_read）：
+ * - 子 agent 的上下文是独立的，没有「当前对话」可查；记忆写入口只留在主 Agent，
+ *   因为「只有用户要求时才记住」这条规则在无人对话的子 agent 里无法生效；
  * - AI SDK 的子 agent 不支持 toolApproval，浏览器写动作与邮件外发若进来会绕过
  *   现有审批门（AGENTS.md 硬约束 7）。所以浏览器只给**只读面**
  *   （browser_read / browser_tab）：抓 JD、查公司、看页面都在能力范围内，
@@ -106,6 +114,8 @@ export function subagentToolsFor(
   browserKey: ConversationKey,
 ): ToolSet {
   const common = {
+    // 记忆与工作日志是工作区级、父子共用的一份：子 agent 只有只读面（没有记忆写入口）。
+    ...memoryReadTools(deps),
     ...uploadToolsAt(deps.uploadDir(), "工作区 uploads/ 目录"),
     // 子 agent 的技能集按角色算（role 本身就是场景名），不看 key 的后缀。
     ...subagentSkillTools(role as SkillScenario),

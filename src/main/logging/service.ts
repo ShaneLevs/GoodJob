@@ -39,6 +39,8 @@ const REDACT_KEY = /^(api[-_]?key|apikey|authorization|password|passwd|cookie|se
 
 let logsRoot: string | null = null;
 let cleanupTimer: NodeJS.Timeout | null = null;
+/** 当前工作区 id：日志文件跨工作区统一，条目要带上它才能按工作区回读。 */
+let currentWorkspace: string | null = null;
 
 /** 初始化：登记日志根目录，跑一次清理并挂上周期清理。重复调用会重新指向新目录。 */
 export function initRunLog(root: string): void {
@@ -55,6 +57,11 @@ export function initRunLog(root: string): void {
   }
 }
 
+/** 登记当前工作区（启动 / 切工作区时调用）：之后写入的条目都会带上它。 */
+export function setLogWorkspace(workspaceId: string | null): void {
+  currentWorkspace = workspaceId;
+}
+
 /** 当前日志根目录；未初始化时返回 null。 */
 export function runLogRoot(): string | null {
   return logsRoot;
@@ -68,7 +75,13 @@ export function logEvent(entry: LogEntry): void {
     const now = new Date();
     const dir = path.join(root, dateKey(now));
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const safe = sanitizeEntry({ ...entry, at: entry.at ?? now.toISOString() });
+    const safe = sanitizeEntry({
+      ...entry,
+      at: entry.at ?? now.toISOString(),
+      ...(entry.workspace === undefined && currentWorkspace !== null
+        ? { workspace: currentWorkspace }
+        : {}),
+    });
     fs.appendFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify(safe)}\n`, {
       mode: 0o600,
     });
@@ -140,6 +153,14 @@ export function queryLogs(query: LogQuery): LogPage {
     if (typeof parsed !== "object" || parsed === null) continue;
     const entry = parsed as LogEntry;
     if (query.source !== undefined && entry.source !== query.source) continue;
+    // 旧条目没有 workspace 字段：仍算命中，升级当天不至于整天读不到。
+    if (
+      query.workspace !== undefined &&
+      entry.workspace !== undefined &&
+      entry.workspace !== query.workspace
+    ) {
+      continue;
+    }
     matched.push(entry);
   }
 

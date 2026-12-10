@@ -18,15 +18,18 @@ import { buildInboxItem, InboxStore } from "../agent/inbox";
 import { ModelSessionStore } from "../agent/model-fallback";
 import { AgentRuntime } from "../agent/runtime";
 import { toInboxTask, WorkflowService } from "../agent/workflow";
+import { exportsDir as attachmentExportsDir, resolveAttachmentFile } from "../browser/automation/attachments";
 import { BrowserAutomationService } from "../browser/automation/controller";
 import { EgoBrowserService, EgoLiteDetector } from "../browser/automation/ego";
 import { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import { NotifyService } from "../services/notify";
+import { exportPdfToFile } from "../services/pdf-export";
 import { TaskManager } from "../services/tasks";
 import { VoiceService } from "../services/voice";
+import { WorklogService } from "../services/worklog";
 import { UpdateService } from "../services/updater";
 import { SystemNotifier } from "./system-notify";
-import { initRunLog, log } from "../logging/service";
+import { initRunLog, log, setLogWorkspace } from "../logging/service";
 import { ConversationsStore } from "../stores/conversations";
 import { CompaniesStore } from "../stores/domain/companies";
 import { InterviewsStore } from "../stores/domain/interviews";
@@ -64,6 +67,8 @@ export interface AppContext {
   tasks: TaskManager;
   notify: NotifyService;
   notifyStore: NotifyStore;
+  /** 每日工作日志调度与生成（右栏「记忆」页签的手动生成也走它）。 */
+  worklog: WorklogService;
   voice: VoiceService;
   voiceSettings: VoiceSettingsStore;
   browser: BrowserAutomationService;
@@ -97,6 +102,8 @@ export function createAppContext({
   const workspaces = new WorkspacesStore();
   // 运行日志：根目录下的 logs/，按天分目录、保留 7 天、跨工作区统一。
   initRunLog(workspaces.root.logs);
+  // 运行日志跨工作区统一一份，条目要带工作区标记（工作日志按它回读）。
+  setLogWorkspace(workspaces.currentPaths.id);
   log("app", "app:ready");
   const preferences = new PreferencesStore();
   // 自动更新：状态由 electron-updater 驱动，主窗未就绪时丢掉推送、由 getState 补齐。
@@ -170,6 +177,9 @@ export function createAppContext({
   // 通知（P3 M3）：设置是全局的（不跟工作区走）；调度到点经 AgentRuntime.runDigest 发日报 / 周报。
   const notifyStore = new NotifyStore(workspaces.root);
   const notify = new NotifyService({ store: notifyStore });
+  // 每日工作日志：到点派子 Agent 读当天运行日志写 Memory/worklog/<date>.md。
+  // 跟 memory 一样是工作区级的——切工作区时 store 换文件，调度继续跑（见 ipc/workspace）。
+  const worklog = new WorklogService({ models, memory });
 
   // 语音模型（TTS / ASR）：设置全局一份；原生 AOQ 引擎懒加载，只在真正朗读 / 聆听时建。
   let voice!: VoiceService;
@@ -200,6 +210,9 @@ export function createAppContext({
         settings: browserSettings,
         logsDir: () => workspaces.currentPaths.logs,
         cacheDir: () => workspaces.currentPaths.cache,
+        // 上传附件只认工作区 uploads/ 与 cache/exports/（解析含 realpath 越界校验）。
+        resolveAttachment: (fileName) =>
+          resolveAttachmentFile(workspaces.currentPaths, fileName),
         sendToUi: (channel, payload) => {
           const win = getWindow();
           if (win === null || win.isDestroyed()) return;
@@ -308,6 +321,14 @@ export function createAppContext({
     inbox,
     logsDir: () => workspaces.currentPaths.logs,
     uploadDir: () => workspaces.currentPaths.uploads,
+    exportsDir: () => attachmentExportsDir(workspaces.currentPaths),
+    resolveAttachment: (fileName) =>
+      resolveAttachmentFile(workspaces.currentPaths, fileName),
+    // 简历 PDF 由 main 的导出路由渲染（与界面「导出 PDF」同一套模板），
+    // 区别只是不弹保存对话框、直接写进工作区 cache/exports/。
+    writeResumePdf: async (payload, targetPath) => {
+      await exportPdfToFile(payload, targetPath);
+    },
     // Agent 打开 / 关闭面板：只广播给渲染层（去重 + 高亮 / 关非当前页签），
     // 不在这里改页签状态——真正的 ui.json 写入方是用户操作。
     openPanel: (panel) => {
@@ -414,6 +435,7 @@ export function createAppContext({
     tasks,
     notify,
     notifyStore,
+    worklog,
     voice,
     voiceSettings,
     browser,

@@ -82,6 +82,8 @@ export interface BrowserGuardSiteUsage {
   host: string;
   /** 今日已提交次数。 */
   submissions: number;
+  /** 今日附件上传次数：独立计数，不含在 submissions 里。 */
+  uploads: number;
   /** 今日已导航（open / reload / back / forward）次数。 */
   navigations: number;
   /** 今日最后一次提交时刻（ISO）；没有提交为 null。 */

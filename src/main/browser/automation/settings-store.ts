@@ -102,6 +102,19 @@ export class BrowserAgentSettingsStore {
     this.syncGuard();
   }
 
+  /** 附件上传的检查（与提交分开计数）：`controller.ts` 唯一入口调用。 */
+  checkUpload(host: string, nowMs: number): ReturnType<SubmitGuard["checkUpload"]> {
+    this.guard.prune(nowMs);
+    const decision = this.guard.checkUpload(host, nowMs);
+    this.syncGuard();
+    return decision;
+  }
+
+  recordUpload(host: string, nowMs: number): void {
+    this.guard.recordUpload(host, nowMs);
+    this.syncGuard();
+  }
+
   checkNavigate(host: string, nowMs: number): ReturnType<SubmitGuard["checkNavigate"]> {
     this.guard.prune(nowMs);
     const decision = this.guard.checkNavigate(host, nowMs);
@@ -230,6 +243,8 @@ export class BrowserAgentSettingsStore {
             date: item.date,
             submissions: typeof item.count === "number" ? item.count : 0,
             navigations: 0,
+            // 旧版没有上传计数：迁移过来一律从 0 起（不把历史提交算成上传）。
+            uploads: 0,
             lastAtMs: typeof item.lastAtMs === "number" ? item.lastAtMs : null,
             recentSubmitMs: [],
           };
@@ -289,7 +304,17 @@ const DEFAULT_PLAYBOOKS = `# 投递平台适配指令（模板）
 
 - 登录方式：手机验证码，Agent 不处理登录，交给用户登录后继续。
 - 沟通话术入口：职位卡「立即沟通」→ 打开聊天窗（注意：这算主动触达，走 browser_submit 前必须确认）。
-- 简历附件：平台只允许用站内简历，Agent 不上传文件。
+- 简历附件：支持 PDF（≤20MB，也可 DOC/DOCX/JPG/PNG）。路径：简历页「附件管理」右侧「+」→ 菜单选「上传简历」→ 弹窗里点「上传附件简历」→ 选文件 →「确定添加」。
+  上传用 browser_act 的 kind=upload、mode=chooser：ref 指向弹窗里的「上传附件简历」按钮，file 填 resume_pdf_export 生成的文件名。上传成功后附件管理里会出现「文件名 · 大小 · 更新时间」。
+- 发送附件：聊天窗工具栏「发简历」→ 选「附件简历」→ 这一步是 browser_submit。按钮是禁用态（unable）时说明对方不接受附件或额度不足：停下告诉用户，不要换入口重试。
+
+### 在线简历（简历面板「写入 BOSS 直聘」）
+
+- 入口：登录后「我的简历」→「在线简历」，是一个分区表单（求职意向 / 基本信息 /
+  教育经历 / 工作经历 / 项目经历 / 专业技能 / 自我评价），每个分区各自保存。
+- 写法：先 snapshot 看清分区与已有内容，一次只改一个分区，写完就保存并确认成功。
+- 主简历里没有的字段留空；期望薪资、到岗时间这类账号级偏好不要替用户填。
+- 只改在线简历的分区字段：不改隐私设置与简历公开状态，不在这个流程里顺手上传附件（上传附件走上面「简历附件」那条），不做与简历无关的操作。
 
 ## 平台：猎聘（示例占位）
 

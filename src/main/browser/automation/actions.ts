@@ -61,6 +61,25 @@ const selectorSchema = textArg(200).refine(
   (value) => !/[<>]/.test(value),
   "选择器里不能有 <>",
 );
+/**
+ * 上传附件的文件名：**只接受单一文件名**，不能带路径。
+ *
+ * 为什么这么紧：模型能编出的任何路径都要经过这一层。解析发生在 main
+ * （`browser/automation/attachments.ts`），只在工作区 `uploads/` 与
+ * `cache/exports/` 里找，做 realpath 越界校验 + 后缀白名单 + 20MB 上限；
+ * 这里先把「带 `/`、`\\`、`..`、以 `-` 开头」这些形态挡在 schema 外。
+ */
+const uploadFileSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine(
+    (value) =>
+      !/[/\\]/.test(value) && value !== "." && value !== ".." && !value.startsWith("-"),
+    "file 只能是不带路径的文件名（例如「我的简历.pdf」）：先放进工作区 uploads/，或用 resume_pdf_export 生成。",
+  );
+
 /** 按键名：Enter / Control+a / Shift / F5 这类组合。 */
 const keySchema = z
   .string()
@@ -146,6 +165,24 @@ export const browserActActionSchema = z.discriminatedUnion("kind", [
     text: textArg(4000).optional(),
     name: textArg(200).optional(),
     exact: z.boolean().optional(),
+  }),
+  /**
+   * 上传真实文件（简历 PDF 这类附件）。
+   *
+   * EGO LITE 有 `setInputFiles` 与 `waitForFileChooser`，所以这条能做；但文件
+   * 从哪来必须由 main 决定：`file` 只是文件名，真正的绝对路径在
+   * `attachments.ts` 里解析（只认工作区 uploads/ 与 cache/exports/）。
+   *
+   * mode：
+   * - `chooser`（默认）：点击 ref（按钮 / label），等系统文件选择器出现再塞文件。
+   *   招聘站点几乎都是这种——按钮自己挂 chooser，直接给 input 塞文件组件不认。
+   * - `input`：ref 就是真正的 `input[type=file]`，直接 setInputFiles。
+   */
+  z.object({
+    kind: z.literal("upload"),
+    ref: refSchema,
+    file: uploadFileSchema,
+    mode: z.enum(["chooser", "input"]).optional(),
   }),
 ]);
 

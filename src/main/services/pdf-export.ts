@@ -39,10 +39,40 @@ const RENDER_EXPORT_FN = "window.__goodjobRenderExport";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+/**
+ * 导出到用户自选位置（界面上的「导出 PDF」）：渲染完弹保存对话框。
+ * 取消返回 null——调用方不要把「取消」当失败。
+ */
 export async function exportPdf(
   parent: BrowserWindow | null,
   payload: PdfExportPayload,
 ): Promise<PdfExportResult | null> {
+  const pdf = await renderPdf(payload);
+  const savedTo = await askWhereToSave(parent, payload.fileName);
+  if (savedTo === null) return null;
+  // 用户自选目录里的成品文件：按私有文件处理（0600），与工作区数据一致。
+  fs.writeFileSync(savedTo, pdf, { mode: 0o600 });
+  return { savedTo };
+}
+
+/**
+ * 渲染成 PDF 并**直接写到指定文件**（工作区 `cache/exports/`），不弹对话框。
+ *
+ * 给 Agent 的 `resume_pdf_export` 用：生成一份待上传的附件简历，路径由 main
+ * 决定，上传动作（`browser_act` 的 upload）只认这个目录里的文件名。
+ */
+export async function exportPdfToFile(
+  payload: PdfExportPayload,
+  targetPath: string,
+): Promise<string> {
+  const pdf = await renderPdf(payload);
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(targetPath, pdf, { mode: 0o600 });
+  return targetPath;
+}
+
+/** 起隐藏窗口渲染 + printToPDF，返回 PDF 字节（保存方式由调用方决定）。 */
+async function renderPdf(payload: PdfExportPayload): Promise<Buffer> {
   if (payload.markdown.trim() === "") throw new Error("内容是空的，没有可导出的东西。");
 
   const win = new BrowserWindow({
@@ -74,11 +104,7 @@ export async function exportPdf(
       },
     });
 
-    const savedTo = await askWhereToSave(parent, payload.fileName);
-    if (savedTo === null) return null;
-    // 用户自选目录里的成品文件：按私有文件处理（0600），与工作区数据一致。
-    fs.writeFileSync(savedTo, pdf, { mode: 0o600 });
-    return { savedTo };
+    return pdf;
   } finally {
     if (!win.isDestroyed()) win.destroy();
   }

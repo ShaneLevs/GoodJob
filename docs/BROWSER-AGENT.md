@@ -119,6 +119,7 @@ main startup
 | --- | --- | --- |
 | 发送时段 | 关闭，窗口 `09:00-21:00` | 半开区间 `[start, end)`。格式错、跨午夜、互相重叠**保存时直接抛错**，不退化成「不限制」 |
 | 单站每日提交 | 10 次 | 按本地日历日重置；另一个站不受影响 |
+| 单站每日上传 | 10 次（与提交共用上限值） | 独立计数（`uploads`），不占提交额度；不受发送时段与提交间隔约束 |
 | 单站每日导航 | 400 次（0 = 不限制） | 只算 open / reload / back / forward / tab new；snapshot、点击、填写不占额度 |
 | 提交间隔 | 期望 90s | 高斯分布（σ = μ/4），5% 概率 +2–5s「犹豫」，再叠加突发惩罚：45s 内 ≥6 次 +4–7s、15s 内 ≥3 次 +1.2–2.8s。等待按「距上次提交已过的时间」扣减 |
 | 失败退避 | 60 / 120 / 1800s | 连续第 1/2/3 次失败；第 3 次同时写 10 分钟风控锁 |
@@ -130,7 +131,7 @@ main startup
 
 命令白名单：
 
-**允许**：`open` `back` `forward` `reload` `tab` `snapshot` `click` `dblclick` `fill` `type` `press` `hover` `focus` `check` `uncheck` `select` `scroll` `scrollintoview` `wait` `get` `is` `find` `screenshot` `keyboard` `mouse`
+**允许**：`open` `back` `forward` `reload` `tab` `snapshot` `click` `dblclick` `fill` `type` `press` `hover` `focus` `check` `uncheck` `select` `scroll` `scrollintoview` `wait` `get` `is` `find` `upload` `screenshot` `keyboard` `mouse`
 
 **禁止**（无论模型怎么说）：
 
@@ -140,6 +141,14 @@ main startup
 > EGO LITE 下 `scrollintoview` / `is` / 带 `ref` 的 `get` 由 main 在执行前直接拒掉
 > （`click` / `fill` / `hover` 会自动滚入视口，`is` 用 snapshot 判断），避免模型连着
 > 调一个「成功但什么都不做」的 no-op。
+
+**`upload` 的边界（附件简历）**：模型只给一个**文件名**，真正的路径由
+`browser/automation/attachments.ts` 在 main 侧解析：只认工作区 `uploads/`（用户上传）
+与 `cache/exports/`（`resume_pdf_export` 生成的简历 PDF），做 realpath 越界校验（挡软链接）、
+后缀白名单（PDF / PNG / JPG）与 20MB 上限；带路径、`..`、绝对路径在 schema 层就被拒。
+上传**单独计数**（`usage[host].uploads`），不占 `submissions` 的每日投递额度，也不套发送
+时段与提交间隔——它不是对 HR 发起投递。判定只看风控锁、连续失败退避与单站每日上传数
+（与提交共用同一个上限值，默认 10），仍然**先记账再执行**。上传属写动作，每步走界面审批。
 
 ### 数据落盘
 
@@ -203,6 +212,8 @@ src/renderer/src/lib/browser-backend.ts   顶栏胶囊状态机（纯函数）
 - [ ] 中止任务后子进程与 TaskSpace 都不残留
 - [ ] 一轮 run 结束后写 `logs/agent.log`，不含页面正文
 - [ ] `browser_submit` 受额度 / 时段 / 熔断约束，被拒时如实回话
+- [ ] `resume_pdf_export` 生成的 PDF 只落在 `/workspaces/<id>/cache/exports/`，且能被
+      `browser_act` 的 `upload` 直接上传；越界路径 / 超 20MB / 非 PDF 被拒
 
 ## 8. 相关
 

@@ -50,6 +50,11 @@ const SCRIPT_DRAFT_PROMPT =
 export interface PanelHostActions {
   /** 把一段提示词填进主对话输入框（不自动发送）。 */
   onPromptDraft: (text: string) => void;
+  /**
+   * 直接把一段提示词发给主 Agent 并开始一轮（面板里已和用户确认过的任务用）。
+   * 与 `onPromptDraft` 的区别只有「要不要用户再按一次回车」。
+   */
+  onRunPrompt: (text: string) => void;
   /** 关掉当前面板（实体被删后）。 */
   onCloseSelf: () => void;
   /** 打开某个公司的详情页签（岗位详情里的公司名 / 列表里的公司）。 */

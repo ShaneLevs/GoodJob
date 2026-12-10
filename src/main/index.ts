@@ -218,6 +218,8 @@ if (!app.requestSingleInstanceLock()) {
 
     // 分钟级调度（确认门窗口推进 + 日报 / 周报到点）：应用活着就跑。
     appContext.notify.start();
+    // 每日工作日志：到点（默认 23:30）派子 Agent 读当天运行日志写 Memory/worklog。
+    appContext.worklog.start();
 
     createWindow();
 
@@ -271,6 +273,8 @@ if (!app.requestSingleInstanceLock()) {
     safelyQuitStep("tasks", () => context?.tasks.stopAll());
     // 通知调度与 IMAP 长连接同样退出即停；等待中的确认门按取消处理。
     safelyQuitStep("notify", () => context?.notify.stopAll());
+    // 工作日志调度同样退出即停；正在跑的那一次自然结束（日志已写进工作区磁盘）。
+    safelyQuitStep("worklog", () => context?.worklog.stopAll());
     // 语音：停麦克风 / 断连 / 销毁 AOQ 引擎（不等 Promise，退出流程不能挂住）。
     safelyQuitStep("voice", () => context?.voice.dispose());
     safelyQuitStep("tray", () => {

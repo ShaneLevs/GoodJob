@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
@@ -45,7 +48,64 @@ export function resumeTools(deps: AgentDeps): ToolSet {
         return `已写入定制简历「${saved.key}」。`;
       },
     }),
+    resume_pdf_export: tool({
+      description:
+        "把主简历或某个岗位的定制简历渲染成 PDF，写进工作区缓存并返回文件名。" +
+        "这个文件名可以直接填进 browser_act 的 upload 动作（file / file 字段）去上传附件简历；" +
+        "先 export 再 upload，不要拿旧的导出文件猜名字。",
+      inputSchema: z.object({
+        jobId: z.string().optional().describe("岗位 jobId；不传就是主简历"),
+      }),
+      execute: async ({ jobId }) => {
+        // 定制稿与主简历走同一套渲染管线，区别只是读哪个文件。
+        const markdown =
+          jobId === undefined
+            ? resumes.read({ kind: "main" })?.content ?? ""
+            : resumes.readTailored(jobId) ?? "";
+        if (markdown.trim() === "") {
+          throw new Error(
+            jobId === undefined
+              ? "主简历还是空的，先用 resume_write 写一份再导出。"
+              : `还没有「${jobId}」的定制简历，先用 resume_tailored_write 生成。`,
+          );
+        }
+        const dir = deps.exportsDir();
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const base = jobId === undefined ? "主简历" : `定制简历-${jobId}`;
+        const fileName = `${base.replace(/[^\w\u4e00-\u9fa5-]/g, "_")}-${stamp}.pdf`;
+        const target = path.join(dir, fileName);
+        await deps.writeResumePdf(
+          { markdown, fileName, imageUrls: uploadImageUrls(deps, markdown) },
+          target,
+        );
+        return {
+          file: fileName,
+          path: target,
+          hint: "用 browser_act 的 upload 动作上传这个文件：file 填上面这个文件名，ref 指向页面的上传按钮。",
+        };
+      },
+    }),
   };
+}
+
+/**
+ * 正文里 `upload/<文件名>` 的图片 → data URL，供导出路由排版用。
+ * 读不到的图片直接跳过（导出照常，只是缺那张图），与界面导出的行为一致。
+ */
+function uploadImageUrls(deps: AgentDeps, markdown: string): Record<string, string> | undefined {
+  const names = new Set<string>();
+  for (const match of markdown.matchAll(/upload\/([^\s)"'<>]+)/g)) {
+    const name = match[1];
+    if (name !== undefined && name !== "") names.add(name);
+  }
+  if (names.size === 0) return undefined;
+  const urls: Record<string, string> = {};
+  for (const name of names) {
+    const url = deps.resumes.readPhotoDataUrl(`upload/${name}`);
+    if (url !== null) urls[`upload/${name}`] = url;
+  }
+  return Object.keys(urls).length > 0 ? urls : undefined;
 }
 
 export function skillTools(deps: AgentDeps): ToolSet {

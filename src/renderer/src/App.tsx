@@ -37,6 +37,7 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { ModuleActiveContext } from "@/components/modules/shared/module-page";
 import { InterviewPage } from "@/components/modules/interview/InterviewPage";
 import { JobSearchPage } from "@/components/modules/job-search/JobSearchPage";
+import { MemoryPage } from "@/components/modules/memory/MemoryPage";
 import { AgentPage } from "@/components/modules/orchestrator/AgentPage";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -93,10 +94,14 @@ export function App() {
    */
   const [resumeStarted, setResumeStarted] = useState(false);
   /**
-   * 引导里选完简历后要发给主 Agent 的第一条消息。等 AgentPage 的对话加载好再发，
-   * 发完由它清空（App 不直接碰 useChat）。
+   * 要**直接发给**主 Agent 的一条消息（自动开始一轮，不经过输入框）。等 AgentPage
+   * 的对话加载好再发，发完由它清空（App 不直接碰 useChat）。
+   *
+   * 目前两个来源：新手引导选完简历后的第一条消息、简历面板「写入 BOSS 直聘」。
+   * 面板里其它按钮只填输入框（`chatDraft`），这一条专门给「用户已经确认过、就要
+   * 立刻开始」的动作用。
    */
-  const [onboardingMessage, setOnboardingMessage] = useState<{
+  const [autoSend, setAutoSend] = useState<{
     id: string;
     text: string;
     uploads: UploadedFileMeta[];
@@ -106,7 +111,7 @@ export function App() {
   const [ui, setUi] = useState<WorkspaceUiState>(() => defaultWorkspaceUi());
   const uiSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /** 当前模块：`agent`（唯一对话入口）/ `interview` / `jobSearch`。 */
+  /** 当前模块：`agent`（唯一对话入口）/ `interview` / `jobSearch` / `memory`。 */
   const [activeModule, setActiveModule] = useState<ModuleKey>("agent");
   /*
    * 模块页常驻（懒挂载一次，之后只切可见性）：会话状态住在页面里的 useChat 实例上，
@@ -235,6 +240,7 @@ export function App() {
         setActiveModule("agent");
         setInterviewFocus(null);
         setChatDraft(null);
+        setAutoSend(null);
         // 旧对话 key 属于旧工作区：任务流页签等 AgentPage 重新上报。
         setActiveConversationKey(null);
         void window.goodjob.models.get().then(setModels);
@@ -335,7 +341,7 @@ export function App() {
     const uploaded = await window.goodjob.chat.upload();
     if (uploaded === null || uploaded.length === 0) return false;
     const names = uploaded.map((file) => `「${file.fileName}」`).join("、");
-    setOnboardingMessage({
+    setAutoSend({
       id: crypto.randomUUID(),
       text: `我上传了简历文件${names}。请先读取这份文件，再根据其中的信息为我创建我的简历。`,
       uploads: uploaded,
@@ -454,13 +460,15 @@ export function App() {
             ui={ui}
             draftPrompt={chatDraft}
             onDraftConsumed={() => setChatDraft(null)}
-            onboardingMessage={onboardingMessage}
-            onOnboardingMessageConsumed={() => setOnboardingMessage(null)}
+            autoSend={autoSend}
+            onAutoSendConsumed={() => setAutoSend(null)}
             onActiveKeyChange={setActiveConversationKey}
           />
         );
       case "jobSearch":
         return <JobSearchPage key={workspaceVersion} />;
+      case "memory":
+        return <MemoryPage key={workspaceVersion} />;
       case "interview":
         return (
           <InterviewPage
@@ -532,6 +540,14 @@ export function App() {
   const panelHost = {
     onPromptDraft: (text: string): void => {
       setChatDraft(text);
+      setActiveModule("agent");
+    },
+    /**
+     * 面板里已经和用户确认过的任务：直接发一轮，不再让用户按回车。
+     * 走和引导消息同一条通道（AgentPage 在对话就绪后发送）。
+     */
+    onRunPrompt: (text: string): void => {
+      setAutoSend({ id: crypto.randomUUID(), text, uploads: [] });
       setActiveModule("agent");
     },
     onOpenInterview: openInterview,

@@ -11,6 +11,7 @@ import type { BrowserAgentSettingsStore } from "../browser/automation/settings-s
 import type { NotifyService } from "../services/notify";
 import type { TaskManager } from "../services/tasks";
 import type { VoiceService } from "../services/voice";
+import type { WorklogService } from "../services/worklog";
 import type { UpdateService } from "../services/updater";
 import type { ConversationsStore } from "../stores/conversations";
 import type { CompaniesStore } from "../stores/domain/companies";
@@ -56,6 +57,8 @@ export interface IpcDeps {
   interviews: InterviewsStore;
   tasks: TaskManager;
   notify: NotifyService;
+  /** 每日工作日志调度（右栏「记忆」页签的手动生成也走它）。 */ 
+  worklog: WorklogService;
   notifyStore: NotifyStore;
   /** 语音模型设置与语音会话（TTS / ASR，原生 AOQ 引擎只在 main）。 */
   voice: VoiceService;

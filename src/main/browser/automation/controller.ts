@@ -106,6 +106,22 @@ export class BrowserAutomationService {
    * 它们不产生新的页面请求。
    */
   private async enforceGuard(input: ExecuteInput): Promise<void> {
+    // 上传附件（简历 PDF / 图片）走**独立**计数：它不是对 HR 发起投递，占掉
+    // submissions 会让「今天还能投几个」失真。判定只看风控锁、连败退避与单站每日
+    // 上传数；不套发送时段与最小间隔（上传不产生对外触达）。
+    if (input.action.kind === "upload") {
+      const host = this.currentHostFor(input.key);
+      if (host === "") {
+        throw new Error(
+          "读不到当前页面的网址，无法按站记名额。先用 browser_read 打开目标页面，再上传附件。",
+        );
+      }
+      const decision = this.deps.settings.checkUpload(host, Date.now());
+      if (!decision.allowed) throw new Error(decision.reason ?? "已达每日上传上限，无法上传附件。");
+      this.deps.settings.recordUpload(host, Date.now());
+      return;
+    }
+
     if (input.tool === "browser_submit") {
       const host = this.currentHostFor(input.key);
       if (host === "") {

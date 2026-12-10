@@ -36,6 +36,7 @@ import type {
   LogQuery,
   PreferenceOperations,
   MarkdownSettings,
+  MemoryState,
   ModelSelection,
   ModelProbeResult,
   ModelCatalogInfo,
@@ -305,6 +306,16 @@ const api: GoodjobApi = {
   },
   skills: {
     list: () => ipcRenderer.invoke(IPC.skillsList) as Promise<SkillInfo[]>,
+  },
+  memory: {
+    get: () => ipcRenderer.invoke(IPC.memoryGet) as Promise<MemoryState>,
+    save: (content: string) => ipcRenderer.invoke(IPC.memorySave, content) as Promise<MemoryState>,
+    readWorklog: (date: string) =>
+      ipcRenderer.invoke(IPC.memoryWorklogRead, date) as Promise<string>,
+    saveWorklog: (date: string, content: string) =>
+      ipcRenderer.invoke(IPC.memoryWorklogSave, date, content) as Promise<MemoryState>,
+    generateWorklog: (date?: string) =>
+      ipcRenderer.invoke(IPC.memoryWorklogGenerate, date) as Promise<MemoryState>,
   },
   logs: {
     days: () => ipcRenderer.invoke(IPC.logsDays) as Promise<LogDayInfo[]>,

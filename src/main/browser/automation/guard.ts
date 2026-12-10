@@ -44,6 +44,8 @@ export interface GuardSiteUsage {
   date: string;
   submissions: number;
   navigations: number;
+  /** 附件上传次数：独立计数，**不占** submissions 的每日额度。 */
+  uploads: number;
   lastAtMs: number | null;
   /** 最近若干次提交时刻（突发惩罚用，最多 BURST_RECENT_MAX 条）。 */
   recentSubmitMs: number[];
@@ -326,6 +328,57 @@ export class SubmitGuard {
     usage.recentSubmitMs = [...usage.recentSubmitMs, nowMs].slice(-BURST_RECENT_MAX);
   }
 
+  /**
+   * 上传附件前的判定：风控锁 → 退避 → 单站每日上传数。
+   *
+   * 与提交**分开计数**：传附件不是对 HR 发起投递，占掉 submissions 会让「今天还能投
+   * 几个」失真。也不套发送时段与最小间隔——它不产生对外触达，只动自己账号里的材料。
+   * 仍然受锁与退避约束：熔断期间本来就不该再去碰平台。
+   */
+  checkUpload(host: string, nowMs: number): GuardDecision {
+    const usage = this.usageFor(host, nowMs);
+    const rules = this.state.rules;
+    const remaining = Math.max(0, rules.dailyLimitPerSite - usage.uploads);
+
+    const lock = this.activeLock(nowMs);
+    if (lock !== null) {
+      return {
+        allowed: false,
+        waitMs: 0,
+        reason: `浏览器自动化已锁定：${lock.reason}。解锁时间 ${new Date(lock.untilMs).toLocaleString()}；确需提前解除，请到设置 → 浏览器点「解除锁定」。`,
+        todayCount: usage.uploads,
+        remaining,
+      };
+    }
+    const blockedUntil = this.state.safety.blockedUntil;
+    if (blockedUntil !== null && blockedUntil > nowMs) {
+      const seconds = Math.ceil((blockedUntil - nowMs) / 1000);
+      return {
+        allowed: false,
+        waitMs: 0,
+        reason: `连续失败后的退避还没结束（还需 ${seconds} 秒）。先确认页面状态，不要继续操作。`,
+        todayCount: usage.uploads,
+        remaining,
+      };
+    }
+    if (usage.uploads >= rules.dailyLimitPerSite) {
+      return {
+        allowed: false,
+        waitMs: 0,
+        reason: `「${host}」今天上传附件已达上限（${usage.uploads}/${rules.dailyLimitPerSite}）。今天多半不需要再传了；确实还要传，请到设置 → 浏览器里调高上限。`,
+        todayCount: usage.uploads,
+        remaining: 0,
+      };
+    }
+    return { allowed: true, waitMs: 0, reason: null, todayCount: usage.uploads, remaining };
+  }
+
+  /** 记一次附件上传（成功与否都算碰了一次平台）。 */
+  recordUpload(host: string, nowMs: number): void {
+    const usage = this.usageFor(host, nowMs);
+    usage.uploads += 1;
+  }
+
   /** 导航预算：0 = 不限制。80% 时 allowed 但仍返回提醒。 */
   checkNavigate(host: string, nowMs: number): { allowed: boolean; reason: string | null; warning: string | null } {
     const rules = this.state.rules;
@@ -475,6 +528,7 @@ export class SubmitGuard {
         date: today,
         submissions: 0,
         navigations: 0,
+        uploads: 0,
         lastAtMs: null,
         recentSubmitMs: [],
       };
@@ -486,11 +540,12 @@ export class SubmitGuard {
 
   private publicUsage(host: string, usage: GuardSiteUsage, nowMs: number): BrowserGuardSiteUsage | null {
     if (usage.date !== localDate(nowMs)) return null;
-    if (usage.submissions === 0 && usage.navigations === 0) return null;
+    if (usage.submissions === 0 && usage.navigations === 0 && usage.uploads === 0) return null;
     return {
       host,
       submissions: usage.submissions,
       navigations: usage.navigations,
+      uploads: usage.uploads,
       lastSubmitAt: usage.lastAtMs === null ? null : new Date(usage.lastAtMs).toISOString(),
     };
   }
@@ -514,6 +569,7 @@ export function reviveGuardState(raw: unknown): GuardState {
         date: typeof item.date === "string" ? item.date : "",
         submissions: nonNegative(item.submissions),
         navigations: nonNegative(item.navigations),
+        uploads: nonNegative(item.uploads),
         lastAtMs: typeof item.lastAtMs === "number" ? item.lastAtMs : null,
         recentSubmitMs: Array.isArray(item.recentSubmitMs)
           ? item.recentSubmitMs.filter((at): at is number => typeof at === "number").slice(-BURST_RECENT_MAX)
