@@ -141,6 +141,19 @@ fs.writeFileSync(
   )}\n`,
 );
 
+// 隔离实例每次都是首次启动：显式标记新手引导已完成，避免引导弹窗盖住面板截图与点击。
+fs.writeFileSync(
+  path.join(dataDir, "preferences.json"),
+  `${JSON.stringify(
+    {
+      version: 1,
+      onboarding: { completed: true, completedAt: new Date().toISOString() },
+    },
+    null,
+    2,
+  )}\n`,
+);
+
 /** 一家公司 + 两个岗位：列表与详情都需要真实行可点。 */
 // 集合只认固定 id 惯例：前缀 + 12 位小写 hex。
 const companyId = "co_0a1b2c3d4e5f";
@@ -157,6 +170,25 @@ fs.writeFileSync(
       city: "上海",
       website: "https://example.com",
       source: "官网",
+      registration: {
+        legalName: "面板走查科技（上海）有限公司",
+        creditCode: "91310000MA1SMOKE01",
+        legalRepresentative: "走查",
+        registeredCapital: "500 万元人民币",
+        establishedAt: "2019-05-20",
+        status: "存续",
+        registeredAddress: "上海市徐汇区走查路 1 号",
+        businessScope: "软件开发；信息技术咨询服务。",
+      },
+      links: {
+        boss: "https://www.zhipin.com/gongsi/smoke0company0page.html",
+        wenshu: "https://wenshu.court.gov.cn/",
+      },
+      legal: {
+        checkedAt: now,
+        laborDisputeCount: 1,
+        summary: "1 起劳动合同纠纷，调解结案。",
+      },
       research: "## 调研\n- 只读走查用（来源：脚本）",
       createdAt: now,
       updatedAt: now,
@@ -367,6 +399,137 @@ try {
   layout = await evaluate(LAYOUT_EXPR);
   assertEqual(layout.activeTab, jobTitles[0], "点行后新开 job 页签并激活（不跳页）");
   assert(layout.tabs.some((tab) => tab.text === "岗位"), "列表页签仍在（页签叠加，不是替换）");
+
+  // ———————————————— ③-b 公司档案：工商信息 / BOSS 链接 / 劳动争议 ————————————————
+  console.log("③-b 公司档案");
+  const openedPlusAgain = await evaluate(`(() => {
+    const trigger = document.querySelector('button[aria-label="打开数据面板"]');
+    if (!trigger) return "no trigger";
+    window.__tap(trigger);
+    return "ok";
+  })()`);
+  assertEqual(openedPlusAgain, "ok", "再次打开「+」菜单");
+  await sleep(500);
+  const pickedCompanies = await evaluate(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (node) => (node.textContent ?? "").trim() === "公司列表",
+    );
+    if (!item) return "no item";
+    window.__tap(item);
+    return "ok";
+  })()`);
+  assertEqual(pickedCompanies, "ok", "「+」菜单里有公司列表");
+  await sleep(900);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.activeTab, "公司", "公司列表页签已激活");
+  const companyRow = await evaluate(`(() => {
+    const button = [...document.querySelectorAll('section[aria-label="数据面板"] li button')].find(
+      (node) => (node.textContent ?? "").includes("面板走查科技"),
+    );
+    if (!button) return "no row";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(companyRow, "ok", "公司列表里有走查公司");
+  await sleep(900);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.activeTab, "面板走查科技", "点公司行新开 company 页签");
+  const profileText = await evaluate(
+    `(() => (document.querySelector('section[aria-label="数据面板"]')?.textContent ?? ""))()`,
+  );
+  for (const label of [
+    "工商信息",
+    "面板走查科技（上海）有限公司",
+    "500 万元人民币",
+    "注册地",
+    "劳动争议",
+    "1 件",
+  ]) {
+    assert(profileText.includes(label), `公司资料里有「${label}」`);
+  }
+  const bossLinkTitle = "https://www.zhipin.com/gongsi/smoke0company0page.html";
+  const bossLinkShown = await evaluate(`(() => {
+    return [...document.querySelectorAll('section[aria-label="数据面板"] button')]
+      .some((node) => (node.getAttribute("title") ?? "") === ${JSON.stringify(bossLinkTitle)});
+  })()`);
+  assert(bossLinkShown, "资料页用的是记录下来的 BOSS 公司主页链接");
+  const shotsDir = path.join(REPO, ".tmp", "p8-shots");
+  fs.mkdirSync(shotsDir, { recursive: true });
+  const shotProfile = await send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(
+    path.join(shotsDir, `company-${theme}-profile.png`),
+    Buffer.from(shotProfile.data, "base64"),
+  );
+
+  // 调研快照页签：按钮应显示「BOSS 公司页」，不再把搜索页当公司主页。
+  const switchResearch = await evaluate(`(() => {
+    const tab = [...document.querySelectorAll('section[aria-label="数据面板"] button[role="tab"]')].find(
+      (node) => (node.textContent ?? "").trim() === "调研快照",
+    );
+    if (!tab) return "no tab";
+    window.__tap(tab);
+    return "ok";
+  })()`);
+  assertEqual(switchResearch, "ok", "能切到调研快照页签");
+  await sleep(600);
+  const researchButtons = await evaluate(`(() => {
+    return [...document.querySelectorAll('section[aria-label="数据面板"] button')].map((node) => ({
+      text: (node.textContent ?? "").trim(),
+      title: node.getAttribute("title") ?? "",
+    }));
+  })()`);
+  const bossButton = researchButtons.find((item) => item.text === "BOSS 公司页");
+  assert(bossButton !== undefined, "调研页的按钮是「BOSS 公司页」");
+  assertEqual(bossButton?.title, bossLinkTitle, "BOSS 按钮指向真实公司主页");
+  assert(researchButtons.some((item) => item.text === "裁判文书网"), "调研页有裁判文书网入口");
+  const shotResearch = await send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(
+    path.join(shotsDir, `company-${theme}-research.png`),
+    Buffer.from(shotResearch.data, "base64"),
+  );
+
+  // 编辑资料弹窗：工商信息 / 链接 / 劳动争议都要能回填。
+  const openEdit = await evaluate(`(() => {
+    const button = [...document.querySelectorAll('section[aria-label="数据面板"] button')].find(
+      (node) => (node.textContent ?? "").trim() === "编辑资料",
+    );
+    if (!button) return "no edit";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(openEdit, "ok", "能打开编辑资料弹窗");
+  await sleep(600);
+  const dialogText = await evaluate(
+    `(() => (document.querySelector('[role="dialog"]')?.textContent ?? ""))()`,
+  );
+  for (const label of ["工商信息", "工商全称", "注册资本", "注册地", "劳动争议", "BOSS 公司主页"]) {
+    assert(dialogText.includes(label), `编辑弹窗里有「${label}」`);
+  }
+  const filledCapital = await evaluate(`(() => {
+    const input = document.querySelector("#company-reg-registeredCapital");
+    return input ? input.value : null;
+  })()`);
+  assertEqual(filledCapital, "500 万元人民币", "编辑弹窗回填了注册资本");
+  await evaluate(`(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    if (dialog) dialog.scrollTop = 520;
+    return true;
+  })()`);
+  const shotEdit = await send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(
+    path.join(shotsDir, `company-${theme}-edit.png`),
+    Buffer.from(shotEdit.data, "base64"),
+  );
+  const closedEdit = await evaluate(`(() => {
+    const cancel = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (node) => (node.textContent ?? "").trim() === "取消",
+    );
+    if (!cancel) return "no cancel";
+    window.__tap(cancel);
+    return "ok";
+  })()`);
+  assertEqual(closedEdit, "ok", "编辑弹窗能取消");
+  await sleep(500);
 
   // ———————————————— ④ 页签幂等 ————————————————
   console.log("④ 页签幂等");

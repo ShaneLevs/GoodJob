@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Building2, LoaderCircle, Plus, Search } from "lucide-react";
+import { Building2, LoaderCircle, Plus, Scale, Search } from "lucide-react";
 
 import type { Company } from "@shared/types";
 
@@ -10,6 +10,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -239,6 +240,9 @@ export function CompaniesPanel({ onOpenCompany }: { onOpenCompany: (companyId: s
                       {company.city !== "" && <span>{company.city}</span>}
                       {company.scale !== "" && <span>{company.scale}</span>}
                       {company.research.trim() !== "" && <span>有调研</span>}
+                      {company.legal.laborDisputeCount !== null && company.legal.laborDisputeCount > 0 && (
+                        <span className="text-warning">劳动争议 {company.legal.laborDisputeCount}</span>
+                      )}
                     </span>
                   </span>
                   <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
@@ -265,6 +269,28 @@ const EDIT_FIELDS = [
   { key: "source", label: "来源", required: false, placeholder: "内推 / 招聘平台 / 官网" },
 ] as const;
 
+/** 工商信息（BOSS 公司主页 / 国家企业信用信息公示系统摘录）。 */
+const REGISTRATION_FIELDS = [
+  { key: "legalName", label: "工商全称", placeholder: "营业执照上的完整名称" },
+  { key: "creditCode", label: "统一社会信用代码", placeholder: "18 位" },
+  { key: "legalRepresentative", label: "法定代表人", placeholder: "如：张三" },
+  { key: "registeredCapital", label: "注册资本", placeholder: "如：1000 万元人民币" },
+  { key: "establishedAt", label: "成立日期", placeholder: "如：2012-03-15" },
+  { key: "status", label: "经营状态", placeholder: "存续 / 在业 / 注销…" },
+  { key: "registeredAddress", label: "注册地", placeholder: "如：北京市海淀区…" },
+] as const;
+
+const LINK_FIELDS = [
+  {
+    key: "boss",
+    label: "BOSS 公司主页",
+    placeholder: "https://www.zhipin.com/gongsi/…html",
+  },
+  { key: "wenshu", label: "裁判文书网检索页", placeholder: "https://wenshu.court.gov.cn/…" },
+] as const;
+
+const EMPTY_TEXT = <span className="text-muted-foreground">—</span>;
+
 /** 新建 / 编辑公司资料（弹窗：表单不适合塞进窄侧栏）。 */
 export function CompanyEditDialog({
   target,
@@ -283,34 +309,74 @@ export function CompanyEditDialog({
   useEffect(() => {
     if (target === null) return;
     setError(null);
-    setDraft(
-      isNew
-        ? {}
-        : {
-            name: target.name,
-            industry: target.industry,
-            scale: target.scale,
-            city: target.city,
-            website: target.website,
-            source: target.source,
-          },
-    );
-  }, [target, isNew]);
+    if (target === "new") {
+      setDraft({});
+      return;
+    }
+    setDraft({
+      name: target.name,
+      industry: target.industry,
+      scale: target.scale,
+      city: target.city,
+      website: target.website,
+      source: target.source,
+      ...Object.fromEntries(
+        REGISTRATION_FIELDS.map((field) => [`reg.${field.key}`, target.registration[field.key]]),
+      ),
+      "reg.businessScope": target.registration.businessScope,
+      ...Object.fromEntries(LINK_FIELDS.map((field) => [`link.${field.key}`, target.links[field.key]])),
+      "legal.count":
+        target.legal.laborDisputeCount === null ? "" : String(target.legal.laborDisputeCount),
+      "legal.summary": target.legal.summary,
+    });
+  }, [target]);
 
   const submit = (): void => {
-    if (draft.name?.trim() === "" || draft.name === undefined) {
+    const name = draft.name?.trim() ?? "";
+    if (name === "") {
       setError("名称是必填的。");
       return;
+    }
+    const countText = draft["legal.count"]?.trim() ?? "";
+    const laborDisputeCount = countText === "" ? null : Number(countText);
+    if (laborDisputeCount !== null && (!Number.isFinite(laborDisputeCount) || laborDisputeCount < 0)) {
+      setError("劳动争议案件数要填 0 或正整数。");
+      return;
+    }
+    for (const key of ["boss", "wenshu"] as const) {
+      const value = draft[`link.${key}`]?.trim() ?? "";
+      if (value !== "" && !/^(https?:\/\/|\/\/|\/gongsi\/)/i.test(value)) {
+        setError("链接要填完整地址（以 https:// 开头）。");
+        return;
+      }
     }
     setSaving(true);
     setError(null);
     const patch = {
-      name: draft.name?.trim() ?? "",
+      name,
       industry: draft.industry?.trim() ?? "",
       scale: draft.scale?.trim() ?? "",
       city: draft.city?.trim() ?? "",
       website: draft.website?.trim() ?? "",
       source: draft.source?.trim() ?? "",
+      registration: {
+        legalName: draft["reg.legalName"]?.trim() ?? "",
+        creditCode: draft["reg.creditCode"]?.trim() ?? "",
+        legalRepresentative: draft["reg.legalRepresentative"]?.trim() ?? "",
+        registeredCapital: draft["reg.registeredCapital"]?.trim() ?? "",
+        establishedAt: draft["reg.establishedAt"]?.trim() ?? "",
+        status: draft["reg.status"]?.trim() ?? "",
+        registeredAddress: draft["reg.registeredAddress"]?.trim() ?? "",
+        businessScope: draft["reg.businessScope"]?.trim() ?? "",
+      },
+      links: {
+        boss: draft["link.boss"]?.trim() ?? "",
+        wenshu: draft["link.wenshu"]?.trim() ?? "",
+      },
+      legal: {
+        laborDisputeCount,
+        summary: draft["legal.summary"]?.trim() ?? "",
+      },
     };
     const request = isNew
       ? window.goodjob.companies.create(patch)
@@ -333,31 +399,117 @@ export function CompanyEditDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{isNew ? "新建公司" : "编辑公司"}</DialogTitle>
           <DialogDescription>
-            调研结论不在这里：进公司详情点「编辑调研」单独维护（Markdown）。
+            调研结论不在这里：进公司详情点「编辑调研」单独维护（Markdown）。工商信息与链接可以在这里补。
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3">
-          {EDIT_FIELDS.map((field) => (
-            <div key={field.key} className="grid gap-1.5">
-              <Label htmlFor={`company-${field.key}`}>
-                {field.label}
-                {field.required && <span className="ml-0.5 text-destructive">*</span>}
-              </Label>
-              <Input
-                id={`company-${field.key}`}
-                value={draft[field.key] ?? ""}
-                placeholder={field.placeholder}
+        <div className="grid gap-4">
+          <div className="grid gap-3">
+            <p className="text-xs font-medium text-muted-foreground">基本资料</p>
+            {EDIT_FIELDS.map((field) => (
+              <div key={field.key} className="grid gap-1.5">
+                <Label htmlFor={`company-${field.key}`}>
+                  {field.label}
+                  {field.required && <span className="ml-0.5 text-destructive">*</span>}
+                </Label>
+                <Input
+                  id={`company-${field.key}`}
+                  value={draft[field.key] ?? ""}
+                  placeholder={field.placeholder}
+                  onChange={(event) =>
+                    setDraft((prev) => ({ ...prev, [field.key]: event.target.value }))
+                  }
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="grid gap-3">
+            <p className="text-xs font-medium text-muted-foreground">工商信息</p>
+            {REGISTRATION_FIELDS.map((field) => (
+              <div key={field.key} className="grid gap-1.5">
+                <Label htmlFor={`company-reg-${field.key}`}>{field.label}</Label>
+                <Input
+                  id={`company-reg-${field.key}`}
+                  value={draft[`reg.${field.key}`] ?? ""}
+                  placeholder={field.placeholder}
+                  onChange={(event) =>
+                    setDraft((prev) => ({ ...prev, [`reg.${field.key}`]: event.target.value }))
+                  }
+                />
+              </div>
+            ))}
+            <div className="grid gap-1.5">
+              <Label htmlFor="company-reg-businessScope">经营范围</Label>
+              <Textarea
+                id="company-reg-businessScope"
+                rows={3}
+                value={draft["reg.businessScope"] ?? ""}
+                placeholder="营业执照上的经营范围原文（可摘取要点）"
                 onChange={(event) =>
-                  setDraft((prev) => ({ ...prev, [field.key]: event.target.value }))
+                  setDraft((prev) => ({ ...prev, "reg.businessScope": event.target.value }))
                 }
               />
             </div>
-          ))}
+          </div>
+
+          <div className="grid gap-3">
+            <p className="text-xs font-medium text-muted-foreground">链接</p>
+            {LINK_FIELDS.map((field) => (
+              <div key={field.key} className="grid gap-1.5">
+                <Label htmlFor={`company-link-${field.key}`}>{field.label}</Label>
+                <Input
+                  id={`company-link-${field.key}`}
+                  value={draft[`link.${field.key}`] ?? ""}
+                  placeholder={field.placeholder}
+                  onChange={(event) =>
+                    setDraft((prev) => ({ ...prev, [`link.${field.key}`]: event.target.value }))
+                  }
+                />
+              </div>
+            ))}
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              BOSS 公司主页从岗位页的公司栏进入，形如 /gongsi/&lt;id&gt;.html；
+              /gongsi/?query= 只是搜索结果页，不要填。
+            </p>
+          </div>
+
+          <div className="grid gap-3">
+            <p className="text-xs font-medium text-muted-foreground">劳动争议</p>
+            <div className="grid gap-1.5">
+              <Label htmlFor="company-labor-count">案件数</Label>
+              <Input
+                id="company-labor-count"
+                inputMode="numeric"
+                value={draft["legal.count"] ?? ""}
+                placeholder="0"
+                onChange={(event) =>
+                  setDraft((prev) => ({ ...prev, "legal.count": event.target.value }))
+                }
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="company-labor-summary">要点</Label>
+              <Textarea
+                id="company-labor-summary"
+                rows={3}
+                value={draft["legal.summary"] ?? ""}
+                placeholder="案由、判决结果、是否集中出现；没查到就写「未检索到公开裁判文书」"
+                onChange={(event) =>
+                  setDraft((prev) => ({ ...prev, "legal.summary": event.target.value }))
+                }
+              />
+            </div>
+            {target !== null && target !== "new" && target.legal.checkedAt !== null && (
+              <p className="text-[11px] text-muted-foreground">
+                上次检索：{formatTime(target.legal.checkedAt)}
+              </p>
+            )}
+          </div>
         </div>
 
         {error !== null && <p className="text-xs text-destructive">{error}</p>}
@@ -443,8 +595,18 @@ export function CompanyPanel({
   const openExternal = (url: string): void => {
     void window.goodjob.app.openExternal(url).catch(() => {});
   };
-  const bossCompanyUrl = `https://www.zhipin.com/gongsi/?query=${encodeURIComponent(company.name)}`;
+  // BOSS 公司主页是从岗位页取到的真实链接；没记录时只能退回搜索结果页，并在按钮上写明。
+  const bossCompanyUrl = company.links.boss;
+  const bossSearchUrl = `https://www.zhipin.com/gongsi/?query=${encodeURIComponent(company.name)}`;
+  const bossHref = bossCompanyUrl === "" ? bossSearchUrl : bossCompanyUrl;
+  const bossTitle =
+    bossCompanyUrl === ""
+      ? "还没记录 BOSS 公司主页：这是公司名搜索结果页，让 Agent 从岗位页进入公司主页补上链接"
+      : bossCompanyUrl;
+  const wenshuUrl =
+    company.links.wenshu === "" ? "https://wenshu.court.gov.cn/" : company.links.wenshu;
   const bingSearchUrl = `https://www.bing.com/search?q=${encodeURIComponent(`${company.name} 公司 招聘`)}`;
+  const text = (value: string) => (value === "" ? EMPTY_TEXT : value);
 
   return (
     <Tabs
@@ -481,29 +643,60 @@ export function CompanyPanel({
       </TabsList>
 
       <TabsContent value="profile" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        <DetailSection title="公司信息">
-          <DetailGrid>
-            <DetailItem label="行业">
-              {company.industry === "" ? <span className="text-muted-foreground">—</span> : company.industry}
-            </DetailItem>
-            <DetailItem label="规模">
-              {company.scale === "" ? <span className="text-muted-foreground">—</span> : company.scale}
-            </DetailItem>
-            <DetailItem label="城市">
-              {company.city === "" ? <span className="text-muted-foreground">—</span> : company.city}
-            </DetailItem>
-            <DetailItem label="来源">
-              {company.source === "" ? <span className="text-muted-foreground">—</span> : company.source}
-            </DetailItem>
-            <DetailItem label="官网" className="col-span-2">
-              {company.website === "" ? (
-                <span className="text-muted-foreground">—</span>
-              ) : (
-                <ExternalLink href={company.website} />
-              )}
-            </DetailItem>
-          </DetailGrid>
-        </DetailSection>
+        <div className="grid gap-4">
+          <DetailSection title="公司信息">
+            <DetailGrid>
+              <DetailItem label="行业">{text(company.industry)}</DetailItem>
+              <DetailItem label="规模">{text(company.scale)}</DetailItem>
+              <DetailItem label="城市">{text(company.city)}</DetailItem>
+              <DetailItem label="来源">{text(company.source)}</DetailItem>
+              <DetailItem label="官网" className="col-span-2">
+                {company.website === "" ? EMPTY_TEXT : <ExternalLink href={company.website} />}
+              </DetailItem>
+              <DetailItem label="BOSS 公司主页" className="col-span-2">
+                {company.links.boss === "" ? EMPTY_TEXT : <ExternalLink href={company.links.boss} />}
+              </DetailItem>
+            </DetailGrid>
+          </DetailSection>
+
+          <DetailSection title="工商信息">
+            <DetailGrid>
+              <DetailItem label="工商全称" className="col-span-2">
+                {text(company.registration.legalName)}
+              </DetailItem>
+              <DetailItem label="统一社会信用代码">{text(company.registration.creditCode)}</DetailItem>
+              <DetailItem label="法定代表人">{text(company.registration.legalRepresentative)}</DetailItem>
+              <DetailItem label="注册资本">{text(company.registration.registeredCapital)}</DetailItem>
+              <DetailItem label="成立日期">{text(company.registration.establishedAt)}</DetailItem>
+              <DetailItem label="经营状态">{text(company.registration.status)}</DetailItem>
+              <DetailItem label="注册地" className="col-span-2">
+                {text(company.registration.registeredAddress)}
+              </DetailItem>
+              <DetailItem label="经营范围" className="col-span-2">
+                <span className="whitespace-pre-wrap">{text(company.registration.businessScope)}</span>
+              </DetailItem>
+            </DetailGrid>
+          </DetailSection>
+
+          <DetailSection title="劳动争议">
+            <DetailGrid>
+              <DetailItem label="案件数">
+                {company.legal.laborDisputeCount === null
+                  ? EMPTY_TEXT
+                  : `${company.legal.laborDisputeCount} 件`}
+              </DetailItem>
+              <DetailItem label="检索时间">
+                {company.legal.checkedAt === null ? EMPTY_TEXT : formatTime(company.legal.checkedAt)}
+              </DetailItem>
+              <DetailItem label="要点" className="col-span-2">
+                <span className="whitespace-pre-wrap">{text(company.legal.summary)}</span>
+              </DetailItem>
+              <DetailItem label="裁判文书网" className="col-span-2">
+                <ExternalLink href={wenshuUrl} />
+              </DetailItem>
+            </DetailGrid>
+          </DetailSection>
+        </div>
       </TabsContent>
 
       <TabsContent value="research" className="flex min-h-0 flex-1 flex-col px-3 py-3">
@@ -531,11 +724,21 @@ export function CompanyPanel({
               variant="ghost"
               size="xs"
               className="text-muted-foreground"
-              title={bossCompanyUrl}
-              onClick={() => openExternal(bossCompanyUrl)}
+              title={bossTitle}
+              onClick={() => openExternal(bossHref)}
             >
               <Building2 />
-              BOSS 公司页
+              {bossCompanyUrl === "" ? "BOSS 搜索" : "BOSS 公司页"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground"
+              title={wenshuUrl}
+              onClick={() => openExternal(wenshuUrl)}
+            >
+              <Scale />
+              裁判文书网
             </Button>
             <Button
               variant="ghost"
@@ -566,7 +769,7 @@ export function CompanyPanel({
             <ResumeMarkdownEditor
               value={draft}
               onChange={setDraft}
-              placeholder="用 Markdown 整理：业务、产品、规模、融资、面试评价…标注来源与时间"
+              placeholder="用 Markdown 整理：基础信息（工商信息、注册资本、注册地）、业务与产品、规模与融资、劳动争议、面试评价…标注来源与时间"
             />
           )}
         </div>

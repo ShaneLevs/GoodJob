@@ -5,6 +5,35 @@ import type { AgentDeps } from "../deps";
 import { jobSummaries } from "../instructions";
 import { preferenceTools } from "./preferences";
 
+/** 工商信息 / 链接 / 司法风险：只传要改的字段，main 做合并与校验。 */
+const registrationInput = z
+  .object({
+    legalName: z.string().optional(),
+    creditCode: z.string().optional(),
+    legalRepresentative: z.string().optional(),
+    registeredCapital: z.string().optional(),
+    establishedAt: z.string().optional(),
+    status: z.string().optional(),
+    registeredAddress: z.string().optional(),
+    businessScope: z.string().optional(),
+  })
+  .optional();
+
+const linksInput = z
+  .object({
+    boss: z.string().optional(),
+    wenshu: z.string().optional(),
+  })
+  .optional();
+
+const legalInput = z
+  .object({
+    checkedAt: z.string().nullable().optional(),
+    laborDisputeCount: z.number().int().nonnegative().nullable().optional(),
+    summary: z.string().optional(),
+  })
+  .optional();
+
 export function companyTools(deps: AgentDeps): ToolSet {
   const { companies } = deps;
 
@@ -22,7 +51,8 @@ export function companyTools(deps: AgentDeps): ToolSet {
         })),
     }),
     company_get: tool({
-      description: "读取一个公司的完整档案（含调研快照 research）。",
+      description:
+        "读取一个公司的完整档案：工商信息 registration、外部链接 links、劳动争议摘要 legal、调研快照 research。",
       inputSchema: z.object({ id: z.string() }),
       execute: ({ id }) => {
         const company = companies.get(id);
@@ -32,7 +62,8 @@ export function companyTools(deps: AgentDeps): ToolSet {
     }),
     company_create: tool({
       description:
-        "新建公司（名称必填）。同名公司（忽略大小写 / 空格 / 「有限公司」这类后缀）已存在时直接返回它，不重复建档。",
+        "新建公司（名称必填）。同名公司（忽略大小写 / 空格 / 「有限公司」这类后缀）已存在时不重复建档，" +
+        "只把这次传入里**它当前为空**的字段补上（已有内容不覆盖），返回 created=false。",
       inputSchema: z.object({
         name: z.string(),
         industry: z.string().optional(),
@@ -40,11 +71,18 @@ export function companyTools(deps: AgentDeps): ToolSet {
         city: z.string().optional(),
         website: z.string().optional(),
         source: z.string().optional(),
+        registration: registrationInput,
+        links: linksInput,
+        legal: legalInput,
       }),
       execute: (patch) => companies.ensure(patch),
     }),
     company_update: tool({
-      description: "更新公司资料；research 写调研快照（Markdown，标注来源）。只传要改的字段。",
+      description:
+        "更新公司资料；只传要改的字段。registration 写工商信息（注册资本 / 注册地 / 法定代表人等）；" +
+        "links.boss 写从 BOSS 岗位页进入的公司主页真实链接（/gongsi/<id>.html，不要填 /gongsi/?query= 搜索页）；" +
+        "links.wenshu 写裁判文书网检索页；legal 写劳动争议摘要（案件数 + 要点），main 自动记检索时间；" +
+        "research 写调研快照（Markdown，标注来源）。",
       inputSchema: z.object({
         id: z.string(),
         name: z.string().optional(),
@@ -53,6 +91,9 @@ export function companyTools(deps: AgentDeps): ToolSet {
         city: z.string().optional(),
         website: z.string().optional(),
         source: z.string().optional(),
+        registration: registrationInput,
+        links: linksInput,
+        legal: legalInput,
         research: z.string().optional(),
       }),
       execute: ({ id, ...patch }) => {

@@ -22,6 +22,50 @@ export interface DomainChangedEvent {
   entity: DomainEntity;
 }
 
+/**
+ * 工商登记信息：BOSS 公司主页 / 国家企业信用信息公示系统上的原文摘录。
+ * 全部按原文照录，不做推断；查不到就留空（界面显示「—」）。
+ */
+export interface CompanyRegistration {
+  /** 营业执照上的工商全称。 */
+  legalName: string;
+  /** 统一社会信用代码。 */
+  creditCode: string;
+  /** 法定代表人。 */
+  legalRepresentative: string;
+  /** 注册资本（原文，如「1000 万元人民币」）。 */
+  registeredCapital: string;
+  /** 成立日期（原文，如 2012-03-15）。 */
+  establishedAt: string;
+  /** 经营状态（存续 / 在业 / 注销 / 迁出…）。 */
+  status: string;
+  /** 注册地址 / 注册地。 */
+  registeredAddress: string;
+  /** 经营范围（原文摘要）。 */
+  businessScope: string;
+}
+
+/**
+ * 外部入口：由 Agent 调研时记录真实链接，不要靠公司名拼搜索页。
+ * BOSS 的公司主页是 `zhipin.com/gongsi/<id>.html`，`/gongsi/?query=` 只是搜索结果。
+ */
+export interface CompanyLinks {
+  /** BOSS 直聘公司主页。 */
+  boss: string;
+  /** 中国裁判文书网的检索入口 / 结果页。 */
+  wenshu: string;
+}
+
+/** 司法风险摘要（中国裁判文书网检索结果，重点看与员工之间的纠纷）。 */
+export interface CompanyLegal {
+  /** 最近一次检索时间；没查过为 null。 */
+  checkedAt: string | null;
+  /** 与员工的劳动争议（劳动合同纠纷 / 劳动仲裁）案件数；查过没查到为 0，没查为 null。 */
+  laborDisputeCount: number | null;
+  /** 要点：案由、判决结果、是否集中出现；没查到就写「未检索到公开裁判文书」。 */
+  summary: string;
+}
+
 /** 公司档案（`companies/<id>.json`）。 */
 export interface Company {
   id: string;
@@ -32,6 +76,12 @@ export interface Company {
   website: string;
   /** 怎么了解到这家公司的（内推 / 招聘平台 / 官网…）。 */
   source: string;
+  /** 工商登记信息（注册资本、注册地、法定代表人等）。 */
+  registration: CompanyRegistration;
+  /** 外部入口：BOSS 公司主页、裁判文书网检索页。 */
+  links: CompanyLinks;
+  /** 劳动争议等司法风险摘要。 */
+  legal: CompanyLegal;
   /** 调研快照（Markdown），由用户或 Agent 整理。 */
   research: string;
   /** 最近一次写入调研快照的时间；没有快照为 null。 */
@@ -218,6 +268,12 @@ export interface CompanyPatch {
   city?: string;
   website?: string;
   source?: string;
+  /** 只传要改的工商字段；没传的保持原值。 */
+  registration?: Partial<CompanyRegistration>;
+  /** 只传要改的链接；空字符串表示清空。 */
+  links?: Partial<CompanyLinks>;
+  /** 司法风险摘要；写入 content 变化时 main 自动刷新 checkedAt。 */
+  legal?: Partial<CompanyLegal>;
   research?: string;
 }
 

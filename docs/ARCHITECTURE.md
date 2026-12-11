@@ -59,7 +59,8 @@ workspaces/<id>/
     reports/<ts>-integrity.json          主简历完整性报告（score + 模型生成的整页 HTML；
                                          后台任务写入，保留历史；旧版结构化报告兼容读取）
     upload/                              用户上传的参考文件（Agent 用工具读取）
-  companies/<id>.json                    公司档案（含调研快照 research + researchedAt）
+  companies/<id>.json                    公司档案（工商信息 registration / 外部链接 links /
+                                         劳动争议 legal / 调研快照 research + researchedAt）
   jobs/<id>.json                         岗位（JD 原文 + 来源平台 / 平台内 id + 招聘者活跃度原文 +
                                          匹配度报告 + 预筛跳过标记 + 招呼语 + 投递时间线 +
                                          Offer + 备注）

@@ -87,7 +87,7 @@ export function browserTools(
   return {
     browser_read: tool({
       description:
-        "在浏览器里执行一条只读动作（导航 / snapshot / get / is / wait / 滚动）。浏览器任务在 EGO LITE 的独立窗口里执行；没检测到 EGO LITE 时任务会直接报错，引导用户去设置安装。先 snapshot 拿到 ref 才能操作元素；open 之后旧 ref 全部失效，必须重新 snapshot。导航（open / reload / 前进后退）按站点计入每日访问预算，超了会被拒绝。EGO LITE 后端下：get 只支持 selector（或 what=url / title），不支持 ref；is 与 scrollintoview 不可用（click / fill / hover 会自动滚入视口），别调这三个。",
+        "在浏览器里执行一条只读动作（导航 / snapshot / get / is / wait / 滚动）。浏览器任务在 EGO LITE 的独立窗口里执行；没检测到 EGO LITE 时任务会直接报错，引导用户去设置安装。先 snapshot 拿到 ref 才能操作元素；open 之后旧 ref 全部失效，必须重新 snapshot。导航（open / reload / 前进后退）按站点计入每日访问预算，超了会被拒绝。EGO LITE 后端下：get 不支持 ref，读元素内容一律带 selector（what=text / value / attr / count / box）；读链接地址用 what=attr、attr=href。is 与 scrollintoview 不可用（click / fill / hover 会自动滚入视口），别调这三个。",
       inputSchema: objectInputSchema(browserReadActionSchema),
       execute: async (action, { abortSignal }) =>
         deps.browser.execute({ tool: "browser_read", action, key, signal: abortSignal }),

@@ -132,7 +132,32 @@ const companies = [
     city: "上海",
     website: "https://guanlan-data.example",
     source: "BOSS 直聘",
-    research: `## 公司在做什么
+    registration: {
+      legalName: "上海观澜数据科技有限公司",
+      creditCode: "91310115MA1K3X2Q4W",
+      legalRepresentative: "陈立",
+      registeredCapital: "3000 万元人民币",
+      establishedAt: "2018-06-12",
+      status: "存续",
+      registeredAddress: "上海市浦东新区张江路 88 号 3 号楼 5 层",
+      businessScope: "数据处理和存储服务；软件开发；信息系统集成服务。",
+    },
+    links: {
+      boss: "https://www.zhipin.com/gongsi/7b1f3d9a2c4e8f60gS1xR2wQ.html",
+      wenshu: "https://wenshu.court.gov.cn/",
+    },
+    legal: {
+      checkedAt: day(4, 20),
+      laborDisputeCount: 0,
+      summary: "未检索到公开裁判文书。",
+    },
+    research: `## 基础信息
+- 工商全称：上海观澜数据科技有限公司
+- 注册资本：3000 万元人民币
+- 注册地：上海市浦东新区张江路 88 号 3 号楼 5 层
+- 成立日期：2018-06-12 / 经营状态：存续
+
+## 公司在做什么
 - B 轮数据基础设施公司，主打实时数仓 + 指标平台，客户以零售与制造为主
 - 技术栈 Go + Rust + ClickHouse，控制面已迁到 Kubernetes
 - 工程博客里有两篇讲查询引擎剪枝的文章，质量不错
@@ -195,7 +220,33 @@ const companies = [
     city: "上海",
     website: "https://shanhai-mobility.example",
     source: "BOSS 直聘",
-    research: `## 公司在做什么
+    registration: {
+      legalName: "山海出行科技（上海）有限公司",
+      creditCode: "91310104MA1FR8NQ2T",
+      legalRepresentative: "周航",
+      registeredCapital: "1 亿元人民币",
+      establishedAt: "2016-03-25",
+      status: "存续",
+      registeredAddress: "上海市徐汇区宜山路 700 号 B 座 12 层",
+      businessScope: "网络预约出租汽车经营服务；软件开发；信息技术咨询服务。",
+    },
+    links: {
+      boss: "https://www.zhipin.com/gongsi/2e9c4b7d1a5f3068hT3yK9pL.html",
+      wenshu: "https://wenshu.court.gov.cn/",
+    },
+    legal: {
+      checkedAt: day(4, 20),
+      laborDisputeCount: 3,
+      summary:
+        "检索到 3 起劳动合同纠纷：2 起调解结案（加班费与解除赔偿），1 起一审员工败诉。集中出现在 2023 年架构调整期间，无群体性案件。",
+    },
+    research: `## 基础信息
+- 工商全称：山海出行科技（上海）有限公司
+- 注册资本：1 亿元人民币
+- 注册地：上海市徐汇区宜山路 700 号 B 座 12 层
+- 成立日期：2016-03-25 / 经营状态：存续
+
+## 公司在做什么
 - 城际出行平台，订单与定价系统是核心
 - 后端 Go，服务拆分得比较细，有一套自研的 RPC 框架
 - 最近在做定价引擎的规则下沉，和我的规则引擎经验匹配`,
