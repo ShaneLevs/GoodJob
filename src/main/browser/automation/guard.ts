@@ -15,6 +15,10 @@ import type {
  *
  * 规则值参考 BossHunter 的 throttle / sender 口径（高斯间隔、5% 犹豫、突发
  * 惩罚、60/120/1800 退避、10 分钟风控锁），按本项目的实体重新实现。
+ *
+ * 另外一层是**安全验证当日冻结**：页面出现滑块 / 人机校验时，该站当天剩下的提交、
+ * 上传与导航全部拒绝（`recordChallenge`）。口径借自 ghost-job 的防封指南——验证
+ * 出现本身就是风控前兆，继续点只会更近一步。
  */
 
 export const DEFAULT_GUARD_RULES: BrowserGuardRules = {
@@ -34,6 +38,10 @@ const BACKOFF_SECONDS = [60, 120, 1800] as const;
 /** 连续失败达到这个次数就写风控锁。 */
 const LOCK_AFTER_ERRORS = 3;
 const LOCK_MINUTES = 10;
+/** 连续几次「页面结构对不上」就暂停该站的写动作（ghost-job 的口径：连续 3 张卡片点不开就收）。 */
+const STRUCTURE_AFTER_ERRORS = 3;
+/** 结构暂停时长（分钟）：够用户看一眼页面 / 改 playbook，也不至于卡死一整天。 */
+const STRUCTURE_BLOCK_MINUTES = 10;
 /** 突发判定窗口：最近 12 次提交里 45s 内 ≥6 次 / 15s 内 ≥3 次。 */
 const BURST_WINDOW_MS = 45_000;
 const BURST_WINDOW_SHORT_MS = 15_000;
@@ -49,6 +57,22 @@ export interface GuardSiteUsage {
   lastAtMs: number | null;
   /** 最近若干次提交时刻（突发惩罚用，最多 BURST_RECENT_MAX 条）。 */
   recentSubmitMs: number[];
+  /**
+   * 安全验证冻结的到期时刻（本地当天 24:00）；null = 未冻结。
+   *
+   * 挂在按日重置的用量行上：跨日时 `usageFor` 换一条新记录，冻结自动失效，
+   * 不需要单独的清理路径。
+   */
+  challengedUntil: number | null;
+  /**
+   * 连续「页面结构对不上」的次数（元素找不到 / ref 失效 / 选择器不匹配）。
+   *
+   * 和 `safety.consecutiveErrors` 分开记：结构失败不是站点在限速，拿它去走
+   * 60/120/1800 的退避阶梯只会对着改版页面反复重试，白送访问量。
+   */
+  structureErrors: number;
+  /** 结构连败触发的写动作暂停到期时刻；null = 没暂停。 */
+  structureBlockedUntil: number | null;
 }
 
 /** 熔断 / 退避状态；跨重启保留（BossHunter 的 platform_safety_state 同义）。 */
@@ -282,6 +306,26 @@ export class SubmitGuard {
         remaining,
       };
     }
+    const challengeUntil = this.activeChallenge(usage, nowMs);
+    if (challengeUntil > 0) {
+      return {
+        allowed: false,
+        waitMs: 0,
+        reason: this.challengeReason(host, challengeUntil),
+        todayCount: usage.submissions,
+        remaining,
+      };
+    }
+    const structureUntil = this.structureBlock(usage, nowMs);
+    if (structureUntil > 0) {
+      return {
+        allowed: false,
+        waitMs: 0,
+        reason: this.structureReason(host, structureUntil),
+        todayCount: usage.submissions,
+        remaining,
+      };
+    }
     const blockedUntil = this.state.safety.blockedUntil;
     if (blockedUntil !== null && blockedUntil > nowMs) {
       const seconds = Math.ceil((blockedUntil - nowMs) / 1000);
@@ -350,6 +394,26 @@ export class SubmitGuard {
         remaining,
       };
     }
+    const challengeUntil = this.activeChallenge(usage, nowMs);
+    if (challengeUntil > 0) {
+      return {
+        allowed: false,
+        waitMs: 0,
+        reason: this.challengeReason(host, challengeUntil),
+        todayCount: usage.uploads,
+        remaining,
+      };
+    }
+    const structureUntil = this.structureBlock(usage, nowMs);
+    if (structureUntil > 0) {
+      return {
+        allowed: false,
+        waitMs: 0,
+        reason: this.structureReason(host, structureUntil),
+        todayCount: usage.uploads,
+        remaining,
+      };
+    }
     const blockedUntil = this.state.safety.blockedUntil;
     if (blockedUntil !== null && blockedUntil > nowMs) {
       const seconds = Math.ceil((blockedUntil - nowMs) / 1000);
@@ -390,8 +454,13 @@ export class SubmitGuard {
         warning: null,
       };
     }
-    if (rules.navigateDailyLimit === 0) return { allowed: true, reason: null, warning: null };
     const usage = this.usageFor(host, nowMs);
+    // 验证码冻结优先于「导航不限制」：被冻结的站点连翻页都不该再碰。
+    const challengeUntil = this.activeChallenge(usage, nowMs);
+    if (challengeUntil > 0) {
+      return { allowed: false, reason: this.challengeReason(host, challengeUntil), warning: null };
+    }
+    if (rules.navigateDailyLimit === 0) return { allowed: true, reason: null, warning: null };
     if (usage.navigations >= rules.navigateDailyLimit) {
       return {
         allowed: false,
@@ -442,6 +511,91 @@ export class SubmitGuard {
     };
   }
 
+  /**
+   * 记一次「页面出现安全验证」：把该站冻结到**本地当天结束**（跨重启生效）。
+   *
+   * 滑块 / 点选 / 人机校验往往是封号的前兆（ghost-job 的防封指南与 BossHunter 的
+   * 口径一致）：继续点只会把账号推得更近。冻结写在 `usage[host].challengedUntil`
+   * 上，跟着按日重置的用量记录一起在第二天消失，没有额外的清理路径。
+   *
+   * 不自动累计 consecutiveErrors：这不是「提交失败」，而是账号层信号，两者混在
+   * 一起会让「第 3 次失败写 10 分钟锁」这条口径失真。
+   */
+  recordChallenge(host: string, nowMs: number): { untilMs: number } {
+    const usage = this.usageFor(host, nowMs);
+    const untilMs = endOfLocalDay(nowMs);
+    usage.challengedUntil = untilMs;
+    return { untilMs };
+  }
+
+  /**
+   * 记一次「页面结构对不上」：连续 3 次就把该站的写动作暂停 10 分钟。
+   *
+   * 和 `recordError` 的区别是**不碰 `safety`**：不改连败计数、不写 10 分钟风控锁、
+   * 不进退避阶梯。招聘站改版是常态，这时候应该让人去看一眼页面 / 更新
+   * `browser-playbooks.md`，而不是变慢重试。返回 count 与到期时刻给调用方拼提示。
+   */
+  recordStructureError(host: string, nowMs: number): { count: number; blockedUntil: number | null } {
+    const usage = this.usageFor(host, nowMs);
+    const count = usage.structureErrors + 1;
+    const blocked = count >= STRUCTURE_AFTER_ERRORS;
+    usage.structureErrors = Math.min(count, STRUCTURE_AFTER_ERRORS);
+    if (blocked) usage.structureBlockedUntil = nowMs + STRUCTURE_BLOCK_MINUTES * 60_000;
+    return { count: usage.structureErrors, blockedUntil: blocked ? usage.structureBlockedUntil : null };
+  }
+
+  /**
+   * 写动作成功一次就把结构连败清零（页面确实是好的，别用旧计数继续卡它）。
+   * 返回是否真的改了状态——调用方据此决定要不要落盘（点击很频繁，别每次都写文件）。
+   */
+  recordActionSuccess(host: string): boolean {
+    const usage = this.state.usage[host];
+    if (usage === undefined) return false;
+    if (usage.structureErrors === 0 && usage.structureBlockedUntil === null) return false;
+    usage.structureErrors = 0;
+    usage.structureBlockedUntil = null;
+    return true;
+  }
+
+  /**
+   * 写动作（点击 / 填写 / 提交前的页面操作）的看门：验证码冻结 → 风控锁 → 结构暂停。
+   *
+   * 提交有自己的 `checkSubmit`（多了时段 / 额度 / 间隔），但结构暂停与验证码冻结
+   * 这两条它也要受约束，所以判定逻辑拆在这里复用。
+   */
+  checkAction(host: string, nowMs: number): { allowed: boolean; reason: string | null } {
+    const usage = this.usageFor(host, nowMs);
+    const challengeUntil = this.activeChallenge(usage, nowMs);
+    if (challengeUntil > 0) return { allowed: false, reason: this.challengeReason(host, challengeUntil) };
+    const lock = this.activeLock(nowMs);
+    if (lock !== null) return { allowed: false, reason: `浏览器自动化已锁定：${lock.reason}。` };
+    const structureUntil = this.structureBlock(usage, nowMs);
+    if (structureUntil > 0) return { allowed: false, reason: this.structureReason(host, structureUntil) };
+    return { allowed: true, reason: null };
+  }
+
+  /** 该站当前是否被验证码冻结；返回到期时刻（0 = 没冻结）。 */
+  private activeChallenge(usage: GuardSiteUsage, nowMs: number): number {
+    const untilMs = usage.challengedUntil;
+    return untilMs !== null && untilMs > nowMs ? untilMs : 0;
+  }
+
+  /** 该站当前是否被结构连败暂停；返回到期时刻（0 = 没暂停）。 */
+  private structureBlock(usage: GuardSiteUsage, nowMs: number): number {
+    const untilMs = usage.structureBlockedUntil;
+    return untilMs !== null && untilMs > nowMs ? untilMs : 0;
+  }
+
+  /** 结构暂停的原因：明确说「别再重试同一个动作」，给出两条真正能推进的路。 */
+  private structureReason(host: string, untilMs: number): string {
+    return `「${host}」连续 ${STRUCTURE_AFTER_ERRORS} 次页面结构对不上（元素找不到 / ref 失效），写动作已暂停到 ${new Date(untilMs).toLocaleString()}。这不是网络问题，重试同一个动作只会重复失败：先用 browser_read snapshot 看页面现在长什么样，确认平台改版就告诉用户去更新设置里的平台适配模板；确需立即继续，可到设置 → 浏览器点「解除锁定」。`;
+  }
+
+  /** 冻结拒绝时给模型/设置页看的原因：说清「为什么停」和「怎么恢复」。 */
+  private challengeReason(host: string, untilMs: number): string {
+    return `「${host}」今天弹出过安全验证（滑块 / 人机校验），已当日冻结到 ${new Date(untilMs).toLocaleString()}：该站的提交、上传与导航都会被拒。这是风控前兆，今天不要再重试；请让用户在 EGO LITE 窗口里人工完成验证。确认已经处理完，可到设置 → 浏览器点「解除今日冻结」提前恢复。`;
+  }
+
   lock(reason: string, untilMs: number): void {
     this.state = {
       ...this.state,
@@ -449,8 +603,13 @@ export class SubmitGuard {
     };
   }
 
-  /** 解除熔断锁与退避（设置页的「解除锁定」）。 */
+  /** 解除熔断锁、退避与今日的验证码冻结（设置页的「解除锁定 / 解除今日冻结」）。 */
   unlock(): void {
+    for (const usage of Object.values(this.state.usage)) {
+      usage.challengedUntil = null;
+      usage.structureErrors = 0;
+      usage.structureBlockedUntil = null;
+    }
     this.state = {
       ...this.state,
       safety: {
@@ -465,6 +624,14 @@ export class SubmitGuard {
 
   /** 切工作区 / 跨天时清掉过期状态（用量按日期惰性重置，不必主动清）。 */
   prune(nowMs: number): void {
+    for (const usage of Object.values(this.state.usage)) {
+      if (usage.challengedUntil !== null && usage.challengedUntil <= nowMs) usage.challengedUntil = null;
+      if (usage.structureBlockedUntil !== null && usage.structureBlockedUntil <= nowMs) {
+        // 暂停到期就一起把计数清零：下一个失败重新从 1 数起。
+        usage.structureBlockedUntil = null;
+        usage.structureErrors = 0;
+      }
+    }
     const { lockedUntil, blockedUntil } = this.state.safety;
     const lockExpired = lockedUntil !== null && lockedUntil <= nowMs;
     const blockExpired = blockedUntil !== null && blockedUntil <= nowMs;
@@ -531,6 +698,9 @@ export class SubmitGuard {
         uploads: 0,
         lastAtMs: null,
         recentSubmitMs: [],
+        challengedUntil: null,
+        structureErrors: 0,
+        structureBlockedUntil: null,
       };
       this.state.usage[host] = fresh;
       return fresh;
@@ -540,13 +710,23 @@ export class SubmitGuard {
 
   private publicUsage(host: string, usage: GuardSiteUsage, nowMs: number): BrowserGuardSiteUsage | null {
     if (usage.date !== localDate(nowMs)) return null;
-    if (usage.submissions === 0 && usage.navigations === 0 && usage.uploads === 0) return null;
+    const challenged = usage.challengedUntil !== null && usage.challengedUntil > nowMs;
+    // 零用量但被冻结的站也要露面：设置页得能提示「今天这里弹过验证」。
+    if (
+      usage.submissions === 0 &&
+      usage.navigations === 0 &&
+      usage.uploads === 0 &&
+      !challenged
+    ) {
+      return null;
+    }
     return {
       host,
       submissions: usage.submissions,
       navigations: usage.navigations,
       uploads: usage.uploads,
       lastSubmitAt: usage.lastAtMs === null ? null : new Date(usage.lastAtMs).toISOString(),
+      challengedUntil: challenged ? new Date(usage.challengedUntil as number).toISOString() : null,
     };
   }
 }
@@ -574,6 +754,11 @@ export function reviveGuardState(raw: unknown): GuardState {
         recentSubmitMs: Array.isArray(item.recentSubmitMs)
           ? item.recentSubmitMs.filter((at): at is number => typeof at === "number").slice(-BURST_RECENT_MAX)
           : [],
+        // 旧文件没有这些字段：一律当成未冻结、无结构连败。
+        challengedUntil: typeof item.challengedUntil === "number" ? item.challengedUntil : null,
+        structureErrors: nonNegative(item.structureErrors),
+        structureBlockedUntil:
+          typeof item.structureBlockedUntil === "number" ? item.structureBlockedUntil : null,
       };
     }
   }
@@ -626,6 +811,80 @@ function clampInt(value: number | undefined, range: { min: number; max: number }
 
 function nonNegative(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+/**
+ * 浏览器动作失败的原因分类。
+ *
+ * 为什么要分：网络失败该退避重试；**页面结构失败重试无意义**——招聘站改版后
+ * ref / 选择器全变，继续重试只会重复失败、白占导航预算，还容易把「页面异常」
+ * 误当成「账号被限速」去写风控锁。ghost-job 的做法是「连续 3 张卡片点不开就
+ * 结束这一轮」，这里换成「连续 3 次结构失败就暂停该站的写动作」。
+ */
+export type BrowserErrorKind = "challenge" | "structure" | "network" | "aborted" | "other";
+
+const STRUCTURE_ERROR_RE =
+  /(not found|no element|no node|unable to (find|locate)|cannot find|element is not (visible|attached|enabled)|element to be|waiting for (element|locator|selector)|locator|selector|not visible|stale|detached|unknown ref|invalid ref|ref .*失效|找不到|无法定位|未找到|元素不存在)/i;
+const NETWORK_ERROR_RE =
+  /(net::err_|econn(reset|refused|aborted)|etimedout|eai_again|enotfound|socket hang up|navigation failed|page crashed|target (page|closed)|browser has been closed|tunnel connection failed|timed? ?out|超时)/i;
+const ABORT_RE = /(已取消|aborted|user stop|手动终止)/i;
+/**
+ * 报错文案里的验证信号：从 main 自己的报错里出现「安全验证 / 验证码」就足以判定，
+ * 不必像页面正文那样保守（正文里会出现「验证码已发送」这类正常文案）。
+ */
+const CHALLENGE_MESSAGE_RE = /(安全验证|人机验证|人机校验|滑块|captcha|验证码|扫码登录)/i;
+
+/**
+ * 判定一次浏览器动作失败属于哪一类；判不出来时返回 `other`（不计数，保持旧行为）。
+ *
+ * 顺序有意义：验证码 → 用户中止 → 结构 → 网络。「等待元素超时」这类文案同时带
+ * 「超时」和「元素」，按结构处理更接近事实（页面确实没那个东西了）。
+ */
+export function classifyBrowserError(message: string): BrowserErrorKind {
+  const text = message.trim();
+  if (text === "") return "other";
+  if (CHALLENGE_MESSAGE_RE.test(text)) return "challenge";
+  if (ABORT_RE.test(text)) return "aborted";
+  if (STRUCTURE_ERROR_RE.test(text)) return "structure";
+  if (NETWORK_ERROR_RE.test(text)) return "network";
+  return "other";
+}
+
+/** 本地当天结束的时刻（次日 00:00）：验证码冻结只到这一天为止。 */
+export function endOfLocalDay(nowMs: number): number {
+  const date = new Date(nowMs);
+  date.setHours(24, 0, 0, 0);
+  return date.getTime();
+}
+
+/**
+ * 安全验证页的特征。
+ *
+ * 招聘站点的滑块 / 点选 / 人机校验通常会换一种页面：URL 里带 captcha / verify、
+ * 标题写「安全验证」，或者正文让人「拖动滑块」。**不认「验证码」这个词**——短信
+ * 登录页也有验证码，那不是风控。检测必须保守：误判会把一个正常站点冻一整天。
+ */
+const CHALLENGE_URL_RE = /(captcha|\/verify(?:[?/.\/]|$)|security-check|safe\/verify|antibot|challenge-platform)/;
+const CHALLENGE_TITLE_RE =
+  /(安全验证|人机验证|人机校验|滑块验证|访问验证|无痕验证|just a moment|attention required|checking your browser)/i;
+const CHALLENGE_TEXT_RE =
+  /(请完成(?:下方)?(?:安全|人机)?验证|请完成下方滑块|拖动(?:下方)?滑块|请按住滑块|点击按钮开始验证|人机验证|滑块验证)/;
+
+/**
+ * 判断当前页面是不是安全验证页；返回一句人话的原因，正常页面返回 null。
+ *
+ * 纯函数（不碰时钟与状态），方便冒烟直接喂字符串。调用点在
+ * `controller.execute` 每次动作之后——模型未必意识得到自己已经落到验证页。
+ */
+export function detectChallengeSignature(signal: {
+  url?: string;
+  title?: string;
+  text?: string;
+}): string | null {
+  if (CHALLENGE_URL_RE.test((signal.url ?? "").toLowerCase())) return "安全验证页";
+  if (CHALLENGE_TITLE_RE.test(signal.title ?? "")) return "安全验证页";
+  if (CHALLENGE_TEXT_RE.test(signal.text ?? "")) return "安全验证（滑块 / 人机校验）";
+  return null;
 }
 
 /** 本地日期（YYYY-MM-DD）：每日额度以本地日历日重置。 */

@@ -1,7 +1,7 @@
 import type { BrowserBackendStatus } from "@shared/types";
 
 import { EgoBrowserService, EgoLiteDetector, type EgoLiteInfo } from "./ego";
-import { sleepWithAbort } from "./guard";
+import { classifyBrowserError, detectChallengeSignature, sleepWithAbort } from "./guard";
 import type { ExecuteInput } from "./actions";
 import type { BrowserAgentSettingsStore } from "./settings-store";
 
@@ -64,12 +64,93 @@ export class BrowserAutomationService {
     try {
       result = await service.execute(input);
     } catch (error) {
-      // 只有「提交动作真的失败」才累计熔断：页面结构变化 / 标签没了不该锁账号。
-      if (input.tool === "browser_submit") this.deps.settings.recordGuardError(Date.now());
-      throw error;
+      throw this.reportFailure(input, error);
     }
+    const host = this.currentHostFor(input.key);
     if (input.tool === "browser_submit") this.deps.settings.recordGuardSuccess();
-    return result;
+    // 写动作成功 = 页面是好的：清掉该站的结构连败，别让旧计数继续卡它。
+    if (isWriteAction(input.action) && host !== "") this.deps.settings.recordActionSuccess(host);
+    return this.withChallenge(input, result);
+  }
+
+  /**
+   * 失败分类与记账：同一句报错在不同类别下要有不同的后果。
+   *
+   * - 验证码 → 冻结该站到今天结束（风控前兆）；
+   * - 结构失败 → 只累 structureErrors，连续 3 次暂停写动作 10 分钟，并在报错里
+   *   说清「别再重试同一个动作」；**不进** 60/120/1800 的退避阶梯，也不写风控锁；
+   * - 网络失败 → 只有提交才累计熔断（旧行为），其余动作原样抛出；
+   * - 用户中止 / 判不出来 → 什么都不记。
+   */
+  private reportFailure(input: ExecuteInput, error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    const kind = classifyBrowserError(message);
+    const host = this.currentHostFor(input.key);
+
+    if (kind === "challenge") this.freezeSite(host);
+
+    if (kind === "structure") {
+      if (host === "") return error instanceof Error ? error : new Error(message);
+      const outcome = this.deps.settings.recordStructureError(host, Date.now());
+      if (outcome.blockedUntil === null) return error instanceof Error ? error : new Error(message);
+      const until = new Date(outcome.blockedUntil).toLocaleString();
+      return new Error(
+        message +
+          "\n\n[main] 这已经是「" +
+          host +
+          "」连续第 " +
+          String(outcome.count) +
+          " 次页面结构对不上（元素找不到 / ref 失效），该站的写动作已暂停到 " +
+          until +
+          "。这不是网络问题，重试同一个动作只会重复失败：先用 browser_read snapshot 看页面现在长什么样；" +
+          "确认平台改版就把情况告诉用户，让他更新设置里的平台适配模板（browser-playbooks.md）。",
+      );
+    }
+
+    // 只有「提交动作真的失败」才累计熔断：页面结构变化 / 标签没了不该锁账号。
+    if (input.tool === "browser_submit" && (kind === "network" || kind === "other")) {
+      this.deps.settings.recordGuardError(Date.now());
+    }
+    return error instanceof Error ? error : new Error(message);
+  }
+
+  /**
+   * 页面落到安全验证（滑块 / 人机校验）就**把该站冻结到今天结束**，并把结论塞回
+   * 工具结果：模型未必意识得到自己已经不在岗位列表上了。
+   *
+   * 检测放在动作之后而不是之前：验证页通常是执行完某个动作才出现的，而且
+   * `snapshot` 的正文里就能读到「请拖动滑块」这类字样。
+   */
+  private withChallenge(input: ExecuteInput, result: Record<string, unknown>): Record<string, unknown> {
+    const signature = detectChallengeSignature({
+      url: typeof result.url === "string" ? result.url : "",
+      title: typeof result.title === "string" ? result.title : "",
+      text: challengeText(result),
+    });
+    if (signature === null) return result;
+    // 冻结按「动作之后所在的站点」记：open 之后的结果 URL 才是真正碰到风控的那一站。
+    const host =
+      safeHost(typeof result.url === "string" ? result.url : "") || this.currentHostFor(input.key);
+    const frozen = this.freezeSite(host);
+    if (frozen === null) return result;
+    return {
+      ...result,
+      challenge: {
+        host,
+        until: new Date(frozen.untilMs).toISOString(),
+        reason: signature,
+        hint:
+          "这是安全验证页（滑块 / 人机校验），通常是风控前兆。已把该站冻结到今天结束：" +
+          "之后的提交、上传与导航都会被拒。立即停下，让用户在 EGO LITE 窗口里人工完成验证，" +
+          "今天不要再对该站做写操作，也不要重试刚才这个动作。",
+      },
+    };
+  }
+
+  /** 记一次验证码冻结；读不到 host 时返回 null（记不了就别乱记）。 */
+  private freezeSite(host: string): { untilMs: number } | null {
+    if (host === "") return null;
+    return this.deps.settings.recordChallenge(host, Date.now());
   }
 
   endTask(key: string): void {
@@ -122,6 +203,17 @@ export class BrowserAutomationService {
       return;
     }
 
+    // 写动作（点击 / 填写 / 按键…）的看门：验证码冻结、风控锁、结构暂停都要拦，
+    // 否则模型可以在验证页上继续点，或对着改版页面无限重试。
+    if (isWriteAction(input.action)) {
+      const host = this.currentHostFor(input.key);
+      if (host !== "") {
+        const decision = this.deps.settings.checkAction(host, Date.now());
+        if (!decision.allowed) throw new Error(decision.reason ?? "该站点的页面动作已暂停。");
+      }
+      return;
+    }
+
     if (input.tool === "browser_submit") {
       const host = this.currentHostFor(input.key);
       if (host === "") {
@@ -170,6 +262,33 @@ export class BrowserAutomationService {
 }
 
 /**
+ * 会改变平台状态或依赖页面结构的动作（不发起新文档）。
+ *
+ * snapshot / get / is / wait / scroll / tab 这些读动作不在此列：页面改版时它们
+ * 照样能跑，拦下来只会让模型没法自己看情况。upload 有独立看门（checkUpload）。
+ */
+function isWriteAction(action: ExecuteInput["action"]): boolean {
+  switch (action.kind) {
+    case "click":
+    case "dblclick":
+    case "fill":
+    case "type":
+    case "press":
+    case "hover":
+    case "focus":
+    case "check":
+    case "uncheck":
+    case "select":
+    case "keyboard":
+    case "mouse":
+    case "find":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
  * 会发起新文档请求的动作。snapshot / get / click / fill 等只作用于当前文档，
  * 不产生新页面，不占导航预算。
  */
@@ -198,4 +317,14 @@ function safeHost(url: string): string {
   } catch {
     return "";
   }
+}
+
+/** 从工具结果里取能证明「这是验证页」的正文（快照 / 读取结果）。 */
+function challengeText(result: Record<string, unknown>): string {
+  let text = "";
+  for (const key of ["snapshot", "text", "value"]) {
+    const value = result[key];
+    if (typeof value === "string") text += `\n${value}`;
+  }
+  return text;
 }

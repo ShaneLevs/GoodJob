@@ -7,6 +7,8 @@
  * - 间隔按「距上次提交已过的时间」扣减；高斯 / 犹豫 / 突发惩罚只会更慢
  * - 连续失败 60 / 120 / 1800 秒退避，第 3 次写 10 分钟锁
  * - 熔断锁与用量跨「重启」（重读磁盘）保留
+ * - 安全验证（验证码 / 滑块）当日冻结该站：提交 / 上传 / 导航全拒、按站隔离、
+ *   次日自动解除、手动解除生效、跨重启保留；短信登录码不算风控
  * - v1 文件（顶层 usage）升级到 v2 时额度不丢
  * - 历史配置里已下线的后端字段（backend / preferred / embedded / brotherBrowser）
  *   被安全忽略：不抛错、不影响读到的开关与护栏
@@ -40,6 +42,9 @@ const {
   normalizeSendWindows,
   isWithinWindows,
   localDate,
+  endOfLocalDay,
+  detectChallengeSignature,
+  classifyBrowserError,
 } = guard;
 
 // ———————————————— 时段解析：错误必须显式 ————————————————
@@ -224,6 +229,146 @@ const fixedRandom = () => 0.5;
   assert.equal(decision.warning, null);
 }
 
+// ———————————————— 安全验证：当日冻结该站 ————————————————
+
+{
+  const state = emptyGuardState();
+  state.rules.minIntervalSeconds = 0;
+  const g = new SubmitGuard(state, fixedRandom);
+  const base = at(10, 0);
+
+  const { untilMs } = g.recordChallenge("zhipin.com", base);
+  assert.equal(untilMs, endOfLocalDay(base), "冻结到本地当天结束");
+  assert.equal(localDate(untilMs - 1), localDate(base), "到期前一毫秒仍是同一天");
+  assert.equal(localDate(untilMs), localDate(base + 24 * 3600_000), "到期即次日");
+
+  const submit = g.checkSubmit("zhipin.com", base + 1000);
+  assert.equal(submit.allowed, false, "冻结期内拒绝提交");
+  assert.match(submit.reason, /安全验证/);
+  assert.equal(g.checkUpload("zhipin.com", base + 1000).allowed, false, "冻结期内拒绝上传");
+  assert.equal(g.checkNavigate("zhipin.com", base + 1000).allowed, false, "冻结期内拒绝导航");
+  assert.equal(g.checkSubmit("liepin.com", base + 1000).allowed, true, "冻结按站隔离");
+  assert.equal(g.toState().safety.consecutiveErrors, 0, "验证码不计入连败次数");
+
+  // 次日：用量行按日重置，冻结跟着消失
+  assert.equal(g.checkSubmit("zhipin.com", base + 24 * 3600_000).allowed, true, "次日恢复");
+
+  // 手动解除
+  g.recordChallenge("zhipin.com", base);
+  assert.equal(g.checkSubmit("zhipin.com", base + 1000).allowed, false);
+  g.unlock();
+  assert.equal(g.checkSubmit("zhipin.com", base + 1000).allowed, true, "手动解除后放行");
+}
+
+// 页面特征识别：只认风控页，不认短信登录
+{
+  assert.equal(
+    detectChallengeSignature({ url: "https://www.zhipin.com/web/user/safe/verify" }),
+    "安全验证页",
+    "URL 命中",
+  );
+  assert.equal(detectChallengeSignature({ url: "https://x.com/jobs", title: "安全验证" }), "安全验证页", "标题命中");
+  assert.equal(
+    detectChallengeSignature({ url: "https://x.com/jobs", text: "请完成下方滑块验证后继续" }),
+    "安全验证（滑块 / 人机校验）",
+    "正文命中",
+  );
+  assert.equal(
+    detectChallengeSignature({ url: "https://x.com/login", title: "短信验证码登录" }),
+    null,
+    "短信登录码不是风控",
+  );
+  assert.equal(
+    detectChallengeSignature({ url: "https://x.com/web/geek/job?query=1", title: "职位列表", text: "BOSS直聘" }),
+    null,
+    "正常页面不误伤",
+  );
+}
+
+// ———————————————— 失败分类与结构暂停 ————————————————
+
+{
+  // 分类：结构失败不能混进网络退避，短信验证码页不能当成风控
+  assert.equal(
+    classifyBrowserError("click 失败：元素不存在 [ref=12]"),
+    "structure",
+    "元素找不到算结构失败",
+  );
+  assert.equal(
+    classifyBrowserError("Error: locator.waitFor: Timeout 30000ms — waiting for element to be visible"),
+    "structure",
+    "等元素超时算结构失败",
+  );
+  assert.equal(classifyBrowserError("page.goto: net::ERR_CONNECTION_RESET"), "network", "连接错误算网络");
+  assert.equal(classifyBrowserError("Timeout 60000ms exceeded."), "network", "超时算网络");
+  assert.equal(classifyBrowserError("已取消（用户停止了本次运行或中止了浏览器任务）。"), "aborted", "用户中止单独一类");
+  assert.equal(classifyBrowserError("页面要求安全验证"), "challenge", "验证页优先");
+  assert.equal(classifyBrowserError("??? "), "other", "判不出来不计数");
+}
+
+{
+  const state = emptyGuardState();
+  state.rules.minIntervalSeconds = 0;
+  const g = new SubmitGuard(state, fixedRandom);
+  const base = at(10, 0);
+  const host = "zhipin.com";
+
+  const first = g.recordStructureError(host, base);
+  assert.deepEqual(first, { count: 1, blockedUntil: null }, "第 1 次只计数");
+  assert.equal(g.checkAction(host, base + 1000).allowed, true, "未到阈值不拦写动作");
+  assert.equal(g.toState().safety.consecutiveErrors, 0, "结构失败不碰网络连败计数");
+  assert.equal(g.toState().safety.blockedUntil, null, "结构失败不写退避");
+
+  g.recordStructureError(host, base + 1000);
+  const third = g.recordStructureError(host, base + 2000);
+  assert.equal(third.count, 3, "第 3 次到达阈值");
+  assert.notEqual(third.blockedUntil, null, "第 3 次写暂停");
+
+  const blocked = g.checkAction(host, base + 3000);
+  assert.equal(blocked.allowed, false, "暂停期内拒绝写动作");
+  assert.match(blocked.reason, /页面结构对不上/);
+  assert.equal(g.checkSubmit(host, base + 3000).allowed, false, "提交也被暂停拦住");
+  assert.equal(g.checkNavigate(host, base + 3000).allowed, true, "导航不受结构暂停影响（读页面仍可用）");
+  assert.equal(g.checkAction("liepin.com", base + 3000).allowed, true, "按站隔离");
+
+  // 暂停到期：prune 清掉计数，回到可写
+  const after = base + 3000 + 10 * 60_000 + 1;
+  g.prune(after);
+  assert.equal(g.checkAction(host, after).allowed, true, "暂停到期自动恢复");
+  assert.deepEqual(
+    { count: g.toState().usage[host].structureErrors, blocked: g.toState().usage[host].structureBlockedUntil },
+    { count: 0, blocked: null },
+    "到期同时清零",
+  );
+}
+
+// 写动作成功一次就把结构连败清零
+{
+  const state = emptyGuardState();
+  const g = new SubmitGuard(state, fixedRandom);
+  const base = at(10, 0);
+  g.recordStructureError("zhipin.com", base);
+  g.recordStructureError("zhipin.com", base);
+  g.recordActionSuccess("zhipin.com");
+  assert.equal(g.toState().usage["zhipin.com"].structureErrors, 0, "成功后清零");
+  assert.deepEqual(
+    g.recordStructureError("zhipin.com", base + 1000),
+    { count: 1, blockedUntil: null },
+    "重新从 1 数起",
+  );
+}
+
+// 手动解锁也放开结构暂停
+{
+  const state = emptyGuardState();
+  const g = new SubmitGuard(state, fixedRandom);
+  const base = at(10, 0);
+  for (let i = 0; i < 3; i += 1) g.recordStructureError("zhipin.com", base);
+  assert.equal(g.checkAction("zhipin.com", base + 1000).allowed, false);
+  g.unlock();
+  assert.equal(g.checkAction("zhipin.com", base + 1000).allowed, true, "解锁后可以继续");
+}
+
 // ———————————————— 设置存储：校验 / 持久化 / 升级 ————————————————
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-guard-smoke-"));
@@ -343,6 +488,49 @@ fs.mkdirSync(root.workspaces, { recursive: true, mode: 0o700 });
   assert.equal(store.toPublic().guard.rules.dailyLimitPerSite, 10, "坏文件回退默认");
 }
 
+// 验证码冻结跨重启：写盘后在新的 store 里仍然生效，解锁能清掉
+{
+  const challengeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-guard-challenge-"));
+  const paths = rootPaths(challengeRoot);
+  fs.mkdirSync(paths.workspaces, { recursive: true, mode: 0o700 });
+  const now = Date.now();
+  const store = new BrowserAgentSettingsStore(paths);
+  const { untilMs } = store.recordChallenge("zhipin.com", now);
+  assert.equal(untilMs, endOfLocalDay(now));
+
+  const reopened = new BrowserAgentSettingsStore(paths);
+  const status = reopened.guardStatus(now, "zhipin.com");
+  const row = status.today.find((site) => site.host === "zhipin.com");
+  assert.notEqual(row, undefined, "零用量但被冻结的站也要出现在今日用量里");
+  assert.notEqual(row.challengedUntil, null, "冻结跨重启保留");
+  assert.equal(reopened.checkSubmit("zhipin.com", now).allowed, false, "重开后仍冻结");
+
+  reopened.unlockGuard();
+  assert.equal(
+    reopened.guardStatus(now, null).today.find((site) => site.host === "zhipin.com") ?? null,
+    null,
+    "解锁后零用量行不再露面",
+  );
+  fs.rmSync(challengeRoot, { recursive: true, force: true });
+}
+
+// 结构暂停跨重启保留
+{
+  const structureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-guard-structure-"));
+  const paths = rootPaths(structureRoot);
+  fs.mkdirSync(paths.workspaces, { recursive: true, mode: 0o700 });
+  const store = new BrowserAgentSettingsStore(paths);
+  const now = Date.now();
+  for (let i = 0; i < 3; i += 1) store.recordStructureError("zhipin.com", now);
+  const reopened = new BrowserAgentSettingsStore(paths);
+  assert.equal(reopened.checkAction("zhipin.com", now + 1000).allowed, false, "结构暂停跨重启保留");
+  reopened.unlockGuard();
+  assert.equal(reopened.checkAction("zhipin.com", now + 1000).allowed, true, "解锁清掉结构暂停");
+  fs.rmSync(structureRoot, { recursive: true, force: true });
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("p6-guard-smoke: ok（时段 / 额度 / 导航 / 熔断 / 跨重启 / 升级 / 旧后端字段 / 坏文件）");
+console.log(
+  "p6-guard-smoke: ok（时段 / 额度 / 导航 / 熔断 / 验证码当日冻结 / 结构失败暂停 / 跨重启 / 升级 / 旧后端字段 / 坏文件）",
+);

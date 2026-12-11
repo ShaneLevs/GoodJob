@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CircleAlert, Download, Lock, RefreshCw } from "lucide-react";
+import { CircleAlert, Download, Lock, RefreshCw, ShieldAlert } from "lucide-react";
 
 import type {
   BrowserAgentSettings,
@@ -123,6 +123,13 @@ export function BrowserAgentSettings() {
       setUnlocking(false);
     }
   }, [guard]);
+
+  // 今天被安全验证冻结的站点：由 main 在页面弹出滑块 / 人机校验时自动写入，
+  // 到期（本地当天 24:00）后 status 里就不再返回。
+  const challengedSites = (guard?.today ?? []).filter(
+    (site) =>
+      site.challengedUntil !== null && new Date(site.challengedUntil).getTime() > Date.now(),
+  );
 
   const save = useCallback(async (snapshot: AgentSnapshot): Promise<void> => {
     const sendWindows = [`${snapshot.windowStart}-${snapshot.windowEnd}`];
@@ -345,6 +352,31 @@ export function BrowserAgentSettings() {
                   onClick={() => void unlock()}
                 >
                   解除锁定
+                </Button>
+              </div>
+            )}
+
+            {challengedSites.length > 0 && (
+              <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">
+                    已当日冻结：{challengedSites.map((site) => site.host).join("、")}
+                  </div>
+                  <p className="mt-1">
+                    页面弹出过安全验证（滑块 / 人机校验），今天对这些站的提交、上传与导航都会被拒绝，
+                    冻结到 {formatTime(challengedSites[0]?.challengedUntil ?? "")}（本地当天结束）。
+                    这是风控前兆：先在 EGO LITE 窗口里人工完成验证，今天别再让 Agent 碰这些站。
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0 text-xs"
+                  disabled={unlocking}
+                  onClick={() => void unlock()}
+                >
+                  解除今日冻结
                 </Button>
               </div>
             )}

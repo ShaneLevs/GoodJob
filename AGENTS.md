@@ -187,7 +187,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
   agent-browser.json        0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
                                   投递护栏规则（发送时段 / 单站提交与导航额度 / 期望间隔）+
-                                  今日各站用量 + 失败熔断锁（跨重启生效，version 2）
+                                  今日各站用量（含安全验证冻结与结构连败暂停）+ 失败熔断锁
+                                  （跨重启生效，version 2）
   browser-playbooks.md      0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
   cache/                    0700  根级可再生缓存（不跟工作区走）：models-dev.json
                                   = models.dev 模型库（设置页自动补全模型信息）

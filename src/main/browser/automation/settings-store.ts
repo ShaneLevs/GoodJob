@@ -138,6 +138,34 @@ export class BrowserAgentSettingsStore {
     this.syncGuard();
   }
 
+  /** 页面出现安全验证：冻结该站到今天结束（跨重启生效）。 */
+  recordChallenge(host: string, nowMs: number): { untilMs: number } {
+    const outcome = this.guard.recordChallenge(host, nowMs);
+    this.syncGuard();
+    return outcome;
+  }
+
+  /** 页面结构对不上：连续 3 次暂停该站的写动作（**不走**网络退避阶梯）。 */
+  recordStructureError(host: string, nowMs: number): { count: number; blockedUntil: number | null } {
+    const outcome = this.guard.recordStructureError(host, nowMs);
+    this.syncGuard();
+    return outcome;
+  }
+
+  /** 写动作成功：该站的结构连败清零（只有真清了才落盘——点击很频繁）。 */
+  recordActionSuccess(host: string): void {
+    if (this.guard.recordActionSuccess(host)) this.syncGuard();
+  }
+
+  /**
+   * 写动作的看门（验证码冻结 / 风控锁 / 结构暂停）：`controller.ts` 调用。
+   * 只读判定，不落盘：过期字段由下一次 record* 顺手写回。
+   */
+  checkAction(host: string, nowMs: number): { allowed: boolean; reason: string | null } {
+    this.guard.prune(nowMs);
+    return this.guard.checkAction(host, nowMs);
+  }
+
   unlockGuard(): BrowserGuardStatus {
     this.guard.unlock();
     this.syncGuard();
@@ -247,6 +275,10 @@ export class BrowserAgentSettingsStore {
             uploads: 0,
             lastAtMs: typeof item.lastAtMs === "number" ? item.lastAtMs : null,
             recentSubmitMs: [],
+            // 旧版没有验证码冻结 / 结构计数：迁移过来一律清零。
+            challengedUntil: null,
+            structureErrors: 0,
+            structureBlockedUntil: null,
           };
         }
       }

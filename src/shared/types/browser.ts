@@ -88,6 +88,14 @@ export interface BrowserGuardSiteUsage {
   navigations: number;
   /** 今日最后一次提交时刻（ISO）；没有提交为 null。 */
   lastSubmitAt: string | null;
+  /**
+   * 该站今天的「安全验证冻结」到期时刻（ISO）；null = 没被冻结。
+   *
+   * 页面出现滑块 / 人机校验时由 main 自动写入（`controller.execute` 每次动作后判一次），
+   * 冻结到本地当天结束：该站的提交、附件上传与页面导航全部被拒。它挂在按日重置的
+   * 用量记录上，所以第二天自然消失，不需要额外清理。
+   */
+  challengedUntil: string | null;
 }
 
 /** 护栏的公开投影：规则 + 当前是否可提交 + 今日用量。 */
