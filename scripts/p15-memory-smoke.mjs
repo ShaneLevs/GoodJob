@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { markOnboardingDone } from './lib/test-home.mjs';
 
 const REPO = path.resolve(new URL('..', import.meta.url).pathname);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -121,19 +122,13 @@ fs.writeFileSync(
   ) + '\n',
 );
 
-// 关掉新手引导弹窗 + 显式浅色主题：否则截图被引导遮罩挡住、主题也跟着系统走。
+// 显式浅色主题：否则截图跟着系统走。
 fs.writeFileSync(
   path.join(dataDir, 'preferences.json'),
-  JSON.stringify(
-    {
-      version: 1,
-      appearance: { themeMode: 'light' },
-      onboarding: { version: 1, completed: true, completedAt: new Date().toISOString() },
-    },
-    null,
-    2,
-  ) + '\n',
+  JSON.stringify({ version: 1, appearance: { themeMode: 'light' } }, null, 2) + '\n',
 );
+// 关掉新手引导弹窗：否则截图被引导遮罩挡住。
+markOnboardingDone(dataDir);
 
 // 旧版记忆：验证启动时迁移进 Memory/Memory.md。
 const LEGACY_MEMORY = '# 旧记忆\n\n- 不喜欢外包岗\n- 称呼用「你」\n';

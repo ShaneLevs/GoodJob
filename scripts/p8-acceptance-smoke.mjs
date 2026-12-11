@@ -48,7 +48,7 @@ const check = (label, fn) => {
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-p8-accept-"));
 const { workspacePaths } = await jiti.import("../src/main/workspace/paths.ts");
-const { saveUploadFile, listUploadFiles, readUploadFile } = await jiti.import(
+const { saveUploadFile, saveUploadBytes, listUploadFiles, readUploadFile } = await jiti.import(
   "../src/main/workspace/uploads.ts",
 );
 const paths = workspacePaths(tmp, "ws_p8accept000");
@@ -86,6 +86,44 @@ console.log("① 上传只有单一落点");
     for (const gone of ["companies/upload", "jobs/upload", "interviews/upload"]) {
       assert(!fs.existsSync(path.join(tmp, gone)), `${gone} 不该存在`);
     }
+  });
+}
+
+// ———————————————— 1b. 粘贴落盘与「+」上传同一套规则 ————————————————
+
+console.log("①b 粘贴进输入框的文件与「+」上传共用白名单 / 落点 / 上限");
+{
+  const pasted = saveUploadBytes(paths.uploads, "截图.png", new Uint8Array([1, 2, 3]));
+  check("粘贴的文件落进同一个 uploads/", () => {
+    assert(fs.existsSync(path.join(paths.uploads, pasted.fileName)), "落盘文件名是回执里的");
+    assert.equal(pasted.size, 3);
+  });
+
+  check("同名粘贴不覆盖，自动加序号", () => {
+    const again = saveUploadBytes(paths.uploads, "截图.png", new Uint8Array([4]));
+    assert.equal(again.fileName, "截图-2.png");
+  });
+
+  check("白名单外的格式被拒（选择框与粘贴同一套）", () => {
+    assert.throws(() => saveUploadBytes(paths.uploads, "安装包.exe", new Uint8Array([1])), /只收/);
+    const exeSrc = path.join(tmp, "安装包2.exe");
+    fs.writeFileSync(exeSrc, "x");
+    assert.throws(() => saveUploadFile(paths.uploads, exeSrc), /只收/);
+  });
+
+  const { MAX_UPLOAD_FILES, UPLOAD_FILE_LIMIT_HINT } = await jiti.import(
+    "../src/shared/types/chat.ts",
+  );
+  check("一条消息最多 5 个附件（选择框与粘贴共用）", () => {
+    assert.equal(MAX_UPLOAD_FILES, 5);
+    assert(UPLOAD_FILE_LIMIT_HINT.includes("5"), "提示文案带上了限值");
+  });
+
+  check("超过 50MB 被拒（两条路径一致）", () => {
+    assert.throws(
+      () => saveUploadBytes(paths.uploads, "大文件.pdf", new Uint8Array(50 * 1024 * 1024 + 1)),
+      /50MB/,
+    );
   });
 }
 

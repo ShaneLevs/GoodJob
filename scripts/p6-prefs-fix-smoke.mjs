@@ -19,6 +19,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
 const mode = process.argv[2] ?? "light";
@@ -220,6 +221,8 @@ const nudgeJobs = `(async () => {
 
 await send("Page.enable");
 await send("Runtime.enable");
+// 先关掉首次启动的新手引导弹窗，否则遮罩挡住左栏与右栏的点击。
+await dismissOnboarding(evaluate, sleep);
 
 await evaluate(`(() => {
   document.documentElement.classList.toggle("dark", ${mode === "dark"});
@@ -230,7 +233,7 @@ await sleep(500);
 // ———————————————— 0. 清空偏好，从默认值开始 ————————————————
 
 await evaluate
-  (`window.goodjob.jobSearch.save({ filters: { salary: null, hrActiveMaxDays: null, excludeCompanies: [], keywords: [], cities: [] }, scoring: { minMatchScore: null, secondReview: false } })`);
+  (`window.goodjob.jobSearch.save({ filters: { job: { salary: null, hrActiveMaxDays: null, keywords: [], cities: [], matchCities: false }, company: { excludeCompanies: [], scale: null, weekend: "any", latestOffWork: null, maxLaborDisputes: null, allowUnknown: true } }, scoring: { minMatchScore: null, secondReview: false } })`);
 await sleep(300);
 // 重载一次：页面只在挂载时读偏好，上一轮跑完留下的表单状态不该带进这一轮。
 await send("Page.reload");
@@ -251,7 +254,7 @@ assert(await evaluate(typeInto("#pref-salary-min", "30")), "只填期望下限 3
 // 400ms 防抖 + IPC
 await sleep(1600);
 const lowerOnly = await evaluate(
-  `window.goodjob.jobSearch.get().then((p) => JSON.stringify(p.filters.salary))`,
+  `window.goodjob.jobSearch.get().then((p) => JSON.stringify(p.filters.job.salary))`,
 );
 assert(lowerOnly === JSON.stringify({ min: 30, max: null }), `下限保留、上限为「不限」（${lowerOnly}）`);
 
@@ -260,7 +263,7 @@ assert(await evaluate(typeInto("#pref-salary-min", "")), "清空下限");
 assert(await evaluate(typeInto("#pref-salary-max", "40")), "只填期望上限 40");
 await sleep(1600);
 const upperOnly = await evaluate(
-  `window.goodjob.jobSearch.get().then((p) => JSON.stringify(p.filters.salary))`,
+  `window.goodjob.jobSearch.get().then((p) => JSON.stringify(p.filters.job.salary))`,
 );
 assert(upperOnly === JSON.stringify({ min: null, max: 40 }), `上限保留、下限为「不限」（${upperOnly}）`);
 
@@ -273,14 +276,14 @@ await sleep(1600);
 await evaluate(typeInto("#pref-hr-active", "abc"));
 await sleep(1600);
 const afterInvalid = await evaluate(
-  `window.goodjob.jobSearch.get().then((p) => JSON.stringify(p.filters.hrActiveMaxDays))`,
+  `window.goodjob.jobSearch.get().then((p) => JSON.stringify(p.filters.job.hrActiveMaxDays))`,
 );
 assert(afterInvalid === "30", `非法输入不落盘（磁盘仍是 ${afterInvalid}）`);
 
 assert(await evaluate(typeInto("#pref-hr-active", "9000")), "活跃度填越界值 9000");
 await sleep(1600);
 const clamped = await evaluate(
-  `window.goodjob.jobSearch.get().then((p) => JSON.stringify(p.filters.hrActiveMaxDays))`,
+  `window.goodjob.jobSearch.get().then((p) => JSON.stringify(p.filters.job.hrActiveMaxDays))`,
 );
 assert(clamped === "3650", `越界值被夹到 3650（${clamped}）`);
 const refilled = await evaluate(`document.querySelector("#pref-hr-active").value`);
@@ -300,7 +303,7 @@ assert(scoreState.shown === "100", `最低分输入框回填 100（${scoreState.
 
 console.log("③ 跨分区连续改动");
 await evaluate
-  (`window.goodjob.jobSearch.save({ filters: { excludeCompanies: [] }, scoring: { minMatchScore: null } })`);
+  (`window.goodjob.jobSearch.save({ filters: { company: { excludeCompanies: [] } }, scoring: { minMatchScore: null } })`);
 await sleep(800);
 
 // 400ms 窗口内先改评分、再改排除条件：两份快照都必须是整份表单。
@@ -322,7 +325,7 @@ assert(
 await sleep(1800);
 const both = await evaluate(`(async () => {
   const prefs = await window.goodjob.jobSearch.get();
-  return { score: prefs.scoring.minMatchScore, companies: prefs.filters.excludeCompanies };
+  return { score: prefs.scoring.minMatchScore, companies: prefs.filters.company.excludeCompanies };
 })()`);
 assert(both.score === 70, `先改的最低分没被覆盖（${both.score}）`);
 assert(both.companies.includes(tag), `后改的屏蔽公司也落盘（${both.companies.join("、")}）`);
@@ -426,7 +429,7 @@ assert(!(await evaluate(badgeClass)).includes("amber"), "清空最低分后警�
 
 // 恢复偏好，避免影响后续人工使用。
 await evaluate
-  (`window.goodjob.jobSearch.save({ filters: { salary: null, hrActiveMaxDays: null, excludeCompanies: [], keywords: [], cities: [] }, scoring: { minMatchScore: null, secondReview: false } })`);
+  (`window.goodjob.jobSearch.save({ filters: { job: { salary: null, hrActiveMaxDays: null, keywords: [], cities: [], matchCities: false }, company: { excludeCompanies: [], scale: null, weekend: "any", latestOffWork: null, maxLaborDisputes: null, allowUnknown: true } }, scoring: { minMatchScore: null, secondReview: false } })`);
 await sleep(600);
 
 console.log(`p6-prefs-fix-smoke(${mode}): ok`);

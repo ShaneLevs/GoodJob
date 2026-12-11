@@ -207,8 +207,11 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
       jobs/                 0700  一个岗位一个 <id>.json（JD + 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
                                   招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）
       pipeline.json         0600  投递状态流水线（工作区级：有序阶段 + 终态）
-      job-search.json       0600  求职偏好（工作区级：硬筛条件 / 薪资期望 / 关键词城市 /
-                                  最低匹配分 / 二次复核开关），评估前先过它；
+      job-search.json       0600  求职偏好（工作区级，version 2：filters 分两个模块——
+                                  job 岗位侧（薪资 / 类型 / 标题·JD 排除词 / 活跃度 / 城市）
+                                  与 company 企业侧（屏蔽公司 / 规模 / 双休 / 最晚下班 /
+                                  劳动争议 / 缺数据放行），另有最低匹配分与二次复核开关；
+                                  旧平铺配置读取时自动迁移）。评估前先过它；
                                   **Agent 可直接编辑的独立配置文件**（工具
                                   job_search_preferences / _update）
       interviews/           0700  一场 <id>.json（config + 逐轮记录 + 总评；问答本体在
@@ -287,6 +290,10 @@ pnpm build                      # 必须无警告级错误
 
 - 界面改动必须浅色 + 深色各看一眼：`.dark` 下的 token 与 `@custom-variant` 桥接最容易在
   开关、弹层、标签页这类状态上出问题。
+- UI 冒烟脚本不该被新手引导挡住：`scripts/lib/test-home.mjs` 提供 `markOnboardingDone(dataDir)`
+  （启动隔离实例前写完成标记）与 `dismissOnboarding(evaluate, sleep)`（连上已在跑的实例后
+  连点「跳过」关掉弹窗）。新加 UI 走查脚本按这两种入口接一个；`start-test.command` 启动的
+  实例也已默认标记为看过（需要看引导时加 `GOODJOB_TEST_ONBOARDING=1`）。
 - 动 IPC 时 `src/shared/types/` 与 `src/preload/index.ts` 同时更新；新增持久化目录同步更新上面
   「工作区」一节与 `src/main/workspace/paths.ts` 的注释。
 - 子任务链路改完跑 `node scripts/p6-inbox-dispatch-smoke.mjs`：它覆盖收件箱落盘 / 原子认领 /

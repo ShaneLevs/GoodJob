@@ -24,6 +24,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { markOnboardingDone } from "./lib/test-home.mjs";
 
 const REPO = path.resolve(new URL("..", import.meta.url).pathname);
 const theme = process.argv[2] ?? "light";
@@ -142,17 +143,7 @@ fs.writeFileSync(
 );
 
 // 隔离实例每次都是首次启动：显式标记新手引导已完成，避免引导弹窗盖住面板截图与点击。
-fs.writeFileSync(
-  path.join(dataDir, "preferences.json"),
-  `${JSON.stringify(
-    {
-      version: 1,
-      onboarding: { completed: true, completedAt: new Date().toISOString() },
-    },
-    null,
-    2,
-  )}\n`,
-);
+markOnboardingDone(dataDir);
 
 /** 一家公司 + 两个岗位：列表与详情都需要真实行可点。 */
 // 集合只认固定 id 惯例：前缀 + 12 位小写 hex。

@@ -1,19 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
-
-import { nativeImage } from "electron";
-
-import { isImageUploadName, type UploadedFileMeta } from "@shared/types";
-
-import { ensureDir } from "./paths";
-
-/** 单个上传文件的大小上限：参考文件用不着更大，挡住误选的安装包/视频。 */
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
-/** 工具读取上传文件时的文本上限，防止巨型文本撑爆上下文。 */
-const READ_TEXT_LIMIT = 300_000;
-/** 图片解码上限：超过就不读进内存，避免原图撑爆主进程。 */
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-
 /**
  * 上传只有一个落点：工作区的 `uploads/`（`WorkspacePaths.uploads`）。
  *
@@ -25,19 +9,72 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
  * （对话里只出现文件名，不塞全文）。图片（png / jpg / jpeg）额外提供
  * 缩略图与视觉模型的读取入口，原文件同样只落盘、不预先解析。
  */
-/** 把所选文件原样复制进上传目录，返回落盘回执（同名不覆盖）。 */
-export function saveUploadFile(dir: string, srcPath: string): UploadedFileMeta {
-  const size = fs.statSync(srcPath).size;
+import fs from "node:fs";
+import path from "node:path";
+
+import { nativeImage } from "electron";
+
+import {
+  isImageUploadName,
+  isSupportedUploadName,
+  MAX_UPLOAD_BYTES,
+  UPLOAD_FORMAT_HINT,
+  type UploadedFileMeta,
+} from "@shared/types";
+
+import { ensureDir } from "./paths";
+
+/** 工具读取上传文件时的文本上限，防止巨型文本撑爆上下文。 */
+const READ_TEXT_LIMIT = 300_000;
+/** 图片解码上限：超过就不读进内存，避免原图撑爆主进程。 */
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
+/**
+ * 落盘前的统一校验：大小上限 + 扩展名白名单。
+ * 文件选择框（「+」）有系统过滤器，粘贴路径没有——两边都走这一层才一致。
+ */
+function assertUploadable(name: string, size: number): void {
   if (size > MAX_UPLOAD_BYTES) {
     throw new Error(`文件超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB 上限`);
   }
+  if (!isSupportedUploadName(name)) {
+    throw new Error(`不支持的文件格式：「${name}」。只收 ${UPLOAD_FORMAT_HINT}。`);
+  }
+}
+
+/** 把所选文件原样复制进上传目录，返回落盘回执（同名不覆盖）。 */
+export function saveUploadFile(dir: string, srcPath: string): UploadedFileMeta {
+  const originalName = sanitizeUploadName(path.basename(srcPath));
+  const size = fs.statSync(srcPath).size;
+  assertUploadable(originalName, size);
 
   ensureDir(dir);
-  const fileName = dedupeFileName(dir, sanitizeUploadName(path.basename(srcPath)));
+  const fileName = dedupeFileName(dir, originalName);
   const dest = path.join(dir, fileName);
   fs.copyFileSync(srcPath, dest);
   fs.chmodSync(dest, 0o600);
   return { fileName, size: fs.statSync(dest).size };
+}
+
+/**
+ * 把粘贴进输入框的文件写进上传目录。
+ *
+ * 渲染层没有文件系统路径（Electron 32 起 `File.path` 已移除），所以内容随 IPC
+ * 一起发过来；落点、命名、白名单、大小上限与「+」上传完全共用。
+ */
+export function saveUploadBytes(
+  dir: string,
+  fileName: string,
+  bytes: Uint8Array,
+): UploadedFileMeta {
+  const safe = sanitizeUploadName(fileName);
+  assertUploadable(safe, bytes.byteLength);
+
+  ensureDir(dir);
+  const target = dedupeFileName(dir, safe);
+  const dest = path.join(dir, target);
+  fs.writeFileSync(dest, bytes, { mode: 0o600 });
+  return { fileName: target, size: fs.statSync(dest).size };
 }
 
 /**

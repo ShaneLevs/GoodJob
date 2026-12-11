@@ -22,6 +22,7 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
+import { markOnboardingDone } from "./lib/test-home.mjs";
 
 const REPO = path.resolve(new URL("..", import.meta.url).pathname);
 const mode = process.argv[2];
@@ -176,6 +177,8 @@ const port = await freePort();
 const home = path.join(REPO, ".tmp", `badge-home-${mode}-${theme}-${process.pid}`);
 fs.rmSync(home, { recursive: true, force: true });
 fs.mkdirSync(path.join(home, "data"), { recursive: true });
+// 隔离实例每次都是首次启动：先写「新手引导已看过」，否则弹窗盖住顶栏胶囊。
+markOnboardingDone(path.join(home, "data"));
 const logFile = path.join(REPO, "logs", `p6-badge-${mode}-${theme}.log`);
 fs.mkdirSync(path.join(REPO, "logs"), { recursive: true });
 const logStream = fs.openSync(logFile, "w");

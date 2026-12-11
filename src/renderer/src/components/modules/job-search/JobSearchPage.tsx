@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
 
 import type {
-  JobSearchFilters,
+  CompanyFilters,
+  JobFilters,
   JobSearchPreferences,
   JobSearchPreferencesDraft,
 } from "@shared/types";
@@ -22,14 +23,21 @@ interface PrefForm {
   allowUnparsedSalary: boolean;
   allowInternship: boolean;
   allowOutsourcing: boolean;
-  excludeCompanies: string[];
   excludeTitleWords: string[];
   excludeJdWords: string[];
   hrActiveMaxDays: string;
+  matchCities: boolean;
+  cities: string[];
+  keywords: string[];
+  excludeCompanies: string[];
+  minEmployees: string;
+  maxEmployees: string;
+  onlyDoubleWeekend: boolean;
+  latestOffWork: string;
+  maxLaborDisputes: string;
+  allowUnknown: boolean;
   minMatchScore: string;
   secondReview: boolean;
-  keywords: string[];
-  cities: string[];
 }
 
 /**
@@ -37,6 +45,10 @@ interface PrefForm {
  *
  * 这些条件在**调模型之前**生效：命中就直接跳过评估并在岗位表上写明原因，
  * 不消耗 token。所以每一项都要能解释清楚，用户才知道为什么某个岗位没分。
+ *
+ * 排除条件分两个分区（对应配置里的 `filters.job` / `filters.company`）：
+ * 岗位侧看 JD 与岗位字段，企业侧看公司档案与 JD 里的排班信息。企业侧经常拿不到
+ * 数据（JD 不写双休、公司规模为空），所以有一个统一的「数据缺失时放行」开关。
  *
  * 左栏独立一页（不再塞进设置弹窗）：它跟着工作区走，属于求职流程的一部分。
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），与浏览器设置一致。
@@ -123,7 +135,7 @@ export function JobSearchPage() {
 
   /**
    * 改表单并排队保存：先落显示，再判断数字框是否还在输入中途——非法时只改显示，不落盘。
-   * 整份表单一起送（filters + scoring），避免两次快速改动落在不同分区时互相覆盖。
+   * 整份表单一起送（job + company + scoring），避免两次快速改动落在不同分区时互相覆盖。
    */
   const update = (apply: (prev: PrefForm) => PrefForm): void => {
     const prev = formRef.current;
@@ -224,44 +236,23 @@ export function JobSearchPage() {
 
           <section className="flex flex-col gap-4 rounded-xl border p-4">
             <div className="min-w-0">
-              <Label className="text-sm font-medium">岗位类型</Label>
+              <Label className="text-sm font-medium">岗位排除条件</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                实习只看标题；外包是启发式判断（标题或 JD 里出现「外包 / 驻场 / 人力外包 /
-                劳务派遣 / 猎头」）。
+                只看岗位本身：类型、标题 / JD 里的词、招聘者活跃度、Base 地。
+                这部分全部用岗位记录里的字段判断，数据都在。
               </p>
             </div>
             <ToggleRow
               label="接受实习 / 管培岗位"
               description="关闭后，标题含「实习 / intern / 管培」的岗位会被跳过。"
               checked={form.allowInternship}
-              onChange={(checked) =>
-                update((prev) => ({ ...prev, allowInternship: checked }))
-              }
+              onChange={(checked) => update((prev) => ({ ...prev, allowInternship: checked }))}
             />
             <ToggleRow
               label="接受外包 / 驻场岗位"
-              description="关闭后，疑似外包岗位会被跳过（可能有误判，拿不准就先开着）。"
+              description="外包是启发式判断：标题或 JD 里出现「外包 / 驻场 / 人力外包 / 劳务派遣 / 猎头」。"
               checked={form.allowOutsourcing}
-              onChange={(checked) =>
-                update((prev) => ({ ...prev, allowOutsourcing: checked }))
-              }
-            />
-          </section>
-
-          <section className="flex flex-col gap-4 rounded-xl border p-4">
-            <div className="min-w-0">
-              <Label className="text-sm font-medium">排除条件</Label>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                公司名要求完整相等才算命中（归一化后比较：忽略大小写、空白、标点与
-                「有限公司」这类后缀），避免「法本」误伤「法本文化传媒」。
-              </p>
-            </div>
-            <TagList
-              id="pref-exclude-companies"
-              label="屏蔽公司"
-              placeholder="输入公司名，回车添加"
-              values={form.excludeCompanies}
-              onChange={(values) => update((prev) => ({ ...prev, excludeCompanies: values }))}
+              onChange={(checked) => update((prev) => ({ ...prev, allowOutsourcing: checked }))}
             />
             <TagList
               id="pref-exclude-title"
@@ -294,6 +285,145 @@ export function JobSearchPage() {
                 只对抓取到的岗位生效：需要岗位记录里有页面上的「N 日内活跃」文案。手工录入的岗位没有这项数据，不会被这条规则跳过。
               </p>
             </div>
+            <TagList
+              id="pref-cities"
+              label="Base 城市"
+              placeholder="如：上海，回车添加"
+              values={form.cities}
+              onChange={(values) => update((prev) => ({ ...prev, cities: values }))}
+            />
+            <ToggleRow
+              label="只看这些城市"
+              description={
+                form.cities.length === 0
+                  ? "先添加上面的城市才生效。岗位 Base 地是「杭州·余杭」这类写法，按包含关系匹配。"
+                  : "关闭时城市只保存（给自动搜索用）；这个工作区里手工录入的岗位也不会被城市拦。"
+              }
+              checked={form.matchCities}
+              onChange={(checked) => update((prev) => ({ ...prev, matchCities: checked }))}
+            />
+          </section>
+
+          <section className="flex flex-col gap-4 rounded-xl border p-4">
+            <div className="min-w-0">
+              <Label className="text-sm font-medium">企业排除条件</Label>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                看公司档案与 JD 里的公司信息：规模来自公司档案，双休与上下班时间只能从 JD
+                文字里识别，劳动争议来自公司司法风险调研。识别不到的统一由最后那个开关决定。
+              </p>
+            </div>
+            <TagList
+              id="pref-exclude-companies"
+              label="屏蔽公司"
+              placeholder="输入公司名，回车添加"
+              values={form.excludeCompanies}
+              onChange={(values) => update((prev) => ({ ...prev, excludeCompanies: values }))}
+            />
+            <p className="-mt-2 text-xs text-muted-foreground">
+              公司名要求完整相等才算命中（归一化后比较：忽略大小写、空白、标点与「有限公司」这类后缀），避免「法本」误伤「法本文化传媒」。
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="pref-scale-min" className="text-xs text-muted-foreground">
+                  公司规模下限（人，留空 = 不限）
+                </Label>
+                <Input
+                  id="pref-scale-min"
+                  inputMode="numeric"
+                  placeholder="如 100"
+                  value={form.minEmployees}
+                  onChange={(event) =>
+                    update((prev) => ({ ...prev, minEmployees: event.target.value }))
+                  }
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="pref-scale-max" className="text-xs text-muted-foreground">
+                  公司规模上限（人，留空 = 不限）
+                </Label>
+                <Input
+                  id="pref-scale-max"
+                  inputMode="numeric"
+                  placeholder="如 5000"
+                  value={form.maxEmployees}
+                  onChange={(event) =>
+                    update((prev) => ({ ...prev, maxEmployees: event.target.value }))
+                  }
+                />
+              </div>
+            </div>
+            <ToggleRow
+              label="只接受双休"
+              description="从 JD / 标题识别：「双休、做五休二」算符合，「大小周、单休、轮休」直接跳过；两者都没写算未知。"
+              checked={form.onlyDoubleWeekend}
+              onChange={(checked) => update((prev) => ({ ...prev, onlyDoubleWeekend: checked }))}
+            />
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="pref-off-work" className="text-xs text-muted-foreground">
+                最晚下班时间（如 19:00，留空 = 不限）
+              </Label>
+              <Input
+                id="pref-off-work"
+                placeholder="如 19:00"
+                value={form.latestOffWork}
+                onChange={(event) =>
+                  update((prev) => ({ ...prev, latestOffWork: event.target.value }))
+                }
+                onBlur={() => {
+                  // 输入中途（「19」「19:3」）会挡住整份表单的保存：离开这一格时
+                  // 退回磁盘上的有效值，别让一个半截时间卡住其它改动。
+                  const current = formRef.current;
+                  if (current === null || isClockOrBlank(current.latestOffWork)) return;
+                  const saved = prefs.filters.company.latestOffWork;
+                  update((prev) => ({
+                    ...prev,
+                    latestOffWork: saved === null ? "" : formatClock(saved),
+                  }));
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                从 JD 里「9:00-18:30」「早九晚六」这类作息里取最晚的一个下班时点；解析不到算未知。
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="pref-labor" className="text-xs text-muted-foreground">
+                劳动争议案件数上限（留空 = 不限）
+              </Label>
+              <Input
+                id="pref-labor"
+                inputMode="numeric"
+                placeholder="如 0"
+                value={form.maxLaborDisputes}
+                onChange={(event) =>
+                  update((prev) => ({ ...prev, maxLaborDisputes: event.target.value }))
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                取公司档案里「与员工的劳动争议」案件数；填 0 表示只接受没有公开劳动争议记录的公司。没调研过这部分信息的公司算未知。
+              </p>
+            </div>
+            <ToggleRow
+              label="企业条件数据缺失时放行"
+              description="公司规模为空、JD 没写双休 / 上下班时间、没查过劳动争议时，默认不拦（宁可漏拦不误杀）。关掉后这些岗位也会被跳过，条件严但会漏掉很多岗位。"
+              checked={form.allowUnknown}
+              onChange={(checked) => update((prev) => ({ ...prev, allowUnknown: checked }))}
+            />
+          </section>
+
+          <section className="flex flex-col gap-4 rounded-xl border p-4">
+            <div className="min-w-0">
+              <Label className="text-sm font-medium">搜索关键词</Label>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                不会触发自动搜索。关键词会在生成招呼语时作为关注点带给模型。
+              </p>
+            </div>
+            <TagList
+              id="pref-keywords"
+              label="关键词"
+              placeholder="如：TypeScript、支付，回车添加"
+              values={form.keywords}
+              onChange={(values) => update((prev) => ({ ...prev, keywords: values }))}
+            />
           </section>
 
           <section className="flex flex-col gap-4 rounded-xl border p-4">
@@ -325,29 +455,6 @@ export function JobSearchPage() {
             />
           </section>
 
-          <section className="flex flex-col gap-4 rounded-xl border p-4">
-            <div className="min-w-0">
-              <Label className="text-sm font-medium">搜索条件</Label>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                不会触发自动搜索。关键词会在生成招呼语时作为关注点带给模型；城市目前只保存。
-              </p>
-            </div>
-            <TagList
-              id="pref-keywords"
-              label="关键词"
-              placeholder="如：TypeScript、支付，回车添加"
-              values={form.keywords}
-              onChange={(values) => update((prev) => ({ ...prev, keywords: values }))}
-            />
-            <TagList
-              id="pref-cities"
-              label="城市"
-              placeholder="如：上海，回车添加"
-              values={form.cities}
-              onChange={(values) => update((prev) => ({ ...prev, cities: values }))}
-            />
-          </section>
-
           <p className="pb-2 text-xs text-muted-foreground">
             留空的条件不参与判断；改动会自动保存。「匿名公司」是内置规则，不随这里关闭。
           </p>
@@ -369,7 +476,7 @@ function PageHeader() {
         并在岗位表上写明原因。留空 / 关闭的项不参与判断。
       </p>
       <p className="text-xs text-muted-foreground">
-        这是 Agent 可以直接编辑的独立配置文件：在对话里说「以后别推外包」「薪资至少 25-40」
+        这是 Agent 可以直接编辑的独立配置文件：在对话里说「以后别推外包」「只要双休」「薪资至少 25-40」
         这类要求，它改的就是这里，改动会实时出现在本页。
       </p>
     </div>
@@ -479,45 +586,63 @@ function TagList({
 }
 
 function formFrom(prefs: JobSearchPreferences): PrefForm {
-  const salary = prefs.filters.salary;
+  const { job, company } = prefs.filters;
+  const salary = job.salary;
   return {
     minSalary: salary?.min === null || salary?.min === undefined ? "" : String(salary.min),
     maxSalary: salary?.max === null || salary?.max === undefined ? "" : String(salary.max),
-    allowUnparsedSalary: prefs.filters.allowUnparsedSalary,
-    allowInternship: prefs.filters.allowInternship,
-    allowOutsourcing: prefs.filters.allowOutsourcing,
-    excludeCompanies: prefs.filters.excludeCompanies,
-    excludeTitleWords: prefs.filters.excludeTitleWords,
-    excludeJdWords: prefs.filters.excludeJdWords,
-    hrActiveMaxDays: prefs.filters.hrActiveMaxDays === null ? "" : String(prefs.filters.hrActiveMaxDays),
+    allowUnparsedSalary: job.allowUnparsedSalary,
+    allowInternship: job.allowInternship,
+    allowOutsourcing: job.allowOutsourcing,
+    excludeTitleWords: job.excludeTitleWords,
+    excludeJdWords: job.excludeJdWords,
+    hrActiveMaxDays: job.hrActiveMaxDays === null ? "" : String(job.hrActiveMaxDays),
+    matchCities: job.matchCities,
+    cities: job.cities,
+    keywords: job.keywords,
+    excludeCompanies: company.excludeCompanies,
+    minEmployees: company.scale?.min === null || company.scale?.min === undefined ? "" : String(company.scale.min),
+    maxEmployees: company.scale?.max === null || company.scale?.max === undefined ? "" : String(company.scale.max),
+    onlyDoubleWeekend: company.weekend === "double",
+    latestOffWork: company.latestOffWork === null ? "" : formatClock(company.latestOffWork),
+    maxLaborDisputes: company.maxLaborDisputes === null ? "" : String(company.maxLaborDisputes),
+    allowUnknown: company.allowUnknown,
     minMatchScore: prefs.scoring.minMatchScore === null ? "" : String(prefs.scoring.minMatchScore),
     secondReview: prefs.scoring.secondReview,
-    keywords: prefs.filters.keywords,
-    cities: prefs.filters.cities,
   };
 }
 
-/** 表单 → 硬筛条件：每次保存都送整份 filters，避免「只送一两个字段」造成状态漂移。 */
-function filtersOf(form: PrefForm): JobSearchFilters {
+/** 表单 → 两个模块的硬筛条件：每次保存都送整份，避免「只送一两个字段」造成状态漂移。 */
+function filtersOf(form: PrefForm): { job: JobFilters; company: CompanyFilters } {
   return {
-    keywords: form.keywords,
-    cities: form.cities,
-    salary: salaryFrom(form.minSalary, form.maxSalary),
-    allowUnparsedSalary: form.allowUnparsedSalary,
-    allowInternship: form.allowInternship,
-    allowOutsourcing: form.allowOutsourcing,
-    excludeCompanies: form.excludeCompanies,
-    excludeTitleWords: form.excludeTitleWords,
-    excludeJdWords: form.excludeJdWords,
-    hrActiveMaxDays: wholeOrNull(form.hrActiveMaxDays),
+    job: {
+      keywords: form.keywords,
+      cities: form.cities,
+      matchCities: form.matchCities,
+      salary: salaryFrom(form.minSalary, form.maxSalary),
+      allowUnparsedSalary: form.allowUnparsedSalary,
+      allowInternship: form.allowInternship,
+      allowOutsourcing: form.allowOutsourcing,
+      excludeTitleWords: form.excludeTitleWords,
+      excludeJdWords: form.excludeJdWords,
+      hrActiveMaxDays: wholeOrNull(form.hrActiveMaxDays),
+    },
+    company: {
+      excludeCompanies: form.excludeCompanies,
+      scale: rangeFrom(form.minEmployees, form.maxEmployees),
+      weekend: form.onlyDoubleWeekend ? "double" : "any",
+      latestOffWork: clockOrNull(form.latestOffWork),
+      maxLaborDisputes: wholeOrNull(form.maxLaborDisputes),
+      allowUnknown: form.allowUnknown,
+    },
   };
 }
 
 /**
- * 整份快照：filters 与 scoring 一起送。
+ * 整份快照：job / company / scoring 一起送。
  *
  * 分区快照（只送改过的那一块）会被自动保存的队列吞掉——400ms 内先后改
- * 「评分」和「排除条件」时，队列只留最后一份，前一处永远不落盘。
+ * 「评分」和「企业排除条件」时，队列只留最后一份，前一处永远不落盘。
  */
 function draftOf(form: PrefForm): DraftFor {
   return {
@@ -534,6 +659,14 @@ function draftOf(form: PrefForm): DraftFor {
  * 两边都空 = 不限（null）。区间顺序写反时自动交换。
  */
 function salaryFrom(min: string, max: string): { min: number | null; max: number | null } | null {
+  return rangeFrom(min, max);
+}
+
+/** 两个整数框 → 区间（薪资与公司规模共用）；非法输入按「那一边不限」处理。 */
+function rangeFrom(
+  min: string,
+  max: string,
+): { min: number | null; max: number | null } | null {
   const low = Number(min.trim());
   const high = Number(max.trim());
   const hasLow = min.trim() !== "" && Number.isFinite(low) && low > 0;
@@ -551,6 +684,24 @@ function wholeOrNull(raw: string): number | null {
   return Number(text);
 }
 
+/** `HH:MM` → 分钟数；格式不对返回 null（= 不限，非法输入本身不落盘）。 */
+function clockOrNull(raw: string): number | null {
+  const text = raw.trim();
+  const match = /^(\d{1,2})\s*[:：]\s*(\d{2})$/.exec(text);
+  if (match === null) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+/** 分钟数 → `HH:MM`。 */
+function formatClock(minutes: number): string {
+  const hour = Math.floor(minutes / 60) % 24;
+  const minute = minutes % 60;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 /**
  * 数字框里正在打「还解析不出数」的内容时先不落盘：
  * 表单里的数字一律存字符串，正则过不了（空串除外）就说明还在输入中途。
@@ -561,7 +712,11 @@ function hasInvalidNumber(form: PrefForm): boolean {
     !isNumberOrBlank(form.minSalary) ||
     !isNumberOrBlank(form.maxSalary) ||
     !isWholeOrBlank(form.hrActiveMaxDays) ||
-    !isWholeOrBlank(form.minMatchScore)
+    !isWholeOrBlank(form.minMatchScore) ||
+    !isWholeOrBlank(form.minEmployees) ||
+    !isWholeOrBlank(form.maxEmployees) ||
+    !isWholeOrBlank(form.maxLaborDisputes) ||
+    !isClockOrBlank(form.latestOffWork)
   );
 }
 
@@ -578,14 +733,26 @@ function isWholeOrBlank(raw: string): boolean {
 }
 
 /**
+ * 时间框：只有空串或完整的 `HH:MM` 才落盘。
+ *
+ * 输入中途必然出现「19」「19:」「19:3」这些形态，那时一落盘就会把原来的「19:00」
+ * 改成「不限」（clockOrNull 解析失败 = null），所以按数字框的规矩只改显示、不落盘。
+ */
+function isClockOrBlank(raw: string): boolean {
+  const text = raw.trim();
+  if (text === "") return true;
+  return /^\d{1,2}\s*[:：]\s*\d{2}$/.test(text);
+}
+
+/**
  * main 回填：把保存后被清洗 / 夹取过的值同步回表单。
  *
  * 逐字段比较「排队时的表单」与「当前表单」：不一致说明用户在这之后又改了这一项，
  * 不回填；一致则采纳 main 的规范化结果（去重后的数组、夹到合法范围的数字）。
  *
- * 只回填会被 main 改写语义的字段：数组（去重 / 截断）、两个有范围的数字
- * （最低分 0–100、活跃度 0–3650）。薪资不在这里回填——main 只会在上下限写反时
- * 交换两个值，打字中途把两个框互换比暂时不整齐更难用。
+ * 只回填会被 main 改写语义的字段：数组（去重 / 截断）、有范围的数字
+ * （最低分 0–100、活跃度 0–3650、劳动案件 0–1000）。薪资与公司规模不在这里回填——
+ * main 只会在上下限写反时交换两个值，打字中途把两个框互换比暂时不整齐更难用。
  */
 function reconcile(current: PrefForm, sent: PrefForm, fresh: PrefForm): PrefForm | null {
   const next: PrefForm = { ...current };
@@ -614,12 +781,16 @@ const RECONCILE_KEYS: (keyof PrefForm)[] = [
   "allowUnparsedSalary",
   "allowInternship",
   "allowOutsourcing",
-  "excludeCompanies",
   "excludeTitleWords",
   "excludeJdWords",
   "hrActiveMaxDays",
+  "matchCities",
+  "cities",
+  "keywords",
+  "excludeCompanies",
+  "onlyDoubleWeekend",
+  "maxLaborDisputes",
+  "allowUnknown",
   "minMatchScore",
   "secondReview",
-  "keywords",
-  "cities",
 ];

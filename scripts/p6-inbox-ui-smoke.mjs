@@ -20,6 +20,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
 const DATA_DIR = process.env.GOODJOB_DATA_DIR ?? path.resolve(".tmp/test-home/data");
@@ -169,6 +170,8 @@ const assert = (cond, message) => {
 
 await send("Page.enable");
 await send("Runtime.enable");
+// 先关掉首次启动的新手引导弹窗，否则遮罩挡住左栏与右栏的点击。
+await dismissOnboarding(evaluate, sleep);
 
 console.log(`子任务回执界面走查（${mode}）`);
 

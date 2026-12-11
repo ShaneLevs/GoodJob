@@ -13,6 +13,8 @@ import type {
   ConversationScope,
   ConversationState,
   ConversationThreadSummary,
+  PastedUploadFile,
+  UploadPickResult,
   UploadedFileMeta,
   WireMessage,
 } from "./chat";
@@ -99,6 +101,7 @@ export const IPC = {
   chatContext: "chat:context",
   chatCompact: "chat:compact",
   chatUpload: "chat:upload",
+  chatUploadPasted: "chat:upload-pasted",
   chatUploadPreview: "chat:upload-preview",
   conversationsGet: "conversations:get",
   conversationsSync: "conversations:sync",
@@ -270,7 +273,18 @@ export interface GoodjobApi {
      * upload_list / upload_read 按需读。
      * 图片（png / jpg / jpeg）会以缩略图展示，并由 main 交给支持视觉的模型。
      */
-    upload: () => Promise<UploadedFileMeta[] | null>;
+    /**
+     * `limit` 是本次还收几个（渲染层按「已挂附件数」算），main 只把前 limit 个落盘，
+     * 剩下的记进 `skipped`，由渲染层提示「一次最多带 5 个文件」。
+     */
+    upload: (limit?: number) => Promise<UploadPickResult | null>;
+    /**
+     * 输入框里粘贴的文件：内容随 IPC 直接发（渲染层拿不到文件系统路径），
+     * 与「+」上传同一个落点、同一套白名单与大小上限；正文仍由 Agent 用
+     * upload_list / upload_read 按需读。
+     */
+    uploadPasted: (files: PastedUploadFile[]) => Promise<UploadedFileMeta[]>;
+    /** main 侧的硬上限：一次调用最多收 `MAX_UPLOAD_FILES` 个，多出来的直接忽略。 */
     /**
      * 已上传图片 → 320px 缩略图的 data URL；不是图片、越界或读不出来时返回 null。
      * 图片本体留在工作区 uploads/，只在展示时取一次。

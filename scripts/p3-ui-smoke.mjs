@@ -8,6 +8,7 @@
  * 前置：GOODJOB_HOME=.tmp/p3-smoke-home 的隔离实例带 --remote-debugging-port=9224 已启动。
  */
 import { writeFileSync } from "node:fs";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = 9224;
 
@@ -98,6 +99,8 @@ const TAP_SETUP = `(() => {
 
 await send("Runtime.enable");
 await send("Page.enable");
+// 先关掉首次启动的新手引导弹窗，避免遮罩挡住后续点击。
+await dismissOnboarding(evaluate, sleep);
 await sleep(1200);
 await evaluate(TAP_SETUP);
 

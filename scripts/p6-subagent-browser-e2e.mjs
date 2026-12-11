@@ -9,6 +9,7 @@
  *   node scripts/p6-subagent-browser-e2e.mjs
  */
 import { writeFileSync } from "node:fs";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,6 +74,8 @@ const assert = (cond, message) => {
 
 await send("Page.enable");
 await send("Runtime.enable");
+// 先关掉首次启动的新手引导弹窗，否则遮罩挡住输入框与左栏。
+await dismissOnboarding(evaluate, sleep);
 // 不重载：隔离实例本来就是全新的，而 `Page.reload` 会把 CDP 会话挂到已销毁的渲染帧上
 // （重载后 Runtime.evaluate 永不返回，日志里刷 "Render frame was disposed"）。
 // 改成等应用挂载出输入框 / 左栏再继续。

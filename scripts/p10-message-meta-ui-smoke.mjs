@@ -19,6 +19,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { markOnboardingDone } from "./lib/test-home.mjs";
 
 const REPO = path.resolve(new URL("..", import.meta.url).pathname);
 const theme = process.argv[2] ?? "light";
@@ -277,6 +278,8 @@ const dataDir = path.join(home, "data");
 const workspaceId = "ws_p10metasmoke";
 const conversationsDir = path.join(dataDir, "workspaces", workspaceId, "conversations");
 fs.mkdirSync(conversationsDir, { recursive: true });
+// 隔离实例每次都是首次启动：先写「新手引导已看过」，否则弹窗盖住对话区。
+markOnboardingDone(dataDir);
 fs.mkdirSync(path.join(REPO, "logs"), { recursive: true });
 
 const { server: modelServer, port: modelPort } = await startModelServer();

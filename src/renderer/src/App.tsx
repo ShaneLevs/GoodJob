@@ -338,8 +338,10 @@ export function App() {
    * AgentPage 在对话加载好之后做（App 不碰 useChat）。用户取消时返回 false。
    */
   const uploadResumeFromOnboarding = async (): Promise<boolean> => {
-    const uploaded = await window.goodjob.chat.upload();
-    if (uploaded === null || uploaded.length === 0) return false;
+    // 引导只认一份主简历：额度显式给 1，多选也只收第一个（与输入框共用同一套上限）。
+    const picked = await window.goodjob.chat.upload(1);
+    if (picked === null || picked.uploaded.length === 0) return false;
+    const uploaded = picked.uploaded;
     const names = uploaded.map((file) => `「${file.fileName}」`).join("、");
     setAutoSend({
       id: crypto.randomUUID(),

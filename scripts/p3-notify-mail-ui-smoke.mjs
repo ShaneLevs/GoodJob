@@ -21,6 +21,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { markOnboardingDone } from "./lib/test-home.mjs";
 
 const REPO = path.resolve(new URL("..", import.meta.url).pathname);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -136,6 +137,8 @@ const port = await freePort();
 const home = path.join(REPO, ".tmp", `notify-mail-home-${process.pid}`);
 fs.rmSync(home, { recursive: true, force: true });
 fs.mkdirSync(path.join(home, "data"), { recursive: true });
+// 隔离实例每次都是首次启动：先写「新手引导已看过」，否则弹窗盖住设置页。
+markOnboardingDone(path.join(home, "data"));
 const logFile = path.join(REPO, "logs", "p3-notify-mail-ui.log");
 fs.mkdirSync(path.join(REPO, "logs"), { recursive: true });
 const logStream = fs.openSync(logFile, "w");

@@ -9,6 +9,7 @@
  * 用法：node scripts/p2-ui-smoke.mjs <mode light|dark> <tag>
  */
 import { writeFileSync } from "node:fs";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = 9223;
 const mode = process.argv[2] ?? "light";
@@ -249,6 +250,8 @@ async function openCompanyRow(name) {
 
 await send("Runtime.enable");
 await send("Page.enable");
+// 隔离实例首次启动会弹新手引导，先关掉，否则遮罩挡住右栏与左栏的点击。
+await dismissOnboarding(evaluate, sleep);
 // 等 React 挂载 + 首屏数据到位：窗口刚打开时 CDP 已经能连上，但 DOM 还是空的。
 await waitFor(
   `typeof window.goodjob === "object" &&

@@ -10,6 +10,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 /** 隔离实例的数据目录：走查脚本用 GOODJOB_DATA_DIR 指过来。 */
 const workDir = process.env.GOODJOB_DATA_DIR ?? path.join(os.homedir(), ".goodjob");
@@ -77,6 +78,8 @@ const assert = (cond, message) => {
 
 await send("Page.enable");
 await send("Runtime.enable");
+// 先关掉首次启动的新手引导弹窗，否则遮罩挡住输入框。
+await dismissOnboarding(evaluate, sleep);
 // 不重载：隔离实例本来就是全新的，而 `Page.reload` 会把 CDP 会话挂到已销毁的渲染帧上
 // （重载后 Runtime.evaluate 永不返回，日志里刷 "Render frame was disposed"）。
 // 改成等应用挂载出输入框再继续。

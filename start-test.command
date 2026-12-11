@@ -108,6 +108,31 @@ fi
 mkdir -p "$TEST_HOME" "$DATA_DIR" "$LOG_DIR"
 LOG_FILE="$LOG_DIR/test-$(date +%Y%m%d-%H%M%S).log"
 
+# 测试实例默认不弹新手引导：引导弹窗会盖住冒烟脚本的截图与点击。
+# 想在这个实例里手动走一遍引导，启动前设 GOODJOB_TEST_ONBOARDING=1。
+if [ "${GOODJOB_TEST_ONBOARDING:-0}" != "1" ]; then
+  node - "$DATA_DIR/preferences.json" <<'SEED'
+const fs = require("node:fs");
+const file = process.argv[2];
+let doc = {};
+try {
+  const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (typeof parsed === "object" && parsed !== null) doc = parsed;
+} catch {}
+const previous =
+  typeof doc.onboarding === "object" && doc.onboarding !== null ? doc.onboarding : {};
+doc.version = typeof doc.version === "number" ? doc.version : 1;
+doc.onboarding = {
+  version: 1,
+  completed: true,
+  completedAt:
+    typeof previous.completedAt === "string" ? previous.completedAt : new Date().toISOString(),
+};
+fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n", { mode: 0o600 });
+SEED
+  echo "  新手引导        : 已标记为看过（冒烟脚本不受遮挡）"
+fi
+
 step "启动测试实例"
 echo "  Electron profile : $TEST_HOME/electron-profile"
 echo "  数据目录         : $DATA_DIR"

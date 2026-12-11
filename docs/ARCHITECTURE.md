@@ -278,7 +278,11 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 > 参考「阿杆的 Markdown 简历模板」（Typora mint 主题）。
 > **上传与对话反馈改造（2026-10-25 起，P8 收敛为单一落点）**：上传不再抽文本直发消息，
 > 而是把文件原样落盘到**工作区的 `uploads/`**（唯一落点，平铺，主 / 子 agent 与面试共用；
-> `chat:upload` 只收文件、不带会话 key），消息只附 `data-upload` part 展示文件名 / 图片
+> `chat:upload` 只收文件、不带会话 key；**输入框里也能直接粘贴文件**，走
+> `chat:upload-pasted`——渲染层把剪贴板字节随 IPC 发给 main（Electron 32 起拿不到
+> `File.path`），落点 / 命名 / 白名单 / 50MB 上限与「+」完全共用（一条消息最多 5 个附件，
+> 超出的不落盘、只提示忽略个数），
+> 白名单只有 `shared/types/chat.ts` 的 `UPLOAD_EXTENSIONS` 一份），消息只附 `data-upload` part 展示文件名 / 图片
 > 缩略图，内容由 Agent 用 `upload_list` / `upload_read` 两个通用工具按需抽取
 > （unpdf / mammoth 在工具里跑）；图片（png / jpg / jpeg）例外——勾了「视觉输入」的模型会在
 > `convertToModelMessages` 的 `convertDataPart` 里拿到缩到 1024px 的图片 file part，没勾时

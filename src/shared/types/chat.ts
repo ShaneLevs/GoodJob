@@ -211,11 +211,77 @@ export interface UploadedFileMeta {
   size: number;
 }
 
+/** 图片扩展名（不含点）：缩略图、视觉模型与文件选择框的「图片」过滤器共用。 */
+export const UPLOAD_IMAGE_EXTENSIONS = ["png", "jpg", "jpeg"] as const;
+
+/** 文档扩展名（不含点）：文件选择框的「文档」过滤器用。 */
+export const UPLOAD_DOCUMENT_EXTENSIONS = [
+  "pdf",
+  "docx",
+  "md",
+  "markdown",
+  "txt",
+  "csv",
+] as const;
+
+/**
+ * 上传支持的扩展名白名单（不含点、小写）。「+」文件选择框的过滤器、输入框粘贴校验、
+ * main 侧落盘校验都读这一份——同一种能力写三套白名单，迟早会漂移。
+ */
+export const UPLOAD_EXTENSIONS = [
+  ...UPLOAD_DOCUMENT_EXTENSIONS,
+  ...UPLOAD_IMAGE_EXTENSIONS,
+] as const;
+
+/** 给界面用的格式说明，与上面的白名单一一对应。 */
+export const UPLOAD_FORMAT_HINT = "PDF / Word / Markdown / 文本 / CSV / 图片";
+
+/** 单个上传文件的大小上限：参考文件用不着更大，挡住误选的安装包 / 视频。 */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+/**
+ * 单次（一条消息）最多带几个附件。「+」选择框与输入框粘贴共用这一个数：
+ * 选多了 / 粘多了只收前几个，其余明确提示，避免一次塞十几份 JD 把上下文占满。
+ */
+export const MAX_UPLOAD_FILES = 5;
+
+/** 超出数量上限时给用户看的统一口径。 */
+export const UPLOAD_FILE_LIMIT_HINT = `一次最多带 ${MAX_UPLOAD_FILES} 个文件`;
+
 /** 能预览缩略图、能交给视觉模型的图片扩展名。 */
-const IMAGE_UPLOAD_EXTENSIONS = new Set([".png", ".jpg", ".jpeg"]);
+const IMAGE_UPLOAD_EXTENSIONS = new Set(
+  UPLOAD_IMAGE_EXTENSIONS.map((ext) => `.${ext}`),
+);
 
 /** 上传文件名是否是上面这几种图片（大小写不敏感）。 */
 export function isImageUploadName(fileName: string): boolean {
   const dot = fileName.lastIndexOf(".");
   return dot >= 0 && IMAGE_UPLOAD_EXTENSIONS.has(fileName.slice(dot).toLowerCase());
+}
+
+/** 文件名是否在上传白名单里（大小写不敏感；没有扩展名一律不收）。 */
+export function isSupportedUploadName(fileName: string): boolean {
+  const dot = fileName.lastIndexOf(".");
+  if (dot < 0) return false;
+  const ext = fileName.slice(dot + 1).toLowerCase();
+  return (UPLOAD_EXTENSIONS as readonly string[]).includes(ext);
+}
+
+/**
+ * 粘贴进输入框的文件：内容随 IPC 一起发（Electron 32 起渲染层拿不到
+ * `File.path`），main 按 `uploads/` 的规则落盘后返回 `UploadedFileMeta`。
+ */
+/**
+ * 「+」选择框的回执：`skipped` 是因为超出数量上限而没有被落盘的个数，
+ * 由渲染层拼成提示（取消选择时整个回执为 null）。
+ */
+export interface UploadPickResult {
+  uploaded: UploadedFileMeta[];
+  skipped: number;
+}
+
+export interface PastedUploadFile {
+  /** 文件名；截图这类没有名字的由渲染层按 MIME 补一个。 */
+  name: string;
+  bytes: Uint8Array;
 }

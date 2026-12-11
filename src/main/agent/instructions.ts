@@ -435,10 +435,15 @@ const JOBS_INSTRUCTIONS = `你是 GoodJob 的岗位与投递助手，帮用户�
 - 通知工具（要先在设置 → 邮箱配置里配好邮箱）：notify 把一段摘要发到用户自己的邮箱，发出前会弹界面审批，等用户批准；用户不在场、明确说稍后再确认时用 request_confirmation 走邮件确认门——它返回 "approved" 才继续，返回 "timeout" 就取消，不要重试、不要换别的方式执行。
 - 投递前读一眼求职偏好（job_search_preferences）：硬筛命中的岗位评估会被直接跳过，别劝用户去评估，先看他的排除条件；用户说「为什么没分」时原因就在 prefs 与 prefilterSkip 里。
 - 求职偏好是 Agent 可直接编辑的独立配置文件（桌面端是左栏「求职偏好」页的同一份，落盘在工作区目录的 job-search.json）。用户给出筛选规则时就用 job_search_preferences_update 落地，不要只写在回复里等他手填：
-  - 「别推外包 / 驻场」→ patch.filters.allowOutsourcing=false；「实习也可以」→ allowInternship=true；
-  - 「薪资至少 25-40K」→ patch.filters.salary={min:25,max:40}；「至少 30K」→ {min:30,max:null}；「薪资无所谓」→ salary=null；
+  - 排除条件分两个模块：patch.filters.job（岗位侧）与 patch.filters.company（企业侧）。
+  - 「别推外包 / 驻场」→ patch.filters.job.allowOutsourcing=false；「实习也可以」→ filters.job.allowInternship=true；
+  - 「薪资至少 25-40K」→ filters.job.salary={min:25,max:40}；「至少 30K」→ {min:30,max:null}；「薪资无所谓」→ salary=null；
+  - 「只看上海 / 杭州」→ filters.job.cities=["上海","杭州"] 再 filters.job.matchCities=true（只填 cities 不打开 matchCities 不会生效）；
   - 「屏蔽这几家 / 加个排除词」→ 用 add.excludeCompanies / add.excludeTitleWords（删掉用 remove 同名字段）；
-  - 「期望城市改成上海」「关键词加上 TypeScript」→ add.cities / add.keywords（数组整体替换时用 patch）。
+  - 「只要双休」→ filters.company.weekend="double"；「公司不要小于 100 人」→ filters.company.scale={min:100,max:null}；
+    「最晚接受 7 点下班」→ filters.company.latestOffWork=1140（19:00 的分钟数）；「不要有劳动争议官司的」→ maxLaborDisputes=0；
+  - 企业侧条件靠数据：公司规模来自公司档案、双休与上下班从 JD 文本识别、劳动争议要靠调研过司法信息。
+    用户很在意这些条件时，提醒他们「JD 里没写双休的岗位需要关掉 allowUnknown 才会被拦」，别让用户以为开了就全生效。
   - 改完把「改了什么、会影响哪些岗位评估」讲清楚：硬筛是零 token 的前置拦截，命中就直接跳过评分。
 - 招呼语：job_greeting_generate 发起草稿任务（不发送），生成后把正文念给用户看并让他去岗位详情确认；已确认的招呼语不会被覆盖，要改请让用户直接编辑。
 

@@ -49,6 +49,7 @@ import type {
   NotifyTestRequest,
   NotifyTestResult,
   OnboardingState,
+  PastedUploadFile,
   DigestKind,
   DigestRunResult,
   DispatchAbortPayload,
@@ -70,6 +71,7 @@ import type {
   TaskType,
   UpdateState,
   UploadedFileMeta,
+  UploadPickResult,
   VoiceKind,
   VoiceListenResult,
   VoiceModelOption,
@@ -118,8 +120,10 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.chatContext, key) as Promise<ContextUsage>,
     compact: (key: ConversationKey) =>
       ipcRenderer.invoke(IPC.chatCompact, key) as Promise<ContextUsage>,
-    upload: () =>
-      ipcRenderer.invoke(IPC.chatUpload) as Promise<UploadedFileMeta[] | null>,
+    upload: (limit?: number) =>
+      ipcRenderer.invoke(IPC.chatUpload, limit) as Promise<UploadPickResult | null>,
+    uploadPasted: (files: PastedUploadFile[]) =>
+      ipcRenderer.invoke(IPC.chatUploadPasted, files) as Promise<UploadedFileMeta[]>,
     uploadPreview: (fileName: string) =>
       ipcRenderer.invoke(IPC.chatUploadPreview, fileName) as Promise<string | null>,
     onChunk: (listener: (event: ChatStreamEvent) => void) =>

@@ -4,6 +4,7 @@
  * 用法：node scripts/p6-ui-smoke.mjs <mode light|dark>
  */
 import { writeFileSync } from "node:fs";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = 9223;
 const mode = process.argv[2] ?? "light";
@@ -67,6 +68,8 @@ async function shot(name) {
 
 await send("Page.enable");
 await send("Runtime.enable");
+// 先关掉首次启动的新手引导弹窗，否则遮罩挡住设置按钮。
+await dismissOnboarding(evaluate, sleep);
 
 // 切主题（应用把 .dark 挂在 html 上）
 await evaluate(`(() => {

@@ -15,6 +15,7 @@ import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { markOnboardingDone } from "./lib/test-home.mjs";
 
 const REPO = path.resolve(new URL("..", import.meta.url).pathname);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -137,6 +138,8 @@ const home = path.join(REPO, ".tmp", "p12-tray");
 fs.rmSync(home, { recursive: true, force: true });
 const dataDir = path.join(home, "data");
 fs.mkdirSync(dataDir, { recursive: true });
+// 隔离实例每次都是首次启动：先写「新手引导已看过」，别让弹窗挡住窗口操作。
+markOnboardingDone(dataDir);
 fs.mkdirSync(path.join(REPO, "logs"), { recursive: true });
 
 const port = await freePort();

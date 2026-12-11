@@ -202,8 +202,17 @@ export class TaskManager {
     if (job === null) throw new Error(`岗位不存在：${task.target}`);
 
     const preferences = this.deps.jobSearch.get();
-    const companyName = job.companyId === null ? null : this.deps.companies.get(job.companyId)?.name ?? null;
-    const decision = prefilter(prefilterInput(job, companyName), preferences.filters);
+    // 企业侧的条件要看公司档案：名称（屏蔽公司）、规模、劳动争议记录。
+    const company = job.companyId === null ? null : this.deps.companies.get(job.companyId);
+    const companyFacts =
+      company === null
+        ? null
+        : {
+            name: company.name,
+            scale: company.scale,
+            laborDisputeCount: company.legal.laborDisputeCount,
+          };
+    const decision = prefilter(prefilterInput(job, companyFacts), preferences.filters);
     if (!decision.pass) {
       const reason = decision.reason ?? "预筛未通过";
       this.patch(task, { progress: "预筛未通过，已跳过模型评估…" });
@@ -219,7 +228,7 @@ export class TaskManager {
     if (job.jd.trim() === "") throw new Error("这个岗位还没有填 JD，先在岗位表里补上再评估。");
 
     const resumeLabel = tailored === null ? "主简历" : "该岗位的定制简历";
-    const facts = [salaryFitPromptSection(job.salaryBand, preferences.filters.salary)];
+    const facts = [salaryFitPromptSection(job.salaryBand, preferences.filters.job.salary)];
 
     this.patch(task, { progress: "正在逐项核对 JD 与简历证据…" });
     const first = await this.generateMatchReport({
@@ -359,7 +368,7 @@ export class TaskManager {
         companyName: companyName ?? "",
         resumeText,
         recentOpeners: this.deps.jobs.recentGreetingOpeners(GREETING_DUPLICATE_WINDOW),
-        keywords: preferences.filters.keywords,
+        keywords: preferences.filters.job.keywords,
       }),
     });
 

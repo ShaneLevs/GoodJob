@@ -1,10 +1,12 @@
 import fs from "node:fs";
 
 import type {
+  CompanyFilters,
   JobSearchFilters,
   JobSearchPreferences,
   JobSearchPreferencesDraft,
   JobSearchScoring,
+  NumberRange,
 } from "@shared/types";
 
 import { writeJsonFile, type WorkspacePaths } from "../workspace/paths";
@@ -33,7 +35,12 @@ function notifyChanged(prefs: JobSearchPreferences): void {
   }
 }
 
-/** 偏好里的五个自由列表（Agent 的 add / remove 只动它们）。 */
+/**
+ * 偏好里的五个自由列表（Agent 的 add / remove 只动它们）。
+ *
+ * 落点分两个模块：`excludeCompanies` 在企业模块，其余四个在岗位模块；
+ * key 对调用方仍然平铺，映射由 `listOf` / `withList` 负责。
+ */
 export type PreferenceListKey =
   | "keywords"
   | "cities"
@@ -90,8 +97,11 @@ export class JobSearchStore {
   /** 整字段保存（设置页走这里）：省略 = 保持原值，数组整体替换。 */
   save(draft: JobSearchPreferencesDraft): JobSearchPreferences {
     this.doc = normalizePreferences({
-      version: 1,
-      filters: { ...this.doc.filters, ...(draft.filters ?? {}) },
+      version: 2,
+      filters: {
+        job: { ...this.doc.filters.job, ...(draft.filters?.job ?? {}) },
+        company: { ...this.doc.filters.company, ...(draft.filters?.company ?? {}) },
+      },
       scoring: { ...this.doc.scoring, ...(draft.scoring ?? {}) },
     });
     writeJsonFile(this.file(), this.doc);
@@ -121,7 +131,7 @@ export class JobSearchStore {
       const raw: unknown = JSON.parse(fs.readFileSync(this.file(), "utf8"));
       if (!isRecord(raw)) return defaultPreferences();
       return normalizePreferences({
-        version: 1,
+        version: typeof raw.version === "number" ? raw.version : 1,
         filters: isRecord(raw.filters) ? raw.filters : {},
         scoring: isRecord(raw.scoring) ? raw.scoring : {},
       });
@@ -139,6 +149,23 @@ const LIST_KEYS: readonly PreferenceListKey[] = [
   "excludeJdWords",
 ];
 
+/** 读列表：五个 key 各自落在哪个模块。 */
+function listOf(filters: JobSearchFilters, key: PreferenceListKey): string[] {
+  return key === "excludeCompanies" ? filters.company.excludeCompanies : filters.job[key];
+}
+
+/** 写回列表：同样按 key 落模块，返回新的 filters（不原地改）。 */
+function withList(
+  filters: JobSearchFilters,
+  key: PreferenceListKey,
+  list: string[],
+): JobSearchFilters {
+  if (key === "excludeCompanies") {
+    return { ...filters, company: { ...filters.company, excludeCompanies: list } };
+  }
+  return { ...filters, job: { ...filters.job, [key]: list } };
+}
+
 /**
  * 把「补几条 / 删几条 / 整体替换」合到当前偏好上（纯函数，冒烟可直跑）。
  * remove 先执行、add 后执行，最后才应用 patch——patch 里的同名字段是最终裁决。
@@ -147,10 +174,10 @@ export function applyPreferenceOperations(
   current: JobSearchPreferences,
   ops: PreferenceOperations,
 ): JobSearchPreferences {
-  const filters: JobSearchFilters = { ...current.filters };
+  let filters: JobSearchFilters = current.filters;
 
   for (const key of LIST_KEYS) {
-    let list = filters[key];
+    let list = listOf(filters, key);
     const drop = ops.remove?.[key];
     if (drop !== undefined && drop.length > 0) {
       const blocked = new Set(drop.map((item) => item.trim().toLowerCase()).filter((item) => item !== ""));
@@ -158,12 +185,15 @@ export function applyPreferenceOperations(
     }
     const add = ops.add?.[key];
     if (add !== undefined && add.length > 0) list = [...list, ...add];
-    filters[key] = list;
+    filters = withList(filters, key, list);
   }
 
   return normalizePreferences({
-    version: 1,
-    filters: { ...filters, ...(ops.patch?.filters ?? {}) },
+    version: 2,
+    filters: {
+      job: { ...filters.job, ...(ops.patch?.filters?.job ?? {}) },
+      company: { ...filters.company, ...(ops.patch?.filters?.company ?? {}) },
+    },
     scoring: { ...current.scoring, ...(ops.patch?.scoring ?? {}) },
   });
 }
@@ -171,18 +201,28 @@ export function applyPreferenceOperations(
 /** 默认：所有硬筛关闭（不误杀任何已有岗位），二次复核关闭（多一次模型调用）。 */
 export function defaultPreferences(): JobSearchPreferences {
   return {
-    version: 1,
+    version: 2,
     filters: {
-      keywords: [],
-      cities: [],
-      salary: null,
-      allowUnparsedSalary: true,
-      allowInternship: true,
-      allowOutsourcing: true,
-      excludeCompanies: [],
-      excludeTitleWords: [],
-      excludeJdWords: [],
-      hrActiveMaxDays: null,
+      job: {
+        keywords: [],
+        cities: [],
+        matchCities: false,
+        salary: null,
+        allowUnparsedSalary: true,
+        allowInternship: true,
+        allowOutsourcing: true,
+        excludeTitleWords: [],
+        excludeJdWords: [],
+        hrActiveMaxDays: null,
+      },
+      company: {
+        excludeCompanies: [],
+        scale: null,
+        weekend: "any",
+        latestOffWork: null,
+        maxLaborDisputes: null,
+        allowUnknown: true,
+      },
     },
     scoring: {
       minMatchScore: null,
@@ -191,33 +231,60 @@ export function defaultPreferences(): JobSearchPreferences {
   };
 }
 
+/**
+ * 读取 filters：同时接受新结构（job / company 两个子对象）与旧平铺结构。
+ *
+ * 旧文件（version 1）里所有字段都在 filters 顶层，`excludeCompanies` 也在顶层；
+ * 这里把它抬进 company 模块，其它字段整体当作 job 模块。用户不需要手动迁移，
+ * 下次保存时自然写成新结构。
+ */
+function readFilters(raw: Record<string, unknown>): JobSearchFilters {
+  const defaults = defaultPreferences().filters;
+  const nested = isRecord(raw.job) || isRecord(raw.company);
+  const jobRaw: Record<string, unknown> = nested ? (isRecord(raw.job) ? raw.job : {}) : raw;
+  const companyRaw: Record<string, unknown> = nested
+    ? isRecord(raw.company)
+      ? raw.company
+      : {}
+    : { excludeCompanies: raw.excludeCompanies };
+
+  return {
+    job: {
+      keywords: readStringList(jobRaw.keywords, 20, 40),
+      cities: readStringList(jobRaw.cities, 20, 40),
+      matchCities: readBool(jobRaw.matchCities, false),
+      salary: readSalary(jobRaw.salary),
+      allowUnparsedSalary: readBool(jobRaw.allowUnparsedSalary, defaults.job.allowUnparsedSalary),
+      allowInternship: readBool(jobRaw.allowInternship, defaults.job.allowInternship),
+      allowOutsourcing: readBool(jobRaw.allowOutsourcing, defaults.job.allowOutsourcing),
+      excludeTitleWords: readStringList(jobRaw.excludeTitleWords, 200, 40),
+      excludeJdWords: readStringList(jobRaw.excludeJdWords, 200, 40),
+      hrActiveMaxDays: readOptionalInt(jobRaw.hrActiveMaxDays, 0, 3650),
+    },
+    company: {
+      excludeCompanies: readStringList(companyRaw.excludeCompanies, 200, 80),
+      scale: readNumberRange(companyRaw.scale, 0, 1000000),
+      weekend: readWeekend(companyRaw.weekend),
+      latestOffWork: readOptionalInt(companyRaw.latestOffWork, 0, 24 * 60 - 1),
+      maxLaborDisputes: readOptionalInt(companyRaw.maxLaborDisputes, 0, 1000),
+      allowUnknown: readBool(companyRaw.allowUnknown, defaults.company.allowUnknown),
+    },
+  };
+}
+
 /** 清洗 + 校验：数组去空去重、数值夹到合理区间、非法值回退默认。 */
 export function normalizePreferences(input: {
   version?: number;
-  filters?: Partial<JobSearchFilters> | Record<string, unknown>;
+  filters?: Record<string, unknown> | Partial<JobSearchFilters>;
   scoring?: Partial<JobSearchScoring> | Record<string, unknown>;
 }): JobSearchPreferences {
   const defaults = defaultPreferences();
-  const rawFilters = input.filters ?? {};
+  const rawFilters = (isRecord(input.filters) ? input.filters : {}) as Record<string, unknown>;
   const rawScoring = input.scoring ?? {};
 
-  const salary = readSalary(rawFilters.salary);
-  const hrActiveMaxDays = readOptionalInt(rawFilters.hrActiveMaxDays, 0, 3650);
-
   return {
-    version: 1,
-    filters: {
-      keywords: readStringList(rawFilters.keywords, 20, 40),
-      cities: readStringList(rawFilters.cities, 20, 40),
-      salary,
-      allowUnparsedSalary: readBool(rawFilters.allowUnparsedSalary, defaults.filters.allowUnparsedSalary),
-      allowInternship: readBool(rawFilters.allowInternship, defaults.filters.allowInternship),
-      allowOutsourcing: readBool(rawFilters.allowOutsourcing, defaults.filters.allowOutsourcing),
-      excludeCompanies: readStringList(rawFilters.excludeCompanies, 200, 80),
-      excludeTitleWords: readStringList(rawFilters.excludeTitleWords, 200, 40),
-      excludeJdWords: readStringList(rawFilters.excludeJdWords, 200, 40),
-      hrActiveMaxDays,
-    },
+    version: 2,
+    filters: readFilters(rawFilters),
     scoring: {
       minMatchScore: readOptionalInt(rawScoring.minMatchScore, 0, 100),
       secondReview: readBool(rawScoring.secondReview, defaults.scoring.secondReview),
@@ -225,17 +292,36 @@ export function normalizePreferences(input: {
   };
 }
 
-/** 区间读取：允许单边为空（只填下限 / 只填上限）；两边都没有时记作 null（不限）。 */
-function readSalary(value: unknown): JobSearchPreferences["filters"]["salary"] {
-  if (!isRecord(value)) return null;
-  const min = typeof value.min === "number" && Number.isFinite(value.min) ? Math.max(0, Math.round(value.min)) : null;
-  const max = typeof value.max === "number" && Number.isFinite(value.max) ? Math.max(0, Math.round(value.max)) : null;
+/** 双休开关：只认 "double"，其它值（含旧数据里没有这个字段）都按「不限」处理。 */
+function readWeekend(value: unknown): CompanyFilters["weekend"] {
+  return value === "double" ? "double" : "any";
+}
+
+/**
+ * 薪资区间：允许单边为空（只填下限 / 只填上限）；两边都没有时记作 null（不限）。
+ * 0 与「不限」同义——只填了一边 0 时那一边按未设置处理（老数据里出现过 0）。
+ */
+function readSalary(value: unknown): JobSearchFilters["job"]["salary"] {
+  const range = readNumberRange(value, 0, 100000);
+  if (range === null) return null;
+  const min = range.min === 0 ? null : range.min;
+  const max = range.max === 0 ? null : range.max;
   if (min === null && max === null) return null;
-  // 上下限写反了：交换回来（上限为 null 时不需要交换）。
-  if (min !== null && max !== null && min > max) return { min: max, max: min };
-  // 0 等于「不限」：只填了一个 0 时按未设置处理。
-  if ((min ?? 0) === 0 && (max ?? 0) === 0) return null;
-  return { min: min === 0 ? null : min, max: max === 0 ? null : max };
+  return { min, max };
+}
+
+/** 人数区间：与薪资同一套「单边可空 + 写反自动交换」的规则。 */
+function readNumberRange(value: unknown, min: number, max: number): NumberRange | null {
+  if (!isRecord(value)) return null;
+  const read = (item: unknown): number | null =>
+    typeof item === "number" && Number.isFinite(item)
+      ? Math.min(max, Math.max(min, Math.round(item)))
+      : null;
+  let low = read(value.min);
+  let high = read(value.max);
+  if (low === null && high === null) return null;
+  if (low !== null && high !== null && low > high) [low, high] = [high, low];
+  return { min: low, max: high };
 }
 
 function readOptionalInt(value: unknown, min: number, max: number): number | null {

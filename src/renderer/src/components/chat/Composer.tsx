@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 
 import {
   ArrowUp,
@@ -14,14 +14,20 @@ import {
   DEFAULT_COMPACTION_THRESHOLD,
   DEFAULT_REASONING_EFFORT,
   MAX_COMPACTION_THRESHOLD,
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_FILES,
   MIN_COMPACTION_THRESHOLD,
+  UPLOAD_FILE_LIMIT_HINT,
+  UPLOAD_FORMAT_HINT,
   isImageUploadName,
+  isSupportedUploadName,
 } from "@shared/types";
 import type {
   ContextUsage,
   ConversationKey,
   ModelSelection,
   ModelsConfig,
+  PastedUploadFile,
   ReasoningEffort,
   UploadedFileMeta,
 } from "@shared/types";
@@ -98,6 +104,26 @@ function optionKey(providerId: string, modelId: string): string {
   return `${providerId}::${modelId}`;
 }
 
+/** 剪贴板里的常见类型 → 扩展名；粘贴来的截图常常没有文件名。 */
+const PASTE_EXTENSION_BY_MIME: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "application/pdf": "pdf",
+};
+
+/**
+ * 粘贴文件的落盘名：有扩展名就原样用，没有的（截图 / 复制自网页的图片）
+ * 按 MIME 补一个；都判断不出来时原样返回，交给白名单拒掉并提示。
+ */
+function pastedFileName(file: File): string {
+  const name = file.name.trim();
+  if (name !== "" && /\.[A-Za-z0-9]+$/.test(name)) return name;
+  const ext = PASTE_EXTENSION_BY_MIME[file.type] ?? null;
+  if (ext === null) return name;
+  return name === "" ? `粘贴文件-${Date.now()}.${ext}` : `${name}.${ext}`;
+}
+
 export function Composer({
   models,
   busy,
@@ -131,6 +157,8 @@ export function Composer({
   const [modelOpen, setModelOpen] = useState(false);
   const [pendingUploads, setPendingUploads] = useState<UploadedFileMeta[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // 粘贴落盘是异步的：期间锁发送，避免附件还没写进 uploads/ 就发出去。
+  const [pasting, setPasting] = useState(false);
   // 压缩在 main 里同步执行：期间只锁发送，输入框继续可编辑。
   const [compacting, setCompacting] = useState(false);
   const [compactError, setCompactError] = useState<string | null>(null);
@@ -186,7 +214,8 @@ export function Composer({
     usage.limit > 0 ? Math.min(100, Math.round((usage.used / usage.limit) * 100)) : 0;
   const thresholdPercent =
     usage.limit > 0 ? Math.round((usage.threshold / usage.limit) * 100) : 0;
-  const canSend = (draft.trim() !== "" || pendingUploads.length > 0) && !busy && !compacting;
+  const canSend =
+    (draft.trim() !== "" || pendingUploads.length > 0) && !busy && !compacting && !pasting;
 
   const submit = (): void => {
     if (!canSend) return;
@@ -205,19 +234,104 @@ export function Composer({
     inputRef.current?.focus();
   };
 
+  // 一条消息最多带 MAX_UPLOAD_FILES 个附件：选择框与粘贴共用一个剩余额度。
+  const remainingSlots = Math.max(0, MAX_UPLOAD_FILES - pendingUploads.length);
+
   // 「+」上传：文件选择与落盘都在 main 侧完成（落工作区的 uploads/，唯一落点），
-  // 这里只把回执挂成待发附件。
+  // 这里只把回执挂成待发附件；超出额度的那几个 main 不落盘，只回报个数。
   const uploadFiles = (): void => {
     if (!allowUpload || busy) return;
+    if (remainingSlots === 0) {
+      setUploadError(`${UPLOAD_FILE_LIMIT_HINT}，先移除几个再选。`);
+      return;
+    }
     setUploadError(null);
     window.goodjob.chat
-      .upload()
-      .then((uploaded) => {
-        if (uploaded !== null) setPendingUploads((prev) => [...prev, ...uploaded]);
+      .upload(remainingSlots)
+      .then((result) => {
+        if (result === null) return;
+        if (result.uploaded.length > 0) {
+          setPendingUploads((prev) => [...prev, ...result.uploaded]);
+        }
+        if (result.skipped > 0) {
+          setUploadError(`${UPLOAD_FILE_LIMIT_HINT}，已忽略所选中的 ${result.skipped} 个。`);
+        }
       })
       .catch((cause: unknown) => {
         setUploadError(cause instanceof Error ? cause.message : String(cause));
       });
+  };
+
+  /**
+   * 粘贴进输入框的文件：落点、命名、白名单、大小上限与「+」上传完全一致
+   * （都走 main 的 uploads/）。渲染层拿不到文件路径，所以先读成字节再交给 main。
+   */
+  const pasteFiles = async (files: File[]): Promise<void> => {
+    setUploadError(null);
+    const accepted: PastedUploadFile[] = [];
+    const rejected: string[] = [];
+    // 一次粘进来一堆：只收剩余额度内的前几个，其余明确告知被忽略。
+    const room = files.slice(0, remainingSlots);
+    const overflow = files.length - room.length;
+    for (const file of room) {
+      const name = pastedFileName(file);
+      if (!isSupportedUploadName(name)) {
+        rejected.push(name === "" ? "（未命名文件）" : name);
+        continue;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        rejected.push(`${name}（超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB）`);
+        continue;
+      }
+      try {
+        accepted.push({ name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      } catch {
+        rejected.push(name);
+      }
+    }
+
+    const problems: string[] = [];
+    if (overflow > 0) {
+      problems.push(`${UPLOAD_FILE_LIMIT_HINT}，已忽略 ${overflow} 个。`);
+    }
+    if (rejected.length > 0) {
+      problems.push(`已跳过 ${rejected.join("、")}：只收 ${UPLOAD_FORMAT_HINT}。`);
+    }
+    setPasting(accepted.length > 0);
+    try {
+      if (accepted.length > 0) {
+        const uploaded = await window.goodjob.chat.uploadPasted(accepted);
+        if (uploaded.length > 0) setPendingUploads((prev) => [...prev, ...uploaded]);
+      }
+    } catch (cause: unknown) {
+      problems.push(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPasting(false);
+    }
+    if (problems.length > 0) setUploadError(problems.join(" "));
+  };
+
+  /**
+   * 剪贴板里带文件时接管 paste；纯文本粘贴不拦，照旧由 textarea 处理。
+   * 复制文件时剪贴板通常同时带文件名文本，这里 preventDefault 掉，免得文件名混进正文。
+   */
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    if (!allowUpload) return;
+    const data = event.clipboardData;
+    if (data === null) return;
+    const files = Array.from(data.items)
+      .filter((item) => item.kind === "file")
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    if (files.length === 0 && data.files.length > 0) files.push(...Array.from(data.files));
+    if (files.length === 0) return;
+
+    event.preventDefault();
+    if (busy || pasting) {
+      setUploadError("正在生成回复或上传文件，稍后再粘贴。");
+      return;
+    }
+    void pasteFiles(files);
   };
 
   // 手动压缩：main 的摘要调用是同步 IPC，压缩期间锁发送、按钮显示「压缩中」。
@@ -274,6 +388,7 @@ export function Composer({
           placeholder={placeholder}
           className="max-h-48 min-h-16 p-3"
           onChange={(event) => setDraft(event.target.value)}
+          onPaste={handlePaste}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -287,8 +402,9 @@ export function Composer({
               size="icon-sm"
               variant="ghost"
               className="text-muted-foreground"
-              aria-label="上传参考文件或图片（PDF / Word / Markdown / 文本 / 图片）"
-              disabled={busy}
+              aria-label={`上传参考文件（${UPLOAD_FORMAT_HINT}，${UPLOAD_FILE_LIMIT_HINT}），也可以直接在输入框里粘贴文件`}
+              title={`上传或粘贴文件（${UPLOAD_FORMAT_HINT}，${UPLOAD_FILE_LIMIT_HINT}）`}
+              disabled={busy || pasting}
               onClick={uploadFiles}
             >
               <Plus />

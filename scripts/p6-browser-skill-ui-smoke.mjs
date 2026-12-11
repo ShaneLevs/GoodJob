@@ -13,6 +13,7 @@
  *   node scripts/p6-browser-skill-ui-smoke.mjs light|dark
  */
 import { writeFileSync } from "node:fs";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
 const mode = process.argv[2] ?? "light";
@@ -91,6 +92,8 @@ await send("Runtime.enable");
 // 不重载的话「点开卡片」会变成「收起卡片」。
 await send("Page.reload", { ignoreCache: true });
 await sleep(2500);
+// 重载后应用是全新的，首次启动会弹新手引导：先关掉再点左栏。
+await dismissOnboarding(evaluate, sleep);
 
 await evaluate(`(() => {
   document.documentElement.classList.toggle("dark", ${mode === "dark"});

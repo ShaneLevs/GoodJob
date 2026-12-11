@@ -25,7 +25,17 @@ const jiti = createJiti(here, {
 const { parseSalaryRange, salaryRangesOverlap } = await jiti.import(
   "../src/main/services/scoring/salary.ts",
 );
-const { prefilter, prefilterInput, prefilterSkip, normalizeCompany, parseHrActiveDays } =
+const {
+  prefilter,
+  prefilterInput,
+  prefilterSkip,
+  normalizeCompany,
+  parseHrActiveDays,
+  parseCompanyScale,
+  parseWeekend,
+  parseOffWorkMinutes,
+  formatMinutes,
+} =
   await jiti.import("../src/main/services/scoring/prefilter.ts");
 const { defaultPreferences, normalizePreferences, JobSearchStore, onJobSearchChanged } = await jiti.import(
   "../src/main/stores/job-search.ts",
@@ -162,24 +172,37 @@ assert.equal(parseHrActiveDays("半年前"), 181, "「半年前」应大于 180 
 assert.equal(parseHrActiveDays("来自BOSS直聘 1日内活跃"), 1, "剔除渠道水印");
 assert.equal(parseHrActiveDays("未知"), null);
 
-// ———————————————— 六类硬筛 ————————————————
+// ———————————————— 六类岗位硬筛 ————————————————
 
 const filters = {
   ...defaultPreferences().filters,
-  allowInternship: false,
-  allowOutsourcing: false,
-  excludeCompanies: ["法本信息"],
-  excludeTitleWords: ["销售"],
-  excludeJdWords: ["长期出差"],
-  hrActiveMaxDays: 30,
-  salary: { min: 25, max: 40 },
+  job: {
+    ...defaultPreferences().filters.job,
+    allowInternship: false,
+    allowOutsourcing: false,
+    excludeTitleWords: ["销售"],
+    excludeJdWords: ["长期出差"],
+    hrActiveMaxDays: 30,
+    salary: { min: 25, max: 40 },
+  },
+  company: {
+    ...defaultPreferences().filters.company,
+    excludeCompanies: ["法本信息"],
+  },
 };
+
+/** 只改岗位侧 / 只改企业侧的小工具（新结构是两层，断言里读起来更短）。 */
+const withJob = (patch) => ({ ...filters, job: { ...filters.job, ...patch } });
+const withCompany = (patch) => ({ ...filters, company: { ...filters.company, ...patch } });
 
 const job = (patch = {}) => ({
   title: "高级前端工程师",
   jd: "负责招聘平台前端",
   salaryBand: "25-40K",
+  baseLocation: "北京·朝阳",
   companyName: "北京星野科技有限公司",
+  companyScale: "500-999人",
+  laborDisputeCount: null,
   hrActive: "今日活跃",
   ...patch,
 });
@@ -190,7 +213,7 @@ assert.equal(prefilter(job(), filters).pass, true, "基线应通过");
 // 1. 实习
 assert.equal(prefilter(job({ title: "前端开发实习生" }), filters).pass, false);
 assert.match(prefilter(job({ title: "前端开发实习生" }), filters).reason ?? "", /实习/);
-assert.equal(prefilter(job({ title: "前端开发实习生" }), { ...filters, allowInternship: true }).pass, true);
+assert.equal(prefilter(job({ title: "前端开发实习生" }), withJob({ allowInternship: true })).pass, true);
 
 // 2. 屏蔽公司（完整相等）
 assert.equal(prefilter(job({ companyName: "法本信息股份有限公司" }), filters).pass, false);
@@ -216,13 +239,13 @@ assert.equal(prefilter(job({ hrActive: "未知" }), filters).pass, true, "识别
 
 // 6. 外包启发式
 assert.equal(prefilter(job({ jd: "本岗位为驻场开发" }), filters).pass, false);
-assert.equal(prefilter(job({ jd: "本岗位为驻场开发" }), { ...filters, allowOutsourcing: true }).pass, true);
+assert.equal(prefilter(job({ jd: "本岗位为驻场开发" }), withJob({ allowOutsourcing: true })).pass, true);
 
 // 薪资：太低拦、面议按开关放行
 assert.equal(prefilter(job({ salaryBand: "10-15K" }), filters).pass, false);
 assert.equal(prefilter(job({ salaryBand: "面议" }), filters).pass, true, "默认放行无法解析的薪资");
 assert.equal(
-  prefilter(job({ salaryBand: "面议" }), { ...filters, allowUnparsedSalary: false }).pass,
+  prefilter(job({ salaryBand: "面议" }), withJob({ allowUnparsedSalary: false })).pass,
   false,
   "关掉放行时拦面议",
 );
@@ -239,7 +262,7 @@ assert.equal(prefilter(job({ companyName: "某科技公司" }), defaultPreferenc
 
 // HR 活跃度：岗位记录里的活跃度原文才参与判断（抓取时带进来，手工录入为空）。
 {
-  const withActive = { ...filters, allowInternship: true, allowOutsourcing: true, salary: null };
+  const withActive = withJob({ allowInternship: true, allowOutsourcing: true, salary: null });
   assert.equal(
     prefilter(job({ hrActive: "3月内活跃" }), withActive).pass,
     false,
@@ -252,12 +275,111 @@ assert.equal(prefilter(job({ companyName: "某科技公司" }), defaultPreferenc
   );
 }
 
+// ———————————————— 城市（「只看这些城市」） ————————————————
+
+{
+  const only = withJob({ cities: ["上海", "杭州"], matchCities: true });
+  assert.equal(prefilter(job({ baseLocation: "杭州·余杭" }), only).pass, true, "Base 地包含期望城市");
+  assert.equal(prefilter(job({ baseLocation: "北京·朝阳" }), only).pass, false);
+  assert.match(prefilter(job({ baseLocation: "北京·朝阳" }), only).reason ?? "", /Base 地/);
+  assert.equal(prefilter(job({ baseLocation: "" }), only).pass, true, "没有 Base 地默认放行");
+  assert.equal(
+    prefilter(job({ baseLocation: "" }), { ...only, company: { ...only.company, allowUnknown: false } }).pass,
+    false,
+    "关掉缺失放行后没有 Base 地也拦",
+  );
+  assert.equal(
+    prefilter(job({ baseLocation: "北京" }), withJob({ cities: ["上海"], matchCities: false })).pass,
+    true,
+    "关闭 matchCities 时城市只保存、不参与硬筛",
+  );
+}
+
+// ———————————————— 企业侧：规模 / 双休 / 下班时间 / 劳动争议 ————————————————
+
+assert.deepEqual(parseCompanyScale("100-499人"), { min: 100, max: 499 });
+assert.deepEqual(parseCompanyScale("20-99人"), { min: 20, max: 99 });
+assert.deepEqual(parseCompanyScale("1000-9999人"), { min: 1000, max: 9999 });
+assert.deepEqual(parseCompanyScale("10000人以上"), { min: 10000, max: null });
+assert.deepEqual(parseCompanyScale("少于50人"), { min: null, max: 50 });
+assert.deepEqual(parseCompanyScale("500人"), { min: 500, max: 500 });
+assert.deepEqual(parseCompanyScale("1.5万人以上"), { min: 15000, max: null }, "万 → 人");
+assert.equal(parseCompanyScale(""), null, "空规模算未知");
+assert.equal(parseCompanyScale("规模不明"), null);
+
+assert.equal(parseWeekend("周末双休，杜绝996"), "double", "正信号优先，不被 996 误判");
+assert.equal(parseWeekend("大小周，节假日多休一天"), "not-double");
+assert.equal(parseWeekend("单休"), "not-double");
+assert.equal(parseWeekend("做五休二"), "double");
+assert.equal(parseWeekend("负责前端开发"), "unknown");
+
+assert.equal(parseOffWorkMinutes("工作时间 9:00-18:30"), 1110);
+assert.equal(parseOffWorkMinutes("9点-18点"), 1080);
+assert.equal(parseOffWorkMinutes("早九晚六"), 1080);
+assert.equal(parseOffWorkMinutes("9点半到6点半"), 1110, "12 小时制补 12 小时");
+assert.equal(parseOffWorkMinutes("9:00-12:00 13:30-18:30"), 1110, "取最晚的那个下班时点");
+assert.equal(parseOffWorkMinutes("弹性工作"), null);
+assert.equal(formatMinutes(1110), "18:30");
+
+// 公司规模：区间交集 + 未知按开关
+{
+  const scale = withCompany({ scale: { min: 100, max: 500 } });
+  assert.equal(prefilter(job({ companyScale: "100-499人" }), scale).pass, true, "区间有交集");
+  assert.equal(prefilter(job({ companyScale: "20-99人" }), scale).pass, false);
+  assert.match(prefilter(job({ companyScale: "20-99人" }), scale).reason ?? "", /公司规模不符/);
+  assert.equal(prefilter(job({ companyScale: "10000人以上" }), scale).pass, false, "太大也拦");
+  assert.equal(prefilter(job({ companyScale: "" }), scale).pass, true, "规模未知默认放行");
+  assert.equal(
+    prefilter(job({ companyScale: "" }), withCompany({ scale: { min: 100, max: 500 }, allowUnknown: false })).pass,
+    false,
+    "关掉缺失放行后规模未知也拦",
+  );
+}
+
+// 双休：只认能识别为双休的 JD
+{
+  const weekend = withCompany({ weekend: "double" });
+  assert.equal(prefilter(job({ jd: "五险一金，周末双休" }), weekend).pass, true);
+  assert.equal(prefilter(job({ jd: "大小周，能接受再来" }), weekend).pass, false);
+  assert.match(prefilter(job({ jd: "大小周" }), weekend).reason ?? "", /双休/);
+  assert.equal(prefilter(job({ jd: "负责前端开发" }), weekend).pass, true, "JD 没写排班默认放行");
+  assert.equal(
+    prefilter(job({ jd: "负责前端开发" }), withCompany({ weekend: "double", allowUnknown: false })).pass,
+    false,
+    "关掉缺失放行后没写双休也拦",
+  );
+}
+
+// 最晚下班时间
+{
+  const onTime = withCompany({ latestOffWork: 19 * 60 });
+  assert.equal(prefilter(job({ jd: "作息 9:00-18:30" }), onTime).pass, true);
+  assert.equal(prefilter(job({ jd: "作息 10:00-21:00" }), onTime).pass, false);
+  assert.match(prefilter(job({ jd: "作息 10:00-21:00" }), onTime).reason ?? "", /下班太晚/);
+  assert.equal(prefilter(job({ jd: "弹性工作制" }), onTime).pass, true, "解析不到时默认放行");
+}
+
+// 劳动争议
+{
+  const clean = withCompany({ maxLaborDisputes: 0 });
+  assert.equal(prefilter(job({ laborDisputeCount: 0 }), clean).pass, true);
+  assert.equal(prefilter(job({ laborDisputeCount: 2 }), clean).pass, false);
+  assert.match(prefilter(job({ laborDisputeCount: 2 }), clean).reason ?? "", /劳动争议/);
+  assert.equal(prefilter(job({ laborDisputeCount: null }), clean).pass, true, "没调研过按未知放行");
+}
+
 // 输入投影 + 落库标记
-const input = prefilterInput({ title: "实习生", jd: "", salaryBand: "", hrActive: "今日活跃" }, "某科技公司");
+const input = prefilterInput(
+  { title: "实习生", jd: "", salaryBand: "", baseLocation: "上海", hrActive: "今日活跃" },
+  { name: "某科技公司", scale: "100-499人", laborDisputeCount: 3 },
+);
 assert.equal(input.companyName, "某科技公司");
+assert.equal(input.companyScale, "100-499人", "公司规模经投影进入预筛");
+assert.equal(input.laborDisputeCount, 3, "劳动争议经投影进入预筛");
+assert.equal(input.baseLocation, "上海");
 assert.equal(input.hrActive, "今日活跃", "活跃度原文经投影进入预筛");
 assert.equal(
-  prefilterInput({ title: "x", jd: "", salaryBand: "", hrActive: "" }, null).hrActive,
+  prefilterInput({ title: "x", jd: "", salaryBand: "", baseLocation: "", hrActive: "" }, null).hrActive,
   "",
   "手工录入的岗位没有活跃度",
 );
@@ -271,36 +393,70 @@ assert.equal(skip.at, "2026-12-03T10:00:00.000Z");
 {
   const normalized = normalizePreferences({
     filters: {
-      keywords: [" TypeScript ", "typescript", "", 42, "React"],
-      salary: { min: 40, max: 20 },
-      minMatchScore: 999,
-      hrActiveMaxDays: -5,
+      job: {
+        keywords: [" TypeScript ", "typescript", "", 42, "React"],
+        salary: { min: 40, max: 20 },
+        hrActiveMaxDays: -5,
+      },
     },
     scoring: { minMatchScore: 999, secondReview: "yes" },
   });
-  assert.deepEqual(normalized.filters.keywords, ["TypeScript", "React"], "去空、去重（忽略大小写）、丢弃非字符串");
-  assert.deepEqual(normalized.filters.salary, { min: 20, max: 40 }, "薪资上下限写反时自动交换");
-  assert.equal(normalized.filters.hrActiveMaxDays, 0, "负数夹到 0");
+  assert.deepEqual(normalized.filters.job.keywords, ["TypeScript", "React"], "去空、去重（忽略大小写）、丢弃非字符串");
+  assert.deepEqual(normalized.filters.job.salary, { min: 20, max: 40 }, "薪资上下限写反时自动交换");
+  assert.equal(normalized.filters.job.hrActiveMaxDays, 0, "负数夹到 0");
   assert.equal(normalized.scoring.minMatchScore, 100, "分数夹到 100");
   assert.equal(normalized.scoring.secondReview, false, "非布尔值回退默认");
-  assert.equal(normalized.filters.allowInternship, true, "默认接受实习");
+  assert.equal(normalized.filters.job.allowInternship, true, "默认接受实习");
+  assert.equal(normalized.filters.job.matchCities, false, "默认不按城市硬筛");
+  assert.equal(normalized.filters.company.weekend, "any", "默认不限双休");
+  assert.equal(normalized.filters.company.allowUnknown, true, "默认缺数据放行");
+
+  // 公司规模区间：写反交换、非法值丢掉。
+  assert.deepEqual(
+    normalizePreferences({ filters: { company: { scale: { min: 500, max: 100 } } } }).filters.company.scale,
+    { min: 100, max: 500 },
+    "规模上下限写反时自动交换",
+  );
 
   // 单边薪资：只填下限 / 只填上限都保留，缺的一边为 null。
   assert.deepEqual(
-    normalizePreferences({ filters: { salary: { min: 25, max: null } } }).filters.salary,
+    normalizePreferences({ filters: { job: { salary: { min: 25, max: null } } } }).filters.job.salary,
     { min: 25, max: null },
     "只填下限",
   );
   assert.deepEqual(
-    normalizePreferences({ filters: { salary: { min: null, max: 40 } } }).filters.salary,
+    normalizePreferences({ filters: { job: { salary: { min: null, max: 40 } } } }).filters.job.salary,
     { min: null, max: 40 },
     "只填上限",
   );
   assert.equal(
-    normalizePreferences({ filters: { salary: { min: 0, max: 0 } } }).filters.salary,
+    normalizePreferences({ filters: { job: { salary: { min: 0, max: 0 } } } }).filters.job.salary,
     null,
     "0/0 视作不限",
   );
+}
+
+// 旧平铺配置（version 1）读取时自动迁移：excludeCompanies 抬进 company，其余进 job。
+{
+  const legacy = normalizePreferences({
+    version: 1,
+    filters: {
+      allowOutsourcing: false,
+      excludeCompanies: ["某某外包"],
+      excludeTitleWords: ["销售"],
+      cities: ["上海"],
+      salary: { min: 30, max: null },
+    },
+    scoring: { minMatchScore: 60 },
+  });
+  assert.equal(legacy.version, 2);
+  assert.deepEqual(legacy.filters.company.excludeCompanies, ["某某外包"], "旧屏蔽公司迁到企业侧");
+  assert.equal(legacy.filters.job.allowOutsourcing, false, "旧开关迁到岗位侧");
+  assert.deepEqual(legacy.filters.job.excludeTitleWords, ["销售"]);
+  assert.deepEqual(legacy.filters.job.cities, ["上海"]);
+  assert.deepEqual(legacy.filters.job.salary, { min: 30, max: null });
+  assert.equal(legacy.filters.job.matchCities, false, "旧数据不会突然开启城市硬筛");
+  assert.equal(legacy.scoring.minMatchScore, 60);
 }
 
 // ———————————————— Store：读写与坏文件回退 ————————————————
@@ -312,13 +468,14 @@ ensureWorkspaceDirs(paths);
 const store = new JobSearchStore(paths);
 assert.deepEqual(store.get(), defaultPreferences(), "没有文件时给默认值");
 
-store.save({ filters: { excludeCompanies: ["某某外包"] }, scoring: { secondReview: true } });
-assert.deepEqual(store.get().filters.excludeCompanies, ["某某外包"]);
+store.save({ filters: { company: { excludeCompanies: ["某某外包"], weekend: "double" } }, scoring: { secondReview: true } });
+assert.deepEqual(store.get().filters.company.excludeCompanies, ["某某外包"]);
+assert.equal(store.get().filters.company.weekend, "double");
 assert.equal(store.get().scoring.secondReview, true);
 
 // 「重启」：重读磁盘
 const reopened = new JobSearchStore(paths);
-assert.deepEqual(reopened.get().filters.excludeCompanies, ["某某外包"]);
+assert.deepEqual(reopened.get().filters.company.excludeCompanies, ["某某外包"]);
 assert.equal(reopened.get().scoring.secondReview, true);
 
 // 保存后广播：岗位表读这份偏好，必须能被通知到。
@@ -337,25 +494,25 @@ assert.equal(reopened.get().scoring.secondReview, true);
   reopened.apply({ add: { cities: ["深圳"] } });
   assert.equal(seen.length, 2, "save / apply 各广播一次");
   assert.equal(seen[0].scoring.minMatchScore, 55);
-  assert.ok(seen[1].filters.cities.includes("深圳"), "增量更新也广播");
+  assert.ok(seen[1].filters.job.cities.includes("深圳"), "增量更新也广播");
   onJobSearchChanged(null);
 }
 
 // 单边薪资经过 store 落盘后仍保留（不能把 null 的一边补成 0）。
 {
   const single = new JobSearchStore(paths);
-  single.save({ filters: { salary: { min: 30, max: null } } });
+  single.save({ filters: { job: { salary: { min: 30, max: null } } } });
   assert.deepEqual(
-    new JobSearchStore(paths).get().filters.salary,
+    new JobSearchStore(paths).get().filters.job.salary,
     { min: 30, max: null },
     "只填下限的区间跨重启保留",
   );
   // Agent 工具走 apply：单边薪资同样保留（schema 允许 min/max 为 null）。
   const viaAgent = new JobSearchStore(paths);
-  viaAgent.apply({ patch: { filters: { salary: { min: null, max: 45 } } } });
-  assert.deepEqual(viaAgent.get().filters.salary, { min: null, max: 45 }, "Agent 可只设上限");
+  viaAgent.apply({ patch: { filters: { job: { salary: { min: null, max: 45 } } } } });
+  assert.deepEqual(viaAgent.get().filters.job.salary, { min: null, max: 45 }, "Agent 可只设上限");
   assert.deepEqual(
-    new JobSearchStore(paths).get().filters.salary,
+    new JobSearchStore(paths).get().filters.job.salary,
     { min: null, max: 45 },
     "Agent 写入的单边区间也落盘",
   );
@@ -370,10 +527,12 @@ assert.deepEqual(new JobSearchStore(paths).get(), defaultPreferences());
 const agentStore = new JobSearchStore(paths);
 agentStore.save({
   filters: {
-    cities: ["北京", "上海"],
-    excludeCompanies: ["某某外包"],
-    excludeTitleWords: ["销售"],
-    keywords: ["TypeScript"],
+    job: {
+      cities: ["北京", "上海"],
+      excludeTitleWords: ["销售"],
+      keywords: ["TypeScript"],
+    },
+    company: { excludeCompanies: ["某某外包"] },
   },
 });
 
@@ -382,40 +541,57 @@ agentStore.apply({
   add: { cities: ["上海", "深圳"], excludeJdWords: ["长期出差"] },
   remove: { excludeTitleWords: ["销售"] },
 });
-assert.deepEqual(agentStore.get().filters.cities, ["北京", "上海", "深圳"], "add 去重后追加");
-assert.deepEqual(agentStore.get().filters.excludeTitleWords, [], "remove 删掉命中的项");
-assert.deepEqual(agentStore.get().filters.excludeJdWords, ["长期出差"], "别的列表不受影响");
-assert.deepEqual(agentStore.get().filters.keywords, ["TypeScript"], "没提到的列表保持原值");
-assert.deepEqual(agentStore.get().filters.excludeCompanies, ["某某外包"], "没提到的列表保持原值");
+assert.deepEqual(agentStore.get().filters.job.cities, ["北京", "上海", "深圳"], "add 去重后追加");
+assert.deepEqual(agentStore.get().filters.job.excludeTitleWords, [], "remove 删掉命中的项");
+assert.deepEqual(agentStore.get().filters.job.excludeJdWords, ["长期出差"], "别的列表不受影响");
+assert.deepEqual(agentStore.get().filters.job.keywords, ["TypeScript"], "没提到的列表保持原值");
+assert.deepEqual(agentStore.get().filters.company.excludeCompanies, ["某某外包"], "企业侧列表保持原值");
 
 // 先删后加：同一个值同时出现在 remove 与 add 里，最终存在（add 是最终裁决）。
 agentStore.apply({ remove: { cities: ["北京"] }, add: { cities: ["北京"] } });
-assert.ok(agentStore.get().filters.cities.includes("北京"), "add 在 remove 之后执行");
+assert.ok(agentStore.get().filters.job.cities.includes("北京"), "add 在 remove 之后执行");
+
+// 屏蔽公司走 add / remove 时要落在企业侧（不能凭空造一个 filters.excludeCompanies）。
+agentStore.apply({ add: { excludeCompanies: ["某某人力"] }, remove: { excludeCompanies: ["某某外包"] } });
+assert.deepEqual(agentStore.get().filters.company.excludeCompanies, ["某某人力"], "屏蔽公司落在企业侧");
+assert.equal("excludeCompanies" in agentStore.get().filters.job, false, "岗位侧不会多出屏蔽公司字段");
 
 // 整字段 patch：关闭外包放行、设薪资与二次复核，未传字段保持原值。
 agentStore.apply({
   patch: {
-    filters: { allowOutsourcing: false, salary: { min: 40, max: 25 } },
+    filters: { job: { allowOutsourcing: false, salary: { min: 40, max: 25 } } },
     scoring: { secondReview: true },
   },
 });
-assert.equal(agentStore.get().filters.allowOutsourcing, false);
-assert.deepEqual(agentStore.get().filters.salary, { min: 25, max: 40 }, "薪资区间自动排序");
+assert.equal(agentStore.get().filters.job.allowOutsourcing, false);
+assert.deepEqual(agentStore.get().filters.job.salary, { min: 25, max: 40 }, "薪资区间自动排序");
 assert.equal(agentStore.get().scoring.secondReview, true);
-assert.deepEqual(agentStore.get().filters.cities, agentStore.get().filters.cities, "patch 不碰未传字段");
+assert.deepEqual(agentStore.get().filters.job.cities, agentStore.get().filters.job.cities, "patch 不碰未传字段");
 
-// salary=null 清空区间。
-agentStore.apply({ patch: { filters: { salary: null } } });
-assert.equal(agentStore.get().filters.salary, null);
+// 企业侧整字段 patch：双休 + 规模 + 最晚下班。
+agentStore.apply({
+  patch: { filters: { company: { weekend: "double", scale: { min: 100, max: null }, latestOffWork: 1140 } } },
+});
+assert.equal(agentStore.get().filters.company.weekend, "double");
+assert.deepEqual(agentStore.get().filters.company.scale, { min: 100, max: null });
+assert.equal(agentStore.get().filters.company.latestOffWork, 1140);
+
+// salary=null 清空区间；scale=null 清空规模。
+agentStore.apply({ patch: { filters: { job: { salary: null }, company: { scale: null } } } });
+assert.equal(agentStore.get().filters.job.salary, null);
+assert.equal(agentStore.get().filters.company.scale, null);
 
 // 落盘：重读磁盘一致（Agent 编辑的是同一份文件，不是内存态）。
 const reread = new JobSearchStore(paths).get();
-assert.equal(reread.filters.allowOutsourcing, false);
-assert.ok(reread.filters.cities.includes("深圳"));
+assert.equal(reread.filters.job.allowOutsourcing, false);
+assert.ok(reread.filters.job.cities.includes("深圳"));
+assert.equal(reread.filters.company.weekend, "double");
 
 // 空操作：不写文件、不报错。
 const noop = agentStore.apply({});
 assert.deepEqual(noop, agentStore.get());
 
 fs.rmSync(root, { recursive: true, force: true });
-console.log("p6-prefilter-smoke: ok（硬筛六类 / 薪资解析与区间 / 薪资事实注入 / 偏好清洗 / Agent 增量编辑）");
+console.log(
+  "p6-prefilter-smoke: ok（岗位侧六类 / 城市 / 企业侧规模·双休·下班·劳动 / 旧配置迁移 / 偏好清洗 / Agent 增量编辑）",
+);

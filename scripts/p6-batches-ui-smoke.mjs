@@ -18,6 +18,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
 const mode = process.argv[2] ?? "light";
@@ -234,6 +235,8 @@ async function openJobRow(title) {
 
 await send("Page.enable");
 await send("Runtime.enable");
+// 先关掉首次启动的新手引导弹窗，否则遮罩挡住左栏与右栏的点击。
+await dismissOnboarding(evaluate, sleep);
 
 await evaluate(`(() => {
   document.documentElement.classList.toggle("dark", ${mode === "dark"});
@@ -269,7 +272,7 @@ assert(typed, "输入屏蔽公司");
 // 自动保存是 400ms 防抖 + 一次 IPC 落盘：给足余量再断言。
 await sleep(2000);
 
-const saved = await evaluate(`(async () => JSON.stringify((await window.goodjob.jobSearch.get()).filters.excludeCompanies))()`);
+const saved = await evaluate(`(async () => JSON.stringify((await window.goodjob.jobSearch.get()).filters.company.excludeCompanies))()`);
 assert(saved.includes(company), `屏蔽公司已落盘（${saved}）`);
 
 // 切到「模拟面试」再回「求职偏好」：左栏模块切换后表单与落盘都不丢。
@@ -280,7 +283,7 @@ await sleep(600);
 assert(await evaluate(`document.body.innerText.includes(${JSON.stringify(company)})`), "切模块回来后偏好仍在");
 
 // 把偏好恢复成「全放行」，免得影响后面的用例。
-await evaluate(`window.goodjob.jobSearch.save({ filters: { excludeCompanies: [] } })`);
+await evaluate(`window.goodjob.jobSearch.save({ filters: { company: { excludeCompanies: [] } } })`);
 
 // ———————————————— 2. 岗位判重 ————————————————
 
