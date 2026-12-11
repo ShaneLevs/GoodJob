@@ -6,10 +6,13 @@
 
 <p align="center">
   本地优先的求职全流程桌面 Agent。<br />
-  简历、岗位与投递、模拟面试与浏览器自动化（EGO LITE），数据全部留在你的电脑上。
+  简历、岗位与投递、模拟面试、浏览器自动化，数据全部留在你自己的电脑上。<br />
+  招聘网站不用一个个手动翻：BOSS 直聘、猎聘、实习僧、各家公司自己的招聘官网，<br />
+  页面都交给本机安装的 EGO LITE 浏览器去读，只要是网页就能读。
 </p>
 
 <p align="center">
+  <a href="https://shanelevs.github.io/GoodJob/"><img src="https://img.shields.io/badge/website-shanelevs.github.io%2FGoodJob-8a5f12" alt="官网" /></a>
   <a href="https://github.com/ShaneLevs/GoodJob/releases/latest"><img src="https://img.shields.io/github/v/release/ShaneLevs/GoodJob?label=version&color=blue" alt="version" /></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-black?logo=apple&logoColor=white" alt="macOS" />
   <img src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4?logo=windows&logoColor=white" alt="Windows" />
@@ -21,7 +24,22 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
 </p>
 
-> 产品介绍与用户手册：[shanelevs.github.io/GoodJob](https://shanelevs.github.io/GoodJob/)
+> **产品官网**：[shanelevs.github.io/GoodJob](https://shanelevs.github.io/GoodJob/) ——截图、功能演示、下载入口
+> · **用户手册**：[shanelevs.github.io/GoodJob/docs](https://shanelevs.github.io/GoodJob/docs/) ——从安装到进阶的 19 章说明书
+> · **下载**：[GitHub Releases](https://github.com/ShaneLevs/GoodJob/releases)
+
+## 界面速览
+
+<p align="center">
+  <a href="https://shanelevs.github.io/GoodJob/"><img src="website/site/assets/captures/agent-job-light.jpg" alt="GoodJob 主界面：左栏模块、中间唯一的 Agent 对话、右栏岗位工作台" width="880" /></a>
+</p>
+
+<p align="center"><sub>左边选模块，中间跟 Agent 说话，右边直接看结果。点图去官网看完整演示；截图用的是演示工作区（公司与岗位均属虚构）。</sub></p>
+
+|  |  |
+| --- | --- |
+| <img src="website/site/assets/captures/card-resume.jpg" alt="简历页签：编辑 / 预览切换、完整性评测、一键导出 PDF" width="416" /><br /><sub><b>简历</b> · 人机共编的 Markdown，预览即所见</sub> | <img src="website/site/assets/captures/card-jobs.jpg" alt="岗位页签：匹配度评分、投递阶段、按更新时间筛选" width="416" /><br /><sub><b>岗位</b> · 一个岗位一张档案卡，匹配度与阶段一眼看到</sub> |
+| <img src="website/site/assets/captures/card-workflow.jpg" alt="任务流页签：多个子 Agent 并行任务与各自的交付摘要" width="416" /><br /><sub><b>任务流</b> · 子 Agent 并行干活，进度和交付摘要都可见</sub> | <img src="website/site/assets/captures/card-approval.jpg" alt="对话里的浏览器操作审批卡：拒绝 / 批准，批准后才执行" width="416" /><br /><sub><b>写动作审批</b> · 点网页、投简历之前，先把要做的操作给你看</sub> |
 
 ## 下载安装
 
@@ -58,18 +76,23 @@ Windows 若出现 SmartScreen 提示，点「更多信息 → 仍要运行」。
 ### 第一次使用
 
 1. 打开 **设置 → Agent 设置 → 模型设置**，添加一个模型供应商并填入 API Key。
-2. 在**简历**页导入旧简历（PDF / DOCX / Markdown），或直接和 Agent 对话，从零起草。
-3. 在**岗位**页录入目标岗位，Agent 会基于主简历生成定制稿、匹配度评分和面试话术；
+2. 打开右栏的**简历**页签（顶栏的 `+` 或页签条）导入旧简历（PDF / DOCX / Markdown），
+   或直接和 Agent 对话，从零起草。
+3. 在**岗位**页签录入目标岗位，Agent 会基于主简历生成定制稿、匹配度评分和面试话术；
    投递后用行菜单的「标记投递 / 推进状态」维护进度与 Offer。
 4. 需要模拟面试时，从岗位页发起，并设置面试轮次；语音面试先在设置 → Agent 设置 →
    语音里配好百炼 Key。
+5. 先说清楚要找什么工作：左栏**求职偏好**（城市、薪资、关键词、最低匹配分）——不合适的
+   岗位在花 AI 的钱之前就被筛掉。
 
 ## 这是什么
 
-GoodJob 是一个本地优先的桌面求职工作台。左边是 GoodJob 首页与简历、岗位（含投递）、
-面试、公司等模块，右边是理解当前模块上下文的 Agent 对话：Agent 能编辑 Markdown 简历、
-维护岗位与投递状态、生成面试问题，也能在你批准后驱动本机的 EGO LITE 浏览器抓取 JD、
-填写申请表单。所有会改变外部状态的动作都经过人工门控。
+GoodJob 是一个本地优先的桌面求职工作台。窗口分三块：左栏只有四项（GoodJob 首页、
+求职偏好、模拟面试、记忆）；中间是唯一一条、始终在场的 Agent 对话；右栏是随对话切换的
+数据面板（简历 / 岗位 / 公司 / 任务流页签）。
+
+Agent 能编辑 Markdown 简历、维护岗位与投递状态、生成面试问题，也能在你批准后驱动本机
+安装的 EGO LITE 浏览器抓取 JD、填写申请表单。所有会改变外部状态的动作都经过人工门控。
 
 核心对象是**主简历**：一份人机共编的 Markdown，其余内容都从它派生。
 
@@ -94,6 +117,23 @@ GoodJob 是一个本地优先的桌面求职工作台。左边是 GoodJob 首页
 | 浏览器自动化 | 使用用户已安装的 [EGO LITE][ego-lite]（独立浏览器、Boss 直聘实测不触发保护程序）执行调研、抓 JD、自动搜索、填表投递 | 后端检测（未安装则不可用）+ 白名单动作 + 审批门 + 限速 + 审计日志 |
 
 [ego-lite]: https://lite.ego.app/
+
+## 支持的招聘网站
+
+浏览器任务全部在你本机安装的 [EGO LITE][ego-lite] 里执行——它是你自己的那份浏览器，
+登录态由它自己管理。GoodJob 不内嵌浏览器、也不附着调试端口（内嵌 CDP 会话会被招聘站点
+认成自动化，这正是那条旧路径整体下线的原因）。页面读取与填表都走受控工具，因此覆盖范围
+取决于网页本身，而不是对某几个站点的固定适配：
+
+- **实测**：BOSS 直聘——搜索岗位、抓取 JD、读聊天窗，全程走你自己已经登录的账号，
+  实测不触发站点的保护程序。
+- **同样可用**：猎聘、智联招聘、前程无忧、实习僧、拉勾、牛客，以及各家公司自己的招聘官网。
+- **附件与在线简历**：投递时可按需上传工作区里的 PDF 简历（白名单后缀、单份 ≤ 20MB），
+  上传单独计数，不占该站的每日投递额度。
+- **站点改版不用升级应用**：元素定位由 Agent 现场判断；JD、匹配度、投递时间线一律写进
+  本地 `jobs/`，站没了数据还在。
+
+没有内嵌浏览器，也没有云端代跑：程序关掉就不跑，跑的是你自己已经登录的账号。
 
 ## 安全与隐私
 
@@ -165,6 +205,19 @@ pnpm build        # 产物写入 out/
 
 **浏览器自动化会自动投简历吗？** 所有写动作都要过审批门；提交前会展示将要提交的内容，
 离场时改用邮件确认，并按站点限速。
+
+## 搜索关键词
+
+> 求职 · 找工作 · 秋招 · 春招 · 校招 · 社招 · 实习 · 跳槽 · 简历 · 简历优化 · 简历定制 ·
+> 简历模板 · 简历解析 · 一键导出 PDF · JD 匹配度 · 岗位匹配 · 投递管理 · 投递记录 ·
+> Offer 对比 · 模拟面试 · AI 面试 · 面试题库 · 面试话术 · 求职偏好 · 岗位去重 ·
+> 招聘网站 · BOSS 直聘 · boss直聘助手 · 猎聘 · 智联招聘 · 前程无忧 · 实习僧 · 拉勾 · 牛客 ·
+> 公司官网招聘 · 浏览器自动化 · AI Agent · LLM 应用 · 本地优先 · 数据不上传 ·
+> Electron · React · TypeScript · macOS · Windows · 开源免费
+
+英文检索：job hunting, job search, resume builder, resume tailoring, mock interview,
+job application tracker, local-first, AI agent, desktop app, browser automation,
+BOSS Zhipin, Liepin, Electron, React, TypeScript.
 
 ## 反馈
 
