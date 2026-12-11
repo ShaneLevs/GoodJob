@@ -4,9 +4,9 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  Package,
   Plus,
   Settings2,
-  SlidersHorizontal,
   Square,
 } from "lucide-react";
 
@@ -390,7 +390,7 @@ export function Composer({
                       title={`自动压缩 ${compactionDraft}%`}
                       onClick={() => setCompactionOpen((open) => !open)}
                     >
-                      <SlidersHorizontal />
+                      <Package />
                     </Button>
                     <Button
                       type="button"
