@@ -7,6 +7,7 @@ import {
   CircleCheck,
   Download,
   FileUp,
+  FolderOutput,
   Globe2,
   LoaderCircle,
   Mic,
@@ -53,13 +54,17 @@ interface OnboardingDialogProps {
   models: ModelsConfig | null;
   voice: VoiceSettings | null;
   resumeStarted: boolean;
+  /** 是否已经授权过至少一个导出目录（最后一步的完成判据）。 */
+  exportReady: boolean;
   /** 强制重新探测 EGO LITE（用户可能刚装完切回来）。 */
   onRefreshBackend: () => Promise<void>;
   onOpenModelSettings: () => void;
   onOpenVoiceSettings: () => void;
+  /** 打开设置 → Agent 设置 → 导出位置（最后一步的授权入口）。 */
+  onOpenExportSettings: () => void;
   /**
    * 选简历文件 → 上传 → 自动发送第一条消息。返回 false 表示用户取消了选择。
-   * 成功后由外层关闭引导。
+   * 成功后引导自己走到下一步（最后一步的导出授权），不关弹窗。
    */
   onUploadResume: () => Promise<boolean>;
   /** 关闭 / 退出引导：写「已看过」标记，之后不再自动弹出。 */
@@ -67,11 +72,12 @@ interface OnboardingDialogProps {
 }
 
 /**
- * 首次启动的新手引导：全屏弹窗，四步分别检查 EGO LITE、模型、语音模型与第一份简历。
+ * 首次启动的新手引导：全屏弹窗，五步分别检查 EGO LITE、模型、语音模型、第一份简历
+ * 与导出文件夹授权。
  *
  * - 每一步都可以从弹窗左下角跳过；下一步按钮只在对应任务真的完成时可用。
  * - 右上角关闭会先确认，确认后写完成标记。
- * - 第 2、3 步会打开设置弹窗（盖在引导上面），关闭设置后引导仍然在这里。
+ * - 第 2、3、5 步会打开设置弹窗（盖在引导上面），关闭设置后引导仍然在这里。
  */
 export function OnboardingDialog({
   open,
@@ -80,9 +86,11 @@ export function OnboardingDialog({
   models,
   voice,
   resumeStarted,
+  exportReady,
   onRefreshBackend,
   onOpenModelSettings,
   onOpenVoiceSettings,
+  onOpenExportSettings,
   onUploadResume,
   onFinish,
 }: OnboardingDialogProps) {
@@ -101,7 +109,7 @@ export function OnboardingDialog({
     setUploadError(null);
   }, [open, initialStep]);
 
-  const signals: OnboardingSignals = { backendStatus, models, voice, resumeStarted };
+  const signals: OnboardingSignals = { backendStatus, models, voice, resumeStarted, exportReady };
   const done = onboardingDone(signals);
   const canNext = done[step] === true;
   const isLast = step === ONBOARDING_TOTAL - 1;
@@ -122,7 +130,10 @@ export function OnboardingDialog({
     setUploadError(null);
     setUploading(true);
     try {
-      await onUploadResume();
+      // 上传成功不关弹窗：直接走到最后一步（导出授权），用户在关闭引导后才看对话。
+      if (await onUploadResume()) {
+        setStep((current) => Math.min(ONBOARDING_TOTAL - 1, current + 1));
+      }
     } catch (cause) {
       setUploadError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -166,7 +177,7 @@ export function OnboardingDialog({
         <DialogTitle className="sr-only">新手引导</DialogTitle>
 
         <div className="flex max-h-[86vh] min-h-0 flex-col">
-          {/* 顶部：品牌 + 四步进度 + 关闭 */}
+          {/* 顶部：品牌 + 五步进度 + 关闭 */}
           <header className="flex shrink-0 items-center gap-4 border-b border-border/60 px-6 py-4">
             <div className="flex min-w-0 items-center gap-2.5">
               <img src={bee} alt="" className="size-8 shrink-0" />
@@ -377,6 +388,26 @@ export function OnboardingDialog({
                     </div>
                   </div>
                 )}
+
+                {step === 4 && (
+                  <div className="flex flex-col gap-4">
+                    <StatusLine
+                      ok={exportReady}
+                      okText="已授权导出文件夹"
+                      pendingText="还没有授权导出文件夹"
+                    />
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Agent 导出 PDF / Word / Excel / CSV 时只能写进你授权的文件夹。
+                      打开导出位置，用系统对话框选一个文件夹授权即可；设置弹窗关闭后会回到这里。
+                    </p>
+                    <div>
+                      <Button onClick={onOpenExportSettings}>
+                        <FolderOutput />
+                        打开导出位置
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -399,7 +430,9 @@ export function OnboardingDialog({
               上一步
             </Button>
             {isLast ? (
-              <Button onClick={onFinish}>完成</Button>
+              <Button disabled={!canNext} onClick={onFinish}>
+                完成
+              </Button>
             ) : (
               <Button disabled={!canNext} onClick={next}>
                 下一步
@@ -436,8 +469,10 @@ function StepIcon({ step }: { step: number }) {
       return <Plug className="size-5" />;
     case 2:
       return <Mic className="size-5" />;
-    default:
+    case 3:
       return <FileUp className="size-5" />;
+    default:
+      return <FolderOutput className="size-5" />;
   }
 }
 
@@ -449,8 +484,10 @@ function stepDescription(step: number): string {
       return "再配置一个模型：GoodJob 的对话、简历与工具调用都通过 AI SDK 发给你的模型供应商。";
     case 2:
       return "如果你要用模拟面试，配置语音模型：面试官要能开口朗读，也要能听懂你的回答。";
+    case 3:
+      return "再上传一份简历：Agent 会读取文件内容，为你建立第一份可编辑的主简历。";
     default:
-      return "最后上传一份简历：Agent 会读取文件内容，为你建立第一份可编辑的主简历。";
+      return "最后授权一个导出文件夹：Agent 导出的 PDF、Word、Excel 等文件只会写进这里。";
   }
 }
 

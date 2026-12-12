@@ -94,7 +94,7 @@ interface SettingsModalProps {
   /** 新手引导已完成的步数 / 总步数：未全部完成时在导航第一个位置显示入口。 */
   onboardingCount: number;
   onboardingTotal: number;
-  /** 点「新手引导 n/4」：关闭设置并打开引导（从第一个未完成的步骤继续）。 */
+  /** 点「新手引导 n/总步数」：关闭设置并打开引导（从第一个未完成的步骤继续）。 */
   onStartOnboarding: () => void;
   onClose: () => void;
   onSaved: (models: ModelsConfig) => void;

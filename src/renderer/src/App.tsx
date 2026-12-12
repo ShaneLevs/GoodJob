@@ -90,13 +90,15 @@ export function App() {
   /** 新手引导：看过一次后不再自动打开（标记在 preferences.json）。 */
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingInitialStep, setOnboardingInitialStep] = useState(0);
-  /** 语音面试的配置状态：既用来判断引导第 3 步，也用来算设置里的 n/4。 */
+  /** 语音面试的配置状态：既用来判断引导第 3 步，也用来算设置里的 n/总数。 */
   const [voice, setVoice] = useState<VoiceSettings | null>(null);
   /**
    * 当前主简历是否已经有真实内容：引导第 4 步的完成判据。新建工作空间自带一份
    * starter，所以不能只看简历条数；上传后 Agent 写入 / 手动编辑会把它变成 true。
    */
   const [resumeStarted, setResumeStarted] = useState(false);
+  /** 是否已经授权过导出目录：引导第 5 步（最后一步）的完成判据，全局设置。 */
+  const [exportReady, setExportReady] = useState(false);
   /**
    * 要**直接发给**主 Agent 的一条消息（自动开始一轮，不经过输入框）。等 AgentPage
    * 的对话加载好再发，发完由它清空（App 不直接碰 useChat）。
@@ -177,6 +179,10 @@ export function App() {
     void window.goodjob.resume
       .list()
       .then((state) => setResumeStarted(state.started))
+      .catch(() => undefined);
+    void window.goodjob.exports
+      .folders()
+      .then((state) => setExportReady(state.folders.length > 0))
       .catch(() => undefined);
     // 旧版 / 已下线主题的 id 在这里收敛成当前注册表里的 id，顺手写回偏好；
     // 否则设置页下拉的 value 与存储值不一致，重选同一个主题不会触发保存。
@@ -270,7 +276,7 @@ export function App() {
     [],
   );
 
-  // 主简历内容状态：引导第 4 步与设置里的 n/4 都看它；Agent 写入 / 手动编辑后推送。
+  // 主简历内容状态：引导第 4 步与设置里的 n/总数 都看它；Agent 写入 / 手动编辑后推送。
   useEffect(() => {
     const refresh = (): void => {
       void window.goodjob.resume
@@ -415,6 +421,7 @@ export function App() {
     models,
     voice,
     resumeStarted,
+    exportReady,
   };
   const onboardingCompleted = onboardingCompletedCount(onboardingSignals);
 
@@ -425,6 +432,10 @@ export function App() {
     void window.goodjob.resume
       .list()
       .then((state) => setResumeStarted(state.started))
+      .catch(() => undefined);
+    void window.goodjob.exports
+      .folders()
+      .then((state) => setExportReady(state.folders.length > 0))
       .catch(() => undefined);
     void window.goodjob.agent
       .refreshBackendStatus()
@@ -438,7 +449,7 @@ export function App() {
     void window.goodjob.onboarding.save({ completed: true });
   };
 
-  /** 设置里的「新手引导 n/4」：关闭设置，从第一个没完成的步骤继续。 */
+  /** 设置里的「新手引导 n/总数」：关闭设置，从第一个没完成的步骤继续。 */
   const startOnboardingFromSettings = (): void => {
     setSettingsOpen(false);
     setOnboardingInitialStep(firstIncompleteStep(onboardingSignals));
@@ -457,6 +468,9 @@ export function App() {
   /**
    * 引导第 4 步：选简历 → 落工作空间 uploads/ → 记下待发消息。真正的发送由
    * AgentPage 在对话加载好之后做（App 不碰 useChat）。用户取消时返回 false。
+   *
+   * 成功时**不关闭引导**：弹窗会走到最后一步（授权导出文件夹），关闭后才让用户看到
+   * 对话框里正在生成的简历。
    */
   const uploadResumeFromOnboarding = async (): Promise<boolean> => {
     // 引导只认一份主简历：额度显式给 1，多选也只收第一个（与输入框共用同一套上限）。
@@ -470,7 +484,6 @@ export function App() {
       uploads: uploaded,
     });
     setActiveModule("agent");
-    finishOnboarding();
     return true;
   };
 
@@ -817,9 +830,11 @@ export function App() {
           models={models}
           voice={voice}
           resumeStarted={resumeStarted}
+          exportReady={exportReady}
           onRefreshBackend={refreshBackendForOnboarding}
           onOpenModelSettings={() => openSettings("models")}
           onOpenVoiceSettings={() => openSettings("voice")}
+          onOpenExportSettings={() => openSettings("exports")}
           onUploadResume={uploadResumeFromOnboarding}
           onFinish={finishOnboarding}
         />
