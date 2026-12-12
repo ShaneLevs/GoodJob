@@ -15,27 +15,6 @@ import { isRecord } from "./json-collection";
 /* ————————————————————————— 求职偏好 ————————————————————————— */
 
 /**
- * 偏好变化广播：Agent 工具与 IPC 写的是同一个 store，装配时注册一次，
- * 页面（求职偏好 / 岗位表）据此重拉，不用等切模块重挂载。
- * 与 `json-collection` 的集合广播同一个套路：模块级监听，省得每个构造点传回调。
- */
-let changeListener: ((prefs: JobSearchPreferences) => void) | null = null;
-
-export function onJobSearchChanged(
-  listener: ((prefs: JobSearchPreferences) => void) | null,
-): void {
-  changeListener = listener;
-}
-
-function notifyChanged(prefs: JobSearchPreferences): void {
-  try {
-    changeListener?.(prefs);
-  } catch {
-    // 广播失败不影响这次写入本身。
-  }
-}
-
-/**
  * 偏好里的五个自由列表（Agent 的 add / remove 只动它们）。
  *
  * 落点分两个模块：`excludeCompanies` 在企业模块，其余四个在岗位模块；
@@ -60,8 +39,8 @@ export interface PreferenceOperations {
 }
 
 /**
- * 求职偏好（`<workspace>/job-search.json`，0600）：跟着工作区走。
- * 不同求职方向（后端 / 产品 / 换城市）应该是不同工作区，共用一份偏好会互相打架。
+ * 求职偏好（`<workspace>/job-search.json`，0600）：跟着工作空间走。
+ * 不同求职方向（后端 / 产品 / 换城市）应该是不同工作空间，共用一份偏好会互相打架。
  *
  * 这是 Agent 可直接编辑的**独立配置文件**：Agent 通过 `job_search_preferences` /
  * `job_search_preferences_update` 读写它，用户通过左栏「求职偏好」页读写它，
@@ -73,11 +52,7 @@ export interface PreferenceOperations {
 export class JobSearchStore {
   private workspace: WorkspacePaths;
   private doc: JobSearchPreferences;
-  /**
-   * 保存后的广播出口（实例级，可选）。应用装配只用模块级的 `onJobSearchChanged`
-   * （它能带整份配置、并顺带广播 `domain:changed`）；这个字段留给冒烟脚本
-   * 与将来需要绑单个 store 实例的调用方。
-   */
+  /** 保存后的广播出口（实例级）：每个工作空间会话绑自己的出口。 */
   onChange: ((prefs: JobSearchPreferences) => void) | null = null;
 
   constructor(workspace: WorkspacePaths) {
@@ -118,8 +93,11 @@ export class JobSearchStore {
   }
 
   private broadcast(): void {
-    notifyChanged(this.doc);
-    this.onChange?.(this.doc);
+    try {
+      this.onChange?.(this.doc);
+    } catch {
+      // 广播失败不影响这次写入本身。
+    }
   }
 
   private file(): string {

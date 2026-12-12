@@ -59,7 +59,7 @@ const BOSS_ONLINE_RESUME_PROMPT = `把当前主简历写入 BOSS 直聘的在线
  * `ResumeEditorCard` 原样嵌入（编辑与预览两个模式，CodeMirror 换行、纸面
  * 760px 自适应），这里只在它上面加两条这一页专属的东西：
  * - **主简历选择器**：`ResumeStore` 一直支持多份主简历，但旧界面没有入口，
- *   一个工作区实际只能用一份；页签化之后这里是最自然的位置。
+ *   一个工作空间实际只能用一份；页签化之后这里是最自然的位置。
  * - **评测**：完整性评分是后台任务，报告在弹窗里看（弹层不变）。
  */
 export function ResumePanel({

@@ -1,32 +1,31 @@
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 
 import {
   ToolLoopAgent,
   convertToModelMessages,
   experimental_createSteering as createSteering,
-  generateText,
   isLoopFinished,
   pruneMessages,
+  readUIMessageStream,
   toUIMessageStream,
-  tool,
   type Experimental_Steering as Steering,
   type FilePart,
   type TextPart,
   type ToolSet,
   type UIMessage,
 } from "ai";
-import { z } from "zod";
 
 import {
   DEFAULT_REASONING_EFFORT,
   conversationScope,
   inboxItemText,
   isImageUploadName,
+  type ChatLiveState,
   type ChatSendPayload,
   type ChatStreamEvent,
   type ContextUsage,
   type ConversationKey,
-  type DigestKind,
   type ReasoningEffort,
   type WireMessage,
 } from "@shared/types";
@@ -45,13 +44,9 @@ import {
   summarize,
 } from "./context";
 import type { AgentDeps } from "./deps";
-import {
-  buildInstructions as buildSessionInstructions,
-  digestInstructions,
-  digestSnapshot,
-} from "./instructions";
+import { buildInstructions as buildSessionInstructions } from "./instructions";
 import { describeError, describeStreamError, sanitizeBaseURL } from "./logging";
-import { logEvent } from "../logging/service";
+import { logEvent, withLogWorkspace } from "../logging/service";
 import { toolsFor as buildTools } from "./tools";
 
 type Emit = (event: ChatStreamEvent) => void;
@@ -94,14 +89,25 @@ function imageAttachmentsForModel(messages: WireMessage[]): Set<string> {
 }
 
 export class AgentRuntime {
-  /** 正在跑的 run：key → runId + controller。中止要按 runId 对账，见 abort()。 */
-  private readonly running = new Map<ConversationKey, { runId: string; controller: AbortController }>();
+  /**
+   * 正在跑的 run：key → runId + controller。中止要按 runId 对账，见 abort()。
+   * `owned` 在渲染层离开这个工作空间后置真：之后由 main 负责把助手消息落盘，
+   * 回执 / 结果不会因为页面卸载而丢。
+   */
+  private readonly running = new Map<
+    ConversationKey,
+    { runId: string; controller: AbortController; owned: boolean }
+  >();
   /**
    * 正在跑的 run 的 steering 入口：子任务回执在 run 期间到达时，经它插一句
    * user 消息，模型做完手头的事、下一个 step 边界处理。run 一结束就摘掉，
    * 之后到达的回执交给渲染层续跑（见 `shared/types/inbox.ts`）。
    */
   private readonly steerings = new Map<ConversationKey, { runId: string; steering: Steering }>();
+  /** main 接管期间的最新助手消息快照：切回该工作空间时渲染层用它续上。 */
+  private readonly ownedSnapshots = new Map<ConversationKey, UIMessage>();
+  /** 渲染层卸载时记下的 key：run 还在解析模型时被切走，也要从第一段输出起落盘。 */
+  private readonly detached = new Set<ConversationKey>();
   /** 用户最近一次在场的时刻（发消息 / 点停止都刷新）：browser_submit 离场门的依据。 */
   private lastActivityAt = Date.now();
 
@@ -132,7 +138,13 @@ export class AgentRuntime {
   }
 
   async send(payload: ChatSendPayload, emit: Emit): Promise<void> {
+    // 后台 run 的日志与子任务归属自己的工作空间，不跟界面上的活动指针。
+    return withLogWorkspace(this.deps.workspaceId, () => this.sendInner(payload, emit));
+  }
+
+  private async sendInner(payload: ChatSendPayload, emit: Emit): Promise<void> {
     const { key, runId } = payload;
+    this.detached.delete(key);
     this.lastActivityAt = Date.now();
 
     const fail = (errorText: string): void => {
@@ -162,10 +174,19 @@ export class AgentRuntime {
     const target = chain[0]!;
 
     const controller = new AbortController();
-    this.running.set(key, { runId, controller });
+    this.running.set(key, {
+      runId,
+      controller,
+      // 如果 run 还在解析模型时用户已经切走，从第一段输出起就由 main 落盘。
+      owned: !this.deps.isActiveWorkspace() || this.detached.delete(key),
+    });
+    this.ownedSnapshots.delete(key);
+    this.deps.notifyBusy();
 
     const startedAt = Date.now();
     const chunkTypes = new Map<string, number>();
+    /** 旁路消费 UI 流、在后台空间里由 main 落盘的 Promise。 */
+    let persistTask: Promise<UIMessage | null> | null = null;
     let firstChunkMs: number | null = null;
     /** 流内错误（不像 catch 那个会抛）：网关 400 之类只以 error chunk 出现，得记下来。 */
     let streamError: string | null = null;
@@ -383,7 +404,20 @@ export class AgentRuntime {
       // 错误文本自己翻译：AI SDK 默认把流内错误遮成「An error occurred.」，
       // 中转站的 400 理由（例如工具 schema 不合规）就全丢了。
       const stream = toUIMessageStream({ stream: result.fullStream, onError: describeStreamError });
-      for await (const chunk of stream) {
+      /*
+       * 切到别的工作空间后渲染层不再消费这条流：main 必须自己把助手消息攒出来
+       * 落盘，否则这一轮跑完结果就没了。always 起一个旁路消费，只有 owned 时才
+       * 写盘——前台 run 仍然由渲染层 sync，避免两份写入互相覆盖。
+       */
+      const [uiStream, persistStream] = stream.tee();
+      persistTask = this.consumeUiStreamForPersistence(
+        key,
+        payload.messages,
+        persistStream,
+        runId,
+        startedAt,
+      );
+      for await (const chunk of uiStream) {
         if (firstChunkMs === null) {
           firstChunkMs = Date.now() - startedAt;
           this.logChat({ event: "run:first-chunk", key, runId, ms: firstChunkMs, chunk: chunk.type });
@@ -427,10 +461,37 @@ export class AgentRuntime {
         emit({ key, runId, type: "chunk", chunk: { type: "error", errorText: describeError(error) } });
       }
     } finally {
+      // 后台接管的 run：把最后一份累积消息连同终态写进会话；前台 run 不写，
+      // 渲染层会在 onFinish 后照旧 sync。
+      let owned = this.running.get(key)?.owned === true;
+      if (persistTask !== null) {
+        const finalMessage = await persistTask.catch(() => null);
+        // 收流与收尾之间可能刚好发生切换：再确认一次，避免最后一刻漏落盘。
+        owned = owned || this.running.get(key)?.owned === true;
+        if (owned) {
+          const outcome = controller.signal.aborted
+            ? "stopped"
+            : failure !== null
+              ? "failed"
+              : "completed";
+          const persisted = this.persistOwnedMessages(
+            key,
+            payload.messages,
+            finalMessage,
+            outcome,
+            Date.now() - startedAt,
+            failure,
+          );
+          const finalized = persisted as unknown as UIMessage;
+          this.ownedSnapshots.set(key, finalized);
+          this.deps.emitChatProgress(key, finalized);
+        }
+      }
       // 先摘 steering 再清 running：这之后到达的回执只能走界面续跑。
       const active = this.steerings.get(key);
       if (active !== undefined && active.runId === runId) this.steerings.delete(key);
       this.running.delete(key);
+      this.deps.notifyBusy();
       // 浏览器任务的 tab 锁是会话级的：run 结束（正常 / 出错 / 被停）就收掉。
       this.deps.browser.endTask(key);
       // 还有没投出去的回执：推一次收件箱状态，让渲染层决定要不要自动续跑
@@ -461,6 +522,79 @@ export class AgentRuntime {
   }
 
   /**
+   * 旁路消费 UI 流：readUIMessageStream 把 chunks 攒成一条完整 UIMessage。
+   * 只有 run 被 main 接管（owned）时才真正写盘；否则只攒不写。
+   */
+  private async consumeUiStreamForPersistence(
+    key: ConversationKey,
+    base: WireMessage[],
+    stream: ReadableStream,
+    runId: string,
+    startedAt: number,
+  ): Promise<UIMessage | null> {
+    let latest: UIMessage | null = null;
+    let lastSavedAt = 0;
+    try {
+      for await (const raw of readUIMessageStream({ stream: stream as never })) {
+        // 野生 ID 可能逐次变化：固定成 runId，进度写盘只覆盖这一条助手消息。
+        const message = { ...raw, id: `msg_${runId}` } as UIMessage;
+        latest = message;
+        if (!this.isOwned(key)) continue;
+        this.ownedSnapshots.set(key, message);
+        this.deps.emitChatProgress(key, message);
+        const now = Date.now();
+        if (now - lastSavedAt < 600) continue;
+        lastSavedAt = now;
+        this.persistOwnedMessages(key, base, message, null, now - startedAt, null);
+      }
+    } catch {
+      // 用户中止 / 流内错误：把已经攒到的部分留给 finally 收尾。
+    }
+    return latest;
+  }
+
+  /** 后台 run 的落盘：以渲染层最后发来的历史为底，追加/更新这一条助手消息。 */
+  private persistOwnedMessages(
+    key: ConversationKey,
+    base: WireMessage[],
+    message: UIMessage | null,
+    outcome: "completed" | "stopped" | "failed" | null,
+    durationMs: number,
+    failure: string | null,
+  ): WireMessage {
+    const existing = message as unknown as WireMessage | null;
+    const assistant: WireMessage =
+      existing !== null
+        ? {
+            ...existing,
+            metadata: {
+              ...(typeof existing.metadata === "object" && existing.metadata !== null
+                ? existing.metadata
+                : {}),
+              ...(outcome === null
+                ? {}
+                : { endedAt: new Date().toISOString(), outcome, durationMs }),
+            },
+          }
+        : {
+            id: `msg_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+            role: "assistant",
+            parts: [{ type: "text", text: failure ?? "本轮已中止。" }],
+            metadata: {
+              endedAt: new Date().toISOString(),
+              outcome: outcome ?? "failed",
+              durationMs,
+            },
+          };
+    try {
+      this.deps.conversations.updateMessages(key, [...base, assistant]);
+    } catch {
+      // 工作空间可能已被删除：后台收尾不能反过来把失败抛给用户。
+    }
+    return assistant;
+  }
+
+  /**
    * 一次 run 的收发痕迹。写两处：
    * - `<workspace>/logs/chat.log`：只记元数据（供应商 / 协议 / baseURL 的 origin /
    *   模型 / 消息规模 / 首字节耗时 / chunk 类型直方图 / 错误），不记 prompt 与输出；
@@ -488,6 +622,59 @@ export class AgentRuntime {
     }
   }
 
+  /** 切走时调用：正在跑的 run 从这一刻起由 main 接管落盘（粘性，直到本轮结束）。 */
+  takeOverAll(): void {
+    for (const run of this.running.values()) run.owned = true;
+  }
+
+  /** 单条对话：页面重挂 / 重载时接管还在跑的这一轮。 */
+  takeOver(key: ConversationKey): void {
+    const run = this.running.get(key);
+    if (run !== undefined) run.owned = true;
+  }
+
+  /** 渲染层离开了这条会话（切空间 / 换线程 / 重载）。 */
+  markDetached(key: ConversationKey): void {
+    this.detached.add(key);
+  }
+
+  /** 有没有正在跑的 run（工作空间列表的「工作中」用）。 */
+  hasRunning(): boolean {
+    return this.running.size > 0;
+  }
+
+  /** 删除工作空间前等所有 run 收尾（最多等 timeoutMs）。 */
+  async whenIdle(timeoutMs = 5_000): Promise<void> {
+    const started = Date.now();
+    while (this.running.size > 0 && Date.now() - started < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  /** 这条对话当前是不是由 main 接管落盘（渲染层的旧快照不能再覆盖它）。 */
+  isOwned(key: ConversationKey): boolean {
+    return this.running.get(key)?.owned === true;
+  }
+
+  /**
+   * 这条对话是否有一轮由 main 落过盘。run 结束后仍保留到下一次 send：
+   * 页面卸载时的迟到 sync 不能把已经落盘的最终结果又盖回旧快照。
+   */
+  hasOwnedSnapshot(key: ConversationKey): boolean {
+    return this.ownedSnapshots.has(key);
+  }
+
+  /** 这条对话的实时快照：切回工作空间时前端用它判断「还在跑 / 只能看」。 */
+  liveSnapshot(key: ConversationKey): ChatLiveState {
+    const run = this.running.get(key);
+    return {
+      key,
+      running: run !== undefined,
+      owned: run?.owned === true,
+      message: (this.ownedSnapshots.get(key) ?? null) as unknown as WireMessage | null,
+    };
+  }
+
   /**
    * 中止一条对话的 run。带 runId 时只停那一轮：渲染层取消上一个请求的 IPC
    * 可能晚于新请求到达，按 key 直接中止会把刚发起的新一轮一起杀掉。
@@ -505,75 +692,13 @@ export class AgentRuntime {
     return effort === "low" || effort === "medium" || effort === "high" ? effort : DEFAULT_REASONING_EFFORT;
   }
 
+  /** 停掉这个会话所有 run（删除工作空间 / 退出应用）。 */
   abortAll(): void {
     this.lastActivityAt = Date.now();
     for (const { controller } of this.running.values()) controller.abort();
     this.running.clear();
     // 子 agent 跑在 tool execute 里，不在这张 running 表里，单独收掉。
     this.deps.workflow.abortAll();
-  }
-
-  /**
-   * 日报 / 周报（P3 M3）：NotifyService 调度到点（或设置页手动触发）时发起的一次
-   * Agent 运行——没有对话、没有 UI 流，generateText + notify 工具。模型拿到 P2
-   * 实体的当前快照，汇总成简短正文后调 notify 发出；notify 不走界面审批：
-   * 日报是用户排期过的固定动作（ARCHITECTURE §4 的「邮件确认门 / 界面审批」之外，
-   * 排期本身即同意）。
-   */
-  async runDigest(kind: DigestKind): Promise<{ ok: boolean; message: string }> {
-    const label = kind === "daily" ? "日报" : "周报";
-    const target = await this.deps.models.resolveActive();
-    if (target === null) {
-      return { ok: false, message: `还没有可用的模型（llm_not_configured），无法生成${label}。` };
-    }
-    if (target.missingApiKey) {
-      return {
-        ok: false,
-        message: `供应商「${target.providerName}」还没有填写 API Key，无法生成${label}。`,
-      };
-    }
-
-    let sent = false;
-    let notifyCalls = 0;
-    let sendError: string | null = null;
-    let sendResult: string | null = null;
-    const notifyTool = tool({
-      description: "把汇总好的求职进展正文发到用户自己的邮箱。",
-      inputSchema: z.object({ summary: z.string() }),
-      execute: async ({ summary }, { abortSignal }) => {
-        notifyCalls += 1;
-        try {
-          const result = await this.deps.notify.sendNotification(summary, abortSignal, kind);
-          sent = true;
-          sendResult = result;
-          return result;
-        } catch (cause) {
-          // 模型会拿到这条 tool-error；这里同时记住原因，跑完直接报给用户，
-          // 不能让它伪装成「没调用 notify」。
-          sendError = cause instanceof Error ? cause.message : String(cause);
-          throw cause;
-        }
-      },
-    });
-
-    const result = await generateText({
-      model: createLanguageModel(target, { source: "digest", fields: { kind: label } }),
-      system: digestInstructions(label),
-      prompt: digestSnapshot(this.deps),
-      tools: { notify: notifyTool },
-    });
-
-    if (!sent) {
-      const message =
-        sendError !== null
-          ? `发送${label}失败：${sendError}`
-          : `模型没有调用 notify 发送${label}（回复：${result.text.trim().slice(0, 160) || "（空）"}）`;
-      // 自动调度没有 UI 回执，失败至少要在进程日志里留一条。
-      console.error(`[digest] ${message}（调用 notify ${notifyCalls} 次）`);
-      return { ok: false, message };
-    }
-    // 只调工具的回合通常没有正文，用发信回执兜底，别让手动按钮只显示空白。
-    return { ok: true, message: result.text.trim() || sendResult || `已发送${label}。` };
   }
 
   /** 当前会话的工具集；也公开给冒烟测试检查工具白名单。 */

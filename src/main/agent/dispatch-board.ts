@@ -50,7 +50,7 @@ export class DispatchBoard {
     this.emit(input.key);
   }
 
-  /** 单个任务的状态 / 结果变化。找不到活动（已退场 / 换了工作区）就静默丢弃。 */
+  /** 单个任务的状态 / 结果变化。找不到活动（已退场 / 换了工作空间）就静默丢弃。 */
   updateTask(
     key: ConversationKey,
     activityId: string,

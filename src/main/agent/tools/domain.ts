@@ -209,7 +209,7 @@ export function jobTools(deps: AgentDeps): ToolSet {
       },
     }),
     pipeline_list: tool({
-      description: "查看这个工作区的状态流水线（有序阶段 + 终态标记）。推进状态前先查这里。",
+      description: "查看这个工作空间的状态流水线（有序阶段 + 终态标记）。推进状态前先查这里。",
       inputSchema: z.object({}),
       execute: () => pipeline.get(),
     }),

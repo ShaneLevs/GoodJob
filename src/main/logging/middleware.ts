@@ -22,7 +22,7 @@ type ModelPrompt = WrapGenerateArgs["params"]["prompt"];
 
 /**
  * 语言模型中间件：所有 AI 调用都经 `createLanguageModel(target, ctx)` 挂上它，
- * 一处覆盖主 Agent / 子 Agent / 工作流 / 评分任务 / 摘要 / 探活 / 日报。
+ * 一处覆盖主 Agent / 子 Agent / 工作流 / 评分任务 / 摘要 / 探活。
  *
  * 记两行：`ai:request`（供应商、模型、提示词规模与截断后的正文）与
  * `ai:response`（耗时、token、finishReason、截断后的输出 / 工具调用）。

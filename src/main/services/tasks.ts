@@ -13,7 +13,7 @@ import type { JobSearchStore } from "../stores/job-search";
 import type { ModelsStore, ResolvedModel } from "../stores/models";
 import type { ResumeStore } from "../stores/resumes";
 import { classifyScoringError, describeScoringFailure } from "./scoring/errors";
-import { log } from "../logging/service";
+import { log, withLogWorkspace } from "../logging/service";
 import { mergeReviewOutputs, shouldSecondReview } from "./scoring/merge";
 import { prefilter, prefilterInput, prefilterSkip } from "./scoring/prefilter";
 import {
@@ -43,6 +43,8 @@ import {
  */
 
 export interface TaskDeps {
+  /** 任务所属工作空间：后台任务日志按它归档。 */
+  workspaceId: string;
   models: ModelsStore;
   jobs: JobsStore;
   companies: CompaniesStore;
@@ -72,6 +74,14 @@ export class TaskManager {
   /** 新任务排前面；渲染层拿去渲染「任务」角标与重跑入口。 */
   list(): TaskState[] {
     return [...this.registry.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /** 有没有正在跑的后台任务。 */
+  hasRunning(): boolean {
+    for (const task of this.registry.values()) {
+      if (task.status === "running") return true;
+    }
+    return false;
   }
 
   /** 同 type 同 target 的最近一条（含已结束的），供会话工具返回「结果摘要」。 */
@@ -121,7 +131,9 @@ export class TaskManager {
 
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
-    void this.execute(task, resolved, controller);
+    void withLogWorkspace(this.deps.workspaceId, () =>
+      this.execute(task, resolved, controller),
+    );
 
     return task;
   }
@@ -134,7 +146,15 @@ export class TaskManager {
     return this.run(previous.type, previous.target);
   }
 
-  /** 应用退出 / 切换工作区时调用：停掉所有运行中的任务并清空注册表（结果都在实体里）。 */
+  /** 删除工作空间前等任务收尾（最多等 timeoutMs），避免尾写重建目录。 */
+  async whenIdle(timeoutMs = 3_000): Promise<void> {
+    const started = Date.now();
+    while (this.hasRunning() && Date.now() - started < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  /** 应用退出 / 删除工作空间时调用：停掉所有运行中的任务并清空注册表（结果都在实体里）。 */
   stopAll(): void {
     for (const controller of this.controllers.values()) controller.abort();
     this.controllers.clear();
@@ -172,7 +192,7 @@ export class TaskManager {
         status: "failed",
         progress: null,
         error: controller.signal.aborted
-          ? "已停止（应用退出或切换工作区）。"
+          ? "已停止（应用退出或删除工作空间）。"
           : task.type === "job-greeting"
             ? describeError(error)
             : describeScoringFailure(error),

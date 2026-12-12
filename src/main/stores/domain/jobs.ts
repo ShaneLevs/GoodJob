@@ -34,8 +34,9 @@ export class JobsStore {
     workspace: WorkspacePaths,
     private readonly companies: CompaniesStore,
     private readonly pipeline: PipelineStore,
+    onChange?: () => void,
   ) {
-    this.store = new JsonCollectionStore(workspace, "jobs", "job_", reviveJob);
+    this.store = new JsonCollectionStore(workspace, "jobs", "job_", reviveJob, onChange);
     this.rebuildIndex();
   }
 
@@ -221,7 +222,7 @@ export class JobsStore {
 
   // ———————————————————— 判重索引 ————————————————————
 
-  /** 身份索引全量重建（切工作区、删除后调用）：一条记录可登记多个键。 */
+  /** 身份索引全量重建（加载 / 删除后调用）：一条记录可登记多个键。 */
   private rebuildIndex(): void {
     this.identityIndex = new Map();
     for (const job of this.store.list()) this.indexJob(job);

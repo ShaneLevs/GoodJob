@@ -41,7 +41,7 @@ interface PrefForm {
 }
 
 /**
- * 「求职偏好」页（P6-C）：硬筛条件与评分开关，工作区级。
+ * 「求职偏好」页（P6-C）：硬筛条件与评分开关，工作空间级。
  *
  * 这些条件在**调模型之前**生效：命中就直接跳过评估并在岗位表上写明原因，
  * 不消耗 token。所以每一项都要能解释清楚，用户才知道为什么某个岗位没分。
@@ -50,7 +50,7 @@ interface PrefForm {
  * 岗位侧看 JD 与岗位字段，企业侧看公司档案与 JD 里的排班信息。企业侧经常拿不到
  * 数据（JD 不写双休、公司规模为空），所以有一个统一的「数据缺失时放行」开关。
  *
- * 左栏独立一页（不再塞进设置弹窗）：它跟着工作区走，属于求职流程的一部分。
+ * 左栏独立一页（不再塞进设置弹窗）：它跟着工作空间走，属于求职流程的一部分。
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），与浏览器设置一致。
  */
 export function JobSearchPage() {
@@ -297,7 +297,7 @@ export function JobSearchPage() {
               description={
                 form.cities.length === 0
                   ? "先添加上面的城市才生效。岗位 Base 地是「杭州·余杭」这类写法，按包含关系匹配。"
-                  : "关闭时城市只保存（给自动搜索用）；这个工作区里手工录入的岗位也不会被城市拦。"
+                  : "关闭时城市只保存（给自动搜索用）；这个工作空间里手工录入的岗位也不会被城市拦。"
               }
               checked={form.matchCities}
               onChange={(checked) => update((prev) => ({ ...prev, matchCities: checked }))}
@@ -472,7 +472,7 @@ function PageHeader() {
     <div className="flex shrink-0 flex-col gap-1 border-b border-border/60 px-6 py-3">
       <h1 className="text-sm font-medium">求职偏好</h1>
       <p className="text-xs text-muted-foreground">
-        这些条件在这个工作区生效：命中硬筛的岗位会直接跳过模型评估（不花 token），
+        这些条件在这个工作空间生效：命中硬筛的岗位会直接跳过模型评估（不花 token），
         并在岗位表上写明原因。留空 / 关闭的项不参与判断。
       </p>
       <p className="text-xs text-muted-foreground">

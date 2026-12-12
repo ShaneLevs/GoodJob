@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 
 import {
@@ -39,8 +40,13 @@ const REDACT_KEY = /^(api[-_]?key|apikey|authorization|password|passwd|cookie|se
 
 let logsRoot: string | null = null;
 let cleanupTimer: NodeJS.Timeout | null = null;
-/** 当前工作区 id：日志文件跨工作区统一，条目要带上它才能按工作区回读。 */
+/** 当前工作空间 id：日志文件跨工作空间统一，条目要带上它才能按工作空间回读。 */
 let currentWorkspace: string | null = null;
+/**
+ * 后台 run / 任务 / 工作流用异步上下文绑住自己的工作空间：并发跑 A、B 时，
+ * 全局 currentWorkspace 只能表示「界面上看的是谁」，不能代表这条日志属于谁。
+ */
+const workspaceContext = new AsyncLocalStorage<string>();
 
 /** 初始化：登记日志根目录，跑一次清理并挂上周期清理。重复调用会重新指向新目录。 */
 export function initRunLog(root: string): void {
@@ -57,9 +63,14 @@ export function initRunLog(root: string): void {
   }
 }
 
-/** 登记当前工作区（启动 / 切工作区时调用）：之后写入的条目都会带上它。 */
+/** 登记当前工作空间（启动 / 切工作空间时调用）：之后写入的条目都会带上它。 */
 export function setLogWorkspace(workspaceId: string | null): void {
   currentWorkspace = workspaceId;
+}
+
+/** 在一个工作空间的异步上下文里跑一段逻辑（后台 run / 任务 / 工作流用）。 */
+export function withLogWorkspace<T>(workspaceId: string, run: () => T): T {
+  return workspaceContext.run(workspaceId, run);
 }
 
 /** 当前日志根目录；未初始化时返回 null。 */
@@ -78,8 +89,11 @@ export function logEvent(entry: LogEntry): void {
     const safe = sanitizeEntry({
       ...entry,
       at: entry.at ?? now.toISOString(),
-      ...(entry.workspace === undefined && currentWorkspace !== null
-        ? { workspace: currentWorkspace }
+      ...(entry.workspace === undefined
+        ? {
+            workspace:
+              workspaceContext.getStore() ?? currentWorkspace ?? undefined,
+          }
         : {}),
     });
     fs.appendFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify(safe)}\n`, {

@@ -1,11 +1,13 @@
 import { ToolLoopAgent, stepCountIs } from "ai";
 
+import type { WorkspaceInfo } from "@shared/types";
+
 import type { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
 
 import { worklogTools } from "../agent/tools/shared";
 import { createLanguageModel, requireActiveModel } from "../agent/model-provider";
-import { log } from "../logging/service";
+import { log, withLogWorkspace } from "../logging/service";
 
 /**
  * 每日工作日志（AGENTS.md 的 Memory/ 约定）。
@@ -28,13 +30,17 @@ const DUE_MINUTE = 30;
 
 export interface WorklogDeps {
   models: ModelsStore;
-  /** 工作区级记忆存储（切工作区时 useWorkspace 换文件）。 */
-  memory: MemoryStore;
+  /** 索引里的全部工作空间：到点逐个判断，不只看当前活动空间。 */
+  workspaces: () => WorkspaceInfo[];
+  /** 按工作空间取记忆存储；没有会话时临时建一个（只读 Memory/，不加载业务数据）。 */
+  memoryFor: (workspaceId: string) => MemoryStore;
+  /** 「这一天有没有改动」：没有就不调模型、不写文件。 */
+  activity: { has: (workspaceId: string, date: string) => boolean };
 }
 
 export class WorklogService {
   private readonly pending = new Map<string, Promise<string>>();
-  /** 本次进程里已经尝试过的日期：失败不无限重试，避免每 5 分钟打一次模型。 */
+  /** 本次进程里已经尝试过的 (空间, 日期)：失败不无限重试。 */
   private readonly attempted = new Set<string>();
   private ticker: NodeJS.Timeout | null = null;
   private ticking = false;
@@ -51,7 +57,7 @@ export class WorklogService {
     this.ticker.unref?.();
   }
 
-  /** 应用退出 / 切换工作区：停调度。正在跑的那一次会自然结束（写回旧工作区的文件）。 */
+  /** 应用退出：停调度。正在跑的那一次会自然结束（写回各自工作空间的文件）。 */
   stopAll(): void {
     if (this.ticker !== null) {
       clearInterval(this.ticker);
@@ -61,16 +67,20 @@ export class WorklogService {
   }
 
   /**
-   * 生成某一天（默认今天）的工作日志。同一个日期不会并行跑两次。
+   * 生成某个工作空间某一天（默认今天）的工作日志。同一个 (空间, 日期) 不会并行跑两次。
    * 手动触发（右栏「记忆」页签）与每日调度走这同一条路径。
    */
-  generate(date = localDate(Date.now())): Promise<string> {
-    const existing = this.pending.get(date);
+  generate(workspaceId: string, date = localDate(Date.now())): Promise<string> {
+    const key = `${workspaceId}:${date}`;
+    const existing = this.pending.get(key);
     if (existing !== undefined) return existing;
-    const task = this.run(date).finally(() => {
-      this.pending.delete(date);
+    if (!this.deps.activity.has(workspaceId, date)) {
+      return Promise.reject(new Error("这一天没有改动，未生成日志。"));
+    }
+    const task = this.run(workspaceId, date).finally(() => {
+      this.pending.delete(key);
     });
-    this.pending.set(date, task);
+    this.pending.set(key, task);
     return task;
   }
 
@@ -80,14 +90,24 @@ export class WorklogService {
     this.ticking = true;
     try {
       const now = new Date();
-      for (const date of [localDate(now.getTime()), localDate(now.getTime() - 24 * 60 * 60_000)]) {
-        if (date === localDate(now.getTime()) && !isDue(now)) continue;
-        if (this.deps.memory.hasWorklog(date)) continue;
-        if (this.attempted.has(date)) continue;
-        this.attempted.add(date);
-        await this.generate(date).catch((cause: unknown) => {
-          log("task", "worklog:failed", { level: "warn", date, error: errorMessage(cause) });
-        });
+      for (const workspace of this.deps.workspaces()) {
+        const memory = this.deps.memoryFor(workspace.id);
+        for (const date of [localDate(now.getTime()), localDate(now.getTime() - 24 * 60 * 60_000)]) {
+          if (date === localDate(now.getTime()) && !isDue(now)) continue;
+          if (!this.deps.activity.has(workspace.id, date)) continue;
+          if (memory.hasWorklog(date)) continue;
+          const key = `${workspace.id}:${date}`;
+          if (this.attempted.has(key)) continue;
+          this.attempted.add(key);
+          await this.generate(workspace.id, date).catch((cause: unknown) => {
+            log("task", "worklog:failed", {
+              level: "warn",
+              workspace: workspace.id,
+              date,
+              error: errorMessage(cause),
+            });
+          });
+        }
       }
     } finally {
       this.ticking = false;
@@ -95,16 +115,21 @@ export class WorklogService {
   }
 
   /** 真正的那一次：拿模型 → 带工具的 Agent 读日志 → 写文件（模型没写就兜底落正文）。 */
-  private async run(date: string): Promise<string> {
-    // 先绑住此刻的工作区：生成要跑几十秒，中途切工作区不能把日记写进新工作区。
-    const memory = this.deps.memory.capture();
+  private async run(workspaceId: string, date: string): Promise<string> {
+    // 先绑住这个工作空间：生成要跑几十秒，期间别的空间继续工作不能把日记写串。
+    const memory = this.deps.memoryFor(workspaceId).capture();
     const resolved = await requireActiveModel(this.deps.models);
     const model = createLanguageModel(resolved, {
       source: "task",
       trace: `worklog:${date}`,
       fields: { kind: "worklog", date },
     });
-    log("task", "worklog:start", { trace: `worklog:${date}`, date, model: resolved.modelName });
+    log("task", "worklog:start", {
+      trace: `worklog:${date}`,
+      workspace: workspaceId,
+      date,
+      model: resolved.modelName,
+    });
 
     const agent = new ToolLoopAgent({
       model,
@@ -116,7 +141,9 @@ export class WorklogService {
     });
 
     const startedAt = Date.now();
-    const result = await agent.generate({ prompt: `为 ${date} 生成工作日志。` });
+    const result = await withLogWorkspace(workspaceId, () =>
+      agent.generate({ prompt: `为 ${date} 生成工作日志。` }),
+    );
     const text = result.text.trim();
     // 模型没调 worklog_write 时把正文兜底落盘：日志是给用户看的，不能因为少一次工具调用就丢。
     if (!memory.hasWorklog(date)) {
@@ -125,6 +152,7 @@ export class WorklogService {
     }
     log("task", "worklog:finish", {
       trace: `worklog:${date}`,
+      workspace: workspaceId,
       date,
       ms: Date.now() - startedAt,
       steps: result.steps.length,

@@ -50,13 +50,13 @@ export async function exportPdf(
   const pdf = await renderPdf(payload);
   const savedTo = await askWhereToSave(parent, payload.fileName);
   if (savedTo === null) return null;
-  // 用户自选目录里的成品文件：按私有文件处理（0600），与工作区数据一致。
+  // 用户自选目录里的成品文件：按私有文件处理（0600），与工作空间数据一致。
   fs.writeFileSync(savedTo, pdf, { mode: 0o600 });
   return { savedTo };
 }
 
 /**
- * 渲染成 PDF 并**直接写到指定文件**（工作区 `cache/exports/`），不弹对话框。
+ * 渲染成 PDF 并**直接写到指定文件**（工作空间 `cache/exports/`），不弹对话框。
  *
  * 给 Agent 的 `resume_pdf_export` 用：生成一份待上传的附件简历，路径由 main
  * 决定，上传动作（`browser_act` 的 upload）只认这个目录里的文件名。

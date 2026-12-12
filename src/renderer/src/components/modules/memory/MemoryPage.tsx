@@ -17,9 +17,9 @@ type DocRef = { kind: "memory" } | { kind: "worklog"; date: string };
 const MEMORY_DOC: DocRef = { kind: "memory" };
 
 /**
- * 「记忆」页（工作区级 Memory/）：长期记忆 + 每日工作日志。
+ * 「记忆」页（工作空间级 Memory/）：长期记忆 + 每日工作日志。
  *
- * 和「求职偏好」同级——它跟着工作区走，是产品的一部分，不是右栏的一个数据面板。
+ * 和「求职偏好」同级——它跟着工作空间走，是产品的一部分，不是右栏的一个数据面板。
  * 和 Agent 读写的是同一批文件，所以这里改完，下一轮对话注入的就是新内容。
  *
  * 四条约束写在结构里：
@@ -221,7 +221,7 @@ export function MemoryPage() {
           ))}
           {(state?.worklogs ?? []).length === 0 && (
             <p className="px-2 py-1 text-xs leading-relaxed text-muted-foreground">
-              还没有工作日志。每天 23:30 自动生成，也可以点右上「生成日志」补一份。
+              还没有工作日志。当天有改动时会在 23:30 自动生成，也可以点右上「生成日志」补一份。
             </p>
           )}
         </nav>

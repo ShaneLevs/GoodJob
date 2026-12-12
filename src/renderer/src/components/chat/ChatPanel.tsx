@@ -58,7 +58,7 @@ interface ChatPanelProps {
   placeholder?: string;
   /**
    * 是否显示「+」上传：默认显示，所有会话都支持（文件落这个会话所属模块的
-   * upload/，GoodJob 落工作区 uploads/，Agent 用 upload_list / upload_read 读）。
+   * upload/，GoodJob 落工作空间 uploads/，Agent 用 upload_list / upload_read 读）。
    */
   allowUpload?: boolean;
   /**

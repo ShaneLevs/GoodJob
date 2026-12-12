@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CircleAlert, CircleCheck, LoaderCircle, Send, WandSparkles } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle, WandSparkles } from "lucide-react";
 
 import {
   emailDomain,
@@ -9,8 +9,6 @@ import {
   type MailServerPreset,
 } from "@shared/types";
 import type {
-  DigestKind,
-  DigestSchedule,
   NotificationDraft,
   NotificationSettings,
   NotifyTestKind,
@@ -21,13 +19,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { autofillServers, serverDraftFrom, serverDraftFromStored, type ServerDraft } from "@/lib/notify-mail";
 import { cn } from "@/lib/utils";
@@ -47,8 +38,6 @@ interface NotifySnapshot {
   mailbox: MailboxDraft;
   smtp: ServerDraft;
   imap: ServerDraft;
-  daily: DigestSchedule;
-  weekly: DigestSchedule;
 }
 
 /** 输错过的字段：失焦之后才把格式提示放出来，别在打字中途报红。 */
@@ -64,11 +53,11 @@ interface EmailBaseline {
 }
 
 /**
- * 邮箱配置（P3 M3）：发信邮箱（SMTP / IMAP 共用账户）+ 接收邮箱 + 日报 / 周报调度。
+ * 邮箱配置（P3 M3）：发信邮箱（SMTP / IMAP 共用账户）+ 接收邮箱。
  * 密码与模型 API Key 同一纪律：不回显（只显示有没有已存），留空即保持原值。
  *
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），右上角只读状态。
- * 「测试连接」「立即生成」仍是显式动作，不随改动触发。
+ * 「测试连接」仍是显式动作，不随改动触发。
  *
  * 邮箱地址先过格式校验；格式不对时不落盘，也不清空已经填好的内容。发信邮箱
  * 通过校验后，@ 后面的域名会带出常见服务商的 SMTP / IMAP 地址与端口——只填
@@ -84,8 +73,6 @@ export function NotifySettings() {
 
   const [testing, setTesting] = useState<NotifyTestKind | null>(null);
   const [testResults, setTestResults] = useState<Partial<Record<NotifyTestKind, NotifyTestResult>>>({});
-  const [digestBusy, setDigestBusy] = useState<DigestKind | null>(null);
-  const [digestNotice, setDigestNotice] = useState<{ tone: "ok" | "error"; message: string } | null>(null);
 
   // 保存回调里要读「当前表单」，但回调本身不稳定：统一走 ref。
   const formRef = useRef<NotifySnapshot | null>(null);
@@ -163,7 +150,7 @@ export function NotifySettings() {
     );
   }
 
-  const { mailbox, smtp, imap, daily, weekly } = form;
+  const { mailbox, smtp, imap } = form;
 
   const accountEmail = mailbox.user.trim();
   const accountDomain = emailDomain(accountEmail);
@@ -194,26 +181,6 @@ export function NotifySettings() {
       }));
     } finally {
       setTesting(null);
-    }
-  };
-
-  const runDigest = async (kind: DigestKind): Promise<void> => {
-    if (blocked !== null) {
-      setTouched({ recipient: true, account: true });
-      return;
-    }
-    setDigestBusy(kind);
-    setDigestNotice(null);
-    try {
-      const result = await window.goodjob.notify.runDigest(kind);
-      setDigestNotice({ tone: result.ok ? "ok" : "error", message: result.message });
-    } catch (cause) {
-      setDigestNotice({
-        tone: "error",
-        message: cause instanceof Error ? cause.message : String(cause),
-      });
-    } finally {
-      setDigestBusy(null);
     }
   };
 
@@ -297,7 +264,7 @@ export function NotifySettings() {
               </p>
             ) : (
               <p className="text-xs leading-relaxed text-muted-foreground">
-                通知、日报 / 周报、确认邮件都发到这里。确认时直接回复那封邮件即可，回信会到达下面的发信邮箱，由 IMAP 收取。留空时发到已配置的账户。
+                通知与确认邮件都发到这里。确认时直接回复那封邮件即可，回信会到达下面的发信邮箱，由 IMAP 收取。留空时发到已配置的账户。
               </p>
             )}
           </section>
@@ -307,7 +274,7 @@ export function NotifySettings() {
               <div className="min-w-0">
                 <Label className="text-sm font-medium">发信邮箱</Label>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  通知、报告与确认邮件从这里发出；你的确认回信也回到这个邮箱。账户与密码只填一次，SMTP 与 IMAP 共用。
+                  通知与确认邮件从这里发出；你的确认回信也回到这个邮箱。账户与密码只填一次，SMTP 与 IMAP 共用。
                 </p>
               </div>
               {!settings.canStorePassword && (
@@ -429,138 +396,12 @@ export function NotifySettings() {
             </div>
           </section>
 
-          <section className="flex flex-col gap-3 rounded-xl border p-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <Label className="text-sm font-medium">每日汇总（日报）</Label>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  到点发起一次 Agent 运行，汇总岗位 / 投递 / 公司数据发到你邮箱；没有记录会如实说。
-                </p>
-              </div>
-              <Switch
-                checked={daily.enabled}
-                aria-label="启用日报"
-                onCheckedChange={(checked) =>
-                  update((prev) => ({ ...prev, daily: { ...prev.daily, enabled: checked } }))
-                }
-              />
-            </div>
-            {daily.enabled && (
-              <div className="flex items-center gap-2">
-                <Label htmlFor="daily-time" className="text-xs text-muted-foreground">
-                  发送时刻
-                </Label>
-                <Input
-                  id="daily-time"
-                  type="time"
-                  value={daily.time}
-                  className="w-28"
-                  onChange={(event) =>
-                    update((prev) => ({
-                      ...prev,
-                      daily: { ...prev.daily, time: event.target.value || prev.daily.time },
-                    }))
-                  }
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="ml-auto"
-                  disabled={digestBusy !== null}
-                  onClick={() => void runDigest("daily")}
-                >
-                  {digestBusy === "daily" ? <LoaderCircle className="animate-spin" /> : <Send />}
-                  立即生成
-                </Button>
-              </div>
-            )}
-          </section>
-
-          <section className="flex flex-col gap-3 rounded-xl border p-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <Label className="text-sm font-medium">每周汇总（周报）</Label>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  选定星期与时刻，每周发一次这一周的进展汇总。
-                </p>
-              </div>
-              <Switch
-                checked={weekly.enabled}
-                aria-label="启用周报"
-                onCheckedChange={(checked) =>
-                  update((prev) => ({ ...prev, weekly: { ...prev.weekly, enabled: checked } }))
-                }
-              />
-            </div>
-            {weekly.enabled && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Label htmlFor="weekly-time" className="text-xs text-muted-foreground">
-                  发送时刻
-                </Label>
-                <Input
-                  id="weekly-time"
-                  type="time"
-                  value={weekly.time}
-                  className="w-28"
-                  onChange={(event) =>
-                    update((prev) => ({
-                      ...prev,
-                      weekly: { ...prev.weekly, time: event.target.value || prev.weekly.time },
-                    }))
-                  }
-                />
-                <Select
-                  value={String(weekly.weekday ?? 1)}
-                  onValueChange={(value) =>
-                    update((prev) => ({
-                      ...prev,
-                      weekly: { ...prev.weekly, weekday: Number(value) },
-                    }))
-                  }
-                >
-                  <SelectTrigger className="w-32" aria-label="周报发送日">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {WEEKDAYS.map((day) => (
-                      <SelectItem key={day.value} value={String(day.value)}>
-                        {day.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="ml-auto"
-                  disabled={digestBusy !== null}
-                  onClick={() => void runDigest("weekly")}
-                >
-                  {digestBusy === "weekly" ? <LoaderCircle className="animate-spin" /> : <Send />}
-                  立即生成
-                </Button>
-              </div>
-            )}
-          </section>
-
-          {digestNotice !== null && (
-            <NoticeBar tone={digestNotice.tone} message={digestNotice.message} />
-          )}
         </div>
       </div>
     </div>
   );
 }
 
-const WEEKDAYS: { value: number; label: string }[] = [
-  { value: 1, label: "每周一" },
-  { value: 2, label: "每周二" },
-  { value: 3, label: "每周三" },
-  { value: 4, label: "每周四" },
-  { value: 5, label: "每周五" },
-  { value: 6, label: "每周六" },
-  { value: 0, label: "每周日" },
-];
 
 /** 主进程回传的配置 → 表单快照（密码不回显，刚存的也不会再显示）。 */
 function fromSettings(settings: NotificationSettings): NotifySnapshot {
@@ -576,8 +417,6 @@ function fromSettings(settings: NotificationSettings): NotifySnapshot {
     },
     smtp: serverDraftFromStored(settings.smtp, preset?.smtp ?? null),
     imap: serverDraftFromStored(settings.imap, preset?.imap ?? null),
-    daily: settings.digest.daily,
-    weekly: settings.digest.weekly,
   };
 }
 
@@ -597,20 +436,7 @@ function toDraftRequest(snapshot: NotifySnapshot): NotificationDraft {
     recipient: snapshot.recipient,
     smtp: toAccountDraft(snapshot.smtp, snapshot.mailbox),
     imap: toAccountDraft(snapshot.imap, snapshot.mailbox),
-    digest: {
-      daily: dailyDigestPatch(snapshot.daily),
-      weekly: weeklyDigestPatch(snapshot.weekly),
-    },
   };
-}
-
-/** 保存载荷里 digest 的清洗：空时刻用回原值，交给 main 做格式校验。 */
-function dailyDigestPatch(daily: DigestSchedule) {
-  return { enabled: daily.enabled, time: daily.time };
-}
-
-function weeklyDigestPatch(weekly: DigestSchedule) {
-  return { enabled: weekly.enabled, time: weekly.time, weekday: weekly.weekday ?? 1 };
 }
 
 /** 端口框能不能落盘：空着 / 越界时先不打扰 main。 */
@@ -675,11 +501,6 @@ function fingerprint(snapshot: NotifySnapshot): string {
     snapshot.mailbox.hasPassword ? "1" : "0",
     server(snapshot.smtp),
     server(snapshot.imap),
-    snapshot.daily.enabled,
-    snapshot.daily.time,
-    snapshot.weekly.enabled,
-    snapshot.weekly.time,
-    snapshot.weekly.weekday ?? 1,
   ]);
 }
 

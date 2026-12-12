@@ -5,15 +5,11 @@ import type { Transporter } from "nodemailer";
 import imapflow from "imapflow";
 import type { ImapFlow } from "imapflow";
 
-import type {
-  DigestKind,
-  NotifyTestRequest,
-  NotifyTestResult,
-} from "@shared/types";
+import type { NotifyTestRequest, NotifyTestResult } from "@shared/types";
 
 import type { NotifyStore } from "../stores/notify";
 import type { ResolvedMailAccount } from "../stores/notify";
-import { renderNotificationEmail, type NotificationKind } from "./email-template";
+import { renderNotificationEmail } from "./email-template";
 
 /**
  * NotifyService（P3 M3，ARCHITECTURE §6）：
@@ -27,15 +23,11 @@ import { renderNotificationEmail, type NotificationKind } from "./email-template
  * - 对模型的接口只有两个工具：`notify(summary)` 与 `requestConfirmation(subject, body)`
  *   → `"approved" | "timeout"`，都实现为长时 async 且可 abort（确认门挂 10 分钟级，
  *   用户随时可以停止整个 run）。
- * - 日报 / 周报：tick 到点发起一次 Agent 运行（AgentRuntime.runDigest，经
- *   setDigestRunner 注入避免循环依赖），由模型汇总 P2 实体数据后调 notify 工具发出；
- *   无内容时如实说。到点即记账（一天 / 一周最多自动发一次），失败靠设置里的手动
- *   触发补发。
  *
  * 密码纪律：明文只在方法参数与请求头里瞬时存在，绝不 console.log、绝不写盘。
  */
 
-/** tick 周期：分钟级足够——确认门以 10 分钟计，日报按 HH:mm 触发。 */
+/** tick 周期：分钟级足够——确认门以 10 分钟计。 */
 const TICK_MS = 60_000;
 /** 确认门单窗口：等待回信的最长时间，超时发提醒（第二轮）或判超时。 */
 const CONFIRM_WINDOW_MS = 10 * 60_000;
@@ -74,8 +66,6 @@ export interface NotifyDeps {
   now?: () => number;
   /** 可注入发信通道，smoke 测试用假 mailer 替代 nodemailer（不碰真网络）。 */
   mailer?: NotifyMailer;
-  /** 日报 / 周报到点时的 Agent 运行入口（index.ts 注入 AgentRuntime.runDigest）。 */
-  runDigest?: (kind: DigestKind) => Promise<void>;
 }
 
 interface PendingGate {
@@ -97,7 +87,6 @@ export class NotifyService {
   private readonly store: NotifyStore;
   private readonly now: () => number;
   private readonly externalMailer: NotifyMailer | null;
-  private runDigest: ((kind: DigestKind) => Promise<void>) | null;
   private ticker: NodeJS.Timeout | null = null;
   private ticking = false;
 
@@ -112,12 +101,6 @@ export class NotifyService {
     this.store = deps.store;
     this.now = deps.now ?? Date.now;
     this.externalMailer = deps.mailer ?? null;
-    this.runDigest = deps.runDigest ?? null;
-  }
-
-  /** 日报 / 周报的 Agent 运行入口（index.ts 在 AgentRuntime 建好后注入）。 */
-  setDigestRunner(run: (kind: DigestKind) => Promise<void>): void {
-    this.runDigest = run;
   }
 
   start(): void {
@@ -127,7 +110,7 @@ export class NotifyService {
     }, TICK_MS);
   }
 
-  /** 应用退出 / 切换工作区：停调度、断 IMAP、所有等待中的确认门按取消处理。 */
+  /** 应用退出：停调度、断 IMAP、所有等待中的确认门按取消处理。 */
   stopAll(): void {
     if (this.ticker !== null) {
       clearInterval(this.ticker);
@@ -135,30 +118,21 @@ export class NotifyService {
     }
     this.closeImap();
     for (const gate of this.gates.values()) {
-      gate.reject(new Error("通知服务已停止（应用退出或切换工作区）。"));
+      gate.reject(new Error("通知服务已停止（应用退出）。"));
     }
     this.gates.clear();
   }
 
   // ———————————————————— 模型工具的两个入口 ————————————————————
 
-  /**
-   * notify 工具：把一段摘要发到用户配置的接收邮箱（未填时回退到已配置账户）。
-   * 会话里调用时走 toolApproval 界面审批（在场审批）；日报 / 周报是用户排期过的
-   * 固定动作，后台运行不再二次审批。
-   */
-  async sendNotification(
-    summary: string,
-    signal?: AbortSignal,
-    kind: NotificationKind = "notice",
-  ): Promise<string> {
+  /** notify 工具：把一段摘要发到用户配置的接收邮箱（未填时回退到已配置账户）。 */
+  async sendNotification(summary: string, signal?: AbortSignal): Promise<string> {
     if (signal?.aborted) throw new Error("已取消。");
     const smtp = await this.mustSmtp();
     const to = await this.recipient();
     const mailer = await this.mailerFor(smtp);
     const rendered = renderNotificationEmail({
       markdown: summary,
-      kind,
       date: localDate(this.now()),
     });
     const info = await mailer.sendMail({
@@ -266,7 +240,6 @@ export class NotifyService {
     try {
       this.advanceGates();
       await this.checkReplies();
-      await this.digestTick();
       if (this.gates.size === 0) this.closeImap();
     } catch (cause) {
       // 调度永远不抛：一次失败下个 tick 再来。
@@ -314,28 +287,6 @@ export class NotifyService {
       console.error("[notify] reminder failed:", describeError(cause));
       gate.stage = "reminded";
       gate.remindedAtMs = this.now();
-    }
-  }
-
-  // ———————————————————— 日报 / 周报调度 ————————————————————
-
-  private async digestTick(): Promise<void> {
-    const { digest } = await this.store.toPublic();
-    const nowMs = this.now();
-    const today = localDate(nowMs);
-    for (const kind of ["daily", "weekly"] as const) {
-      const schedule = digest[kind];
-      if (!schedule.enabled) continue;
-      if (this.store.digestLastRun(kind) === today) continue;
-      if (!isDigestDue(schedule, kind, nowMs)) continue;
-      // 到点即记账：自动调度一天最多一次，失败用设置里的手动触发补发。
-      await this.store.markDigestRun(kind, today);
-      if (this.runDigest === null) continue;
-      try {
-        await this.runDigest(kind);
-      } catch (cause) {
-        console.error(`[notify] ${kind} digest failed:`, describeError(cause));
-      }
     }
   }
 
@@ -538,25 +489,7 @@ function createTransport(account: ResolvedMailAccount): Transporter {
   });
 }
 
-/** 日报 / 周报是否到点：开关关闭直接否掉；daily 看 HH:mm 已过；weekly 还要求今天是指定的星期。 */
-export function isDigestDue(schedule: { enabled: boolean; time: string; weekday?: number }, kind: DigestKind, nowMs: number): boolean {
-  if (schedule.enabled !== true) return false;
-  const [hourRaw, minuteRaw] = schedule.time.split(":");
-  const hour = Number(hourRaw);
-  const minute = Number(minuteRaw);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return false;
-  const now = new Date(nowMs);
-  const dueAt = new Date(now);
-  dueAt.setHours(hour, minute, 0, 0);
-  if (now.getTime() < dueAt.getTime()) return false;
-  if (kind === "weekly") {
-    if (schedule.weekday === undefined) return false;
-    if (now.getDay() !== schedule.weekday) return false;
-  }
-  return true;
-}
-
-/** 本地日期（YYYY-MM-DD）：日报 / 周报的「一天一次」以本地日历为准。 */
+/** 本地日期（YYYY-MM-DD）：通知邮件落款用本地日历。 */
 function localDate(nowMs: number): string {
   const now = new Date(nowMs);
   const month = String(now.getMonth() + 1).padStart(2, "0");

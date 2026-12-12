@@ -216,7 +216,7 @@ if (!app.requestSingleInstanceLock()) {
       }),
     });
 
-    // 分钟级调度（确认门窗口推进 + 日报 / 周报到点）：应用活着就跑。
+    // 分钟级调度（确认门窗口推进）：应用活着就跑。
     appContext.notify.start();
     // 每日工作日志：到点（默认 23:30）派子 Agent 读当天运行日志写 Memory/worklog。
     appContext.worklog.start();
@@ -266,14 +266,15 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on("before-quit", () => {
     quitting = true;
-    safelyQuitStep("runtime", () => context?.runtime.abortAll());
+    // 所有工作空间会话一起停：一个空间都不能留下后台 run。
+    safelyQuitStep("runtime", () => context?.manager.abortAll());
+    safelyQuitStep("activity", () => context?.manager.flushActivity());
     // 浏览器任务：结束 EGO LITE 任务空间（停放中的一并回收）。
     safelyQuitStep("browser", () => context?.browser.cleanup());
-    // 后台任务不做断点续跑：退出即停（结果都已落库，重启后可重跑）。
-    safelyQuitStep("tasks", () => context?.tasks.stopAll());
+    // 后台任务不做断点续跑：manager.abortAll 已按会话 stopAll（结果都已落库）。
     // 通知调度与 IMAP 长连接同样退出即停；等待中的确认门按取消处理。
     safelyQuitStep("notify", () => context?.notify.stopAll());
-    // 工作日志调度同样退出即停；正在跑的那一次自然结束（日志已写进工作区磁盘）。
+    // 工作日志调度同样退出即停；正在跑的那一次自然结束（日志已写进工作空间磁盘）。
     safelyQuitStep("worklog", () => context?.worklog.stopAll());
     // 语音：停麦克风 / 断连 / 销毁 AOQ 引擎（不等 Promise，退出流程不能挂住）。
     safelyQuitStep("voice", () => context?.voice.dispose());

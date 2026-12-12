@@ -19,7 +19,7 @@ const SOURCE_LABELS: Record<LogSource, string> = {
   subagent: "子 Agent",
   workflow: "工作流",
   task: "后台任务",
-  digest: "日报 / 周报",
+  digest: "日报 / 周报（历史）",
   summarize: "摘要压缩",
   probe: "模型探活",
   browser: "浏览器动作",

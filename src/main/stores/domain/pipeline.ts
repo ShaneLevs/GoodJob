@@ -8,14 +8,17 @@ import { isRecord, str } from "../json-collection";
 /* ————————————————————————— 投递状态流水线 ————————————————————————— */
 
 /**
- * 投递状态流水线（`pipeline.json`）：有序阶段 + 终态标记，工作区级。
+ * 投递状态流水线（`pipeline.json`）：有序阶段 + 终态标记，工作空间级。
  * 保存时校验：至少一个阶段、阶段名唯一非空、至少一个终态。
  */
 export class PipelineStore {
   private workspace: WorkspacePaths;
   private doc: PipelineConfig;
 
-  constructor(workspace: WorkspacePaths) {
+  constructor(
+    workspace: WorkspacePaths,
+    private readonly onChange?: () => void,
+  ) {
     this.workspace = workspace;
     this.doc = this.read();
   }
@@ -36,6 +39,11 @@ export class PipelineStore {
   save(draft: PipelineDraft): PipelineConfig {
     this.doc = normalizePipeline(draft);
     writeJsonFile(this.file(), this.doc);
+    try {
+      this.onChange?.();
+    } catch {
+      // 广播失败不影响这次写入本身。
+    }
     return this.doc;
   }
 

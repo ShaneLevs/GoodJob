@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useChat } from "@ai-sdk/react";
 import {
@@ -16,7 +16,7 @@ import type {
   UploadedFileMeta,
   WireMessage,
 } from "@shared/types";
-import { DEFAULT_REASONING_EFFORT, inboxItemHeadline, inboxItemText } from "@shared/types";
+import { DEFAULT_REASONING_EFFORT, inboxItemHeadline, inboxItemText, messageMetaOf } from "@shared/types";
 
 import { createIpcChatTransport } from "./ipc-chat-transport";
 
@@ -48,7 +48,7 @@ export function useConversationInitial(key: ConversationKey): UIMessage[] | null
 }
 
 /**
- * 修补「半路死掉的一轮」：run 被中止（切工作区、钻进岗位工作台、崩溃）时，
+ * 修补「半路死掉的一轮」：run 被中止（切工作空间、钻进岗位工作台、崩溃）时，
  * 落盘的快照里可能带着还停在流式中的 part。这类 part 如果原样回放，正文会一直
  * 停在半截、工具行会一直转圈。读回来时把它们收成终态：
  * - 已经产出文字的部分（text / reasoning）标记 done——文字就是它死时的样子；
@@ -97,6 +97,8 @@ export interface ModuleChat {
   respondApproval: (approvalId: string, approved: boolean) => void;
   /** 收件箱快照（子任务回执）；没有挂载续跑时也是 null。 */
   inbox: InboxState | null;
+  /** 这条会话正被后台接管（切回空间时只能看，不能发）。 */
+  externalRunning: boolean;
 }
 
 /**
@@ -118,14 +120,37 @@ export function useModuleChat(
   // 焦点同理：transport 只建一次，靠 ref 读最新快照。
   const focusRef = useRef(getFocus);
   focusRef.current = getFocus;
+  /*
+   * 这份会话属于哪个工作空间：写回 / 接管时带回 main 校验。
+   * 声明在 transport 之前，卸载清理（layout effect）才能按空间精确投递。
+   */
+  const workspaceIdRef = useRef<string | null>(null);
+  /*
+   * 每个 key 一份「正在卸载」标记。不能用单个 ref：换线程时旧 hook 的 passive
+   * cleanup 会晚于新 key 的 layout setup；共享 ref 会被重置成 false，旧 transport
+   * 就会把 main 的 run 真 abort 掉。
+   */
+  const mountFlag = useMemo(() => ({ detaching: false }), [key]);
+  useLayoutEffect(() => {
+    mountFlag.detaching = false;
+    workspaceIdRef.current = null;
+    return () => {
+      // 组件卸载 = 本地流会断（useChat 会 abort signal），但 main 的 run 要继续：
+      // 先标记 + 按工作空间接管，transport 的 abort 回调看到标记就不再真正中止。
+      mountFlag.detaching = true;
+      const workspaceId = workspaceIdRef.current;
+      if (workspaceId !== null) window.goodjob.chat.detach(key, workspaceId);
+    };
+  }, [key, mountFlag]);
   const transport = useMemo(
     () =>
       createIpcChatTransport(
         key,
         () => effortRef.current,
         () => focusRef.current?.() ?? null,
+        () => mountFlag.detaching,
       ),
-    [key],
+    [key, mountFlag],
   );
   // 本轮 run 的起点（performance.now）：结束时刻算进耗时，写进助手消息 metadata。
   const runStartedAtRef = useRef<number | null>(null);
@@ -135,6 +160,12 @@ export function useModuleChat(
    * 由界面自动开一轮把结果交给模型。
    */
   const [inbox, setInbox] = useState<InboxState | null>(null);
+  /**
+   * 这条会话在页面切走期间由 main 接管：回来后输入框先锁住，只显示进度；
+   * 收到带终态的进度快照后重新拉一次完整对话再解锁。
+   */
+  const [externalRunning, setExternalRunning] = useState(false);
+  const externalRunningRef = useRef(false);
   /** 用户点过停止的那一轮：下一次 ready 不自动续跑，等他真的发一条消息。 */
   const stoppedRef = useRef(false);
   /** 正在认领一批回执：防止 status 抖动导致重入。 */
@@ -188,6 +219,71 @@ export function useModuleChat(
     void sendMessage(message);
   };
 
+  // —— 后台接管的 run：切回这个空间时续上进度，完成后再解锁输入 ——
+  useEffect(() => {
+    let alive = true;
+    let finalSeen = false;
+    setExternalRunning(false);
+    externalRunningRef.current = false;
+
+    const applyLive = (message: WireMessage | null): void => {
+      if (message === null) return;
+      const ui = message as unknown as UIMessage;
+      setMessages((prev) => {
+        const index = prev.findIndex((item) => item.id === ui.id);
+        if (index < 0) return [...prev, ui];
+        const next = [...prev];
+        next[index] = ui;
+        return next;
+      });
+    };
+
+    void window.goodjob.chat
+      .live(key)
+      .then((state) => {
+        if (!alive || finalSeen) return;
+        applyLive(state.message);
+        const outcome =
+          state.message === null ? undefined : messageMetaOf(state.message.metadata).outcome;
+        // 终态快照（收尾与切回撞在一起）已经可以正常输入，不再锁。
+        if (!state.running || !state.owned || outcome !== undefined) return;
+        externalRunningRef.current = true;
+        setExternalRunning(true);
+      })
+      .catch(() => undefined);
+
+    const off = window.goodjob.chat.onProgress((state) => {
+      if (!alive || state.key !== key) return;
+      if (
+        state.workspaceId !== undefined &&
+        workspaceIdRef.current !== null &&
+        state.workspaceId !== workspaceIdRef.current
+      ) {
+        return;
+      }
+      applyLive(state.message);
+      const outcome = state.message === null ? undefined : messageMetaOf(state.message.metadata).outcome;
+      if (outcome === undefined) {
+        // 只会在 main 接管时推送：说明页面不是发起者，先锁住输入。
+        externalRunningRef.current = true;
+        setExternalRunning(true);
+        return;
+      }
+      finalSeen = true;
+      // 终态到了：main 已经把最终消息写进对话，重拉一次再恢复正常输入。
+      externalRunningRef.current = false;
+      setExternalRunning(false);
+      void window.goodjob.conversations.get(key).then((doc) => {
+        if (alive) setMessages(repairInterrupted(doc.messages as unknown as UIMessage[]));
+      });
+    });
+
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [key, setMessages]);
+
   // —— 子任务回执：拉快照 + 订阅；这一轮结束且有待投递回执时续跑一轮 ——
   useEffect(() => {
     let alive = true;
@@ -213,6 +309,7 @@ export function useModuleChat(
 
   useEffect(() => {
     if (inbox === null || inbox.pending === 0) return;
+    if (externalRunning) return;
     // 只有「这一轮已经结束」才需要界面动手：在跑的那一轮 main 已经 steering 过了。
     if (status !== "ready" && status !== "error") return;
     if (continuingRef.current) return;
@@ -245,15 +342,15 @@ export function useModuleChat(
       .finally(() => {
         continuingRef.current = false;
       });
-  }, [inbox, key, status]);
+  }, [externalRunning, inbox, key, status]);
 
   /*
-   * 这份会话属于哪个工作区：写回时带回 main 校验。切工作区后页面按新 key 重挂载，
-   * 旧实例的收尾写入不能落进新工作区的同名会话（拿不到 id 就不写）。
+   * 这份会话属于哪个工作空间：写回时带回 main 校验。切工作空间后页面按新 key 重挂载，
+   * 旧实例的收尾写入不能落进新工作空间的同名会话（拿不到 id 就不写）。
    */
-  const workspaceIdRef = useRef<string | null>(null);
   useEffect(() => {
     let alive = true;
+    workspaceIdRef.current = null;
     void window.goodjob.conversations.get(key).then((state) => {
       if (alive) workspaceIdRef.current = state.workspaceId;
     });
@@ -275,6 +372,8 @@ export function useModuleChat(
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     pendingRef.current = messages as unknown as WireMessage[];
+    // 后台接管的这一轮由 main 落盘：界面这份可能是旧的，不能反过来覆盖。
+    if (externalRunningRef.current) return;
     const flush = (): void => {
       flushTimerRef.current = null;
       const pending = pendingRef.current;
@@ -293,9 +392,9 @@ export function useModuleChat(
       return;
     }
     if (flushTimerRef.current === null) flushTimerRef.current = setTimeout(flush, 600);
-  }, [key, status, messages]);
+  }, [key, status, messages, externalRunning]);
 
-  // 卸载（切工作区 / 从岗位表钻进工作台）时把没来得及写的尾巴补上：这时页面已经
+  // 卸载（切工作空间 / 从岗位表钻进工作台）时把没来得及写的尾巴补上：这时页面已经
   // 离开，流会被 transport 的 cancel 中止，但已经出现在界面上的消息得留下。
   useEffect(
     () => () => {
@@ -305,7 +404,7 @@ export function useModuleChat(
       const pending = pendingRef.current;
       pendingRef.current = null;
       const workspaceId = workspaceIdRef.current;
-      // 拿不到工作区 id 就不写：宁可不落这一笔，也不要把旧工作区的消息写串。
+      // 拿不到工作空间 id 就不写：宁可不落这一笔，也不要把旧工作空间的消息写串。
       if (pending !== null && pending.length > 0 && workspaceId !== null) {
         void window.goodjob.conversations.sync(key, pending, workspaceId);
       }
@@ -315,9 +414,11 @@ export function useModuleChat(
 
   return {
     messages,
-    status,
+    status: externalRunning ? "streaming" : status,
     errorText: error?.message ?? null,
+    externalRunning,
     send: (text: string, uploads: UploadedFileMeta[], effort?: ReasoningEffort) => {
+      if (externalRunningRef.current) return;
       const trimmed = text.trim();
       if (trimmed === "" && uploads.length === 0) return;
 
@@ -338,7 +439,8 @@ export function useModuleChat(
     stop: () => {
       // 这次结束是用户主动的：收件箱不该立刻又开一轮。
       stoppedRef.current = true;
-      stop();
+      if (externalRunningRef.current) window.goodjob.chat.abort(key);
+      else stop();
     },
     inbox,
     respondApproval: (approvalId: string, approved: boolean) => {

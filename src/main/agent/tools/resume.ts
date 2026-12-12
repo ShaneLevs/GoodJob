@@ -50,7 +50,7 @@ export function resumeTools(deps: AgentDeps): ToolSet {
     }),
     resume_pdf_export: tool({
       description:
-        "把主简历或某个岗位的定制简历渲染成 PDF，写进工作区缓存并返回文件名。" +
+        "把主简历或某个岗位的定制简历渲染成 PDF，写进工作空间缓存并返回文件名。" +
         "这个文件名可以直接填进 browser_act 的 upload 动作（file / file 字段）去上传附件简历；" +
         "先 export 再 upload，不要拿旧的导出文件猜名字。",
       inputSchema: z.object({

@@ -37,13 +37,13 @@ main       app/context.ts（store / service 装配）
 
 ## 3. 目录布局
 
-设置（基础设置 / Agent 设置）全在配置目录根下，所有工作区共用一份；`workspaces/<id>/` 里只有数据。
+设置（基础设置 / Agent 设置）全在配置目录根下，所有工作空间共用一份；`workspaces/<id>/` 里只有数据。
 
 ```
 ~/.goodjob/
   preferences.json                       基础设置：外观主题 / 字号 / 简历主题 / 关窗留后台
   models.json                            Agent 设置：供应商配置（Key 为 safeStorage 密文）
-  notifications.json                     Agent 设置：SMTP / IMAP 账户 + 日报 / 周报调度
+  notifications.json                     Agent 设置：SMTP / IMAP 账户（通知与确认邮件）
   agent-browser.json                     Agent 设置：浏览器自动化开关 + 投递护栏规则 / 用量 / 熔断锁
   browser-playbooks.md                   Agent 设置：投递平台适配指令模板（用户可编）
 
@@ -64,8 +64,8 @@ workspaces/<id>/
   jobs/<id>.json                         岗位（JD 原文 + 来源平台 / 平台内 id + 招聘者活跃度原文 +
                                          匹配度报告 + 预筛跳过标记 + 招呼语 + 投递时间线 +
                                          Offer + 备注）
-  pipeline.json                          工作区级状态流水线：有序阶段 + 终态标记（可增删改名）
-  job-search.json                        工作区级求职偏好：硬筛条件 / 薪资期望 / 关键词城市 /
+  pipeline.json                          工作空间级状态流水线：有序阶段 + 终态标记（可增删改名）
+  job-search.json                        工作空间级求职偏好：硬筛条件 / 薪资期望 / 关键词城市 /
                                          最低匹配分 / 二次复核开关（Agent 可直接编辑的独立
                                          配置文件：工具 job_search_preferences(+_update)）
   interviews/<id>.json                   模拟面试（P3 M1）：config { rounds, mode } + 结构化
@@ -76,8 +76,8 @@ workspaces/<id>/
   Memory/  cache/  logs/          Memory/Memory.md（长期记忆）+ Memory/worklog/（每日日志）
 ```
 
-- 运行日志（诊断）：根目录 `logs/<YYYY-MM-DD>/runs.jsonl`（跨工作区一份，只保留 7 天）记
-  主 / 子 Agent、工作流、后台任务、单次 AI 调用、浏览器动作与崩溃；工作区 `logs/` 仍留
+- 运行日志（诊断）：根目录 `logs/<YYYY-MM-DD>/runs.jsonl`（跨工作空间一份，只保留 7 天）记
+  主 / 子 Agent、工作流、后台任务、单次 AI 调用、浏览器动作与崩溃；工作空间 `logs/` 仍留
   `chat.log`（每轮收发元数据）与 `agent.log`（浏览器审计）。写入在
   `src/main/logging/service.ts`，AI 调用经 `logging/middleware.ts` 统一捕获。
 
@@ -94,7 +94,7 @@ workspaces/<id>/
   岗位 / 公司不必等切模块才出现。`JobSearchStore.save` 走同一个通道推 `job-search`：
   偏好不是实体集合，但岗位表的最低分警示读它，改完要让那些页面跟着刷新。
 - 新目录 / 文件一律先登记 `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由 `ensureWorkspaceDirs()`
-  创建——不绕过工作区往根目录写数据。设置类配置反过来：登记到 `RootPaths`，所有工作区共用。
+  创建——不绕过工作空间往根目录写数据。设置类配置反过来：登记到 `RootPaths`，所有工作空间共用。
 
 ## 4. AgentRuntime
 
@@ -108,7 +108,7 @@ workspaces/<id>/
   审批类 6 / 简历共编 9）；岗位与公司 CRUD、流水线、招呼语、评分任务全部派给子 agent。
   子 agent 复用各角色的 `buildInstructions` / `subagentToolsFor`，但不给通知 / 会话工具
   （AI SDK 的 subagent 不支持 `toolApproval`，放进去会绕过审批门）；浏览器只给只读的
-  `browser_read` / `browser_tab`；上传与主 Agent 读同一份工作区 `uploads/`。工作流状态存
+  `browser_read` / `browser_tab`；上传与主 Agent 读同一份工作空间 `uploads/`。工作流状态存
   `<workspace>/workflows/`，经 `workflow:event` 实时推给右侧栏；单 agent 任务不产生流程图。
 - `agent/runtime.ts` 承载 AgentRuntime：自定义 `ChatEvent` 通道迁移为 AI SDK UIMessage
   part 流（硬约束 8）；渲染层消费 `text` / `tool-*` / `data-*` part，工具执行过程同时就是
@@ -123,7 +123,13 @@ workspaces/<id>/
   run 进行中按 600ms **节流**写（不是防抖——token 连续到达时防抖会被一直取消，永远不落盘）。
   以前只在 run 结束（ready / error）时 sync，于是「刚发出 / 流到一半」的消息只在内存里，
   页面一卸载整轮就没了。写入带 `workspaceId`（`conversations.get` 拿到的），main 对不上
-  当前工作区就丢弃——页面卸载时的收尾写入可能晚于「切换工作区」，不能写串。
+  当前工作空间就丢弃；如果这一轮已被 main 接管（切到别的空间继续跑），旧页面的迟到快照
+  也会被忽略，不能把已经落盘的最终结果盖回旧状态。
+- 多工作空间：每个空间一个 `WorkspaceSession`（conversations / resumes / memory / ui /
+  companies / jobs / jobSearch / pipeline / interviews / inbox / workflow / runtime / tasks
+  各一份），切换只改活动指针。切走时正在跑的 run 被标记为 main-owned：主进程用
+  `readUIMessageStream` 累积助手消息并节流落盘，`chat:live` / `chat:progress` 让切回来的
+  页面续上进度；`workspace:busy` 给列表提供「工作中」。后台空间的 UI 事件按活动指针丢弃。
 - 消息元信息（`shared/types/chat.ts` 的 `MessageMeta`）：用户消息发送时写 `sentAt`，
   助手消息在 `useChat.onFinish` 按 `isAbort / isError` 写 `endedAt` + `outcome`
   （completed / stopped / failed），时间一律 UTC ISO，只存进 `UIMessage.metadata`，
@@ -162,7 +168,7 @@ workspaces/<id>/
 - 后台 `resume-integrity` 任务直接复用 `resume-review` 的 `references/scoring-rubric.md`
   作为评分规则，输出 `score` + 整页 HTML；评分卡在 sandbox iframe 里渲染，
   渲染前经 DOMPurify 清洗并注入 CSP。
-- 审批分级：只读自动放行；工作区内写文件自动放行但先快照到 `history/`；
+- 审批分级：只读自动放行；工作空间内写文件自动放行但先快照到 `history/`；
   邮件外发、浏览器写动作（browser_act）走 `toolApproval` 界面审批；浏览器提交
   （browser_submit）双重门——在场（默认）界面审批并展示「将要提交的内容摘要」，
   离场（用户 ≥10 分钟无操作才允许）走 request_confirmation 邮件确认门。
@@ -210,7 +216,8 @@ AgentRuntime ◀── steering.queue(回执) ◀── InboxStore（conversatio
 - **自动续跑没有开关**：回执到期就由渲染层认领并续跑一轮。用户点过「停止」的那一轮
   不自动续跑——`stop` 包装里标记，用户下次自己发消息时解除。
 - **生命周期**：后台任务的 abortSignal 不再继承主 run。停止主对话不会杀掉已经派出去的
-  活；`workflow:abort`（右侧流程图上的停止按钮）、退出应用、切工作区才收掉。
+  活；`workflow:abort`（右侧流程图上的停止按钮）、退出应用、删除工作空间才收掉。
+  切换工作空间不中止任何工作流，各空间的 `WorkspaceSession` 各自继续跑。
 - **成本**：自动续跑每触发一次就是一轮完整模型调用。回执正文由 `inboxItemText` 统一
   渲染（成功带摘要、失败带原因），并明确写「这是回执不是用户的新提问」，防止模型把它
   当新需求展开。
@@ -240,10 +247,9 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
   → `"approved" | "timeout"`。实现为长时 async 工具（可 abort，停止 run 即取消门）；
   并发量大再改票据回调式。两个工具挂在 jobs 会话（岗位与投递合并后，自动投递也在
   这里）；`notify` 挂 `toolApproval` 界面审批（P1 预留位兑现），确认门工具本身即门。
-- 日报 / 周报 = 调度器到点发起一次 Agent 运行（`AgentRuntime.runDigest`：generateText +
-  notify 工具，汇总 P2 实体快照，无内容时如实说）；到点即记账、当日不重试，补发走
-  设置页「立即生成」。配置存 `~/.goodjob/notifications.json`（0600，密码 safeStorage
-  密文），设置窗「Agent 设置 → 邮箱配置」维护并带逐项「测试连接」（SMTP verify / IMAP verifyOnly）。
+- 通知 / 确认邮件配置存 `~/.goodjob/notifications.json`（0600，密码 safeStorage 密文），
+  设置窗「Agent 设置 → 邮箱配置」维护并带逐项「测试连接」（SMTP verify / IMAP verifyOnly）。
+  邮件只服务于模型主动调用 `notify` 的工具与人工确认门，不再做定时汇总。
 
 ## 7. 代码落点
 
@@ -260,7 +266,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts` |
 | IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `workspace.ts` |
 | 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |
-| 工作区路径 / 上传 | `src/main/workspace/paths.ts`、`workspace/uploads.ts` |
+| 工作空间路径 / 上传 | `src/main/workspace/paths.ts`、`workspace/uploads.ts` |
 | 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
 | 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
 | 文档渲染 | `components/document/`（DocumentPreview / render / icons / templates） |
@@ -277,7 +283,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 > 模板 CSS，`src/renderer/src/components/document/`；简历之外的其他文档展示也复用它），
 > 参考「阿杆的 Markdown 简历模板」（Typora mint 主题）。
 > **上传与对话反馈改造（2026-10-25 起，P8 收敛为单一落点）**：上传不再抽文本直发消息，
-> 而是把文件原样落盘到**工作区的 `uploads/`**（唯一落点，平铺，主 / 子 agent 与面试共用；
+> 而是把文件原样落盘到**工作空间的 `uploads/`**（唯一落点，平铺，主 / 子 agent 与面试共用；
 > `chat:upload` 只收文件、不带会话 key；**输入框里也能直接粘贴文件**，走
 > `chat:upload-pasted`——渲染层把剪贴板字节随 IPC 发给 main（Electron 32 起拿不到
 > `File.path`），落点 / 命名 / 白名单 / 50MB 上限与「+」完全共用（一条消息最多 5 个附件，
@@ -287,7 +293,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 > （unpdf / mammoth 在工具里跑）；图片（png / jpg / jpeg）例外——勾了「视觉输入」的模型会在
 > `convertToModelMessages` 的 `convertDataPart` 里拿到缩到 1024px 的图片 file part，没勾时
 > 仍只落盘。简历正文引用 `upload/<文件名>`，`ResumeStore.readPhotoDataUrl()` 先找
-> `resumes/<id>/upload/`、再找工作区 `uploads/`（两级都 realpath 越界校验），预览与 PDF
+> `resumes/<id>/upload/`、再找工作空间 `uploads/`（两级都 realpath 越界校验），预览与 PDF
 > 共用这一入口。run 结束由渲染层
 > 把耗时写进助手消息 `metadata.durationMs` 并在消息脚展示，另补复制按钮、shimmer
 > 思考动效，输入框去掉快捷键提示。
@@ -353,7 +359,7 @@ NotifyService + 调度 + 确认门。
   `Job.prefilterSkip` 并**不写 matchReport**——「为什么没评估」在岗位表上看得见。
   薪资文本由 `salary.ts` 归一成月薪 K：日薪 / 周薪 / 时薪显式视为无法解析（否则
   「200–300 元/天」会被读成 0.2K 误杀）；薪资事实由 `salary-fit.ts` 算好注入提示词，
-  模型不再做区间算术。偏好存工作区级 `job-search.json`（不同求职方向 = 不同工作区）。
+  模型不再做区间算术。偏好存工作空间级 `job-search.json`（不同求职方向 = 不同工作空间）。
 - **二次复核与失败分级（D）**：总分落 68–79 且用户开启时再独立评一次，
   `scoring/merge.ts` 按「逐维 floor 平均 + 余数补给奇数维」合并（总和守恒，cap 取并集）。
   `scoring/errors.ts` 按 AI SDK 错误类型分流：结构不合法走纠正重试、`finishReason=length`

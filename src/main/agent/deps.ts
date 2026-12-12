@@ -1,8 +1,10 @@
-import type { PanelRef, PdfExportPayload } from "@shared/types";
+import type { ConversationKey, PanelRef, PdfExportPayload } from "@shared/types";
+import type { UIMessage } from "ai";
 
 import type { SystemNotifyInput } from "../app/system-notify";
 
 import type { BrowserAutomationService } from "../browser/automation/controller";
+import type { ExecuteInput } from "../browser/automation/actions";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { NotifyService } from "../services/notify";
 import type { TaskManager } from "../services/tasks";
@@ -19,7 +21,22 @@ import type { InboxStore } from "./inbox";
 import type { ModelSessionStore } from "./model-fallback";
 import type { WorkflowService } from "./workflow";
 
+/**
+ * 会话级浏览器入口：Agent 只看到自己的会话 key；工作空间前缀与目录由外面补上，
+ * 后台工作空间的动作不会落到当前活动空间的日志 / 附件目录里。
+ */
+export type SessionBrowser = Pick<
+  BrowserAutomationService,
+  "isEnabled" | "currentHostFor" | "endTask"
+> & {
+  execute(input: Omit<ExecuteInput, "workspaceId">): Promise<Record<string, unknown>>;
+};
+
 export interface AgentDeps {
+  /** 本会话所属工作空间：日志 / 任务归属都用它，不跟活动指针。 */
+  workspaceId: string;
+  /** 这个会话是不是当前活动空间（run 启动瞬间被切走时要立刻转后台落盘）。 */
+  isActiveWorkspace: () => boolean;
   models: ModelsStore;
   /** 会话级生效模型（自动切换后写回，只在 main 内存里）。 */
   modelSessions: ModelSessionStore;
@@ -35,19 +52,19 @@ export interface AgentDeps {
   tasks: TaskManager;
   /** 通知服务（P3 M3）：notify / request_confirmation 两个工具的后端。 */
   notify: NotifyService;
-  /** 浏览器自动化（P4）：受控动作执行 + tab 锁定 + 审计。 */
-  browser: BrowserAutomationService;
+  /** 浏览器自动化（P4）：按工作空间加 key 前缀后的受控动作入口。 */
+  browser: SessionBrowser;
   /** 浏览器自动化设置（P4）：启用开关与提交限速。 */
   browserSettings: BrowserAgentSettingsStore;
-  /** 工作区诊断目录（`<workspace>/logs`）：chat.log 与浏览器 agent.log。完整运行日志在根目录 logs/。 */
+  /** 工作空间诊断目录（`<workspace>/logs`）：chat.log 与浏览器 agent.log。完整运行日志在根目录 logs/。 */
   logsDir: () => string;
   /**
-   * 上传目录（工作区级 `uploads/`，唯一落点）。只有一个对话入口之后，主 Agent、
+   * 上传目录（工作空间级 `uploads/`，唯一落点）。只有一个对话入口之后，主 Agent、
    * 子 agent 与面试会话读写的都是这一份，所以不需要按会话 key 分流。
    */
   uploadDir: () => string;
   /**
-   * 工作区缓存里的导出目录（`cache/exports/`）：Agent 用 `resume_pdf_export`
+   * 工作空间缓存里的导出目录（`cache/exports/`）：Agent 用 `resume_pdf_export`
    * 生成的待上传简历 PDF 落在这里，上传动作只认这里的文件名。
    */
   exportsDir: () => string;
@@ -74,4 +91,11 @@ export interface AgentDeps {
   closePanel: (panel: PanelRef) => void;
   /** 系统通知（OS 通知中心）：执行完成 / 需要审批 / 后台子任务结束。 */
   systemNotify: (input: SystemNotifyInput) => void;
+  /**
+   * 后台接管的 run 的进度快照：切回这个工作空间时渲染层用它续上显示。
+   * 只有该工作空间是活动空间时才会真正送进渲染层。
+   */
+  emitChatProgress: (key: ConversationKey, message: UIMessage) => void;
+  /** run / 任务 / 工作流的忙碌状态变了：重算工作空间列表里的「工作中」。 */
+  notifyBusy: () => void;
 }

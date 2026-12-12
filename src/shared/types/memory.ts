@@ -1,5 +1,5 @@
 /**
- * 工作区级记忆（`Memory/`）：主 Agent 与所有子 Agent 共用一份。
+ * 工作空间级记忆（`Memory/`）：主 Agent 与所有子 Agent 共用一份。
  *
  * - `Memory/Memory.md`：长期记忆，每次会话自动注入 instructions；
  * - `Memory/worklog/<YYYY-MM-DD>.md`：每日工作日志，后台任务生成、Agent 按需查。

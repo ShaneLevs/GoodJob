@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 
-/** 流水线设置：阶段增删 / 改名 / 排序 / 终态标记（工作区级，存 pipeline.json）。 */
+/** 流水线设置：阶段增删 / 改名 / 排序 / 终态标记（工作空间级，存 pipeline.json）。 */
 export function PipelineDialog({
   open,
   config,
@@ -82,7 +82,7 @@ export function PipelineDialog({
         <DialogHeader>
           <DialogTitle>投递状态流水线</DialogTitle>
           <DialogDescription>
-            工作区级配置：阶段有序、名字唯一，至少一个终态；不同公司的二面 / 三面 / 四面按需自己加。
+            工作空间级配置：阶段有序、名字唯一，至少一个终态；不同公司的二面 / 三面 / 四面按需自己加。
           </DialogDescription>
         </DialogHeader>
 

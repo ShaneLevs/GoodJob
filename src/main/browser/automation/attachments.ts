@@ -5,8 +5,8 @@ import path from "node:path";
  * 上传附件的解析（P6-G）：模型只给一个文件名，真正的路径在这里定。
  *
  * 只有两个地方能作为附件来源：
- * 1. 工作区 `uploads/`——用户自己传上来的简历 / 图片；
- * 2. 工作区 `cache/exports/`——`resume_pdf_export` 生成的简历 PDF。
+ * 1. 工作空间 `uploads/`——用户自己传上来的简历 / 图片；
+ * 2. 工作空间 `cache/exports/`——`resume_pdf_export` 生成的简历 PDF。
  *
  * 其余一律拒绝。三件事必须同时成立才算合法：
  * - **不带路径**：`file` 只能是单个文件名，`../x`、绝对路径、子目录都在这里被挡；
@@ -24,11 +24,11 @@ const ALLOWED_EXTENSIONS = new Set([".pdf", ".png", ".jpg", ".jpeg"]);
 /** 单文件上限：招聘站点普遍是 20MB。 */
 export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
 
-/** 附件可来自的两个目录（工作区级）。 */
+/** 附件可来自的两个目录（工作空间级）。 */
 export interface AttachmentDirs {
   /** 唯一上传落点：用户上传的文件。 */
   uploads: string;
-  /** 工作区缓存：简历导出的 PDF 落在这里的 exports/ 子目录。 */
+  /** 工作空间缓存：简历导出的 PDF 落在这里的 exports/ 子目录。 */
   cache: string;
 }
 
@@ -46,7 +46,7 @@ export function resolveAttachmentFile(dirs: AttachmentDirs, fileName: string): s
   if (name === "") throw new Error("file 是空的：要上传哪个文件？");
   if (name !== path.basename(name)) {
     throw new Error(
-      `file 只能是不带路径的文件名（收到「${fileName}」）。先放进工作区 uploads/，或用 resume_pdf_export 生成。`,
+      `file 只能是不带路径的文件名（收到「${fileName}」）。先放进工作空间 uploads/，或用 resume_pdf_export 生成。`,
     );
   }
   const ext = path.extname(name).toLowerCase();
@@ -63,7 +63,7 @@ export function resolveAttachmentFile(dirs: AttachmentDirs, fileName: string): s
     if (found !== null) return found;
   }
   throw new Error(
-    `工作区里没有「${name}」。可用 upload_list 看 uploads/ 里有什么，或用 resume_pdf_export 先把简历导出成 PDF。`,
+    `工作空间里没有「${name}」。可用 upload_list 看 uploads/ 里有什么，或用 resume_pdf_export 先把简历导出成 PDF。`,
   );
 }
 
@@ -92,7 +92,7 @@ function checkCandidate(candidate: string, roots: string[]): string | null {
   });
   if (!inside) {
     throw new Error(
-      `「${path.basename(candidate)}」的真实路径不在工作区里（可能是软链接），拒绝上传。`,
+      `「${path.basename(candidate)}」的真实路径不在工作空间里（可能是软链接），拒绝上传。`,
     );
   }
   if (stats.size > ATTACHMENT_MAX_BYTES) {

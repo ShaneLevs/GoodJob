@@ -103,7 +103,7 @@ export function toolsFor(
  *   （browser_read / browser_tab）：抓 JD、查公司、看页面都在能力范围内，
  *   写动作与提交由主 Agent 回到有审批门的会话里做。
  *
- * 上传与主 Agent 读同一份（工作区 uploads/）：只有一个落点，派发时不必再解释
+ * 上传与主 Agent 读同一份（工作空间 uploads/）：只有一个落点，派发时不必再解释
  * 「你读不到那个目录」。
  */
 export function subagentToolsFor(
@@ -114,9 +114,9 @@ export function subagentToolsFor(
   browserKey: ConversationKey,
 ): ToolSet {
   const common = {
-    // 记忆与工作日志是工作区级、父子共用的一份：子 agent 只有只读面（没有记忆写入口）。
+    // 记忆与工作日志是工作空间级、父子共用的一份：子 agent 只有只读面（没有记忆写入口）。
     ...memoryReadTools(deps),
-    ...uploadToolsAt(deps.uploadDir(), "工作区 uploads/ 目录"),
+    ...uploadToolsAt(deps.uploadDir(), "工作空间 uploads/ 目录"),
     // 子 agent 的技能集按角色算（role 本身就是场景名），不看 key 的后缀。
     ...subagentSkillTools(role as SkillScenario),
     ...browserTools(deps, browserKey, () => Date.now(), "read-only"),

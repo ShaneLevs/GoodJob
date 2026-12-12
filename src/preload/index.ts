@@ -8,6 +8,7 @@ import type {
   BrowserAgentSettingsDraft,
   BrowserBackendStatus,
   BrowserGuardStatus,
+  ChatLiveState,
   ChatSendPayload,
   ChatStreamEvent,
   Company,
@@ -50,8 +51,6 @@ import type {
   NotifyTestResult,
   OnboardingState,
   PastedUploadFile,
-  DigestKind,
-  DigestRunResult,
   DispatchAbortPayload,
   DispatchBoardState,
   DomainChangedEvent,
@@ -128,6 +127,14 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.chatUploadPreview, fileName) as Promise<string | null>,
     onChunk: (listener: (event: ChatStreamEvent) => void) =>
       subscribe(IPC.chatChunk, listener),
+    /** 这条会话是否还有后台接管的 run（切回工作空间时补齐）。 */
+    live: (key: ConversationKey) =>
+      ipcRenderer.invoke(IPC.chatLive, key) as Promise<ChatLiveState>,
+    detach: (key: ConversationKey, workspaceId?: string) =>
+      ipcRenderer.send(IPC.chatDetach, key, workspaceId),
+    /** 后台接管的 run 的进度快照（只在活动工作空间推送）。 */
+    onProgress: (listener: (state: ChatLiveState) => void) =>
+      subscribe(IPC.chatProgress, listener),
   },
   conversations: {
     get: (key: ConversationKey) =>
@@ -260,8 +267,6 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.notifySave, draft) as Promise<NotificationSettings>,
     test: (request: NotifyTestRequest) =>
       ipcRenderer.invoke(IPC.notifyTest, request) as Promise<NotifyTestResult>,
-    runDigest: (kind: DigestKind) =>
-      ipcRenderer.invoke(IPC.notifyDigestRun, kind) as Promise<DigestRunResult>,
   },
   agent: {
     onStep: (listener: (event: AgentStepEvent) => void) =>
@@ -350,8 +355,18 @@ const api: GoodjobApi = {
     get: () => ipcRenderer.invoke(IPC.workspaceGet) as Promise<WorkspacesState>,
     switchTo: (id: string) =>
       ipcRenderer.invoke(IPC.workspaceSwitch, id) as Promise<WorkspacesState>,
+    create: (name: string) =>
+      ipcRenderer.invoke(IPC.workspaceCreate, name) as Promise<WorkspacesState>,
+    rename: (id: string, name: string) =>
+      ipcRenderer.invoke(IPC.workspaceRename, id, name) as Promise<WorkspacesState>,
+    remove: (id: string, confirmName: string) =>
+      ipcRenderer.invoke(IPC.workspaceDelete, id, confirmName) as Promise<WorkspacesState>,
     onChanged: (listener: (state: WorkspacesState) => void) =>
       subscribe(IPC.workspaceChanged, listener),
+    onListChanged: (listener: (state: WorkspacesState) => void) =>
+      subscribe(IPC.workspaceListChanged, listener),
+    onBusy: (listener: (state: { id: string; busy: boolean }) => void) =>
+      subscribe(IPC.workspaceBusy, listener),
   },
   ui: {
     get: () => ipcRenderer.invoke(IPC.uiGet) as Promise<WorkspaceUiState>,

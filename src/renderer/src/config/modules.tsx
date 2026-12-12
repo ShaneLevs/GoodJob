@@ -6,7 +6,7 @@ import beeUrl from "@/assets/bee.svg";
 
 /**
  * 左栏模块菜单的 key：`agent` 是唯一对话入口（简历 / 岗位 / 公司都在右栏面板里），
- * `jobSearch` 是工作区级求职偏好，`interview` 是模拟面试，`memory` 是工作区级
+ * `jobSearch` 是工作空间级求职偏好，`interview` 是模拟面试，`memory` 是工作空间级
  * 记忆与每日工作日志（和求职偏好同级，不占右栏页签）。
  */
 export type ModuleKey = "agent" | "jobSearch" | "interview" | "memory";

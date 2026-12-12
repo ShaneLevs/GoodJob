@@ -9,7 +9,7 @@ import type { WorkspacePaths } from "../workspace/paths";
 const WORKLOG_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * 工作区级记忆（`<workspace>/Memory/`）：主 Agent 与所有子 Agent 共用这一份。
+ * 工作空间级记忆（`<workspace>/Memory/`）：主 Agent 与所有子 Agent 共用这一份。
  *
  * - `Memory.md`：长期记忆正文，每次会话自动注入 instructions。**只在用户明确要求
  *   记住什么时**才由 Agent 写入（不主动沉淀），见 instructions 里的硬规则。
@@ -29,16 +29,16 @@ export class MemoryStore {
     this.workspace = workspace;
   }
 
-  /** 当前工作区 id（工作日志按它过滤运行日志）。 */
+  /** 当前工作空间 id（工作日志按它过滤运行日志）。 */
   workspaceId(): string {
     return this.workspace.id;
   }
 
   /**
-   * 路径快照：绑住"此刻这个工作区"的存储实例。
+   * 路径快照：绑住"此刻这个工作空间"的存储实例。
    *
-   * 后台生成日志要跑几十秒，中途用户切了工作区，`this.workspace` 会被换掉——
-   * 生成任务必须用开头捕获的这一份写，否则日记会落到新工作区里。
+   * 后台生成日志要跑几十秒，中途用户切了工作空间，`this.workspace` 会被换掉——
+   * 生成任务必须用开头捕获的这一份写，否则日记会落到新工作空间里。
    */
   capture(): MemoryStore {
     return new MemoryStore(this.workspace);

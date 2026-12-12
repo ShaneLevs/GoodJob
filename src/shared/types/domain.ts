@@ -295,7 +295,7 @@ export interface JobPatch {
   note?: string;
 }
 
-/** 流水线阶段（`pipeline.json`）：有序 + 终态标记，工作区级可配置。 */
+/** 流水线阶段（`pipeline.json`）：有序 + 终态标记，工作空间级可配置。 */
 export interface PipelineStage {
   name: string;
   /** 终态（Offer / 未通过…）：到达后不再顺流。保存时至少要有一个终态。 */
@@ -384,7 +384,7 @@ export interface InterviewCreateInput {
 /*
  * —— 通知（P3 M3）——
  *
- * notifications.json 全局一份：所有工作区共用同一个发信邮箱与接收邮箱。
+ * notifications.json 全局一份：所有工作空间共用同一个发信邮箱与接收邮箱。
  * SMTP / IMAP 密码是 safeStorage 密文，只在 main 侧解密——渲染层只看得到
  * 「有没有已存密码」，密码本身不进渲染层、不进日志。
  */

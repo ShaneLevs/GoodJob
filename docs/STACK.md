@@ -92,15 +92,15 @@ renderer shadcn/ui + Tailwind 界面，不接触 node / 凭据
 ## 数据与凭据
 
 - 一切运行时数据在 `~/.goodjob/`，不写 Application Support。根目录放索引与**全局通用的
-  设置**，数据跟着工作区走：
-  `workspaces.json`（工作区索引）、`preferences.json`（基础设置：
+  设置**，数据跟着工作空间走：
+  `workspaces.json`（工作空间索引）、`preferences.json`（基础设置：
   主题/字号/简历主题；`models.json`、`notifications.json`、`agent-browser.json`、
   `browser-playbooks.md`：Agent 设置）、`workspaces/<workspaceId>/`（`conversations/`、
-  `resumes/`、`cache/`、`logs/` 等数据）。切换工作区只换数据，不换设置。
+  `resumes/`、`cache/`、`logs/` 等数据）。切换工作空间只改活动指针，不换设置，也不打断其他空间正在跑的任务。
   目录名一律是 `ws_` 前缀的 ID，人类可读的名字只存在索引里，所以改名不用动磁盘。
 - 启动时 `process.umask(0o077)`；目录 `0700`，JSON 文件 `0600`。新增持久化路径先登记到
   `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由 `ensureWorkspaceDirs()` 建目录。
-- `models.json` 是全局设置，所有工作区共用一套模型配置。它支持多供应商 / 多模型 /
+- `models.json` 是全局设置，所有工作空间共用一套模型配置。它支持多供应商 / 多模型 /
   默认模型选择，字段对齐 AI SDK 适配器的 `baseURL` / `apiKey` 配置；`protocol` 决定用哪个适配器
   （`openai-chat` / `openai-responses` / `anthropic-messages` / `google-generative-ai`）：
 
@@ -154,7 +154,7 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（签名取决于是否配了 CSC
 ```
 ┌ 48px 顶栏（macOS: pl-[92px] 让出交通灯；Windows: 无边框 + 右侧自绘窗控）─────┐
 ├ 左栏 248px（铺在 bg-shell 上）┬ 内容卡（白色卡片）────────────────────────┤
-│ GoodJob / 工作区菜单 / 设置   │ 模块页：空态 / MessageScroller / 表格 …    │
+│ GoodJob / 工作空间菜单 / 设置   │ 模块页：空态 / MessageScroller / 表格 …    │
 └───────────────────────────────┴───────────────────────────────────────┘
 ```
 

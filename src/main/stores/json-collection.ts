@@ -8,25 +8,6 @@ import { ensureDir, writeJsonFile, type WorkspacePaths } from "../workspace/path
 /** 实体集合目录（路径先在 paths.ts 的 WorkspacePaths 登记过；interviews 由 stores/domain/interviews 复用）。 */
 type CollectionDir = "companies" | "jobs" | "interviews";
 
-/**
- * 集合写入监听：装配时由 main/app/context 注册一次，广播给渲染层。
- * 放在模块级而不是构造参数里，是因为 interviews 等 store 自己 new 底层集合，
- * 逐个改构造签名只会让调用方到处传回调。
- */
-let collectionChangeListener: ((dir: CollectionDir) => void) | null = null;
-
-export function onCollectionChanged(listener: ((dir: CollectionDir) => void) | null): void {
-  collectionChangeListener = listener;
-}
-
-function notifyChanged(dir: CollectionDir): void {
-  try {
-    collectionChangeListener?.(dir);
-  } catch {
-    // 通知失败不影响这次写入本身。
-  }
-}
-
 /** ID 惯例：前缀 + 12 位 hex（对齐 resume 的 `rs_` / workspace 的 `ws_`）。 */
 export function newId(prefix: string): string {
   return `${prefix}${randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -46,7 +27,7 @@ export function nullableStr(value: unknown): string | null {
 
 /**
  * JSON 集合通用底座：子类（三个薄 store）负责字段校验与默认值，
- * 这里只管「一个 id 一个文件」的读写、内存缓存与工作区切换。
+ * 这里只管「一个 id 一个文件」的读写、内存缓存与工作空间切换。
  * 导出给 stores/domain/interviews（P3）复用——同样是一个实体一个 JSON 文件的集合。
  */
 export class JsonCollectionStore<T extends { id: string; createdAt: string }> {
@@ -58,6 +39,8 @@ export class JsonCollectionStore<T extends { id: string; createdAt: string }> {
     private readonly dir: CollectionDir,
     private readonly idPrefix: string,
     private readonly revive: (raw: unknown, file: string) => T | null,
+    /** 实例级写入通知：每个工作空间会话各自广播，不靠模块级单例。 */
+    private readonly onChange?: (dir: CollectionDir) => void,
   ) {
     this.workspace = workspace;
     this.reload();
@@ -83,7 +66,7 @@ export class JsonCollectionStore<T extends { id: string; createdAt: string }> {
   put(entity: T): void {
     this.items.set(entity.id, entity);
     writeJsonFile(this.fileFor(entity.id), entity);
-    notifyChanged(this.dir);
+    this.notifyChanged();
   }
 
   remove(id: string): boolean {
@@ -93,8 +76,16 @@ export class JsonCollectionStore<T extends { id: string; createdAt: string }> {
     } catch {
       // 文件已被手动删掉之类：内存才是事实，忽略磁盘错误。
     }
-    notifyChanged(this.dir);
+    this.notifyChanged();
     return true;
+  }
+
+  private notifyChanged(): void {
+    try {
+      this.onChange?.(this.dir);
+    } catch {
+      // 通知失败不影响这次写入本身。
+    }
   }
 
   private fileFor(id: string): string {

@@ -6,6 +6,7 @@ import type {
 } from "./browser";
 import type { AgentStepEvent } from "./browser";
 import type {
+  ChatLiveState,
   ChatSendPayload,
   ChatStreamEvent,
   ContextUsage,
@@ -52,8 +53,6 @@ import type { MemoryState } from "./memory";
 import type { OnboardingState } from "./onboarding";
 import type { LogDayInfo, LogPage, LogQuery } from "./log";
 import type {
-  DigestKind,
-  DigestRunResult,
   NotificationDraft,
   NotificationSettings,
   NotifyTestRequest,
@@ -174,7 +173,6 @@ export const IPC = {
   notifyGet: "notify:get",
   notifySave: "notify:save",
   notifyTest: "notify:test",
-  notifyDigestRun: "notify:digest-run",
   modelsGet: "models:get",
   modelsSave: "models:save",
   modelsSelect: "models:select",
@@ -189,7 +187,7 @@ export const IPC = {
   onboardingSave: "onboarding:save",
   markdownGet: "markdown:get",
   markdownSave: "markdown:save",
-  // 工作区记忆（Memory/）：长记忆正文 + 每日工作日志（读写 / 手动生成）。
+  // 工作空间记忆（Memory/）：长记忆正文 + 每日工作日志（读写 / 手动生成）。
   memoryGet: "memory:get",
   memorySave: "memory:save",
   memoryWorklogRead: "memory:worklog-read",
@@ -214,10 +212,18 @@ export const IPC = {
   voiceStartListening: "voice:start-listening",
   voiceStopListening: "voice:stop-listening",
   voiceStop: "voice:stop",
+  chatLive: "chat:live",
+  chatDetach: "chat:detach",
+  chatProgress: "chat:progress",
   workspaceGet: "workspace:get",
   workspaceSwitch: "workspace:switch",
+  workspaceCreate: "workspace:create",
+  workspaceRename: "workspace:rename",
+  workspaceDelete: "workspace:delete",
   workspaceChanged: "workspace:changed",
-  // 右栏页签（工作区级 ui.json）：读写整份状态；Agent 打开面板是单向推送。
+  workspaceListChanged: "workspace:list-changed",
+  workspaceBusy: "workspace:busy",
+  // 右栏页签（工作空间级 ui.json）：读写整份状态；Agent 打开面板是单向推送。
   uiGet: "ui:get",
   uiSave: "ui:save",
   panelOpen: "panel:open",
@@ -263,12 +269,18 @@ export interface GoodjobApi {
     /** 中止某条对话的 run；带 runId 时只停那一轮（迟到的取消不能杀新请求）。 */
     abort: (key: ConversationKey, runId?: string) => void;
     onChunk: (listener: (event: ChatStreamEvent) => void) => () => void;
+    /** 挂载时补齐：这条会话是否还有 run 在跑、已累积到哪一步。 */
+    live: (key: ConversationKey) => Promise<ChatLiveState>;
+    /** 页面卸载时通知 main：这条会话还有 run 在跑就交给 main 落盘。 */
+    detach: (key: ConversationKey, workspaceId?: string) => void;
+    /** 后台接管的 run 的进度快照（只在活动工作空间推送）。 */
+    onProgress: (listener: (state: ChatLiveState) => void) => () => void;
     /** 当前会话的上下文用量（token 估算 + 自动压缩阈值）。 */
     context: (key: ConversationKey) => Promise<ContextUsage>;
     /** 手动压缩：把更早的消息并进摘要，返回压缩后的用量。 */
     compact: (key: ConversationKey) => Promise<ContextUsage>;
     /**
-     * 打开系统选择框，把所选文件原样复制进工作区的 uploads/（唯一上传落点，
+     * 打开系统选择框，把所选文件原样复制进工作空间的 uploads/（唯一上传落点，
      * 父子 agent 与面试共用）；取消返回 null。正文由 Agent 用
      * upload_list / upload_read 按需读。
      * 图片（png / jpg / jpeg）会以缩略图展示，并由 main 交给支持视觉的模型。
@@ -287,14 +299,14 @@ export interface GoodjobApi {
     /** main 侧的硬上限：一次调用最多收 `MAX_UPLOAD_FILES` 个，多出来的直接忽略。 */
     /**
      * 已上传图片 → 320px 缩略图的 data URL；不是图片、越界或读不出来时返回 null。
-     * 图片本体留在工作区 uploads/，只在展示时取一次。
+     * 图片本体留在工作空间 uploads/，只在展示时取一次。
      */
     uploadPreview: (fileName: string) => Promise<string | null>;
   };
   conversations: {
     /** 模块滚动会话：挂载时取初始消息，随消息变化增量落盘（流式期间节流）。 */
     get: (key: ConversationKey) => Promise<ConversationState>;
-    /** workspaceId 来自 get：与 main 的当前工作区不符时这次写入被忽略。 */
+    /** workspaceId 来自 get：与 main 的当前工作空间不符时这次写入被忽略。 */
     sync: (key: ConversationKey, messages: WireMessage[], workspaceId?: string) => Promise<void>;
     /** 某个场景（模块 / 岗位 / 面试）下的历史对话，按最近更新排序。 */
     list: (scope: ConversationScope) => Promise<ConversationThreadSummary[]>;
@@ -359,7 +371,7 @@ export interface GoodjobApi {
     /** 导出岗位表（JSON 完整快照 / CSV 表格列）；用户取消返回 null。 */
     export: (format: JobExportFormat) => Promise<JobExportResult | null>;
   };
-  /** 求职偏好（工作区级 job-search.json）：预筛与评分开关。 */
+  /** 求职偏好（工作空间级 job-search.json）：预筛与评分开关。 */
   jobSearch: {
     get: () => Promise<JobSearchPreferences>;
     save: (draft: JobSearchPreferencesDraft) => Promise<JobSearchPreferences>;
@@ -373,7 +385,7 @@ export interface GoodjobApi {
     /** 保存草稿；confirm=true 时同时锁定。已确认的正文只能用 expected 匹配才改得动。 */
     save: (jobId: string, draft: GreetingDraft) => Promise<Job>;
   };
-  /** 投递状态流水线（工作区级）；设置区 UI 维护，读取方渲染下拉与校验。 */
+  /** 投递状态流水线（工作空间级）；设置区 UI 维护，读取方渲染下拉与校验。 */
   pipeline: {
     get: () => Promise<PipelineConfig>;
     save: (draft: PipelineDraft) => Promise<PipelineConfig>;
@@ -435,7 +447,7 @@ export interface GoodjobApi {
     remove: (id: string) => Promise<void>;
   };
   /**
-   * 通知（P3 M3）：配置读写 + 逐项连通性测试 + 手动生成日报 / 周报。
+   * 通知（P3 M3）：配置读写 + 逐项连通性测试。
    * SMTP / IMAP 密码是 safeStorage 密文，只在 main 侧解密，渲染层拿不到明文。
    * 发送与回信监控经 AgentRuntime 的 notify / requestConfirmation 工具走，
    * 不在这里暴露。
@@ -443,10 +455,8 @@ export interface GoodjobApi {
   notify: {
     get: () => Promise<NotificationSettings>;
     save: (draft: NotificationDraft) => Promise<NotificationSettings>;
-    /** 逐项连通性测试（带表单当前值；密码省略时用已存的）。 */
+    /** 逐项连通性测试（带表单当前值；密码省略时用已存密码）。 */
     test: (request: NotifyTestRequest) => Promise<NotifyTestResult>;
-    /** 立即生成一次日报 / 周报（调度之外的手动入口）。 */
-    runDigest: (kind: DigestKind) => Promise<DigestRunResult>;
   };
   /**
    * 浏览器自动化（P4 / P6）：步骤订阅、中止、设置读写与后端检测。
@@ -469,7 +479,7 @@ export interface GoodjobApi {
   models: {
     get: () => Promise<ModelsConfig>;
     save: (draft: ModelsDraft) => Promise<ModelsConfig>;
-    /** 对话侧模型选择器：只改这个工作区的默认模型，不动供应商与 Key。 */
+    /** 对话侧模型选择器：只改这个工作空间的默认模型，不动供应商与 Key。 */
     selectDefault: (selection: ModelSelection | null) => Promise<ModelsConfig>;
     /**
      * 按供应商已存的端点与 Key 拉模型列表（设置页「添加模型」的候选）。
@@ -489,7 +499,7 @@ export interface GoodjobApi {
   };
   /**
    * 新手引导完成标记（机器级偏好）：`completed` 为 true 后不再自动弹出。
-   * 关闭弹窗（含用户确认退出）时写一次，不跟工作区走。
+   * 关闭弹窗（含用户确认退出）时写一次，不跟工作空间走。
    */
   onboarding: {
     get: () => Promise<OnboardingState>;
@@ -501,7 +511,7 @@ export interface GoodjobApi {
     save: (patch: Partial<MarkdownSettings>) => Promise<MarkdownSettings>;
   };
   /**
-   * 工作区记忆（右栏「记忆」页签）：Memory.md 与每日工作日志。
+   * 工作空间记忆（右栏「记忆」页签）：Memory.md 与每日工作日志。
    * 和 Agent 的工具读的是同一批文件——界面上手改，下一轮对话就会生效。
    */
   memory: {
@@ -558,11 +568,18 @@ export interface GoodjobApi {
   workspace: {
     get: () => Promise<WorkspacesState>;
     switchTo: (id: string) => Promise<WorkspacesState>;
-    /** 切换成功后 main 会广播，渲染层据此重读 models。 */
+    create: (name: string) => Promise<WorkspacesState>;
+    rename: (id: string, name: string) => Promise<WorkspacesState>;
+    remove: (id: string, confirmName: string) => Promise<WorkspacesState>;
+    /** 当前工作空间切换：渲染层据此重读整套数据。 */
     onChanged: (listener: (state: WorkspacesState) => void) => () => void;
+    /** 只改了索引（新建非当前 / 改名 / 删除非当前）：不重挂页面。 */
+    onListChanged: (listener: (state: WorkspacesState) => void) => () => void;
+    /** 某个工作空间的「工作中」状态变了；列表对全部空间展示。 */
+    onBusy: (listener: (state: { id: string; busy: boolean }) => void) => () => void;
   };
   /**
-   * 右栏数据面板：页签 / 宽度 / 开合（工作区级 `ui.json`），
+   * 右栏数据面板：页签 / 宽度 / 开合（工作空间级 `ui.json`），
    * 外加主 Agent 主动打开面板的单向推送。
    */
   ui: {

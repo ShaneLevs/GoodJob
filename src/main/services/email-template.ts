@@ -1,16 +1,14 @@
 import { Marked, type Tokens } from "marked";
 
-import type { DigestKind } from "@shared/types";
-
 /**
- * 通知邮件的固定 HTML 模板（日报 / 周报 / 会话里发出的通知共用）。
+ * 通知邮件的固定 HTML 模板。
  *
  * 邮件客户端兼容性优先：布局用 table + 行内 style，颜色写死（不依赖应用的
  * 浅 / 深色 token）。正文来自模型的 Markdown：先转义原始 HTML，再过 marked，
  * 所以模型输出里不会混进可执行的标签。
  */
 
-export type NotificationKind = DigestKind | "notice";
+const NOTICE_META = { eyebrow: "GOODJOB · 通知", heading: "来自 GoodJob 的通知", label: "通知" };
 
 export interface RenderedNotification {
   subject: string;
@@ -18,12 +16,6 @@ export interface RenderedNotification {
   html: string;
   text: string;
 }
-
-const KIND_META: Record<NotificationKind, { eyebrow: string; heading: string; label: string }> = {
-  daily: { eyebrow: "GOODJOB · 日报", heading: "你的求职日报", label: "日报" },
-  weekly: { eyebrow: "GOODJOB · 周报", heading: "你的求职周报", label: "周报" },
-  notice: { eyebrow: "GOODJOB · 通知", heading: "来自 GoodJob 的通知", label: "通知" },
-};
 
 const COLOR = {
   paper: "#f4f0e7",
@@ -43,10 +35,9 @@ const FONT =
 
 export function renderNotificationEmail(input: {
   markdown: string;
-  kind: NotificationKind;
   date: string;
 }): RenderedNotification {
-  const meta = KIND_META[input.kind];
+  const meta = NOTICE_META;
   const body = renderMarkdown(input.markdown);
   const preheader = plainPreview(input.markdown);
   const html = `<!doctype html>
@@ -110,8 +101,8 @@ export function renderNotificationEmail(input: {
             <td class="pad" style="padding:8px 32px 28px;">
               <div style="height:1px;background:${COLOR.line};margin-bottom:16px;font-size:0;line-height:0;">&nbsp;</div>
               <p style="margin:0;font-family:${FONT};font-size:12px;line-height:1.7;color:${COLOR.muted};">
-                这封邮件由 GoodJob 根据当前工作区的数据自动生成并发送。<br />
-                想调整内容或发送时间，去「设置 → 邮箱配置」。
+                这封邮件由 GoodJob 发送。<br />
+                想调整收件邮箱，去「设置 → 邮箱配置」。
               </p>
             </td>
           </tr>
@@ -136,7 +127,7 @@ export function renderNotificationEmail(input: {
       input.markdown.trim(),
       "",
       "——",
-      "这封邮件由 GoodJob 根据当前工作区的数据自动生成并发送。",
+      "这封邮件由 GoodJob 发送。",
     ].join("\n"),
   };
 }

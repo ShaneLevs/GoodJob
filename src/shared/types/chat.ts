@@ -93,6 +93,18 @@ export interface WireMessage {
   metadata?: unknown;
 }
 
+/** `chat:live` 快照：某个会话是否有 run 在跑 / 是否由 main 接管落盘。 */
+export interface ChatLiveState {
+  key: ConversationKey;
+  /** 事件来源工作空间：渲染层用来丢掉切换瞬间的迟到事件。 */
+  workspaceId?: string;
+  running: boolean;
+  /** true = 渲染层离开过这个工作空间，main 正在落盘，页面回来时只能看不能发。 */
+  owned: boolean;
+  /** 已累积的助手消息（线形态）；没有在跑时为 null。 */
+  message: WireMessage | null;
+}
+
 /** 模型上下文的出厂默认值：窗口 200K，单次回复最多 64K。 */
 export const DEFAULT_CONTEXT_WINDOW = 200_000;
 export const DEFAULT_MAX_OUTPUT_TOKENS = 64_000;
@@ -129,7 +141,7 @@ export interface ConversationState {
   title: string | null;
   updatedAt: string | null;
   /**
-   * 这份会话属于哪个工作区。渲染层写回时原样带回来，main 用它挡掉「切工作区
+   * 这份会话属于哪个工作空间。渲染层写回时原样带回来，main 用它挡掉「切工作空间
    * 之后旧页面才把收尾消息写进来」的串区写入。
    */
   workspaceId: string;
@@ -201,7 +213,7 @@ export type ChatStreamEvent =
   | { key: ConversationKey; runId: string; type: "done" };
 
 /**
- * 一次上传的回执：文件已原样复制进工作区的 `uploads/` 目录。
+ * 一次上传的回执：文件已原样复制进工作空间的 `uploads/` 目录。
  * 消息里只带文件名，内容由 Agent 用工具自行读取（不再把全文塞进消息）。
  */
 export interface UploadedFileMeta {

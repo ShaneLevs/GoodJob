@@ -28,7 +28,7 @@
 
 ### 上传文件（简历附件）
 
-- 用 `browser_act` 的 `kind: "upload"`：`ref` 指向页面的上传按钮，`file` 填**工作区里的文件名**（不带路径）。
+- 用 `browser_act` 的 `kind: "upload"`：`ref` 指向页面的上传按钮，`file` 填**工作空间里的文件名**（不带路径）。
 - 招聘站点的上传按钮几乎都自己挂文件选择器：默认 `mode: "chooser"`——先点 ref、再塞文件。只有当 ref 本身就是 `input[type=file]` 时才用 `mode: "input"`。
 - 文件从哪来：用户传的在 `uploads/`；简历要先 `resume_pdf_export`（主简历不传 jobId，定制稿传 jobId）生成到 `cache/exports/`，再拿它返回的文件名上传。
 - 传完必须 snapshot：平台通常还会弹一次「确定添加 / 确定上传」，那是另一次 `browser_act`，不是 upload 的一部分。
@@ -56,7 +56,7 @@
 - 提交（`browser_submit`）受发送时段、单站每日上限、最小间隔与连续失败退避约束；被拒绝时如实把原因告诉用户，不要换入口重试。
 - 连续提交失败会触发熔断锁，锁住期间任何提交都会被拒，并已写入磁盘（重启也不会解开）。这时候唯一正确的做法是停下，把情况告诉用户。
 - 写动作（`browser_act`）每一步都要用户批准；用户拒绝就停下说明原因，不要换个动作做同一件事。
-- 上传（`kind: "upload"`）只能传工作区里已有的文件（`uploads/` 与 `cache/exports/`），只支持 PDF / PNG / JPG、20MB 以内；带路径的文件名在工具层就被拒。上传同样计入该站每日额度。
+- 上传（`kind: "upload"`）只能传工作空间里已有的文件（`uploads/` 与 `cache/exports/`），只支持 PDF / PNG / JPG、20MB 以内；带路径的文件名在工具层就被拒。上传同样计入该站每日额度。
 
 ## 登录、验证码、扫码
 
@@ -74,7 +74,7 @@
 
 ## 截图
 
-`browser_read` `{ "kind": "screenshot" }` 保存当前视口到工作区 cache。只在 DOM 读不出信息时用（canvas、地图、富文本编辑器、验证码图片），不要拿截图代替 snapshot。
+`browser_read` `{ "kind": "screenshot" }` 保存当前视口到工作空间 cache。只在 DOM 读不出信息时用（canvas、地图、富文本编辑器、验证码图片），不要拿截图代替 snapshot。
 
 ## 禁止事项
 

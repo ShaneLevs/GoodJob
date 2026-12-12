@@ -12,7 +12,7 @@ export interface ResumeListState {
   currentId: string | null;
   /**
    * 当前主简历是否已经有真实内容（正文不再是新建时的空白骨架）。
-   * 新建工作区会自动生成一份 starter，所以不能只看 items.length；新手引导的
+   * 新建工作空间会自动生成一份 starter，所以不能只看 items.length；新手引导的
    * 「上传第一份简历」与设置里的进度都用这个字段。
    */
   started: boolean;

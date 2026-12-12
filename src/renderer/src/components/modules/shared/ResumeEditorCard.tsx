@@ -88,7 +88,7 @@ export function ResumeEditorCard({
     setDraft(text);
   }, []);
 
-  // —— 挂载时读一次当前文件（切工作区 / 换岗位时由父级 remount）——
+  // —— 挂载时读一次当前文件（切工作空间 / 换岗位时由父级 remount）——
   useEffect(() => {
     let alive = true;
     void window.goodjob.resume.read(target).then((doc) => {

@@ -1,6 +1,6 @@
 /**
- * 一个工作区 = 配置文件夹下的一个子文件夹，目录名用 `id`，`name` 只存在索引里。
- * 切换工作区会连带换掉模型配置和后续所有数据。
+ * 一个工作空间 = 配置文件夹下的一个子文件夹，目录名用 `id`，`name` 只存在索引里。
+ * 切换工作空间会连带换掉模型配置和后续所有数据。
  */
 export interface WorkspaceInfo {
   id: string;
@@ -10,13 +10,15 @@ export interface WorkspaceInfo {
 
 export interface WorkspacesState {
   items: WorkspaceInfo[];
-  /** 始终有值：首次启动会自动创建默认工作区。 */
+  /** 始终有值：首次启动会自动创建默认工作空间。 */
   currentId: string;
+  /** 正在跑 Agent / 工作流 / 后台任务的逻辑工作空间。 */
+  busyIds?: string[];
 }
 
 /**
  * 界面主题：跟随系统 / 强制浅色 / 强制深色。
- * 外观设置属于"这台机器上的这个人"，不属于工作区，所以存在配置根目录而不是工作区里。
+ * 外观设置属于"这台机器上的这个人"，不属于工作空间，所以存在配置根目录而不是工作空间里。
  */
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -41,6 +43,6 @@ export interface AppInfo {
   version: string;
   /** 配置根目录，例如 ~/.goodjob */
   dataDir: string;
-  /** 当前工作区目录，配置与数据都在里面 */
+  /** 当前工作空间目录，配置与数据都在里面 */
   workspaceDir: string;
 }

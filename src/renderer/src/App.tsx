@@ -89,7 +89,7 @@ export function App() {
   /** 语音面试的配置状态：既用来判断引导第 3 步，也用来算设置里的 n/4。 */
   const [voice, setVoice] = useState<VoiceSettings | null>(null);
   /**
-   * 当前主简历是否已经有真实内容：引导第 4 步的完成判据。新建工作区自带一份
+   * 当前主简历是否已经有真实内容：引导第 4 步的完成判据。新建工作空间自带一份
    * starter，所以不能只看简历条数；上传后 Agent 写入 / 手动编辑会把它变成 true。
    */
   const [resumeStarted, setResumeStarted] = useState(false);
@@ -196,7 +196,7 @@ export function App() {
     return window.goodjob.resume.onFileChanged(refresh);
   }, []);
 
-  // 后台任务：挂载取一次注册表，事件增量更新（任务只在内存，切工作区会清空重取）。
+  // 后台任务：挂载取一次注册表，事件增量更新（任务只在内存，切工作空间会清空重取）。
   useEffect(() => {
     void window.goodjob.tasks.list().then(setTasks);
     return window.goodjob.tasks.onEvent((event) => {
@@ -230,18 +230,18 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [panelsVisible, ui, changeUi]);
 
-  // 工作区切换由 main 广播：重读模型配置与任务注册表；模块页通过 remount key 换整套数据。
-  // 页签指向的是旧工作区的数据，一并重读该工作区的 ui.json。
+  // 工作空间切换由 main 广播：重读模型配置与任务注册表；模块页通过 remount key 换整套数据。
+  // 页签指向的是旧工作空间的数据，一并重读该工作空间的 ui.json。
   useEffect(
     () =>
       window.goodjob.workspace.onChanged((state) => {
         setWorkspaces(state);
-        // 新工作区的页签指向旧工作区数据：切模块时重挂，先回到主 Agent 页。
+        // 新工作空间的页签指向旧空间数据：切模块时重挂，先回到主 Agent 页。
         setActiveModule("agent");
         setInterviewFocus(null);
         setChatDraft(null);
         setAutoSend(null);
-        // 旧对话 key 属于旧工作区：任务流页签等 AgentPage 重新上报。
+        // 旧对话 key 属于旧空间：任务流页签等 AgentPage 重新上报。
         setActiveConversationKey(null);
         void window.goodjob.models.get().then(setModels);
         void window.goodjob.tasks.list().then(setTasks);
@@ -253,6 +253,24 @@ export function App() {
       }),
     [],
   );
+
+  // 只改索引（改名 / 删除后台空间 / 新建）不动当前页面，只更新列表与「工作中」。
+  useEffect(() => {
+    const offList = window.goodjob.workspace.onListChanged(setWorkspaces);
+    const offBusy = window.goodjob.workspace.onBusy(({ id, busy }) => {
+      setWorkspaces((prev) => {
+        if (prev === null) return prev;
+        const busyIds = new Set(prev.busyIds ?? []);
+        if (busy) busyIds.add(id);
+        else busyIds.delete(id);
+        return { ...prev, busyIds: [...busyIds] };
+      });
+    });
+    return () => {
+      offList();
+      offBusy();
+    };
+  }, []);
 
   const changeAppearance = (patch: Partial<AppearanceSettings>): void => {
     // 先本地生效（主题/字号要即时反馈），再落盘。
@@ -266,11 +284,24 @@ export function App() {
     void window.goodjob.markdown.save(patch).then(setMarkdown);
   };
 
-  const switchWorkspace = (id: string): void => {
-    void window.goodjob.workspace.switchTo(id).then((state) => {
-      setWorkspaces(state);
-      void window.goodjob.models.get().then(setModels);
-    });
+  const switchWorkspace = async (id: string): Promise<void> => {
+    const state = await window.goodjob.workspace.switchTo(id);
+    setWorkspaces(state);
+    void window.goodjob.models.get().then(setModels);
+  };
+
+  const createWorkspace = async (name: string): Promise<void> => {
+    const state = await window.goodjob.workspace.create(name);
+    setWorkspaces(state);
+    void window.goodjob.models.get().then(setModels);
+  };
+
+  const renameWorkspace = async (id: string, name: string): Promise<void> => {
+    setWorkspaces(await window.goodjob.workspace.rename(id, name));
+  };
+
+  const removeWorkspace = async (id: string, confirmName: string): Promise<void> => {
+    setWorkspaces(await window.goodjob.workspace.remove(id, confirmName));
   };
 
   // 对话侧选模型：main 落盘后回传整份配置，activeModel 也就跟着变了。
@@ -334,7 +365,7 @@ export function App() {
   };
 
   /**
-   * 引导第 4 步：选简历 → 落工作区 uploads/ → 记下待发消息。真正的发送由
+   * 引导第 4 步：选简历 → 落工作空间 uploads/ → 记下待发消息。真正的发送由
    * AgentPage 在对话加载好之后做（App 不碰 useChat）。用户取消时返回 false。
    */
   const uploadResumeFromOnboarding = async (): Promise<boolean> => {
@@ -450,7 +481,7 @@ export function App() {
     onOpenVoiceSettings: () => openSettings("voice"),
   };
 
-  // 切工作区 = 换一整套数据：模块页按 workspaceId remount，会话和简历全部重载。
+  // 切工作空间 = 换一整套数据：模块页按 workspaceId remount，会话和简历全部重载。
   const workspaceVersion = workspaces?.currentId ?? "loading";
   const renderModule = (key: ModuleKey) => {
     switch (key) {
@@ -579,11 +610,15 @@ export function App() {
                   activeModule={activeModule}
                   onSelectModule={setActiveModule}
                   workspaces={workspaces?.items ?? []}
+                  busyIds={workspaces?.busyIds ?? []}
                   currentWorkspace={
                     workspaces?.items.find((item) => item.id === workspaces.currentId) ?? null
                   }
                   onOpenSettings={() => openSettings()}
                   onSwitchWorkspace={switchWorkspace}
+                  onCreateWorkspace={createWorkspace}
+                  onRenameWorkspace={renameWorkspace}
+                  onRemoveWorkspace={removeWorkspace}
                 />
               </div>
             )}

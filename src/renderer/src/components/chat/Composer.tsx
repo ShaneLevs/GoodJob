@@ -237,7 +237,7 @@ export function Composer({
   // 一条消息最多带 MAX_UPLOAD_FILES 个附件：选择框与粘贴共用一个剩余额度。
   const remainingSlots = Math.max(0, MAX_UPLOAD_FILES - pendingUploads.length);
 
-  // 「+」上传：文件选择与落盘都在 main 侧完成（落工作区的 uploads/，唯一落点），
+  // 「+」上传：文件选择与落盘都在 main 侧完成（落工作空间的 uploads/，唯一落点），
   // 这里只把回执挂成待发附件；超出额度的那几个 main 不落盘，只回报个数。
   const uploadFiles = (): void => {
     if (!allowUpload || busy) return;

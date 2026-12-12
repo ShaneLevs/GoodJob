@@ -47,7 +47,7 @@ export type SettingsSection =
   | "about";
 
 /**
- * 设置分两组，全局通用（所有工作区共用一份配置）：
+ * 设置分两组，全局通用（所有工作空间共用一份配置）：
  * - 基础设置：只关乎这台机器上的界面本身。
  * - Agent 设置：决定 Agent 用什么模型、能做什么。
  */
@@ -96,7 +96,7 @@ interface SettingsModalProps {
 
 /**
  * 设置：左侧分区导航 + 右侧内容，铺满整个弹窗（无标题栏、无页脚）。
- * 「返回工作区」就是关闭，和以前的抽屉手感一致。
+ * 「返回工作空间」就是关闭，和以前的抽屉手感一致。
  */
 export function SettingsModal({
   open,
@@ -150,7 +150,7 @@ export function SettingsModal({
           <nav className="flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-muted/40 p-2">
             <Button variant="ghost" className="justify-start gap-2" onClick={onClose}>
               <ArrowLeft />
-              返回工作区
+              返回工作空间
             </Button>
 
             {/*

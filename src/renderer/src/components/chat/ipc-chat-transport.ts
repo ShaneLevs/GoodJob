@@ -15,6 +15,8 @@ export function createIpcChatTransport(
   key: ConversationKey,
   getEffort?: () => ReasoningEffort,
   getFocus?: () => ChatFocus | null,
+  /** 组件正在卸载（切空间 / 换线程 / 重载）：本地流要断，但 main 的 run 不能停。 */
+  isDetaching?: () => boolean,
 ): ChatTransport<UIMessage> {
   return {
     async sendMessages({ messages, abortSignal }) {
@@ -50,7 +52,10 @@ export function createIpcChatTransport(
 
       // 只取消本轮：AbortSignal 与流的 cancel 都会走到这里，按 key 停的话
       // 这两次取消中只要有一次晚于下一轮请求，就会把下一轮误杀。
-      const cancelRun = (): void => window.goodjob.chat.abort(key, runId);
+      const cancelRun = (): void => {
+        if (isDetaching?.() === true) return;
+        window.goodjob.chat.abort(key, runId);
+      };
 
       abortSignal?.addEventListener("abort", cancelRun, { once: true });
 

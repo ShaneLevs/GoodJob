@@ -40,10 +40,10 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
    - **任务空间按会话停放、按会话隔离**：每个会话（主 Agent、每个子 agent、每个 job 工作台）
      各用一个 EGO TaskSpace，并行任务不会互相抢浏览器；一轮 run 结束（`endTask`）不关页面，
      `BrowserAutomationService` 必须复用同一个 `EgoBrowserService` 实例（任务表与停放表在实例里）；
-     退出 / 切工作区 / 超过 10 分钟 TTL 才 `finish`。每次任务新建实例会让第二句话回到空白页。
+     退出 / 删除工作空间 / 超过 10 分钟 TTL 才 `finish`（普通切换不关）。每次任务新建实例会让第二句话回到空白页。
      同一会话自己的动作串行执行（AI SDK 默认并行同 step 工具调用）。
    - 附件上传（`browser_act` 的 `kind=upload`）是受控动作：模型只给文件名，main 只认
-     工作区 `uploads/` 与 `cache/exports/`（`resume_pdf_export` 生成），realpath 越界 /
+     工作空间 `uploads/` 与 `cache/exports/`（`resume_pdf_export` 生成），realpath 越界 /
      非 PDF·PNG·JPG / 超 20MB 一律拒；上传单独计数，不占该站每日投递次数。
    - 禁止 `eval` / `cookies` / `storage` / `state` / 网络劫持 / `install` / `upgrade`
      这类能力。细节见 `docs/BROWSER-AGENT.md`。
@@ -91,7 +91,7 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
 │ 求职偏好│     对话（唯一，常驻）        │ ╭──────────────────────╮ │
 │ 模拟面试│                              │ │   当前面板内容        │ │
 │        │  [ 输入框 ]                  │ │  列表 / 档案 / 编辑器 │ │
-│工作区 ▾│                              │ ╰──────────────────────╯ │
+│工作空间 ▾│                              │ ╰──────────────────────╯ │
 │   ⚙    │                              │      ← 拖拽（无可见分割线）│
 └────────┴──────────────────────────────┴──────────────────────────┘
    bg-shell         白卡片 rounded-2xl         白卡片 rounded-2xl
@@ -99,7 +99,7 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
 
 - **左栏只有四项**：`🐝 GoodJob`（品牌位 + 唯一对话入口）、`求职偏好`、`模拟面试`、
   `记忆`。简历 / 岗位 / 公司不再是左栏模块，它们在右栏页签里；记忆和求职偏好同理，
-  是工作区级的一整页，不占右栏页签。第一行就是品牌位（`brand: true`），点它回到
+  是工作空间级的一整页，不占右栏页签。第一行就是品牌位（`brand: true`），点它回到
   Agent 首页；一列只出现一次 GoodJob。
 - **右栏只属于主 Agent**：切到求职偏好或模拟面试时不渲染右栏、顶栏也不给面板按钮；
   左栏模块页（`jobSearch` / `interview`）各自占满内容区。页签状态留在 `ui.json`，
@@ -171,10 +171,13 @@ src/shared/     三进程共用类型与 IPC 频道名（零依赖），types/ �
 scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smoke.mjs 一次性冒烟
 ```
 
-## 工作区
+## 工作空间
 
-**一个工作区 = 配置目录下一个文件夹，目录名是 ID**，给人看的名字只存索引（改名不动磁盘）。
-**设置全局通用，数据跟着工作区走。**
+**一个工作空间 = 配置目录下一个文件夹，目录名是 ID**，给人看的名字只存索引（改名不动磁盘）。
+**设置全局通用，数据跟着工作空间走。**
+
+工作空间管理在左下角菜单：新建后立即切过去；改名只动索引；删除是**永久删除**，必须手动输入完整名字，至少保留一个。切换工作空间只改活动指针，**不打断**其他空间正在跑的 Agent / 工作流 / 后台任务：每个空间一个 `WorkspaceSession`（`src/main/workspace/session.ts`），store / runtime / workflow / inbox / tasks 都各一份。列表里的「工作中」由 `runtime.hasRunning() || workflow.hasActive() || tasks.hasRunning()` 计算，经 `workspace:busy` 推送。后台空间的 run 被渲染层切走后由 main 接管落盘（`readUIMessageStream` + 可能会话流），切回来用 `chat:live` / `chat:progress` 续上。
+工作日志调度（`services/worklog` + `workspace/activity`）遍历**全部**工作空间；只有 `activity.json` 命中当天（发消息、改简历 / 岗位 / 公司 / 面试 / 偏好、上传、启任务）才生成，只开应用 / 切页签不算，没改动就不调模型、不写空日志。
 
 ```
 ~/.goodjob/                 0700
@@ -185,15 +188,15 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   models.json               0600  Agent 设置：模型供应商 + 模型能力 + 全局自动压缩阈值
                                   （默认 50%）+ safeStorage 加密 Key
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼 / 火山引擎，Key 密文）
-  notifications.json        0600  Agent 设置：SMTP / IMAP + 日报 / 周报调度（密码密文）
+  notifications.json        0600  Agent 设置：SMTP / IMAP 通知与确认邮件（密码密文）
   agent-browser.json        0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
                                   投递护栏规则（发送时段 / 单站提交与导航额度 / 期望间隔）+
                                   今日各站用量（含安全验证冻结与结构连败暂停）+ 失败熔断锁
                                   （跨重启生效，version 2）
   browser-playbooks.md      0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
-  cache/                    0700  根级可再生缓存（不跟工作区走）：models-dev.json
+  cache/                    0700  根级可再生缓存（不跟工作空间走）：models-dev.json
                                   = models.dev 模型库（设置页自动补全模型信息）
-  logs/                     0700  运行日志（跨工作区统一，保留 7 天）：
+  logs/                     0700  运行日志（跨工作空间统一，保留 7 天）：
                                   <YYYY-MM-DD>/runs.jsonl 主 / 子 Agent、工作流、后台任务、
                                   单次 AI 调用、浏览器动作、崩溃事件（JSONL，正文截断、Key 脱敏）
   workspaces/               0700
@@ -207,8 +210,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
       companies/            0700  一个公司一个 <id>.json（含工商信息 / 外部链接 / 劳动争议摘要 / 调研快照）
       jobs/                 0700  一个岗位一个 <id>.json（JD + 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
                                   招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）
-      pipeline.json         0600  投递状态流水线（工作区级：有序阶段 + 终态）
-      job-search.json       0600  求职偏好（工作区级，version 2：filters 分两个模块——
+      pipeline.json         0600  投递状态流水线（工作空间级：有序阶段 + 终态）
+      job-search.json       0600  求职偏好（工作空间级，version 2：filters 分两个模块——
                                   job 岗位侧（薪资 / 类型 / 标题·JD 排除词 / 活跃度 / 城市）
                                   与 company 企业侧（屏蔽公司 / 规模 / 双休 / 最晚下班 /
                                   劳动争议 / 缺数据放行），另有最低匹配分与二次复核开关；
@@ -219,10 +222,11 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   conversations/ 的 interview:<id> 会话）
       workflows/            0700  GoodJob 工作流快照：一个对话一个 <key>.json
                                   （单 agent 任务不落这里）
-      uploads/              0700  唯一上传落点（工作区级，平铺，不分子目录；主 / 子 agent 与
+      uploads/              0700  唯一上传落点（工作空间级，平铺，不分子目录；主 / 子 agent 与
                                   面试共用）。对话里的图片缩略图也从这里读
       ui.json               0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度（默认 40/60 比例，
                                   拖拽后为像素宽）/ 页签 / 当前页签
+      activity.json         0600  最近 35 天有真实改动的日期；工作日志只在有改动时生成
       Memory/               0700  记忆目录：主 Agent 与所有子 Agent 共用一份
         Memory.md           0600  长期记忆，每次会话注入 instructions；**只在用户明确
                                     要求「记住」时才写**，Agent 不主动沉淀
@@ -239,19 +243,19 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   （`subagentConversationKey()` 产出），渲染层拼不出来；`job:<id>` 的旧对话文件留在磁盘上
   不读取。旧版的 `applications` scope 在启动时迁进 `jobs`。
 - 简历配图：正文写 `upload/<fileName>`，`ResumeStore.readPhotoDataUrl()` 两级查找——先
-  `resumes/<id>/upload/`（旧数据与"仅这份简历"的图），再工作区 `uploads/`。两级都做 realpath
+  `resumes/<id>/upload/`（旧数据与"仅这份简历"的图），再工作空间 `uploads/`。两级都做 realpath
   越界校验。`resumes/<id>/upload/` 保留但不再有新写入。
-- 设置全在根下、所有工作区共用：字号 10–18px，主题 `system | light | dark`，简历主题存模板 id
+- 设置全在根下、所有工作空间共用：字号 10–18px，主题 `system | light | dark`，简历主题存模板 id
   （`components/document/templates`：`mint` / `graphite` / `navy`，预览与 PDF 共用）。设置弹窗
-  只分「基础设置 / Agent 设置」两组，不展示工作区。
+  只分「基础设置 / Agent 设置」两组，不展示工作空间。
 - EGO LITE 的浏览器资料（登录态、cookie）由它自己管理，`~/.goodjob/` 不保存也不迁移。
-- 首次启动索引为空时自动建「默认工作区」。旧版的根目录 `conversations`/`cache`/`logs` 迁进默认
-  工作区；旧版放在工作区里的设置文件搬回根目录（不覆盖已有设置）。
+- 首次启动索引为空时自动建「默认工作空间」。旧版的根目录 `conversations`/`cache`/`logs` 迁进默认
+  工作空间；旧版放在工作空间里的设置文件搬回根目录（不覆盖已有设置）。
 - 实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；引用存 id 不存内容，删除不级联
   （悬空引用由渲染层提示）。
 - 旧版独立投递（`applications/<id>.json`、`applications/pipeline.json`）在启动时合并进
   `jobs/<id>.json` 与 `pipeline.json`；旧目录改名 `applications.migrated` 留档。
-- 后台任务注册表只在内存：同 type 同 target 去重，退出 / 切工作区即停，不做断点续跑。
+- 后台任务注册表只在内存：同 type 同 target 去重，退出 / 删除工作空间即停，不做断点续跑。
   三个类型：`job-match`（匹配度，含预筛与二次复核）/ `resume-integrity`（完整性）/
   `job-greeting`（招呼语草稿，不发送）。
 - **子 agent 派发是后台的**：`subagent_dispatch` / `workflow_dispatch` 立刻返回，
@@ -262,7 +266,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   其次归一化链接（丢 `utm_*` / `securityId` 等追踪参数、参数排序）；两者都没有（手工录入）
   永不判重。Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。
 - 新增持久化数据先登记 `WorkspacePaths` 再由 `ensureWorkspaceDirs()` 建目录——**不要绕过
-  工作区往根目录写数据**；设置类反过来登记到 `RootPaths`（`rootPaths(root)`）。
+  工作空间往根目录写数据**；设置类反过来登记到 `RootPaths`（`rootPaths(root)`）。
 
 ## 发版
 
@@ -296,7 +300,7 @@ pnpm build                      # 必须无警告级错误
   连点「跳过」关掉弹窗）。新加 UI 走查脚本按这两种入口接一个；`start-test.command` 启动的
   实例也已默认标记为看过（需要看引导时加 `GOODJOB_TEST_ONBOARDING=1`）。
 - 动 IPC 时 `src/shared/types/` 与 `src/preload/index.ts` 同时更新；新增持久化目录同步更新上面
-  「工作区」一节与 `src/main/workspace/paths.ts` 的注释。
+  「工作空间」一节与 `src/main/workspace/paths.ts` 的注释。
 - 子任务链路改完跑 `node scripts/p6-inbox-dispatch-smoke.mjs`：它覆盖收件箱落盘 / 原子认领 /
  hooks 收尾（包括失败也写回执）。Agent 工具循环（`stopWhen` / `prepareStep` / 中途裁剪）改完跑
  `node scripts/p9-step-limit-smoke.mjs`：它用 mock 模型验证长任务不撞默认 20 步、接近预算时裁剪旧
@@ -313,12 +317,17 @@ pnpm build                      # 必须无警告级错误
 - 界面结构 / 右栏面板改完跑 `pnpm build && node scripts/p8-panels-ui-smoke.mjs light|dark`：
   它覆盖左栏裁剪、右栏只在主 Agent 页、页签开 / 关 / 幂等、拖宽与 `ui.json` 持久化、
   放大不卸载对话、导出菜单、窄窗浮层抽屉、坏状态收敛。
+- 多工作空间 / 切换并发改完跑 `pnpm build && node scripts/p16-workspaces-smoke.mjs light|dark`：
+  隔离实例 + CDP + 本地假模型，覆盖新建即切换、改名、输入完整名字才可删除、最后一个禁删、
+  A 空间跑着时切到 B 不中断、A 的结果落盘、列表「工作中」出现 / 消失、删除正在跑的空间会中止。
+- 工作日志调度改完跑 `node scripts/p18-worklog-activity-smoke.mjs`（纯函数级）：活动标记
+  0600 落盘、没有改动不调模型、调度遍历全部工作空间、只补有改动的那一天。
 - 附件上传（`browser_act` 的 `upload` / `resume_pdf_export` / 附件解析边界）改完跑
-  `node scripts/p14-attachment-smoke.mjs`：它断言附件只来自工作区 `uploads/` 与
+  `node scripts/p14-attachment-smoke.mjs`：它断言附件只来自工作空间 `uploads/` 与
   `cache/exports/`、带路径 / 软链接越界 / 非白名单后缀 / 超 20MB 一律拒绝，以及生成的 EGO
   脚本确实走 `setInputFiles` + `waitForFileChooser`、附件路径由 main 注入。
 - 上传落点 / 配图查找 / 派发指令上限改完跑 `node scripts/p8-acceptance-smoke.mjs`（纯函数级，
-  jiti 直跑 main 侧 TS）：它断言上传只有工作区 `uploads/` 一个落点、12000 字符的
+  jiti 直跑 main 侧 TS）：它断言上传只有工作空间 `uploads/` 一个落点、12000 字符的
   `instruction` 上限、`readPhotoDataUrl` 的两级查找与越界拒绝，以及旧模块页确实下线。
 - 记忆系统（Memory/ 迁移 / 记忆与日志读写 / 左栏「记忆」页 / 无模型时不伪造日志）改完跑
   `pnpm build && node scripts/p15-memory-smoke.mjs`：隔离实例 + CDP，断言旧 `memory.md`

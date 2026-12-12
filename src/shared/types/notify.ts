@@ -1,7 +1,7 @@
 /*
  * —— 通知（P3 M3）——
  *
- * notifications.json 全局一份：所有工作区共用同一个发信邮箱与接收邮箱。
+ * notifications.json 全局一份：所有工作空间共用同一个发信邮箱与接收邮箱。
  * SMTP / IMAP 密码是 safeStorage 密文，只在 main 侧解密——渲染层只看得到
  * 「有没有已存密码」，密码本身不进渲染层、不进日志。
  */
@@ -25,24 +25,12 @@ export interface NotifyMailAccountDraft extends NotifyMailAccount {
   password?: string | null;
 }
 
-/** 日报 / 周报调度：time 为本地时间 HH:mm；周报 weekday 0=周日。 */
-export interface DigestSchedule {
-  enabled: boolean;
-  time: string;
-  /** 周报用；日报忽略。 */
-  weekday?: number;
-}
-
 /** 通知设置（notifications.json 的公开投影）。 */
 export interface NotificationSettings {
-  /** 接收邮箱：通知 / 报告 / 确认邮件发到这里，用户在这里回信。 */
+  /** 接收邮箱：通知 / 确认邮件发到这里，用户在这里回信。 */
   recipient: string;
   smtp: PublicNotifyMailAccount;
   imap: PublicNotifyMailAccount;
-  digest: {
-    daily: DigestSchedule;
-    weekly: DigestSchedule;
-  };
   /** False when the OS keychain is unavailable, so passwords cannot be encrypted. */
   canStorePassword: boolean;
 }
@@ -52,10 +40,6 @@ export interface NotificationDraft {
   recipient?: string;
   smtp?: NotifyMailAccountDraft;
   imap?: NotifyMailAccountDraft;
-  digest?: {
-    daily?: Partial<DigestSchedule>;
-    weekly?: Partial<DigestSchedule>;
-  };
 }
 
 /** 「测试连接」：SMTP = 发送通道，IMAP = 收信通道（IDLE 依赖它）。 */
@@ -70,13 +54,5 @@ export interface NotifyTestRequest {
 export interface NotifyTestResult {
   ok: boolean;
   /** 成功 / 失败的具体原因，直接给人看；永不包含密码。 */
-  message: string;
-}
-
-export type DigestKind = "daily" | "weekly";
-
-/** 手动生成日报 / 周报的回执（自动调度没有回执，出错只记日志）。 */
-export interface DigestRunResult {
-  ok: boolean;
   message: string;
 }

@@ -4,31 +4,32 @@ import path from "node:path";
 import { app } from "electron";
 
 /**
- * 一个工作区 = 一个文件夹，配置和该工作区的全部数据都放在里面。
- * 同一个软件因此可以并存多份工作区（不同的人、或同一个人不同时期的简历）。
+ * 一个工作空间 = 一个文件夹，配置和该工作空间的全部数据都放在里面。
+ * 同一个软件因此可以并存多份工作空间（不同的人、或同一个人不同时期的简历）。
  *
  * ```
  * ~/.goodjob/                 0700
- *   workspaces.json           0600  工作区索引：id / name / createdAt / currentId
+ *   workspaces.json           0600  工作空间索引：id / name / createdAt / currentId
  *   preferences.json          0600  基础设置：界面主题、字号、简历主题、自动检查更新、
  *                                   新手引导完成标记
  *   models.json               0600  Agent 设置：模型供应商 + 模型（含 safeStorage 密文）
  *   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，含密文）
- *   notifications.json        0600  Agent 设置：通知 SMTP / IMAP 账户 + 日报 / 周报调度
+ *   notifications.json        0600  Agent 设置：通知 SMTP / IMAP 账户（通知与确认邮件）
  *   agent-browser.json        0600  Agent 设置：浏览器自动化开关 + 提交限速参数
  *   browser-playbooks.md      0600  Agent 设置：投递平台适配指令模板（用户可编辑）
  *   cache/                    0700  根级可再生缓存（models-dev.json 模型库）
  *   workspaces/               0700
  *     <workspaceId>/          0700  目录名一律用 ID，人类可读的名字只在索引里
  *       ui.json               0600  右栏页签 / 宽度 / 开合（谁在看什么）
+ *       activity.json         0600  最近 35 天有改动的日期（工作日志只在有改动时生成）
  *       conversations/        0700  滚动会话（一条对话一个 <key>.json + threads.json 索引）
  *       resumes/              0700  主简历们：一份一个文件夹（resume.md/history/tailored/
  *                                   scripts 话术/reports 评分报告/upload 上传的参考文件）
  *       companies/            0700  公司档案：一个公司一个 <id>.json（含调研快照）
  *       jobs/                 0700  岗位档案：一个岗位一个 <id>.json（含投递状态时间线 /
  *                                   Offer / 备注）
- *       pipeline.json         0600  投递状态流水线定义（工作区级：有序阶段 + 终态）
- *       job-search.json       0600  求职偏好（工作区级：预筛条件与评分开关）
+ *       pipeline.json         0600  投递状态流水线定义（工作空间级：有序阶段 + 终态）
+ *       job-search.json       0600  求职偏好（工作空间级：预筛条件与评分开关）
  *       interviews/           0700  模拟面试：一场面试一个 <id>.json（逐轮问答
  *                                   本体在 conversations/ 的 interview:<id> 会话里）
  *       workflows/            0700  Agent 工作流快照：一条对话一个
@@ -45,30 +46,30 @@ import { app } from "electron";
  *
  * 上传只有一个落点：主 Agent、子 agent、面试会话读写的都是 `uploads/`。简历正文里
  * 仍然写 `upload/<文件名>`，`ResumeStore.readPhotoDataUrl` 先看当前简历的
- * `resumes/<id>/upload/`（老数据），再看工作区的 `uploads/`（新默认路径）。
+ * `resumes/<id>/upload/`（老数据），再看工作空间的 `uploads/`（新默认路径）。
  *
  * 明文密钥永远不会落盘：`models.json` / `voice.json` 只存 `safeStorage` 生成的密文。
  *
- * 设置全在根目录、所有工作区共用一份：基础设置（外观 / 简历主题）与 Agent 设置
- * （模型 / 语音 / 通知 / 浏览器）都不跟着工作区走，切工作区只换数据。
+ * 设置全在根目录、所有工作空间共用一份：基础设置（外观 / 简历主题）与 Agent 设置
+ * （模型 / 语音 / 通知 / 浏览器）都不跟着工作空间走；切换只换活动会话，不换设置。
  */
 export interface RootPaths {
   root: string;
   workspaces: string;
   index: string;
-  /** 基础设置（外观 / 简历主题 / 自动检查更新 / 新手引导完成标记），不跟工作区走。 */
+  /** 基础设置（外观 / 简历主题 / 自动检查更新 / 新手引导完成标记），不跟工作空间走。 */
   preferences: string;
   /** Agent 设置：模型供应商 + 模型（含 safeStorage 密文）。 */
   models: string;
   /** Agent 设置：语音模型 TTS / ASR（阿里云百炼，含 safeStorage 密文）。 */
   voice: string;
-  /** Agent 设置：通知账户 + 日报 / 周报调度（密码 safeStorage 密文）。 */
+  /** Agent 设置：通知账户（通知与确认邮件，密码 safeStorage 密文）。 */
   notifications: string;
   /** Agent 设置：浏览器自动化开关 + 限速参数 + 单站提交记账。 */
   agentBrowser: string;
   /** Agent 设置：投递平台适配指令模板（用户可编辑，Agent 投递前读进指令）。 */
   browserPlaybooks: string;
-  /** 根级缓存目录（可再生的数据，不跟工作区走）。 */
+  /** 根级缓存目录（可再生的数据，不跟工作空间走）。 */
   cache: string;
   /** models.dev 模型库缓存（`cache/models-dev.json`），设置页自动填模型信息用。 */
   modelCatalog: string;
@@ -79,8 +80,10 @@ export interface RootPaths {
 export interface WorkspacePaths {
   id: string;
   dir: string;
-  /** 右栏页签 / 宽度 / 开合（`ui.json`，0600）：谁在看什么，跟着工作区走。 */
+  /** 右栏页签 / 宽度 / 开合（`ui.json`，0600）：谁在看什么，跟着工作空间走。 */
   ui: string;
+  /** 有改动的本地日期（`activity.json`，0600）：工作日志调度的门槛。 */
+  activity: string;
   /** 滚动会话：一个对话一个 `<key>.json`；同目录还有 `<key>.inbox.json`（子任务回执）。 */
   conversations: string;
   /** 主简历们：一份一个文件夹（resume.md / history / tailored / scripts / reports / upload）。 */
@@ -89,9 +92,9 @@ export interface WorkspacePaths {
   companies: string;
   /** 岗位档案集合：一个岗位一个 `<id>.json`（stores/domain）。 */
   jobs: string;
-  /** 投递状态流水线（工作区级，stores/domain/pipeline）。 */
+  /** 投递状态流水线（工作空间级，stores/domain/pipeline）。 */
   pipeline: string;
-  /** 求职偏好（工作区级，stores/job-search）：预筛条件与评分开关。 */
+  /** 求职偏好（工作空间级，stores/job-search）：预筛条件与评分开关。 */
   jobSearch: string;
   /** 模拟面试记录集合：一场面试一个 `<id>.json`（stores/domain/interviews）。 */
   interviews: string;
@@ -149,6 +152,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
     id,
     dir,
     ui: path.join(dir, "ui.json"),
+    activity: path.join(dir, "activity.json"),
     conversations: path.join(dir, "conversations"),
     resumes: path.join(dir, "resumes"),
     companies: path.join(dir, "companies"),
@@ -166,7 +170,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
   };
 }
 
-/** 建好工作区骨架目录（已存在则什么也不做）。 */
+/** 建好工作空间骨架目录（已存在则什么也不做）。 */
 export function ensureWorkspaceDirs(paths: WorkspacePaths): void {
   ensureDir(paths.dir);
   ensureDir(paths.conversations);

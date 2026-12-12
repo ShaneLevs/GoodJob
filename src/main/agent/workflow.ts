@@ -18,7 +18,7 @@ import {
 } from "@shared/types";
 
 import { ensureDir, writeJsonFile, type WorkspacePaths } from "../workspace/paths";
-import { log } from "../logging/service";
+import { log, withLogWorkspace } from "../logging/service";
 import { contextBudget, modelMessagesTokens } from "./context";
 import type { AgentDeps } from "./deps";
 import type { DispatchBoard } from "./dispatch-board";
@@ -262,14 +262,19 @@ export class WorkflowService {
     this.abortAll();
     this.dir = workspace.workflows;
     this.cache.clear();
-    // 旧工作区的工作流还在收尾：清掉 active，让它的 commit 认不出自己而跳过，
-    // 避免把上一个工作区的状态写进新工作区。
+    // 旧工作空间的工作流还在收尾：清掉 active，让它的 commit 认不出自己而跳过，
+    // 避免把上一个工作空间的状态写进新工作空间。
     this.active.clear();
     this.queues.clear();
     this.draining.clear();
     this.taskControllers.clear();
-    // 活动只在内存里且属于旧工作区：任务已被 abortAll 停掉，这里一并清空。
+    // 活动只在内存里且属于旧工作空间：任务已被 abortAll 停掉，这里一并清空。
     this.board?.clear();
+  }
+
+  /** 有没有正在跑 / 排队的工作流（工作空间列表的「工作中」用）。 */
+  hasActive(): boolean {
+    return this.controllers.size > 0 || this.queues.size > 0 || this.draining.size > 0;
   }
 
   /** 当前 GoodJob 对话的最近一次工作流；没有时返回 null。 */
@@ -286,14 +291,14 @@ export class WorkflowService {
     const state = reviveWorkflow(raw, key);
     if (state === null) return null;
 
-    // 上次退出 / 切工作区时还在跑的任务已经不可能继续：把状态收成终态，
+    // 上次退出应用时还在跑的任务已经不可能继续：把状态收成终态，
     // 否则右侧栏会永远显示「运行中」。
     if (state.status === "running") {
       const now = new Date().toISOString();
       for (const task of state.tasks) {
         if (task.status === "running") {
           task.status = "failed";
-          task.error = "应用退出或工作区切换，任务被中断。";
+          task.error = "应用退出，任务被中断。";
           task.finishedAt = now;
         } else if (task.status === "pending") {
           task.status = "blocked";
@@ -741,7 +746,7 @@ export class WorkflowService {
     };
   }
 
-  /** 停掉所有正在跑的任务（应用退出 / 切工作区 / 用户停止 GoodJob run）。 */
+  /** 停掉所有正在跑的任务（应用退出 / 删除工作空间 / 用户停止 GoodJob run）。 */
   abortAll(): void {
     for (const controller of this.controllers) controller.abort(new Error("工作流已停止。"));
     this.controllers.clear();
@@ -903,6 +908,22 @@ export class WorkflowService {
     /** 登记到哪条活动的哪个任务：用户据此单独终止这个子 Agent。 */
     abortMeta?: { key: ConversationKey; activityId: string; taskId: string } | null,
   ): Promise<string> {
+    return withLogWorkspace(this.deps.workspaceId, () =>
+      this.executeSubagentInner(originKey, role, targetId, parallelKey, instruction, parentSignal, onTool, live, abortMeta),
+    );
+  }
+
+  private async executeSubagentInner(
+    originKey: ConversationKey,
+    role: SubagentRole,
+    targetId: string | null,
+    parallelKey: string | null,
+    instruction: string,
+    parentSignal?: AbortSignal,
+    onTool?: (tool: string) => void,
+    live?: TaskLiveTrace | null,
+    abortMeta?: { key: ConversationKey; activityId: string; taskId: string } | null,
+  ): Promise<string> {
     this.validateRole(role, targetId);
     if (instruction.trim() === "") throw new Error("子任务说明不能为空。");
 
@@ -1056,7 +1077,7 @@ export class WorkflowService {
 
   /**
    * 一条任务链的中止信号：只做「父级中止向下传播 + 登记 / 注销」，不设任何超时。
-   * 用户停止、切换工作区、应用退出是仅有的三条中止来源。
+   * 用户停止、删除工作空间、应用退出是仅有的三条中止来源。
    */
   private linkSignal(key: ConversationKey | null, parent: AbortSignal | undefined) {
     const controller = new AbortController();
@@ -1170,7 +1191,7 @@ export class WorkflowService {
 
   private commit(state: WorkflowState): void {
     const active = this.active.get(state.key);
-    // 旧工作区 / 已被替换的收尾提交：active 指向别的状态且缓存也换过了，直接丢弃。
+    // 旧工作空间 / 已被替换的收尾提交：active 指向别的状态且缓存也换过了，直接丢弃。
     if (active !== undefined && active !== state) return;
     if (active === undefined && this.cache.get(state.key) !== state) return;
     state.updatedAt = new Date().toISOString();
@@ -1231,7 +1252,7 @@ function buildSubagentInstructions(deps: AgentDeps, key: ConversationKey): strin
 
 硬规则：
 - 只完成本次任务，不要向用户提问，也不要等待用户确认。信息不足时按已有资料保守完成，并在结果里列出缺口。
-- 上传文件只有只读的 upload_list / upload_read，读的是工作区的 uploads/（和主 Agent 同一份，只有一个落点）；需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
+- 上传文件只有只读的 upload_list / upload_read，读的是工作空间的 uploads/（和主 Agent 同一份，只有一个落点）；需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
 - 浏览器只有只读面：browser_read（打开 / snapshot / get / wait / 滚动）与 browser_tab（list / new / switch / close）。先读系统提示里的「技能库 → ego-browser」。点击、填写、提交一律没有工具——需要写动作时在结果里写清「要在哪一步点什么 / 填什么」，交给 GoodJob 回到会话里带审批执行。
 - 浏览器各会话各用一个任务空间，和主会话 / 其他子 agent 同时跑也不会互相抢；同一个会话的动作是串行的。
 - 抓页面优先用 browser_read 的 get（带 selector）直接取字段；不要反复用 wait 等页面，wait 的 ref / 文本等待各有 15 秒上限，连着等几轮就会吃掉整个任务预算。确需等待时最多等一次。

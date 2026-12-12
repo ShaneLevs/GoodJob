@@ -2,7 +2,7 @@
  * —— 浏览器自动化（P4 / P6）——
  *
  * main 侧 `src/main/browser/automation/` 驱动用户本机安装的 EGO LITE 浏览器；每一步都是
- * 一条受控动作（actions.ts 白名单），审计 = 工作区 logs/agent.log（不含页面正文）。
+ * 一条受控动作（actions.ts 白名单），审计 = 工作空间 logs/agent.log（不含页面正文）。
  * 渲染层只消费 AgentStep / 状态事件，拼不了命令。
  */
 
@@ -25,7 +25,7 @@ export interface AgentStep {
 
 /** agent:step 的载荷：step 是新的一步；status 是当前运行状态的心跳。 */
 export type AgentStepEvent =
-  | { type: "step"; step: AgentStep }
+  | { type: "step"; step: AgentStep; workspaceId: string }
   | {
       type: "status";
       running: boolean;

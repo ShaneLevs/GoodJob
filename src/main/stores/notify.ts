@@ -4,8 +4,6 @@ import { safeStorage } from "electron";
 
 import { isValidEmailAddress } from "@shared/types";
 import type {
-  DigestKind,
-  DigestSchedule,
   NotificationDraft,
   NotificationSettings,
   NotifyMailAccountDraft,
@@ -16,7 +14,7 @@ import { writeJsonFile, type RootPaths } from "../workspace/paths";
 const VERSION = 1;
 
 /**
- * 通知配置（P3 M3）：`~/.goodjob/notifications.json`（0600），全局一份——所有工作区
+ * 通知配置（P3 M3）：`~/.goodjob/notifications.json`（0600），全局一份——所有工作空间
  * 共用同一个通知邮箱。密码与 models.json 的 API Key 同一纪律：
  * safeStorage 加密后落盘，明文只在 main 内存里存在，不进渲染层、不进日志。
  *
@@ -33,20 +31,12 @@ interface StoredMailAccount {
   passwordEncrypted: string | null;
 }
 
-interface StoredDigest {
-  daily: DigestSchedule;
-  weekly: DigestSchedule;
-  /** 上次触发的本地日期（YYYY-MM-DD）：到点即记账，一天最多自动发一次。 */
-  lastDigest: Record<DigestKind, string | null>;
-}
-
 interface StoredNotifications {
   version: number;
-  /** 接收邮箱：通知 / 报告 / 确认邮件的收件地址（用户自己的邮箱）。 */
+  /** 接收邮箱：通知 / 确认邮件的收件地址（用户自己的邮箱）。 */
   recipient: string;
   smtp: StoredMailAccount;
   imap: StoredMailAccount;
-  digest: StoredDigest;
 }
 
 /** main 内部用的已解密账户；password 为 null 表示没存密码（不鉴权或用户没填）。 */
@@ -57,11 +47,6 @@ export interface ResolvedMailAccount {
   user: string;
   password: string | null;
 }
-
-const DEFAULT_DAILY: DigestSchedule = { enabled: false, time: "09:00" };
-const DEFAULT_WEEKLY: DigestSchedule = { enabled: false, time: "09:00", weekday: 1 };
-
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export class NotifyStore {
   private readonly root: RootPaths;
@@ -93,10 +78,6 @@ export class NotifyStore {
       recipient: this.doc.recipient,
       smtp: toPublicAccount(this.doc.smtp),
       imap: toPublicAccount(this.doc.imap),
-      digest: {
-        daily: { ...this.doc.digest.daily },
-        weekly: { ...this.doc.digest.weekly },
-      },
       canStorePassword: this.passwordStorageAvailable !== false,
     };
   }
@@ -104,7 +85,7 @@ export class NotifyStore {
   async save(draft: NotificationDraft): Promise<NotificationSettings> {
     if (draft.recipient !== undefined) {
       // 只有「这次改成了另一个非法值」才拒绝：已经存盘的旧值原样再存一遍不拦，
-      // 免得一份历史配置里的手填内容把这张表单整体锁死（改日报时刻也存不了）。
+      // 免得一份历史配置里的手填内容把这张表单整体锁死。
       requireEmailFormat(draft.recipient, this.doc.recipient, "接收邮箱");
       this.doc.recipient = draft.recipient.trim();
     }
@@ -120,12 +101,6 @@ export class NotifyStore {
     if (imap !== null && draft.imap !== undefined) {
       this.doc.imap = imap;
       await this.encryptPassword(this.doc.imap, draft.imap.password);
-    }
-    if (draft.digest?.daily !== undefined) {
-      this.doc.digest.daily = mergeSchedule(this.doc.digest.daily, draft.digest.daily);
-    }
-    if (draft.digest?.weekly !== undefined) {
-      this.doc.digest.weekly = mergeSchedule(this.doc.digest.weekly, draft.digest.weekly);
     }
     await this.persist();
     return this.toPublic();
@@ -193,15 +168,6 @@ export class NotifyStore {
     };
   }
 
-  async markDigestRun(kind: DigestKind, date: string): Promise<void> {
-    this.doc.digest.lastDigest[kind] = date;
-    await this.persist();
-  }
-
-  digestLastRun(kind: DigestKind): string | null {
-    return this.doc.digest.lastDigest[kind];
-  }
-
   private async encryptPassword(
     account: StoredMailAccount,
     pending: string | null | undefined,
@@ -257,11 +223,6 @@ function freshDoc(): StoredNotifications {
     recipient: "",
     smtp: emptyAccount(465),
     imap: emptyAccount(993),
-    digest: {
-      daily: { ...DEFAULT_DAILY },
-      weekly: { ...DEFAULT_WEEKLY },
-      lastDigest: { daily: null, weekly: null },
-    },
   };
 }
 
@@ -288,18 +249,7 @@ function revive(raw: unknown): StoredNotifications {
   if (smtp !== null) doc.smtp = smtp;
   const imap = readAccount(record.imap, 993);
   if (imap !== null) doc.imap = imap;
-  if (typeof record.digest === "object" && record.digest !== null) {
-    const digest = record.digest as Record<string, unknown>;
-    const daily = readSchedule(digest.daily);
-    if (daily !== null) doc.digest.daily = daily;
-    const weekly = readSchedule(digest.weekly);
-    if (weekly !== null) doc.digest.weekly = weekly;
-    if (typeof digest.lastDigest === "object" && digest.lastDigest !== null) {
-      const last = digest.lastDigest as Record<string, unknown>;
-      if (typeof last.daily === "string") doc.digest.lastDigest.daily = last.daily;
-      if (typeof last.weekly === "string") doc.digest.lastDigest.weekly = last.weekly;
-    }
-  }
+  // 旧版文件里的 `digest`（日报 / 周报调度）读取时直接忽略，下次保存自然消失。
   return doc;
 }
 
@@ -340,38 +290,6 @@ function requireEmailFormat(next: string, stored: string, label: string): void {
   if (next.trim() === stored.trim()) return;
   if (isValidEmailAddress(next)) return;
   throw new Error(`${label}格式不对（应形如 you@example.com）：${next.trim()}`);
-}
-
-function mergeSchedule(previous: DigestSchedule, patch: Partial<DigestSchedule>): DigestSchedule {
-  const next: DigestSchedule = { ...previous };
-  if (patch.enabled !== undefined) next.enabled = patch.enabled === true;
-  if (patch.time !== undefined) {
-    if (!TIME_PATTERN.test(patch.time.trim())) {
-      throw new Error(`时刻格式不对（应为 HH:mm）：${patch.time}`);
-    }
-    next.time = patch.time.trim();
-  }
-  if (patch.weekday !== undefined) {
-    const weekday = Math.round(patch.weekday);
-    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
-      throw new Error(`星期不合法（0–6，0 是周日）：${String(patch.weekday)}`);
-    }
-    next.weekday = weekday;
-  }
-  return next;
-}
-
-function readSchedule(input: unknown): DigestSchedule | null {
-  if (typeof input !== "object" || input === null) return null;
-  const record = input as Record<string, unknown>;
-  const time = typeof record.time === "string" && TIME_PATTERN.test(record.time.trim())
-    ? record.time.trim()
-    : null;
-  if (time === null) return null;
-  const schedule: DigestSchedule = { enabled: record.enabled === true, time };
-  const weekday = typeof record.weekday === "number" ? Math.round(record.weekday) : null;
-  if (weekday !== null && weekday >= 0 && weekday <= 6) schedule.weekday = weekday;
-  return schedule;
 }
 
 function normalizePort(input: unknown, fallback: number): number | null {

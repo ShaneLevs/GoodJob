@@ -60,19 +60,20 @@ export interface EgoLiteInfo {
 
 export interface EgoAgentDeps {
   settings: BrowserAgentSettingsStore;
-  logsDir: () => string;
-  cacheDir: () => string;
+  logsDir: (workspaceId: string) => string;
+  cacheDir: (workspaceId: string) => string;
   /**
-   * 把模型给的附件文件名解析成可上传的绝对路径（只认工作区 uploads/ 与
-   * cache/exports/，见 attachments.ts）。放在 deps 里是因为 ego 层不持有工作区
-   * 路径，而解析失败必须在这里就抛出、不要白建一个任务空间。
+   * 把模型给的附件文件名解析成可上传的绝对路径（只认工作空间 uploads/ 与
+   * cache/exports/，见 attachments.ts）。workspaceId 由任务带入，后台空间不会
+   * 解析到当前活动空间的目录。
    */
-  resolveAttachment: (fileName: string) => string;
+  resolveAttachment: (workspaceId: string, fileName: string) => string;
   sendToUi: (channel: string, payload: unknown) => void;
 }
 
 interface CurrentEgoTask {
   key: string;
+  workspaceId: string;
   spaceId: string;
   pageLabel: string;
   /** 模型看到的稳定 tab id ↔ EGO Page label。 */
@@ -156,7 +157,7 @@ export class EgoLiteDetector {
  *
  * 一轮 run 结束**不关闭**任务空间，而是按会话 key 停放（park）：用户下一句
  * 「再点那个按钮」接着用同一个页面；「请你先去登录」也让页面留在他眼前。
- * 停放超过 PARKED_TTL_MS 没有动作才回收，退出 / 切工作区时立即回收。
+ * 停放超过 PARKED_TTL_MS 没有动作才回收，退出 / 删除工作空间时立即回收。
  * 早期版本在 endTask 里直接 finish：第二个回合就从空白页重来，登录交接更是
  * 页面直接消失。
  */
@@ -231,6 +232,7 @@ export class EgoBrowserService {
     if (unsupported !== null) {
       this.record({
         key: input.key,
+        workspaceId: input.workspaceId,
         action: `ego.${actionName}`,
         command: ["ego-browser", "nodejs", actionName],
         ok: false,
@@ -243,7 +245,7 @@ export class EgoBrowserService {
     // 附件先在 main 侧解析成绝对路径：路径不合法就别开任务空间、别起进程。
     const attachmentPath =
       input.action.kind === "upload"
-        ? this.deps.resolveAttachment(input.action.file)
+        ? this.deps.resolveAttachment(input.workspaceId, input.action.file)
         : undefined;
     const task = await this.prepare(input);
     this.lastKey = input.key;
@@ -254,7 +256,9 @@ export class EgoBrowserService {
         spaceId: task.spaceId,
         pageLabel: task.pageLabel,
         screenshotPath:
-          input.action.kind === "screenshot" ? this.nextScreenshotPath() : undefined,
+          input.action.kind === "screenshot"
+            ? this.nextScreenshotPath(input.workspaceId)
+            : undefined,
         attachmentPath,
         signal: input.signal,
       });
@@ -262,6 +266,7 @@ export class EgoBrowserService {
       const value = modelView(input.action, result);
       this.record({
         key: input.key,
+        workspaceId: input.workspaceId,
         action: `ego.${actionName}`,
         command: ["ego-browser", "nodejs", actionName],
         ok: true,
@@ -279,6 +284,7 @@ export class EgoBrowserService {
       }
       this.record({
         key: input.key,
+        workspaceId: input.workspaceId,
         action: `ego.${actionName}`,
         command: ["ego-browser", "nodejs", actionName],
         ok: false,
@@ -300,7 +306,7 @@ export class EgoBrowserService {
   }
 
   abort(key?: string): void {
-    // 不给 key：把所有会话的任务都收掉（退出 / 换工作区时的兜底）。
+    // 不给 key：把所有会话的任务都收掉（退出 / 删除工作空间时的兜底）。
     const keys = key === undefined ? [...this.tasks.keys()] : [key];
     for (const taskKey of keys) {
       const task = this.tasks.get(taskKey);
@@ -309,6 +315,7 @@ export class EgoBrowserService {
       this.tasks.delete(taskKey);
       this.record({
         key: task.key,
+        workspaceId: task.workspaceId,
         action: "agent.abort",
         command: ["ego-browser", "nodejs", "finish"],
         ok: true,
@@ -333,15 +340,19 @@ export class EgoBrowserService {
     this.parked.clear();
   }
 
-  onWorkspaceSwitch(): void {
-    for (const task of this.tasks.values()) {
+  /** 删除某个工作空间：只收掉它名下的任务空间（其他空间的浏览器任务继续跑）。 */
+  abortWorkspace(workspaceId: string): void {
+    for (const task of [...this.tasks.values()]) {
+      if (task.workspaceId !== workspaceId) continue;
       this.killChild(task.key);
+      this.tasks.delete(task.key);
       this.finishTask(task, [task.pageLabel]);
     }
-    this.tasks.clear();
-    // 停放的属于上一个工作区：不清理会在换工作区后留下没人认领的任务空间。
-    for (const parked of this.parked.values()) this.finishTask(parked, []);
-    this.parked.clear();
+    for (const [key, parked] of [...this.parked]) {
+      if (parked.workspaceId !== workspaceId) continue;
+      this.parked.delete(key);
+      this.finishTask(parked, []);
+    }
   }
 
   /** 停放：按会话 key 记住任务空间，并顺带回收过期的。 */
@@ -417,6 +428,7 @@ export class EgoBrowserService {
     }
     const task: CurrentEgoTask = {
       key: input.key,
+      workspaceId: input.workspaceId,
       spaceId: result.spaceId,
       pageLabel: result.pageLabel,
       tabs: new Map(),
@@ -427,6 +439,7 @@ export class EgoBrowserService {
     this.syncTabs(task, result.tabs ?? []);
     this.record({
       key: input.key,
+      workspaceId: input.workspaceId,
       action: "agent.lock-target",
       command: ["ego-browser", "nodejs", "taskSpace"],
       ok: true,
@@ -467,6 +480,7 @@ export class EgoBrowserService {
       this.syncTabs(restored, result.tabs ?? []);
       this.record({
         key: task.key,
+        workspaceId: task.workspaceId,
         action: "agent.resume-target",
         command: ["ego-browser", "nodejs", "taskSpace"],
         ok: true,
@@ -562,7 +576,7 @@ export class EgoBrowserService {
       };
       const onAbort = (): void => {
         kill();
-        // 区分「用户点了停止」与「任务被上层中止（超时 / 换工作区）」：后者要带上
+        // 区分「用户点了停止」与「任务被上层中止（超时 / 删除工作空间）」：后者要带上
         // 真实原因，别让子 agent 把超时误读成用户操作。
         const reason = signal?.reason;
         const text = reason instanceof Error && reason.message.trim() !== ""
@@ -638,19 +652,23 @@ export class EgoBrowserService {
     }
   }
 
-  private nextScreenshotPath(): string {
-    const dir = path.join(this.deps.cacheDir(), "agent-screenshots");
+  private nextScreenshotPath(workspaceId: string): string {
+    const dir = path.join(this.deps.cacheDir(workspaceId), "agent-screenshots");
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     return path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.png`);
   }
 
-  private record(input: Omit<AgentStep, "id" | "at">): AgentStep {
+  private record(input: Omit<AgentStep, "id" | "at"> & { workspaceId: string }): AgentStep {
     const step: AgentStep = {
       ...input,
       id: `step_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       at: new Date().toISOString(),
     };
-    this.deps.sendToUi(IPC.agentStepEvent, { type: "step", step });
+    this.deps.sendToUi(IPC.agentStepEvent, {
+      type: "step",
+      step,
+      workspaceId: input.workspaceId,
+    });
     log("browser", "browser:step", {
       trace: step.key ?? undefined,
       action: step.action,
@@ -662,8 +680,8 @@ export class EgoBrowserService {
       durationMs: step.durationMs,
     });
     try {
-      fs.mkdirSync(this.deps.logsDir(), { recursive: true, mode: 0o700 });
-      fs.appendFileSync(path.join(this.deps.logsDir(), "agent.log"), `${JSON.stringify(step)}\n`, {
+      fs.mkdirSync(this.deps.logsDir(input.workspaceId), { recursive: true, mode: 0o700 });
+      fs.appendFileSync(path.join(this.deps.logsDir(input.workspaceId), "agent.log"), `${JSON.stringify(step)}\n`, {
         mode: 0o600,
       });
     } catch {

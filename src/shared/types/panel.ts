@@ -36,7 +36,7 @@ export function isPanelKind(value: unknown): value is PanelKind {
 }
 
 /**
- * 右栏的开合、宽度与页签。跟着工作区走（每个工作区看的面板不同），
+ * 右栏的开合、宽度与页签。跟着工作空间走（每个工作空间看的面板不同），
  * 落盘在 `workspaces/<id>/ui.json`。
  */
 export interface WorkspaceUiState {

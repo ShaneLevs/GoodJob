@@ -79,7 +79,7 @@ console.log("② 软链接与体积上限");
 const outside = path.join(tmp, "outside.pdf");
 fs.writeFileSync(outside, "%PDF-1.4 outside");
 fs.symlinkSync(outside, path.join(uploads, "link.pdf"));
-throws("指向工作区外的软链接被拒", () => resolveAttachmentFile(dirs, "link.pdf"), /不在工作区/);
+throws("指向工作空间外的软链接被拒", () => resolveAttachmentFile(dirs, "link.pdf"), /不在工作空间/);
 const big = path.join(uploads, "huge.pdf");
 fs.writeFileSync(big, Buffer.alloc(ATTACHMENT_MAX_BYTES + 1024));
 throws("超过 20MB 被拒", () => resolveAttachmentFile(dirs, "huge.pdf"), /超过 20MB/);

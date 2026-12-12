@@ -59,7 +59,7 @@ const PLAYBACK_TAIL_MS = 250;
 
 interface VoiceServiceDeps {
   settings: VoiceSettingsStore;
-  /** 引擎工作目录（日志 / 临时文件），随工作区 cache 走。 */
+  /** 引擎工作目录（日志 / 临时文件），随工作空间 cache 走。 */
   workDir: () => string;
   /** 状态推给渲染层（main → 窗口）。 */
   emit: (state: VoiceState) => void;

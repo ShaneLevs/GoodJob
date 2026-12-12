@@ -18,67 +18,69 @@ import {
   GREETING_DUPLICATE_WINDOW,
   normalizeGreeting,
 } from "../services/scoring/greeting";
+import type { JobsStore } from "../stores/domain/jobs";
 import type { IpcDeps } from "./deps";
 
 export function registerDomainIpc(deps: IpcDeps): void {
-  const { companies, jobs, pipeline, interviews, runtime, conversations, jobSearch, getWindow } =
-    deps;
+  const { getWindow } = deps;
+  const active = () => deps.manager.active();
 
   // —— 领域实体 CRUD（P2）：校验在 store 里做，错误经 invoke 拒绝带回渲染层 ——
 
-  ipcMain.handle(IPC.companiesList, () => companies.list());
-  ipcMain.handle(IPC.companiesCreate, (_event, patch: CompanyPatch) => companies.create(patch));
+  ipcMain.handle(IPC.companiesList, () => active().companies.list());
+  ipcMain.handle(IPC.companiesCreate, (_event, patch: CompanyPatch) => active().companies.create(patch));
   ipcMain.handle(IPC.companiesUpdate, (_event, id: string, patch: CompanyPatch) =>
-    companies.update(id, patch),
+    active().companies.update(id, patch),
   );
   ipcMain.handle(IPC.companiesDelete, (_event, id: string) => {
-    companies.remove(id);
+    active().companies.remove(id);
   });
 
-  ipcMain.handle(IPC.jobsList, () => jobs.list());
+  ipcMain.handle(IPC.jobsList, () => active().jobs.list());
   // 用户手点「新建岗位」也判重（P6-B）：同链接 / 同平台 id 返回原记录，弹层据此提示。
-  ipcMain.handle(IPC.jobsCreate, (_event, patch: JobPatch) => jobs.ensure(patch));
-  ipcMain.handle(IPC.jobsUpdate, (_event, id: string, patch: JobPatch) => jobs.update(id, patch));
+  ipcMain.handle(IPC.jobsCreate, (_event, patch: JobPatch) => active().jobs.ensure(patch));
+  ipcMain.handle(IPC.jobsUpdate, (_event, id: string, patch: JobPatch) => active().jobs.update(id, patch));
   ipcMain.handle(
     IPC.jobsAdvance,
     (_event, id: string, stage: string, note?: string, at?: string) =>
-      jobs.advance(id, stage, note ?? "", at),
+      active().jobs.advance(id, stage, note ?? "", at),
   );
   ipcMain.handle(IPC.jobsDelete, (_event, id: string) => {
-    jobs.remove(id);
+    active().jobs.remove(id);
   });
   // 导出岗位表：JSON 完整快照 / CSV 表格列；用户取消返回 null。
   ipcMain.handle(IPC.jobsExport, (_event, format: JobExportFormat) =>
-    exportJobs(getWindow(), { jobs, companies }, format),
+    exportJobs(getWindow(), { jobs: active().jobs, companies: active().companies }, format),
   );
 
-  // —— 求职偏好（P6-C，工作区级 job-search.json）：预筛与评分开关 ——
-  ipcMain.handle(IPC.jobSearchGet, () => jobSearch.get());
+  // —— 求职偏好（P6-C，工作空间级 job-search.json）：预筛与评分开关 ——
+  ipcMain.handle(IPC.jobSearchGet, () => active().jobSearch.get());
   ipcMain.handle(IPC.jobSearchSave, (_event, draft: JobSearchPreferencesDraft) =>
-    jobSearch.save(draft),
+    active().jobSearch.save(draft),
   );
   // Agent 的增量更新（列表 add / remove + 整字段 patch）也开放给界面，走同一套归一化。
-  ipcMain.handle(IPC.jobSearchApply, (_event, ops: PreferenceOperations) => jobSearch.apply(ops));
+  ipcMain.handle(IPC.jobSearchApply, (_event, ops: PreferenceOperations) => active().jobSearch.apply(ops));
 
   // —— 招呼语（P6-E）：编辑 / 确认；生成走 Agent 的 job_greeting_generate 工具 ——
   ipcMain.handle(IPC.jobGreetingSave, (_event, jobId: string, draft: GreetingDraft) =>
-    saveGreeting(jobs, jobId, draft),
+    saveGreeting(active().jobs, jobId, draft),
   );
 
   // 流水线：设置区 UI（下一期）从这里读写；读取永远给可用配置（缺省时是默认流水线）。
-  ipcMain.handle(IPC.pipelineGet, () => pipeline.get());
-  ipcMain.handle(IPC.pipelineSave, (_event, draft: PipelineDraft) => pipeline.save(draft));
+  ipcMain.handle(IPC.pipelineGet, () => active().pipeline.get());
+  ipcMain.handle(IPC.pipelineSave, (_event, draft: PipelineDraft) => active().pipeline.save(draft));
 
   // —— 模拟面试（P3 M1）：记录增删在这里；轮次与总评由面试官 Agent 经工具写回 ——
-  ipcMain.handle(IPC.interviewsList, () => interviews.list());
+  ipcMain.handle(IPC.interviewsList, () => active().interviews.list());
   ipcMain.handle(IPC.interviewsCreate, (_event, input: InterviewCreateInput) =>
-    interviews.create(input),
+    active().interviews.create(input),
   );
   ipcMain.handle(IPC.interviewsRemove, (_event, id: string) => {
     // 会话里的 run 可能还在跑：先停再删，连 interview:<id> 的所有对话一起清。
-    runtime.abort(`interview:${id}`);
-    interviews.remove(id);
-    conversations.removeScope(`interview:${id}`);
+    const session = active();
+    session.runtime.abort(`interview:${id}`);
+    session.interviews.remove(id);
+    session.conversations.removeScope(`interview:${id}`);
   });
 }
 
@@ -90,7 +92,7 @@ export function registerDomainIpc(deps: IpcDeps): void {
  * - `expectedConfirmedAt` 让界面能表达「只改未确认的草稿」；
  * - 冲突时抛错（界面提示刷新），不静默覆盖用户刚确认的版本。
  */
-function saveGreeting(jobs: IpcDeps["jobs"], jobId: string, draft: GreetingDraft): Job {
+function saveGreeting(jobs: JobsStore, jobId: string, draft: GreetingDraft): Job {
   const job = jobs.get(jobId);
   if (job === null) throw new Error(`岗位不存在：${jobId}`);
 

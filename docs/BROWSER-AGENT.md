@@ -50,7 +50,7 @@ renderer ──IPC──> main ── spawn ──> ego-browser nodejs（短命�
 - 脚本结果用标记行（`__GOODJOB_EGO_RESULT__`）回传 JSON；main 解析成模型视图并写审计。
 - **一轮 run 结束只是停放**（`endTask` → `park`），页面留在 EGO LITE 窗口里：用户
   下一句「点第二个结果」接着用同一个页面，登录交接也是「他登完回来说一声」。
-  停放超过 10 分钟、应用退出、切工作区才真正 `finish`。
+  停放超过 10 分钟、应用退出、删除工作空间才真正 `finish`；普通切换不关页面。
 - 停放表住在 `BrowserAutomationService` 复用的那个 `EgoBrowserService` 实例里——
   每次任务新建实例会把表一起丢掉，表现为「第二个回合回到空白页」。
 
@@ -160,7 +160,7 @@ tab）不受结构暂停与验证码冻结影响——页面出问题时模型�
 > 调一个「成功但什么都不做」的 no-op。
 
 **`upload` 的边界（附件简历）**：模型只给一个**文件名**，真正的路径由
-`browser/automation/attachments.ts` 在 main 侧解析：只认工作区 `uploads/`（用户上传）
+`browser/automation/attachments.ts` 在 main 侧解析：只认工作空间 `uploads/`（用户上传）
 与 `cache/exports/`（`resume_pdf_export` 生成的简历 PDF），做 realpath 越界校验（挡软链接）、
 后缀白名单（PDF / PNG / JPG）与 20MB 上限；带路径、`..`、绝对路径在 schema 层就被拒。
 上传**单独计数**（`usage[host].uploads`），不占 `submissions` 的每日投递额度，也不套发送
@@ -186,7 +186,7 @@ tab）不受结构暂停与验证码冻结影响——页面出问题时模型�
 ## 5. 已知行为坑
 
 1. **导航后 ref 失效**：`open` 之后旧 ref 全部作废，必须重新 snapshot。
-2. **停放不是关闭**：一轮 run 结束页面还在 EGO LITE 窗口里；只有退出 / 切工作区 /
+2. **停放不是关闭**：一轮 run 结束页面还在 EGO LITE 窗口里；只有退出 / 删除工作空间 /
    超时才 `finish`。改 `endTask` 为直接关闭会让下一句从空白页重来。
 3. **实例要复用**：`BrowserAutomationService` 必须复用同一个 `EgoBrowserService`，
    否则第二句话回到空白页。

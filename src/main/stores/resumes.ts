@@ -46,7 +46,7 @@ interface ResumeIndex {
  *     scripts/<jobId>.md       岗位话术当前版 + <jobId>.json 定稿 sidecar
  *     scripts/history/         话术版本快照（每次覆盖前 + 每次定稿时）
  *     reports/<ts>-integrity.json   主简历完整性报告（后台任务写入，保留历史）
- *     upload/                  只读兼容位：上传现在统一落工作区的 uploads/，
+ *     upload/                  只读兼容位：上传现在统一落工作空间的 uploads/，
  *                              这里留给老数据；正文里的 `upload/x.png` 先找这里
  * ```
  *
@@ -76,13 +76,20 @@ export class ResumeStore {
     this.startWatch();
   }
 
+  /** 删除工作空间会话时停掉文件监听与待广播的防抖计时器。 */
+  dispose(): void {
+    this.stopWatch();
+    for (const timer of this.pendingEvents.values()) clearTimeout(timer);
+    this.pendingEvents.clear();
+  }
+
   list(): ResumeListState {
     const current = this.current();
     let started = false;
     if (current !== null) {
       try {
         const file = path.join(this.resumeDir(current.id), "resume.md");
-        // 工作区刚建时会自动生成一份 starter（ensureDefault）。只有正文被改过
+        // 工作空间刚建时会自动生成一份 starter（ensureDefault）。只有正文被改过
         // （上传后 Agent 写入 / 手动编辑）才算「第一份简历」已经完成。
         started = fs.readFileSync(file, "utf8").trim() !== RESUME_STARTER.trim();
       } catch {
@@ -253,7 +260,7 @@ export class ResumeStore {
    *
    * 两级查找，正文写法始终是 `upload/<文件名>`：
    * 1. `resumes/<当前简历>/upload/`（老数据，以及将来可能的"仅这份简历"图）；
-   * 2. 工作区的 `uploads/`（上传的唯一落点，新数据都在这儿）。
+   * 2. 工作空间的 `uploads/`（上传的唯一落点，新数据都在这儿）。
    *
    * 每一级都做 realpath 越界校验；main 侧缩到 320px，渲染层只拿到小图，
    * 不需要为它开自定义协议。
@@ -296,7 +303,7 @@ export class ResumeStore {
 
   /**
    * 在一个上传目录里定位图片并做越界校验：realpath 之后必须仍落在该目录内
-   * （挡掉符号链接指到工作区外面）。目录不存在 / 文件不存在都返回 null。
+   * （挡掉符号链接指到工作空间外面）。目录不存在 / 文件不存在都返回 null。
    */
   private resolveUploadPhoto(dir: string, fileName: string): string | null {
     const candidate = path.join(dir, fileName);

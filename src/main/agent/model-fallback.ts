@@ -415,7 +415,7 @@ function streamPartError(part: StreamPart): unknown | null {
 
 /**
  * 会话级生效模型：按 `ConversationKey` 存在 main 内存里，不写 `models.json`。
- * 同一会话后续消息继续用切过去的模型；新对话 / 重启 / 切工作区回到全局默认。
+ * 同一会话后续消息继续用切过去的模型；新对话 / 重启回到全局默认。
  */
 export class ModelSessionStore {
   private readonly sessions = new Map<ConversationKey, ModelSelection>();

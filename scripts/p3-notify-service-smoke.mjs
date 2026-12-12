@@ -6,7 +6,7 @@
  *   sent →（回信 In-Reply-To / Subject token 匹配，内容不限）⇒ approved；
  *   10min 无回信 ⇒ reminded（提醒邮件）→ 再 10min ⇒ timeout；abort 立即取消；
  *   寄给自己的原信（自带我们的 Message-ID）不会被当成回信。
- * - 分钟级 tick 的日报调度：到点发起一次 Agent 运行、当日不重发、失败也记账。
+ * - 旧版 notifications.json 里的 digest 调度字段读取时忽略，保存后不再写出。
  *
  * 运行：node scripts/p3-notify-service-smoke.mjs
  */
@@ -25,7 +25,7 @@ const jiti = createJiti(here, {
 });
 
 const { NotifyStore } = await jiti.import("../src/main/stores/notify.ts");
-const { NotifyService, isDigestDue } = await jiti.import("../src/main/services/notify.ts");
+const { NotifyService } = await jiti.import("../src/main/services/notify.ts");
 const { ensureWorkspaceDirs, rootPaths, workspacePaths } = await jiti.import(
   "../src/main/workspace/paths.ts",
 );
@@ -49,8 +49,6 @@ assert.equal(initial.canStorePassword, true);
 assert.equal(initial.smtp.port, 465);
 assert.equal(initial.smtp.hasPassword, false);
 assert.equal(initial.imap.port, 993);
-assert.equal(initial.digest.daily.enabled, false);
-assert.equal(initial.digest.weekly.weekday, 1);
 
 // ———————————————— NotifyService：未配置即报错，不伪造 ————————————————
 
@@ -102,7 +100,6 @@ await assert.rejects(
 
 await store.save({
   imap: { host: "imap.example.com", port: 993, secure: true, user: "me@example.com", password: "imap-密码" },
-  digest: { daily: { enabled: true, time: "09:30" } },
 });
 
 // ———————————————— 配置落盘：0600 / 密文 / 三态密码 ————————————————
@@ -119,8 +116,6 @@ assert.equal(publicNow.recipient, "me@personal.example");
 assert.equal(publicNow.smtp.hasPassword, true);
 assert.equal(publicNow.smtp.port, 587);
 assert.equal(publicNow.smtp.secure, false);
-assert.equal(publicNow.digest.daily.enabled, true);
-assert.equal(publicNow.digest.daily.time, "09:30");
 
 // 已解密配置只在 main 侧可见。
 const smtp = await store.resolveSmtp();
@@ -138,7 +133,6 @@ await assert.rejects(
   store.save({ smtp: { host: "h", port: 70000, secure: true, user: "u" } }),
   /端口/,
 );
-await assert.rejects(store.save({ digest: { daily: { time: "25:00" } } }), /时刻/);
 
 // resolveTestAccount：表单密码三态（undefined 用已存 / null 空 / 字符串用新值）。
 assert.equal((await store.resolveTestAccount("smtp", { host: "h", port: 465, secure: true, user: "u" })).password, "s3cret-密码");
@@ -239,10 +233,10 @@ const legacy = new NotifyStore(legacyRoot);
 assert.equal((await legacy.toPublic()).smtp.user, "legacy-box", "旧配置原样读出");
 await legacy.save({
   smtp: { host: "smtp.legacy.example", port: 465, secure: true, user: "legacy-box" },
-  digest: { daily: { time: "08:15" } },
 });
-assert.equal((await legacy.toPublic()).digest.daily.time, "08:15", "历史账户值不挡住其他字段的保存");
 assert.equal((await legacy.toPublic()).smtp.user, "legacy-box", "历史账户值不被悄悄改掉");
+const legacyRaw = fs.readFileSync(legacyRoot.notifications, "utf8");
+assert.ok(!legacyRaw.includes('"digest"'), "旧 digest 字段在下次保存后消失");
 await assert.rejects(
   legacy.save({ smtp: { host: "smtp.legacy.example", port: 465, secure: true, user: "still-wrong" } }),
   /账户格式不对/,
@@ -265,14 +259,6 @@ assert.match(noticeMail.html, /<h2 style=/, "Markdown 标题要渲染成带样�
 assert.ok(noticeMail.html.includes("&lt;script&gt;"), "模型输出里的原始 HTML 必须转义");
 assert.ok(!noticeMail.html.includes("<script>"), "不得输出可执行脚本");
 
-// 日报 / 周报有各自的标题与主题。
-await service.sendNotification("## 日报正文", undefined, "daily");
-assert.match(mailer.sent.at(-1).subject, /^GoodJob 日报 · \d{4}-\d{2}-\d{2}$/);
-assert.match(mailer.sent.at(-1).html, /你的求职日报/);
-await service.sendNotification("## 周报正文", undefined, "weekly");
-assert.match(mailer.sent.at(-1).subject, /^GoodJob 周报 · \d{4}-\d{2}-\d{2}$/);
-assert.match(mailer.sent.at(-1).html, /你的求职周报/);
-
 // 发件人固定为 GoodJob，不再可配置。
 await service.sendNotification("固定发件人");
 assert.equal(mailer.sent.at(-1).from, '"GoodJob" <me@example.com>', "每封邮件都是 GoodJob + 发信账户");
@@ -283,9 +269,6 @@ await service.sendNotification("回退");
 assert.equal(mailer.sent.at(-1).to, "me@example.com", "未填接收邮箱时回退到账户");
 await store.save({ recipient: "me@personal.example" });
 mailer.sent.length = 0; // 确认门断言从「本段第一封」起算
-
-// 关掉日报再跑确认门：gate 的 tick 会顺带跑 digestTick，别让它在门测试期间记账。
-await store.save({ digest: { daily: { enabled: false } } });
 
 // ———————————————— 确认门：token 落 Message-ID / Subject，回信即放行 ————————————————
 
@@ -388,40 +371,6 @@ controller.abort();
 await assert.rejects(gateD, /取消/, "abort 后确认门立即拒绝");
 assert.equal(service.gates.size, 0);
 
-// ———————————————— 日报 / 周报调度：到点一次，当日不重发 ————————————————
-
-await store.save({ digest: { daily: { enabled: true, time: "00:00" } } });
-const digestRuns = [];
-service.setDigestRunner(async (kind) => {
-  digestRuns.push(kind);
-});
-
-// 今天 12:00：00:00 已过 → 到点。
-const noon = new Date();
-noon.setHours(12, 0, 0, 0);
-nowMs = noon.getTime();
-await service.tick();
-assert.deepEqual(digestRuns, ["daily"], "到点发起一次日报运行");
-await service.tick();
-assert.deepEqual(digestRuns, ["daily"], "当日不重发（到点即记账）");
-
-// runDigest 失败也记账：不让一次失败变成整点风暴。
-service.setDigestRunner(async () => {
-  digestRuns.push("daily");
-  throw new Error("模型没配");
-});
-await store.markDigestRun("daily", "2000-01-01"); // 重置记账日，模拟第二天
-await service.tick();
-assert.equal(digestRuns.length, 2, "失败后当日不再自动重试");
-
-// isDigestDue 单元：weekly 的星期不对不到点；时刻未到不到点。
-const today = new Date(nowMs);
-const wrongWeekday = (today.getDay() + 2) % 7;
-assert.equal(isDigestDue({ enabled: true, time: "00:00", weekday: wrongWeekday }, "weekly", nowMs), false);
-assert.equal(isDigestDue({ enabled: true, time: "00:00", weekday: today.getDay() }, "weekly", nowMs), true);
-assert.equal(isDigestDue({ enabled: true, time: "23:59" }, "daily", nowMs), false, "时刻未到");
-assert.equal(isDigestDue({ enabled: false, time: "00:00" }, "daily", nowMs), false);
-
 // stopAll：等待中的门按取消处理。
 rearmImap();
 const gateE = service.requestConfirmation("停止时的确认", "正文 E");
@@ -433,6 +382,6 @@ assert.equal(service.gates.size, 0);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(
-  "notify-service smoke OK（配置读写 / 密文落盘 / 确认门 approved·reminded·timeout·abort / 自邮件排除 / 日报调度 / stopAll）",
+  "notify-service smoke OK（配置读写 / 密文落盘 / 旧 digest 字段清理 / 确认门 approved·reminded·timeout·abort / 自邮件排除 / stopAll）",
 );
 process.exit(0);

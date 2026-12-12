@@ -254,7 +254,7 @@ await sleep(600);
 await shot("prefs");
 assert(await evaluate(`document.body.innerText.includes("薪资期望")`), "偏好页渲染");
 assert(
-  await evaluate(`!document.body.innerText.includes("返回工作区")`),
+  await evaluate(`!document.body.innerText.includes("返回工作空间")`),
   "偏好页不在设置弹窗里",
 );
 

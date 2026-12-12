@@ -144,7 +144,7 @@ const TOOL_SPECIAL: Record<string, string> = {
   subagent_cancel: "中止子任务",
   workflow_dispatch: "派发工作流",
   workflow_run: "等待工作流",
-  workspace_overview: "盘点工作区",
+  workspace_overview: "盘点工作空间",
 };
 
 export function toolLabel(name: string): string {

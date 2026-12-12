@@ -37,7 +37,7 @@ const {
   formatMinutes,
 } =
   await jiti.import("../src/main/services/scoring/prefilter.ts");
-const { defaultPreferences, normalizePreferences, JobSearchStore, onJobSearchChanged } = await jiti.import(
+const { defaultPreferences, normalizePreferences, JobSearchStore } = await jiti.import(
   "../src/main/stores/job-search.ts",
 );
 const { salaryFitSummary, salaryFitPromptSection } = await jiti.import(
@@ -486,16 +486,14 @@ assert.equal(reopened.get().scoring.secondReview, true);
   assert.equal(broadcasts.length, 1, "保存后广播一次");
   assert.equal(broadcasts[0].scoring.minMatchScore, 70, "广播的是保存后的整份配置");
 
-  // 模块级通道（应用装配走这条）：save 与 apply 都要广播整份配置，
-  // 装配据此同时推 `domain:changed` 与专用通道。
+  // 实例级通道（每个工作空间会话绑自己的出口）：save 与 apply 都要广播整份配置。
   const seen = [];
-  onJobSearchChanged((prefs) => seen.push(prefs));
+  reopened.onChange = (prefs) => seen.push(prefs);
   reopened.save({ scoring: { minMatchScore: 55 } });
   reopened.apply({ add: { cities: ["深圳"] } });
   assert.equal(seen.length, 2, "save / apply 各广播一次");
   assert.equal(seen[0].scoring.minMatchScore, 55);
   assert.ok(seen[1].filters.job.cities.includes("深圳"), "增量更新也广播");
-  onJobSearchChanged(null);
 }
 
 // 单边薪资经过 store 落盘后仍保留（不能把 null 的一边补成 0）。

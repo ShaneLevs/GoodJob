@@ -1,34 +1,37 @@
-import { Check, ChevronsUpDown, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 
 import type { WorkspaceInfo } from "@shared/types";
 
 import { MODULES, type ModuleKey } from "@/config/modules";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+
+import { WorkspaceMenu } from "./WorkspaceMenu";
 
 interface SidebarProps {
   activeModule: ModuleKey;
   onSelectModule: (key: ModuleKey) => void;
   workspaces: WorkspaceInfo[];
+  busyIds: string[];
   currentWorkspace: WorkspaceInfo | null;
   onOpenSettings: () => void;
-  onSwitchWorkspace: (id: string) => void;
+  onSwitchWorkspace: (id: string) => Promise<void> | void;
+  onCreateWorkspace: (name: string) => Promise<void> | void;
+  onRenameWorkspace: (id: string, name: string) => Promise<void> | void;
+  onRemoveWorkspace: (id: string, confirmName: string) => Promise<void> | void;
 }
 
 export function Sidebar({
   activeModule,
   onSelectModule,
   workspaces,
+  busyIds,
   currentWorkspace,
   onOpenSettings,
   onSwitchWorkspace,
+  onCreateWorkspace,
+  onRenameWorkspace,
+  onRemoveWorkspace,
 }: SidebarProps) {
   return (
     <aside className="flex h-full w-full select-none flex-col px-3 pb-2 pt-1">
@@ -74,40 +77,17 @@ export function Sidebar({
 
       <div className="flex-1" />
 
-      {/* 左下角：工作区切换占满整行，设置贴在最右。 */}
+      {/* 左下角：工作空间菜单占满整行，设置贴在最右。 */}
       <div className="flex items-center gap-1">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              className="h-8 min-w-0 flex-1 justify-between gap-2 rounded-xl px-2.5 font-normal text-muted-foreground"
-              aria-label="切换工作区"
-            >
-              <span className="truncate">{currentWorkspace?.name ?? "工作区"}</span>
-              <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
-            <DropdownMenuLabel className="text-xs text-muted-foreground">工作区</DropdownMenuLabel>
-            {workspaces.map((workspace) => {
-              const active = workspace.id === currentWorkspace?.id;
-              return (
-                <DropdownMenuItem
-                  key={workspace.id}
-                  onSelect={() => {
-                    if (!active) onSwitchWorkspace(workspace.id);
-                  }}
-                >
-                  <span className="truncate">{workspace.name}</span>
-                  <Check className={cn("ml-auto size-4", active ? "opacity-100" : "opacity-0")} />
-                </DropdownMenuItem>
-              );
-            })}
-            {workspaces.length === 0 && (
-              <div className="px-2 py-1.5 text-xs text-muted-foreground">还没有工作区</div>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <WorkspaceMenu
+          workspaces={workspaces}
+          busyIds={busyIds}
+          currentId={currentWorkspace?.id ?? null}
+          onSwitch={onSwitchWorkspace}
+          onCreate={onCreateWorkspace}
+          onRename={onRenameWorkspace}
+          onRemove={onRemoveWorkspace}
+        />
 
         <Button
           variant="ghost"

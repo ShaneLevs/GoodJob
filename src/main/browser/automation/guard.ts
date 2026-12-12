@@ -622,7 +622,7 @@ export class SubmitGuard {
     };
   }
 
-  /** 切工作区 / 跨天时清掉过期状态（用量按日期惰性重置，不必主动清）。 */
+  /** 跨天时清掉过期状态（用量按日期惰性重置，不必主动清）。 */
   prune(nowMs: number): void {
     for (const usage of Object.values(this.state.usage)) {
       if (usage.challengedUntil !== null && usage.challengedUntil <= nowMs) usage.challengedUntil = null;

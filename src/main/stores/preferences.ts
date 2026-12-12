@@ -42,7 +42,7 @@ const ONBOARDING_DEFAULTS: OnboardingState = {
 /**
  * 机器级偏好（`~/.goodjob/preferences.json`，0600）。
  * 界面主题 / 字号 / 文档预览的 Markdown 主题都是"这个人对这台机器的偏好"，
- * 切工作区不该跟着变，所以不放进工作区目录。
+ * 切工作空间不该跟着变，所以不放进工作空间目录。
  */
 export class PreferencesStore {
   readonly root: RootPaths;

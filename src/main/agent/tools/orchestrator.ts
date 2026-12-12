@@ -48,7 +48,7 @@ const subagentTaskSchema = z
       .string()
       .min(1)
       .max(12000)
-      .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物要求；要用上传文件就写清文件名，子 agent 能只读工作区 uploads/。长 JD / 简历原文请让用户先上传成文件，只在这里写文件名，不要整段粘贴"),
+      .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物要求；要用上传文件就写清文件名，子 agent 能只读工作空间 uploads/。长 JD / 简历原文请让用户先上传成文件，只在这里写文件名，不要整段粘贴"),
     dependsOn: z
       .array(z.string())
       .max(8)
@@ -72,7 +72,7 @@ const subagentTaskSchema = z
 
 /**
  * 主 Agent 的派发工具（原 orchestratorTools）：
- * - workspace_overview 只读盘点当前工作区，帮 Agent 决定拆不拆、拆给谁；
+ * - workspace_overview 只读盘点当前工作空间，帮 Agent 决定拆不拆、拆给谁；
  * - subagent_dispatch / workflow_dispatch 后台派发，立刻返回；
  * - subagent_run / workflow_run 阻塞派发，只给「这一轮必须拿到结果」的场景；
  * - subagent_status / subagent_cancel 对应「进行到哪了」「停下来」。
@@ -81,7 +81,7 @@ export function mainAgentTools(deps: AgentDeps, key: ConversationKey): ToolSet {
   return {
     workspace_overview: tool({
       description:
-        "只读盘点当前工作区：主简历、公司、岗位（含匹配度）、投递、模拟面试。派发任务前先查真实 id 和现状。",
+        "只读盘点当前工作空间：主简历、公司、岗位（含匹配度）、投递、模拟面试。派发任务前先查真实 id 和现状。",
       inputSchema: z.object({}),
       execute: () => {
         const resume = deps.resumes.list();

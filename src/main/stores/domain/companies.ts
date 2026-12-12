@@ -132,8 +132,8 @@ function mergeLegal(
 export class CompaniesStore {
   private readonly store: JsonCollectionStore<Company>;
 
-  constructor(workspace: WorkspacePaths) {
-    this.store = new JsonCollectionStore(workspace, "companies", "co_", reviveCompany);
+  constructor(workspace: WorkspacePaths, onChange?: () => void) {
+    this.store = new JsonCollectionStore(workspace, "companies", "co_", reviveCompany, onChange);
   }
 
   useWorkspace(workspace: WorkspacePaths): void {

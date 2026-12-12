@@ -1,5 +1,5 @@
 /**
- * 上传只有一个落点：工作区的 `uploads/`（`WorkspacePaths.uploads`）。
+ * 上传只有一个落点：工作空间的 `uploads/`（`WorkspacePaths.uploads`）。
  *
  * 主 Agent、子 agent、模拟面试读写的都是这一份——只有一个对话入口之后，按模块分
  * 目录只会让"刚上传的 JD 在别的面板里看不见"。目录由调用方从 `workspaces` 取，

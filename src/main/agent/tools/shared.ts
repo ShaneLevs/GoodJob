@@ -44,7 +44,7 @@ function objectInputSchema<T>(schema: z.ZodType<T>) {
   );
 }
 
-/** 只读的上传文件工具：列目录 + 读正文。目录由调用方给（只有一个落点：工作区 uploads/）。 */
+/** 只读的上传文件工具：列目录 + 读正文。目录由调用方给（只有一个落点：工作空间 uploads/）。 */
 export function uploadToolsAt(dir: string, where: string): ToolSet {
   return {
     upload_list: tool({
@@ -61,9 +61,9 @@ export function uploadToolsAt(dir: string, where: string): ToolSet {
   };
 }
 
-/** 上传工具（主 Agent / 子 agent / 面试共用）：都读工作区的 uploads/。 */
+/** 上传工具（主 Agent / 子 agent / 面试共用）：都读工作空间的 uploads/。 */
 export function uploadTools(deps: AgentDeps): ToolSet {
-  return uploadToolsAt(deps.uploadDir(), "工作区 uploads/ 目录");
+  return uploadToolsAt(deps.uploadDir(), "工作空间 uploads/ 目录");
 }
 
 /**
@@ -105,7 +105,7 @@ export function browserTools(
       : {
           browser_act: tool({
             description:
-              "在 EGO LITE 里执行一条写动作（点击 / 填写 / 勾选 / 上传文件）。每一步都会弹界面审批，等用户批准才执行。EGO LITE 的 click / fill / hover 会自动把目标滚入视口，不用先滚。想把链接开到新标签就用 click 的 newTab=true。" +              "上传附件用 kind=upload：ref 指向页面上的「上传 / 选择文件」按钮（mode=chooser，默认，点它再塞文件），或真正的 input[type=file]（mode=input）；file 只能填工作区里已有的文件名（用户上传的在 uploads/，简历用 resume_pdf_export 先生成），不带路径、只支持 PDF / PNG / JPG、20MB 以内。上传完成后要 snapshot 确认平台回显（附件名 / 解析结果 / 确认弹窗），再决定下一步。",
+              "在 EGO LITE 里执行一条写动作（点击 / 填写 / 勾选 / 上传文件）。每一步都会弹界面审批，等用户批准才执行。EGO LITE 的 click / fill / hover 会自动把目标滚入视口，不用先滚。想把链接开到新标签就用 click 的 newTab=true。" +              "上传附件用 kind=upload：ref 指向页面上的「上传 / 选择文件」按钮（mode=chooser，默认，点它再塞文件），或真正的 input[type=file]（mode=input）；file 只能填工作空间里已有的文件名（用户上传的在 uploads/，简历用 resume_pdf_export 先生成），不带路径、只支持 PDF / PNG / JPG、20MB 以内。上传完成后要 snapshot 确认平台回显（附件名 / 解析结果 / 确认弹窗），再决定下一步。",
             inputSchema: objectInputSchema(browserActActionSchema),
             execute: async (action, { abortSignal }) => {
               // 上传前先在本地确认文件合法：路径 / 后缀 / 体积不对就别进护栏，
@@ -279,7 +279,7 @@ export function worklogTools(memory: MemoryStore, date: string): ToolSet {
         const skip = Math.max(0, Math.round(offset ?? 0));
         const page = queryLogs({
           date,
-          // 运行日志跨工作区统一一份：只整理当前工作区这一天的事。
+          // 运行日志跨工作空间统一一份：只整理当前工作空间这一天的事。
           workspace: memory.workspaceId(),
           ...(sourceFilter === undefined ? {} : { source: sourceFilter }),
           ...(keyword === undefined ? {} : { keyword }),

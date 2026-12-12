@@ -59,8 +59,9 @@ export class InterviewsStore {
     workspace: WorkspacePaths,
     private readonly jobs: JobsStore,
     private readonly resumes: ResumeStore,
+    onChange?: () => void,
   ) {
-    this.store = new JsonCollectionStore(workspace, "interviews", "iv_", reviveInterview);
+    this.store = new JsonCollectionStore(workspace, "interviews", "iv_", reviveInterview, onChange);
   }
 
   useWorkspace(workspace: WorkspacePaths): void {

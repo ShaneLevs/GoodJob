@@ -52,9 +52,21 @@ export class ConversationsStore {
    */
   private deleted = new Set<string>();
 
-  constructor(workspace: WorkspacePaths) {
+  constructor(
+    workspace: WorkspacePaths,
+    /** 真实写入（消息 / 压缩 / 删除）后通知会话：工作日志的「当天有改动」靠它。 */
+    private readonly onChange?: () => void,
+  ) {
     this.workspace = workspace;
     this.migrateLegacyApplications();
+  }
+
+  private notifyChanged(): void {
+    try {
+      this.onChange?.();
+    } catch {
+      // 活动标记失败不影响写入本身。
+    }
   }
 
   useWorkspace(workspace: WorkspacePaths): void {
@@ -113,6 +125,13 @@ export class ConversationsStore {
   updateMessages(key: ConversationKey, messages: WireMessage[]): void {
     if (this.deleted.has(key)) return;
     const doc = this.get(key);
+    // 页面挂载 / 切回来时会原样 sync 一遍；内容没变就不写盘、也不记「当天有改动」。
+    if (
+      doc.messages.length === messages.length &&
+      JSON.stringify(doc.messages) === JSON.stringify(messages)
+    ) {
+      return;
+    }
     doc.messages = messages;
     // 历史被清空（未来功能）时不保留旧摘要。
     if (messages.length === 0) {
@@ -126,6 +145,7 @@ export class ConversationsStore {
     this.cache.set(key, doc);
     this.persist(doc);
     this.upsertMeta(doc);
+    this.notifyChanged();
   }
 
   /**
@@ -140,6 +160,7 @@ export class ConversationsStore {
     doc.updatedAt = new Date().toISOString();
     this.persist(doc);
     this.upsertMeta(doc);
+    this.notifyChanged();
   }
 
   /** 删除一条会话：内存 + 磁盘一起清。 */
@@ -275,7 +296,7 @@ export class ConversationsStore {
     try {
       names = fs.readdirSync(this.workspace.conversations);
     } catch {
-      // 工作区目录还没建好：当成空索引。
+      // 工作空间目录还没建好：当成空索引。
     }
     for (const name of names) {
       if (!name.endsWith(".json") || name === INDEX_FILE) continue;

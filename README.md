@@ -34,7 +34,7 @@
   <a href="https://shanelevs.github.io/GoodJob/"><img src="website/site/assets/captures/agent-job-light.jpg" alt="GoodJob 主界面：左栏模块、中间唯一的 Agent 对话、右栏岗位工作台" width="880" /></a>
 </p>
 
-<p align="center"><sub>左边选模块，中间跟 Agent 说话，右边直接看结果。点图去官网看完整演示；截图用的是演示工作区（公司与岗位均属虚构）。</sub></p>
+<p align="center"><sub>左边选模块，中间跟 Agent 说话，右边直接看结果。点图去官网看完整演示；截图用的是演示工作空间（公司与岗位均属虚构）。</sub></p>
 
 |  |  |
 | --- | --- |
@@ -43,13 +43,13 @@
 
 ## 下载安装
 
-当前最新版本：**v0.3.1** · [所有版本与更新日志](https://github.com/ShaneLevs/GoodJob/releases)
+当前最新版本：**v0.3.2** · [所有版本与更新日志](https://github.com/ShaneLevs/GoodJob/releases)
 
 | 平台 | 安装包 |
 | --- | --- |
-| macOS · Apple Silicon（M 系列） | [GoodJob-0.3.1-arm64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.1/GoodJob-0.3.1-arm64.dmg) |
-| macOS · Intel | [GoodJob-0.3.1-x64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.1/GoodJob-0.3.1-x64.dmg) |
-| Windows · x64 | [GoodJob-0.3.1-x64-setup.exe](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.1/GoodJob-0.3.1-x64-setup.exe) |
+| macOS · Apple Silicon（M 系列） | [GoodJob-0.3.2-arm64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.2/GoodJob-0.3.2-arm64.dmg) |
+| macOS · Intel | [GoodJob-0.3.2-x64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.2/GoodJob-0.3.2-x64.dmg) |
+| Windows · x64 | [GoodJob-0.3.2-x64-setup.exe](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.2/GoodJob-0.3.2-x64-setup.exe) |
 
 安装包没有 Apple Developer ID 签名，CI 用一张固定的自签证书签名（v0.1.2 及更早的包是
 ad-hoc 签名）。macOS 首次打开仍可能提示「无法验证开发者」或「已损坏，无法打开」——
@@ -108,12 +108,13 @@ Agent 能编辑 Markdown 简历、维护岗位与投递状态、生成面试问�
 
 | 模块 | 能力 | 自动化程度 |
 | --- | --- | --- |
+| 工作空间 | 左下角新建 / 改名 / 永久删除（至少保留一个）；切换不打断后台 Agent 与任务，列表显示「工作中」 | 每空间独立会话 |
 | 简历管理 | Markdown 唯一源人机共编；上传 PDF / DOCX / MD 旧简历解析；岗位定制稿 1:1；一键导出 PDF | 解析 / 定制 / 修改都是 Agent 工具 |
 | 岗位与投递 | 公司库（调研快照）+ 岗位表（定制简历 / 评分 / 话术 / 模拟面试入口 + 投递状态时间线）+ 岗位二级工作台；可自定义阶段的状态流水线与 Offer 横向对比 | 手动优先，自动投递强门控 |
 | 简历评估 | 完整性评分 + JD 匹配度（LLM 直接比对），后台任务出分，评分卡弹层查看 | Agent 评分 |
 | 模拟面试 | 追问式文本 / 语音面试，绑定岗位（JD + 定制简历），轮次自定，逐轮记录可回看，结束出四维总评 | Agent 对话 |
 | GoodJob 工作流 | 首页把分析、拆分、多角色任务派给子 Agent 或工作流，实时显示任务进度与交付摘要 | Agent 编排 |
-| 通知 | SMTP 日报 / 周报 / 岗位推荐；关键节点邮件确认（10 分钟内回信放行，超时提醒） | 封装为独立工具 |
+| 通知 | SMTP 邮件通知；关键节点邮件确认（10 分钟内回信放行，超时提醒） | 封装为独立工具 |
 | 浏览器自动化 | 使用用户已安装的 [EGO LITE][ego-lite]（独立浏览器、Boss 直聘实测不触发保护程序）执行调研、抓 JD、自动搜索、填表投递 | 后端检测（未安装则不可用）+ 白名单动作 + 审批门 + 限速 + 审计日志 |
 
 [ego-lite]: https://lite.ego.app/
@@ -128,7 +129,7 @@ Agent 能编辑 Markdown 简历、维护岗位与投递状态、生成面试问�
 - **实测**：BOSS 直聘——搜索岗位、抓取 JD、读聊天窗，全程走你自己已经登录的账号，
   实测不触发站点的保护程序。
 - **同样可用**：猎聘、智联招聘、前程无忧、实习僧、拉勾、牛客，以及各家公司自己的招聘官网。
-- **附件与在线简历**：投递时可按需上传工作区里的 PDF 简历（白名单后缀、单份 ≤ 20MB），
+- **附件与在线简历**：投递时可按需上传工作空间里的 PDF 简历（白名单后缀、单份 ≤ 20MB），
   上传单独计数，不占该站的每日投递额度。
 - **站点改版不用升级应用**：元素定位由 Agent 现场判断；JD、匹配度、投递时间线一律写进
   本地 `jobs/`，站没了数据还在。
@@ -137,7 +138,7 @@ Agent 能编辑 Markdown 简历、维护岗位与投递状态、生成面试问�
 
 ## 安全与隐私
 
-- **本地优先**：数据存在 `~/.goodjob/` 工作区（目录 `0700` / 文件 `0600`），除你自己
+- **本地优先**：数据存在 `~/.goodjob/` 工作空间（目录 `0700` / 文件 `0600`），除你自己
   配置的模型 API 与 SMTP/IMAP 外，不向其他第三方外发数据。
 - **凭据只留在 main 进程**：模型 API Key、邮箱密码经 Electron `safeStorage`
   加密落盘，渲染层只能看到「是否已配置」。
@@ -191,14 +192,14 @@ pnpm build        # 产物写入 out/
 ./start-test.command           # 隔离实例，数据在 .tmp/test-home
 ```
 
-首次启动会自动创建「默认工作区」。开发约定见 [`AGENTS.md`](AGENTS.md)，
+首次启动会自动创建「默认工作空间」。开发约定见 [`AGENTS.md`](AGENTS.md)，
 技术方案与产品决策见 [`docs/`](docs/)。
 
 ## 常见问题
 
 **需要自己准备 API Key 吗？** 是。GoodJob 不代理模型请求，费用按你选择的供应商结算。
 
-**数据存在哪里？** 都在 `~/.goodjob/`，按工作区组织。卸载应用不会删除这些数据，
+**数据存在哪里？** 都在 `~/.goodjob/`，按工作空间组织。卸载应用不会删除这些数据，
 需要彻底清理时手动删除该目录。
 
 **支持哪些系统？** macOS（Apple Silicon / Intel）与 Windows 10/11 x64。

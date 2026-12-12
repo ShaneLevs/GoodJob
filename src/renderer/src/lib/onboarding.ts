@@ -15,7 +15,7 @@ export interface OnboardingSignals {
   backendStatus: BrowserBackendStatus | null;
   models: ModelsConfig | null;
   voice: VoiceSettings | null;
-  /** 当前主简历是否已经不再是空白骨架（新建工作区自带的 starter 不算）。 */
+  /** 当前主简历是否已经不再是空白骨架（新建工作空间自带的 starter 不算）。 */
   resumeStarted: boolean;
 }
 

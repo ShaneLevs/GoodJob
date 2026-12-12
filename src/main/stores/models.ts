@@ -101,7 +101,7 @@ export interface ResolvedProvider {
 
 /**
  * Persists model providers in `~/.goodjob/models.json` (0600). 一个文件装下全部供应商、
- * 模型和默认选择 —— 设置是全局的，切换工作区不换这一套。
+ * 模型和默认选择 —— 设置是全局的，切换工作空间不换这一套。
  */
 export class ModelsStore {
   private readonly root: RootPaths;

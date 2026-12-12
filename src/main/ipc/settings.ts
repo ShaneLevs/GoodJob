@@ -4,7 +4,6 @@ import {
   IPC,
   type AppearanceSettings,
   type BrowserAgentSettingsDraft,
-  type DigestKind,
   type MarkdownSettings,
   type ModelCatalogQuery,
   type ModelSelection,
@@ -24,22 +23,23 @@ import type { IpcDeps } from "./deps";
 
 export function registerSettingsIpc(deps: IpcDeps): void {
   const {
-    tasks,
     notify,
     notifyStore,
     browser,
     browserSettings,
     models,
-    modelSessions,
     preferences,
     root,
     getWindow,
   } = deps;
+  const tasks = () => deps.manager.active().tasks;
 
   // —— 后台任务：状态事件主动推，重跑 / 发起用 invoke 拿即时回执 ——
-  ipcMain.handle(IPC.tasksList, () => tasks.list());
-  ipcMain.handle(IPC.tasksRun, (_event, type: TaskType, target: string) => tasks.run(type, target));
-  ipcMain.handle(IPC.tasksRerun, (_event, taskId: string) => tasks.rerun(taskId));
+  ipcMain.handle(IPC.tasksList, () => tasks().list());
+  ipcMain.handle(IPC.tasksRun, (_event, type: TaskType, target: string) =>
+    tasks().run(type, target),
+  );
+  ipcMain.handle(IPC.tasksRerun, (_event, taskId: string) => tasks().rerun(taskId));
 
   // —— PDF 导出：隐藏窗口走渲染层 #export 路由（约定见 pdf-export.ts 文件头）——
   // 调用方没指定模板时跟随设置里的 Markdown 主题：预览与成品用同一套排版。
@@ -50,13 +50,12 @@ export function registerSettingsIpc(deps: IpcDeps): void {
     }),
   );
 
-  // —— 通知（P3 M3）：配置 / 连通性测试 / 手动日报。密码只在 main 解密，不回渲染层 ——
+  // —— 通知（P3 M3）：配置 / 连通性测试。密码只在 main 解密，不回渲染层 ——
   ipcMain.handle(IPC.notifyGet, () => notifyStore.toPublic());
   ipcMain.handle(IPC.notifySave, (_event, draft: NotificationDraft) => notifyStore.save(draft));
   ipcMain.handle(IPC.notifyTest, (_event, request: NotifyTestRequest) =>
     notify.testConnection(request),
   );
-  ipcMain.handle(IPC.notifyDigestRun, (_event, kind: DigestKind) => deps.runtime.runDigest(kind));
 
   // —— 浏览器自动化（P4）：中止 + 设置（审计日志仍逐条写 logs/agent.log）——
   ipcMain.on(IPC.agentAbort, () => browser.abort());
@@ -75,8 +74,8 @@ export function registerSettingsIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.modelsGet, () => models.toPublic());
   ipcMain.handle(IPC.modelsSave, (_event, draft: ModelsDraft) => models.save(draft));
   ipcMain.handle(IPC.modelsSelect, (_event, selection: ModelSelection | null) => {
-    // 手动选模型优先：清掉所有会话的自动切换结果，下一次一律从用户选的开始。
-    modelSessions.resetAll();
+    // 手动选模型优先：清掉所有工作空间会话的自动切换结果。
+    deps.manager.resetModelSessions();
     return models.selectDefault(selection);
   });
 

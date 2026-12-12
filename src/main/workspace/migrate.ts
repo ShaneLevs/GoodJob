@@ -21,7 +21,7 @@ export function migrateApplicationsToJobs(workspace: WorkspacePaths): void {
 }
 
 /**
- * 旧版长期记忆是工作区根目录的 `memory.md`，现在统一收进 `Memory/Memory.md`
+ * 旧版长期记忆是工作空间根目录的 `memory.md`，现在统一收进 `Memory/Memory.md`
  * （和每日工作日志同一个目录，主 Agent 与子 Agent 共用一份）。
  *
  * 只在新位置还没有文件时搬过去，不覆盖用户已经写在新文件里的内容；
