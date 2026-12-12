@@ -9,6 +9,7 @@
  * 3. 「+」菜单能开岗位列表 / 公司列表页签；点岗位行新开 `job:<id>` 页签（不跳页）。
  * 4. 页签幂等：同一个岗位再点一次只切过去，不会出现第二个同名页签。
  * 5. 关页签不会关掉当前激活之外的那个；关掉激活页签会落到剩下第一个。
+ * 5-b. 鼠标中键点页签 = 关掉它；右键菜单能「关掉其他标签」/「关掉所有标签」。
  * 6. 拖宽手柄能改宽度、双击复位到默认 40/60；宽度与页签写进 `ui.json`，重启后恢复。
  * 7. `⤢` 放大时右栏占满主区、对话卡仍在 DOM（invisible 不卸载），缩回来还在。
  * 8. 岗位列表「导出」下拉给出 JSON / CSV 两项。
@@ -261,7 +262,7 @@ const LAYOUT_EXPR = `(() => {
   // 右栏页签条：是唯一一个带 aria-label「数据面板」的 section 里的第一条 toolbar 行。
   const dock = document.querySelector('section[aria-label="数据面板"]');
   const tabs = dock
-    ? [...dock.querySelectorAll('[class*="group/tab"]')].map((node) => ({
+    ? [...dock.querySelectorAll("[data-tab-id]")].map((node) => ({
         text: (node.querySelector("button span.truncate")?.textContent ?? "").trim(),
         current: node.querySelector('button[aria-current="page"]') !== null,
       }))
@@ -525,7 +526,7 @@ try {
   // ———————————————— ④ 页签幂等 ————————————————
   console.log("④ 页签幂等");
   const openAgain = await evaluate(`(() => {
-    const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [class*="group/tab"]')].find(
+    const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [data-tab-id]')].find(
       (node) => (node.textContent ?? "").includes("岗位") && !(node.textContent ?? "").includes("走查"),
     );
     const button = tab?.querySelector("button");
@@ -550,7 +551,7 @@ try {
   // ———————————————— ⑤ 关页签 ————————————————
   console.log("⑤ 关页签");
   const closed = await evaluate(`(() => {
-    const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [class*="group/tab"]')].find(
+    const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [data-tab-id]')].find(
       (node) => (node.textContent ?? "").includes(${JSON.stringify(jobTitles[0])}),
     );
     const close = tab?.querySelector('button[aria-label^="关闭"]');
@@ -563,6 +564,142 @@ try {
   layout = await evaluate(LAYOUT_EXPR);
   assert(!layout.tabs.some((tab) => tab.text === jobTitles[0]), "关掉后页签消失");
   assert(layout.activeTab !== jobTitles[0], "关闭激活页签后落到剩下的页签");
+
+  // ———————————————— ⑤-b 页签的鼠标手势：中键关闭 + 右键菜单 ————————————————
+  console.log("⑤-b 页签鼠标手势");
+  const TABS_EXPR = `[...document.querySelectorAll('section[aria-label="数据面板"] [data-tab-id]')]`;
+  const tabTexts = async () =>
+    evaluate(`(${TABS_EXPR}).map((node) => (node.textContent ?? "").trim())`);
+  const tabsNow = await tabTexts();
+  assert(tabsNow.includes("公司"), "中键测试前停着公司列表页签");
+
+  const middleClicked = await evaluate(`(() => {
+    const tab = (${TABS_EXPR}).find((node) => (node.textContent ?? "").trim() === "公司");
+    if (!tab) return "no tab";
+    // 真的中键：auxclick 带 button 1，和 Chromium 在鼠标中键抬起时发的一致。
+    tab.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    return "ok";
+  })()`);
+  assertEqual(middleClicked, "ok", "找到公司列表页签");
+  await sleep(500);
+  layout = await evaluate(LAYOUT_EXPR);
+  assert(!layout.tabs.some((tab) => tab.text === "公司"), "鼠标中键点击关掉了该页签");
+  assert(
+    layout.tabs.some((tab) => tab.text === "面板走查科技"),
+    "中键只关被点的那一个页签",
+  );
+
+  const contextMenuOpened = await evaluate(`(() => {
+    const tab = (${TABS_EXPR}).find((node) => (node.textContent ?? "").trim() === "面板走查科技");
+    if (!tab) return "no tab";
+    const rect = tab.getBoundingClientRect();
+    tab.dispatchEvent(new MouseEvent("contextmenu", {
+      bubbles: true,
+      button: 2,
+      clientX: rect.left + 8,
+      clientY: rect.top + 8,
+    }));
+    return "ok";
+  })()`);
+  assertEqual(contextMenuOpened, "ok", "右键点在页签上");
+  await sleep(600);
+  const tabMenuText = await evaluate(`(() => {
+    const menu = [...document.querySelectorAll('[role="menu"]')].pop();
+    return menu === null ? "" : menu.innerText;
+  })()`);
+  assert(tabMenuText.includes("关掉其他标签"), "右键菜单有「关掉其他标签」");
+  assert(tabMenuText.includes("关掉所有标签"), "右键菜单有「关掉所有标签」");
+
+  const pickedCloseOthers = await evaluate(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (node) => (node.textContent ?? "").trim() === "关掉其他标签",
+    );
+    if (!item) return "no item";
+    window.__tap(item);
+    return "ok";
+  })()`);
+  assertEqual(pickedCloseOthers, "ok", "菜单项可点");
+  await sleep(700);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(
+    layout.tabs.map((tab) => tab.text).join("|"),
+    "面板走查科技",
+    "「关掉其他标签」只留右键点中的那个",
+  );
+  assertEqual(layout.activeTab, "面板走查科技", "留下的页签成为当前页签");
+
+  // 再开两个页签，验「关掉所有标签」。
+  for (const label of ["岗位列表", "公司列表"]) {
+    await evaluate(`(() => {
+      window.__tap(document.querySelector('button[aria-label="打开数据面板"]'));
+      return true;
+    })()`);
+    await sleep(400);
+    const picked = await evaluate(`(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+        (node) => (node.textContent ?? "").trim() === ${JSON.stringify(label)},
+      );
+      if (!item) return "no item";
+      window.__tap(item);
+      return "ok";
+    })()`);
+    assertEqual(picked, "ok", `「+」菜单能开${label}`);
+    await sleep(700);
+  }
+  layout = await evaluate(LAYOUT_EXPR);
+  assert(layout.tabs.length >= 3, "关掉所有标签前至少三个页签");
+
+  const reopenedMenu = await evaluate(`(() => {
+    const tab = (${TABS_EXPR})[0];
+    if (!tab) return "no tab";
+    const rect = tab.getBoundingClientRect();
+    tab.dispatchEvent(new MouseEvent("contextmenu", {
+      bubbles: true,
+      button: 2,
+      clientX: rect.left + 8,
+      clientY: rect.top + 8,
+    }));
+    return "ok";
+  })()`);
+  assertEqual(reopenedMenu, "ok", "再右键一次页签条");
+  await sleep(600);
+  const pickedCloseAll = await evaluate(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (node) => (node.textContent ?? "").trim() === "关掉所有标签",
+    );
+    if (!item) return "no item";
+    window.__tap(item);
+    return "ok";
+  })()`);
+  assertEqual(pickedCloseAll, "ok", "菜单里有「关掉所有标签」");
+  await sleep(700);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.tabs.length, 0, "「关掉所有标签」清空页签条");
+  assertEqual(layout.activeTab, null, "清空后没有当前页签");
+  assert(layout.dockPresent, "页签清空后右栏仍在（空态引导）");
+  const emptyHint = await evaluate(
+    `(() => (document.querySelector('section[aria-label="数据面板"]')?.textContent ?? ""))()`,
+  );
+  assert(emptyHint.includes("用上面的「+」打开"), "空态给出开页签的引导");
+
+  // 后面的持久化 / 放大 / 重载用例需要有页签：把简历开回来。
+  await evaluate(`(() => {
+    window.__tap(document.querySelector('button[aria-label="打开数据面板"]'));
+    return true;
+  })()`);
+  await sleep(400);
+  const reopenedResume = await evaluate(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (node) => (node.textContent ?? "").trim() === "简历",
+    );
+    if (!item) return "no item";
+    window.__tap(item);
+    return "ok";
+  })()`);
+  assertEqual(reopenedResume, "ok", "清空后还能从「+」继续开页签");
+  await sleep(800);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.tabs.map((tab) => tab.text).join("|"), "简历", "重新打开简历页签");
 
   // ———————————————— ⑥ 拖宽 + 持久化 ————————————————
   console.log("⑥ 拖宽与持久化");
@@ -726,6 +863,8 @@ try {
   })()`);
   assert(exportMenu.includes("JSON"), "导出下拉有 JSON");
   assert(exportMenu.includes("CSV"), "导出下拉有 CSV");
+  // 收起前的页签快照：⑨ 要比对「收起 / 展开不丢页签」。
+  const tabsBeforeCollapse = await evaluate(LAYOUT_EXPR);
   // 先关掉下拉（Esc 在 Radix 里只关菜单），再按一次 Esc 收起右栏。
   await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
   await sleep(300);
@@ -749,7 +888,7 @@ try {
   assert(reopened.dockPresent, "顶栏按钮能重新展开右栏");
   assertEqual(
     reopened.tabs.map((tab) => tab.text).join("|"),
-    layout.tabs.map((tab) => tab.text).join("|"),
+    tabsBeforeCollapse.tabs.map((tab) => tab.text).join("|"),
     "收起 / 展开不丢页签",
   );
 

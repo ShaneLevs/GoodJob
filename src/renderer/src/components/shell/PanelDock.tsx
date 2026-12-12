@@ -23,6 +23,12 @@ import { WorkflowPanel } from "@/components/modules/orchestrator/WorkflowPanel";
 import { ResumePanel } from "@/components/modules/resume/ResumePanel";
 import { Button } from "@/components/ui/button";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -190,6 +196,22 @@ export function PanelDock({
     [onChange, state],
   );
 
+  /** 只留这一个页签（右键菜单）。 */
+  const closeOtherPanels = useCallback(
+    (id: string): void => {
+      const keep = state.panels.find((item) => item.id === id);
+      if (keep === undefined) return;
+      onChange({ ...state, panels: [keep], activePanelId: keep.id });
+    },
+    [onChange, state],
+  );
+
+  /** 清空页签条（右键菜单）；右栏本身不关，留空态提示。 */
+  const closeAllPanels = useCallback((): void => {
+    if (state.panels.length === 0) return;
+    onChange({ ...state, panels: [], activePanelId: null });
+  }, [onChange, state]);
+
   // —— Agent 的 panel_open / panel_close：入表 / 高亮 / 关非当前 ——
   useEffect(
     () =>
@@ -330,43 +352,66 @@ export function PanelDock({
                   const isActive = panel.id === state.activePanelId;
                   const Icon = PANEL_ICONS[panel.kind];
                   return (
-                    <div
-                      key={panel.id}
-                      ref={(node) => {
-                        if (node === null) tabRefs.current.delete(panel.id);
-                        else tabRefs.current.set(panel.id, node);
-                      }}
-                      className={cn(
-                        "group/tab flex shrink-0 items-center rounded-lg pl-2 transition-colors",
-                        isActive
-                          ? "bg-foreground/[0.07] text-foreground"
-                          : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
-                        pulseId === panel.id && "ring-2 ring-primary/40",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        className="flex max-w-40 items-center gap-1.5 py-1.5 text-xs outline-none"
-                        aria-current={isActive ? "page" : undefined}
-                        onClick={() => onChange({ ...state, activePanelId: panel.id })}
-                      >
-                        <Icon className="size-3.5 shrink-0" />
-                        <span className="truncate">
-                          <PanelTitle panel={panel} />
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="mr-0.5 grid size-5 place-items-center rounded-md opacity-0 transition-opacity group-hover/tab:opacity-100 focus-visible:opacity-100"
-                        aria-label={`关闭${PANEL_LABELS[panel.kind]}面板`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          closePanel(panel.id);
-                        }}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </div>
+                    <ContextMenu key={panel.id}>
+                      <ContextMenuTrigger asChild>
+                        <div
+                          data-tab-id={panel.id}
+                          ref={(node) => {
+                            if (node === null) tabRefs.current.delete(panel.id);
+                            else tabRefs.current.set(panel.id, node);
+                          }}
+                          className={cn(
+                            "group/tab flex shrink-0 items-center rounded-lg pl-2 transition-colors",
+                            isActive
+                              ? "bg-foreground/[0.07] text-foreground"
+                              : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+                            pulseId === panel.id && "ring-2 ring-primary/40",
+                          )}
+                          // 中键 = 关掉这个页签。mousedown 先吞掉默认行为，
+                          // 否则 Windows / Linux 上会弹出自动滚动十字。
+                          onMouseDown={(event) => {
+                            if (event.button === 1) event.preventDefault();
+                          }}
+                          onAuxClick={(event) => {
+                            if (event.button !== 1) return;
+                            event.preventDefault();
+                            closePanel(panel.id);
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="flex max-w-40 items-center gap-1.5 py-1.5 text-xs outline-none"
+                            aria-current={isActive ? "page" : undefined}
+                            onClick={() => onChange({ ...state, activePanelId: panel.id })}
+                          >
+                            <Icon className="size-3.5 shrink-0" />
+                            <span className="truncate">
+                              <PanelTitle panel={panel} />
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="mr-0.5 grid size-5 place-items-center rounded-md opacity-0 transition-opacity group-hover/tab:opacity-100 focus-visible:opacity-100"
+                            aria-label={`关闭${PANEL_LABELS[panel.kind]}面板`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              closePanel(panel.id);
+                            }}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </div>
+                      </ContextMenuTrigger>
+                      <ContextMenuContent className="w-48">
+                        <ContextMenuItem
+                          disabled={state.panels.length <= 1}
+                          onSelect={() => closeOtherPanels(panel.id)}
+                        >
+                          关掉其他标签
+                        </ContextMenuItem>
+                        <ContextMenuItem onSelect={closeAllPanels}>关掉所有标签</ContextMenuItem>
+                      </ContextMenuContent>
+                    </ContextMenu>
                   );
                 })}
               </div>
