@@ -13,7 +13,8 @@
  * 6. 拖宽手柄能改宽度、双击复位到默认 40/60；宽度与页签写进 `ui.json`，重启后恢复。
  * 7. `⤢` 放大时右栏占满主区、对话卡仍在 DOM（invisible 不卸载），缩回来还在。
  * 8. 岗位列表「导出」下拉给出 JSON / CSV 两项。
- * 9. `panel:open` 广播（main → 渲染层）能开面板 + 高亮 + 不改当前页签。
+ * 9. `panel:open` 广播（main → 渲染层）能开面板、切到目标页签并只高亮一次
+ *    （本脚本暂不直接注入 main 事件；页签交互与状态收敛在本脚本其余用例里覆盖）。
  * 10. `ui:save` 拒绝非法宽度 / 非法页签（revive 收敛），不把坏数据写进 ui.json。
  *
  * 用法：
@@ -547,6 +548,64 @@ try {
   layout = await evaluate(LAYOUT_EXPR);
   const sameTitleTabs = layout.tabs.filter((tab) => tab.text === jobTitles[0]).length;
   assertEqual(sameTitleTabs, 1, "同一个岗位只有一页签（幂等）");
+
+  // ———————————————— ④-b 列表筛选跨页签保留 ————————————————
+  console.log("④-b 列表筛选");
+  const switchTab = async (text) => {
+    const result = await evaluate(`(() => {
+      const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [data-tab-id]')].find(
+        (node) => (node.textContent ?? "").includes(${JSON.stringify("__TEXT__")}),
+      );
+      const button = tab?.querySelector("button");
+      if (!button) return "no tab";
+      window.__tap(button);
+      return "ok";
+    })()`.replace("__TEXT__", text));
+    assertEqual(result, "ok", `切到「${text}」页签`);
+    await sleep(500);
+  };
+  await switchTab("岗位");
+  const filterTyped = await evaluate(`(() => {
+    const input = document.querySelector('section[aria-label="数据面板"] input[aria-label="搜岗位 / 公司 / JD"]');
+    if (!input) return "no input";
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(input, "前端");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return "ok";
+  })()`);
+  assertEqual(filterTyped, "ok", "岗位搜索框可输入");
+  await sleep(500);
+  const filteredRows = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('section[aria-label="数据面板"] li')];
+    return { count: rows.length, text: rows.map((row) => row.textContent ?? "").join("|") };
+  })()`);
+  assertEqual(filteredRows.count, 1, "搜索「前端」只留下一个岗位");
+  assert(filteredRows.text.includes("前端"), "留下的是前端岗位");
+
+  // 切到岗位详情再回来：筛选条件应该仍在（以前它住在 JobsPanel 里，卸载就丢）。
+  await switchTab(jobTitles[0]);
+  await switchTab("岗位");
+  const filterKept = await evaluate(`(() => {
+    const input = document.querySelector('section[aria-label="数据面板"] input[aria-label="搜岗位 / 公司 / JD"]');
+    return {
+      value: input ? input.value : null,
+      rows: document.querySelectorAll('section[aria-label="数据面板"] li').length,
+    };
+  })()`);
+  assertEqual(filterKept.value, "前端", "切页签回来后搜索词仍在");
+  assertEqual(filterKept.rows, 1, "切页签回来后筛选结果仍在");
+  const filterCleared = await evaluate(`(() => {
+    const button = document.querySelector('section[aria-label="数据面板"] button[aria-label="清空搜索"]');
+    if (!button) return "no clear";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(filterCleared, "ok", "搜索框有清空按钮");
+  await sleep(500);
+  const allRows = await evaluate(`document.querySelectorAll('section[aria-label="数据面板"] li').length`);
+  assertEqual(allRows, jobTitles.length, "清空搜索后岗位全部回来");
+  // ⑤ 要关掉岗位详情页签：先把焦点切回详情。
+  await switchTab(jobTitles[0]);
 
   // ———————————————— ⑤ 关页签 ————————————————
   console.log("⑤ 关页签");

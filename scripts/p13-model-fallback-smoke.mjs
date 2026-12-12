@@ -390,6 +390,45 @@ await acheck("子 Agent 切到 B 后，主 Agent 下一次从 B 开始", async (
   assert.deepEqual(mainNext.map((item) => item.modelId), ["b1", "a1"]);
 });
 
+// ———————————————— 11. 子 Agent 的独立默认模型 ————————————————
+await acheck("子 Agent 默认独立于对话默认；未配置 / 失效时跟随对话默认", async () => {
+  const models = makeStore();
+  await models.save({
+    providers: [provider("A", [model("a1")]), provider("B", [model("b1")])],
+  });
+  await models.selectDefault({ providerId: "A", modelId: "a1" });
+
+  // 没配子 Agent 默认：与 resolveChain 一样从对话默认开始。
+  assert.deepEqual(
+    (await models.resolveSubagentChain()).map((item) => item.modelId),
+    ["a1", "b1"],
+  );
+
+  await models.selectSubagentDefault({ providerId: "B", modelId: "b1" });
+  assert.deepEqual(
+    (await models.resolveSubagentChain()).map((item) => item.modelId),
+    ["b1", "a1"],
+    "子 Agent 从自己的默认开始",
+  );
+  assert.deepEqual(
+    (await models.toPublic()).defaultModel,
+    { providerId: "A", modelId: "a1" },
+    "对话默认没有被改写",
+  );
+
+  // 不存在的模型不落盘。
+  await models.selectSubagentDefault({ providerId: "B", modelId: "missing" });
+  assert.deepEqual((await models.toPublic()).subagentModel, { providerId: "B", modelId: "b1" });
+
+  // 供应商被删掉：保存时清空子 Agent 默认，回到跟随对话默认。
+  await models.save({ providers: [provider("A", [model("a1")])] });
+  assert.equal((await models.toPublic()).subagentModel, null);
+  assert.deepEqual(
+    (await models.resolveSubagentChain()).map((item) => item.modelId),
+    ["a1"],
+  );
+});
+
 // ———————————————— 状态清理 ————————————————
 await acheck("reset / resetAll 清掉会话生效模型", async () => {
   const models = makeStore();

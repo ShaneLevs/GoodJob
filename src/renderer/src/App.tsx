@@ -7,6 +7,7 @@ import egoLiteLogo from "@/assets/ego-lite.png";
 import {
   DEFAULT_MARKDOWN_THEME_ID,
   DEFAULT_PANEL_RATIO,
+  defaultPanelFilters,
   defaultWorkspaceUi,
   MAX_PANEL_WIDTH,
   MIN_PANEL_WIDTH,
@@ -16,6 +17,9 @@ import {
   type MarkdownSettings,
   type ModelSelection,
   type ModelsConfig,
+  type PanelFilterUpdate,
+  type PanelFilters,
+  type PanelRef,
   type TaskState,
   type UploadedFileMeta,
   type VoiceSettings,
@@ -110,6 +114,18 @@ export function App() {
   /** 右栏页签状态：main 是唯一的落盘方，这里是它的编辑器（改动节流回写）。 */
   const [ui, setUi] = useState<WorkspaceUiState>(() => defaultWorkspaceUi());
   const uiSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 最近一次「Agent 点亮页签」的令牌：PanelDock 据此闪一次，不重复闪。 */
+  const [panelPulse, setPanelPulse] = useState<{ id: string; token: number } | null>(null);
+  const panelPulseToken = useRef(0);
+  const panelPulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * 岗位 / 公司列表的筛选条件：住在 App 里而不是面板组件里。
+   * 这样切页签、关掉右栏都不会丢，Agent 的 `panel_filter` 也能在面板没挂载时先把条件放好。
+   */
+  const [panelFilters, setPanelFilters] = useState<PanelFilters>(() => defaultPanelFilters());
+  /** 事件回调里取最新 ui，避免连续两条 main 推送互相覆盖。 */
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
 
   /** 当前模块：`agent`（唯一对话入口）/ `interview` / `jobSearch` / `memory`。 */
   const [activeModule, setActiveModule] = useState<ModuleKey>("agent");
@@ -176,6 +192,7 @@ export function App() {
 
   // 页签状态写回：整份覆写 + 节流（拖宽度时每一帧都写一次没必要）。
   const changeUi = useCallback((next: WorkspaceUiState): void => {
+    uiRef.current = next;
     setUi(next);
     if (uiSaveTimer.current !== null) clearTimeout(uiSaveTimer.current);
     uiSaveTimer.current = setTimeout(() => {
@@ -183,6 +200,75 @@ export function App() {
       void window.goodjob.ui.save(next);
     }, UI_SAVE_DELAY_MS);
   }, []);
+
+  /** 让右栏页签闪一次（App 持有事件订阅，右栏收起时也不会丢消息）。 */
+  const pulsePanel = useCallback((id: string): void => {
+    panelPulseToken.current += 1;
+    setPanelPulse({ id, token: panelPulseToken.current });
+    // 闪完就清掉：避免之后因布局切换 / 重新挂载把同一次点亮又闪一遍。
+    if (panelPulseTimer.current !== null) clearTimeout(panelPulseTimer.current);
+    panelPulseTimer.current = setTimeout(() => {
+      panelPulseTimer.current = null;
+      setPanelPulse(null);
+    }, 1800);
+  }, []);
+
+  /** 面板里手动改筛选（清空 / 换城市）：与 Agent 的 panel_filter 写同一份状态。 */
+  const updatePanelFilter = useCallback((update: PanelFilterUpdate): void => {
+    setPanelFilters((prev) =>
+      update.kind === "jobs"
+        ? { ...prev, jobs: update.filter }
+        : { ...prev, companies: update.filter },
+    );
+  }, []);
+
+  /**
+   * Agent 的面板事件在 App 处理：右栏可能正收着（PanelDock 未挂载），
+   * 订阅放在常驻的 App 里才不会丢。`panel_open` 现在真的会切到那个页签，
+   * 但已经正看着时不重复闪；筛选条件也先落在 App，等面板挂载后原样套用。
+   */
+  useEffect(() => {
+    const offOpen = window.goodjob.ui.onPanelOpen((panel: PanelRef) => {
+      const previous = uiRef.current;
+      const known = previous.panels.some((item) => item.id === panel.id);
+      const switched = previous.activePanelId !== panel.id;
+      if (!known || !previous.panelOpen || switched) {
+        changeUi({
+          ...previous,
+          panelOpen: true,
+          panels: known ? previous.panels : [...previous.panels, panel],
+          activePanelId: panel.id,
+        });
+        pulsePanel(panel.id);
+      }
+    });
+    const offClose = window.goodjob.ui.onPanelClose((panel: PanelRef) => {
+      const previous = uiRef.current;
+      // 不关当前聚焦那个：那会在用户眼皮底下抽走他正在看的东西。
+      if (previous.activePanelId === panel.id) return;
+      if (!previous.panels.some((item) => item.id === panel.id)) return;
+      changeUi({
+        ...previous,
+        panels: previous.panels.filter((item) => item.id !== panel.id),
+      });
+    });
+    const offFilter = window.goodjob.ui.onPanelFilter((update: PanelFilterUpdate) => {
+      updatePanelFilter(update);
+    });
+    return () => {
+      offOpen();
+      offClose();
+      offFilter();
+    };
+  }, [changeUi, pulsePanel, updatePanelFilter]);
+
+  // 退出时别把定时器留在后面（它只影响一次视觉脉冲）。
+  useEffect(
+    () => () => {
+      if (panelPulseTimer.current !== null) clearTimeout(panelPulseTimer.current);
+    },
+    [],
+  );
 
   // 主简历内容状态：引导第 4 步与设置里的 n/4 都看它；Agent 写入 / 手动编辑后推送。
   useEffect(() => {
@@ -243,6 +329,10 @@ export function App() {
         setAutoSend(null);
         // 旧对话 key 属于旧空间：任务流页签等 AgentPage 重新上报。
         setActiveConversationKey(null);
+        // 列表筛选是界面状态、跟着当前页面走；换空间先回默认，避免上一个空间的
+        // 城市 / 行业把新空间的列表筛空。
+        setPanelFilters(defaultPanelFilters());
+        setPanelPulse(null);
         void window.goodjob.models.get().then(setModels);
         void window.goodjob.tasks.list().then(setTasks);
         void window.goodjob.ui.get().then(setUi);
@@ -491,6 +581,7 @@ export function App() {
             key={workspaceVersion}
             {...moduleProps}
             ui={ui}
+            panelFilters={panelFilters}
             draftPrompt={chatDraft}
             onDraftConsumed={() => setChatDraft(null)}
             autoSend={autoSend}
@@ -674,6 +765,9 @@ export function App() {
                     host={panelHost}
                     narrow={false}
                     conversationKey={activeConversationKey}
+                    filters={panelFilters}
+                    onFilterChange={updatePanelFilter}
+                    pulse={panelPulse}
                   />
                 </div>
               )}
@@ -705,6 +799,9 @@ export function App() {
                       host={panelHost}
                       narrow
                       conversationKey={activeConversationKey}
+                      filters={panelFilters}
+                      onFilterChange={updatePanelFilter}
+                      pulse={panelPulse}
                     />
                   </div>
                 </div>

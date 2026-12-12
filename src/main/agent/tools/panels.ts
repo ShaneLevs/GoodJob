@@ -1,7 +1,14 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
-import { panelIdFor, type PanelRef } from "@shared/types";
+import {
+  PANEL_FILTER_ALL,
+  PANEL_FILTER_EMPTY,
+  panelIdFor,
+  type CompaniesPanelFilter,
+  type JobsPanelFilter,
+  type PanelRef,
+} from "@shared/types";
 
 import type { AgentDeps } from "../deps";
 
@@ -11,20 +18,33 @@ const panelKindSchema = z
     "面板：resume=主简历，jobs=岗位列表，companies=公司列表，job=某个岗位的档案与定制简历，company=某家公司的档案与调研，workflow=这条对话的任务流",
   );
 
+const jobsStatusSchema = z
+  .enum(["unapplied", "applied", "offer", "unscored", "scored", "skipped"])
+  .describe(
+    "岗位进度：unapplied=未投递，applied=已投递，offer=已有 Offer，unscored=未评估，scored=已评估，skipped=已跳过",
+  );
+
+const jobsActivitySchema = z
+  .enum(["1", "3", "7", "14", "30", "unknown"])
+  .describe("招聘者活跃度上限（天）；unknown=有活跃度原文但识别不了");
+
 /**
- * 面板工具（P8）：让主 Agent 能把用户注意力引到右栏的某个面板上。
+ * 面板工具（P8）：让主 Agent 能把用户注意力引到右栏的某个面板上，并能改列表筛选。
  *
  * 纪律（代码与指令双保险）：
- * - **幂等**：同 (kind, id) 只保留一个页签，重复开等于高亮；
- * - **不抢焦点**：只广播，不改 `activePanelId`——用户正在打字时绝不切走；
+ * - **幂等**：同 (kind, id) 只保留一个页签，重复开等于切过去；
+ * - **打开即切换**：用户让 Agent「打开某个面板」时，右栏真的切到那个页签（右栏关着就展开）；
+ * - **只强调一次**：已经正看着的页签再开不会重复高亮，由渲染层按是否真的换页签决定；
  * - **不关当前聚焦那个**：`panel_close` 只关其它页签；
- * - **只挂主 Agent**：子 agent 没有这两个工具（后台任务弹面板会打断用户阅读）。
+ * - **只挂主 Agent**：子 agent 没有这些工具（后台任务弹面板会打断用户阅读）。
  */
 export function panelTools(deps: AgentDeps): ToolSet {
   return {
     panel_open: tool({
       description:
-        "在右栏打开（或高亮）一个数据面板，让用户立刻看到你正在说的对象。幂等：已经打开就只是高亮，不会改掉用户正在看的那个页签，也不会抢输入框焦点。对象必须真实存在（岗位 / 公司 id 用 workspace_overview 查）。",
+        "打开右栏的一个数据面板并切换过去（右栏关着就展开），让用户立刻看到你正在说的对象。" +
+        "幂等：已经打开就只是切过去；本来就是用户正看着的页签不会重复高亮。" +
+        "对象必须真实存在（岗位 / 公司 id 用 workspace_overview 查）。",
       inputSchema: z.object({
         kind: panelKindSchema,
         id: z
@@ -51,7 +71,74 @@ export function panelTools(deps: AgentDeps): ToolSet {
             ? { id: panelIdFor(kind, targetId), kind, targetId }
             : { id: panelIdFor(kind), kind };
         deps.openPanel(panel);
-        return `已把「${describePanel(panel)}」面板亮出来（不会切走用户正在看的页签）。`;
+        return `已打开并切到「${describePanel(panel)}」面板。`;
+      },
+    }),
+
+    panel_filter: tool({
+      description:
+        "设置岗位列表 / 公司列表的筛选条件，并把列表打开、切换过去。这一次调用会整体替换现有筛选：" +
+        "没传或传 null 的条件表示不限。只做界面过滤，不改岗位 / 公司数据，也不写求职偏好" +
+        "（硬筛规则仍然用 job_search_preferences_update）。筛选值按数据里的写法传：" +
+        "城市只写城市名（如「上海」）；公司规模 / 行业用 company_list 里出现的原值；先查再传，避免筛出 0 条。",
+      inputSchema: z.object({
+        kind: z.enum(["jobs", "companies"]).describe("jobs=岗位列表，companies=公司列表"),
+        query: z
+          .string()
+          .optional()
+          .describe("关键字：岗位搜标题 / 公司 / 地点 / 薪资 / JD；公司搜名称 / 行业 / 城市 / 调研"),
+        city: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("城市名（如 上海）；null / 省略 = 不限；传「未填写」= 没有城市"),
+        activity: jobsActivitySchema.nullable().optional(),
+        companyScale: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("岗位列表用的公司规模，取公司档案里的原值；null / 省略 = 不限；传「未填写」= 没有规模"),
+        status: jobsStatusSchema.optional().describe("岗位进度；省略 = 不限"),
+        industry: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("公司列表用的行业，取 company_list 里的原值；null / 省略 = 不限；传「未填写」= 没填行业"),
+        scale: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("公司列表用的公司规模，取 company_list 里的原值；null / 省略 = 不限；传「未填写」= 没有规模"),
+        research: z
+          .enum(["has", "none"])
+          .nullable()
+          .optional()
+          .describe("公司调研快照：has=有，none=没有；null / 省略 = 不限"),
+      }),
+      execute: (input) => {
+        if (input.kind === "jobs") {
+          const filter: JobsPanelFilter = {
+            query: input.query?.trim() ?? "",
+            city: normalizeFilterValue(input.city),
+            activity: input.activity ?? PANEL_FILTER_ALL,
+            companyScale: normalizeFilterValue(input.companyScale),
+            status: input.status ?? PANEL_FILTER_ALL,
+          };
+          deps.openPanel({ id: "jobs", kind: "jobs" });
+          deps.setPanelFilter({ kind: "jobs", filter });
+          return `已打开岗位列表并设置筛选：${describeJobsFilter(filter)}。筛选只作用在右栏列表上，不改岗位数据。`;
+        }
+
+        const filter: CompaniesPanelFilter = {
+          query: input.query?.trim() ?? "",
+          city: normalizeFilterValue(input.city),
+          industry: normalizeFilterValue(input.industry),
+          scale: normalizeFilterValue(input.scale),
+          research: input.research ?? PANEL_FILTER_ALL,
+        };
+        deps.openPanel({ id: "companies", kind: "companies" });
+        deps.setPanelFilter({ kind: "companies", filter });
+        return `已打开公司列表并设置筛选：${describeCompaniesFilter(filter)}。筛选只作用在右栏列表上，不改公司数据。`;
       },
     }),
 
@@ -79,6 +166,14 @@ export function panelTools(deps: AgentDeps): ToolSet {
   };
 }
 
+/** 空值 / 省略 → 不限；「未填写」→ 未填写哨兵；其余保留修剪后的原值。 */
+function normalizeFilterValue(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? "";
+  if (trimmed === "") return PANEL_FILTER_ALL;
+  if (trimmed === PANEL_FILTER_EMPTY || trimmed === "未填写") return PANEL_FILTER_EMPTY;
+  return trimmed;
+}
+
 /** 给模型看的页签名（只用于回执文案，界面上的标题由渲染层自己取实体名）。 */
 function describePanel(panel: PanelRef): string {
   switch (panel.kind) {
@@ -94,5 +189,64 @@ function describePanel(panel: PanelRef): string {
       return `公司 ${panel.targetId ?? ""}`;
     case "workflow":
       return "任务流";
+  }
+}
+
+function describeJobsFilter(filter: JobsPanelFilter): string {
+  const parts: string[] = [];
+  if (filter.query !== "") parts.push(`搜索「${filter.query}」`);
+  if (filter.city !== PANEL_FILTER_ALL) {
+    parts.push(`城市=${filter.city === PANEL_FILTER_EMPTY ? "未填写" : filter.city}`);
+  }
+  if (filter.activity !== PANEL_FILTER_ALL) {
+    parts.push(
+      `活跃=${filter.activity === "unknown" ? "识别不了" : `${filter.activity} 日内`}`,
+    );
+  }
+  if (filter.companyScale !== PANEL_FILTER_ALL) {
+    parts.push(
+      `公司规模=${filter.companyScale === PANEL_FILTER_EMPTY ? "未填写" : filter.companyScale}`,
+    );
+  }
+  if (filter.status !== PANEL_FILTER_ALL) {
+    parts.push(`状态=${jobsStatusLabel(filter.status)}`);
+  }
+  return parts.length === 0 ? "全部岗位（已清除筛选）" : parts.join("、");
+}
+
+function describeCompaniesFilter(filter: CompaniesPanelFilter): string {
+  const parts: string[] = [];
+  if (filter.query !== "") parts.push(`搜索「${filter.query}」`);
+  if (filter.city !== PANEL_FILTER_ALL) {
+    parts.push(`城市=${filter.city === PANEL_FILTER_EMPTY ? "未填写" : filter.city}`);
+  }
+  if (filter.industry !== PANEL_FILTER_ALL) {
+    parts.push(`行业=${filter.industry === PANEL_FILTER_EMPTY ? "未填写" : filter.industry}`);
+  }
+  if (filter.scale !== PANEL_FILTER_ALL) {
+    parts.push(`规模=${filter.scale === PANEL_FILTER_EMPTY ? "未填写" : filter.scale}`);
+  }
+  if (filter.research !== PANEL_FILTER_ALL) {
+    parts.push(`调研=${filter.research === "has" ? "有快照" : "没有"}`);
+  }
+  return parts.length === 0 ? "全部公司（已清除筛选）" : parts.join("、");
+}
+
+function jobsStatusLabel(
+  status: Exclude<JobsPanelFilter["status"], typeof PANEL_FILTER_ALL>,
+): string {
+  switch (status) {
+    case "unapplied":
+      return "未投递";
+    case "applied":
+      return "已投递";
+    case "offer":
+      return "已有 Offer";
+    case "unscored":
+      return "未评估";
+    case "scored":
+      return "已评估";
+    case "skipped":
+      return "已跳过";
   }
 }

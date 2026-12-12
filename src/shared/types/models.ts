@@ -55,8 +55,8 @@ export interface ProviderConfig {
 }
 
 /**
- * 对话要调用的模型。设置页不再提供这个选择（那里只管"有哪些模型可用"），
- * 将来由对话侧的模型选择器写入。
+ * 一个「供应商 + 模型」的组合。用于两处默认选择：对话默认（设置页与对话区
+ * 的模型下拉都写它）与子 Agent 默认。
  */
 export interface ModelSelection {
   providerId: string;
@@ -84,7 +84,13 @@ export interface ActiveModel {
 
 export interface ModelsConfig {
   version: number;
+  /** 对话默认预选的模型（新对话的起点）；null 表示自动取第一个可用模型。 */
   defaultModel: ModelSelection | null;
+  /**
+   * 子 Agent 的默认模型（派发的 resume / companies / jobs / job 子任务用它当起点）；
+   * null 表示跟随 `defaultModel`。
+   */
+  subagentModel: ModelSelection | null;
   providers: PublicProvider[];
   activeModel: ActiveModel | null;
   /**
@@ -191,10 +197,12 @@ export interface ProviderDraft extends ProviderConfig {
 
 export interface ModelsDraft {
   /**
-   * 省略表示"保持原值"。设置页只维护供应商与模型清单，对话用哪个模型由对话侧自己决定，
-   * 所以这里不再由设置页写入。
+   * 省略表示"保持原值"。设置页的「默认模型」用它落盘；对话区的模型下拉走
+   * `models:select`（同一份字段，二选一即可）。
    */
   defaultModel?: ModelSelection | null;
+  /** 省略表示保持原值；设置页的「子 Agent 默认模型」用它落盘。 */
+  subagentModel?: ModelSelection | null;
   providers: ProviderDraft[];
   /** 省略表示保持原值；设置页的自动压缩滑块用它落盘。 */
   compactionThreshold?: number;

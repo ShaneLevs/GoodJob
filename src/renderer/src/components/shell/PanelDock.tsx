@@ -10,7 +10,13 @@ import {
   X,
 } from "lucide-react";
 
-import type { ConversationKey, PanelRef, WorkspaceUiState } from "@shared/types";
+import type {
+  ConversationKey,
+  PanelFilterUpdate,
+  PanelFilters,
+  PanelRef,
+  WorkspaceUiState,
+} from "@shared/types";
 import { DEFAULT_PANEL_WIDTH, MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "@shared/types";
 
 import { SubagentLiveDialog } from "@/components/chat/SubagentLiveDialog";
@@ -62,12 +68,16 @@ const PANEL_ICONS: Record<PanelRef["kind"], typeof FileText> = {
  * 1. **页签状态归 main**（`ui.json`）：这里只是它的编辑器，任何变更都整份交回。
  * 2. **对话与面板解耦**：面板切换只换这一块的内容，App 里的对话卡不动；
  *    `⤢` 放大时对话用 `invisible` 藏着（不卸载），流式与滚动锚定都不丢。
- * 3. **Agent 开面板不抢焦点**：`panel_open` 只入表 + 高亮，绝不改 `activePanelId`。
+ * 3. **Agent 开面板会切过去**：`panel_open` 打开并激活页签，只在真的换页签时闪一次；
+ *    列表筛选由 App 持有，切页签 / 收起右栏都不丢。
  */
 export function PanelDock({
   state,
   onChange,
   host,
+  filters,
+  onFilterChange,
+  pulse,
   narrow = false,
   /* 当前主对话的 key：任务流页签据此订阅工作流。 */
   conversationKey,
@@ -76,12 +86,17 @@ export function PanelDock({
   onChange: (next: WorkspaceUiState) => void;
   /** 面板内部的钩子；`onCloseSelf` / `onOpenCompany` 由这里按当前页签补上，父级不用关心。 */
   host: Omit<PanelHostActions, "onCloseSelf" | "onOpenCompany">;
+  /** 岗位 / 公司列表的筛选条件（App 持有，切页签不丢）。 */
+  filters: PanelFilters;
+  onFilterChange: (update: PanelFilterUpdate) => void;
+  /** Agent 刚点亮的页签：闪一次，不重复闪。 */
+  pulse: { id: string; token: number } | null;
   /** 窄窗浮层抽屉形态：没有可拖的宽度，拖宽手柄不渲染。 */
   narrow?: boolean;
   /** 主 Agent 页当前选中的对话 key；null 表示还没加载出来。 */
   conversationKey: ConversationKey | null;
 }) {
-  /** 刚被 Agent 亮出来的页签：闪一下边框让用户看见，不切走。 */
+  /** 刚被 Agent 亮出来的页签：闪一下边框让用户看见（是否切过去由 App 的 panel:open 决定）。 */
   const [pulseId, setPulseId] = useState<string | null>(null);
   const pulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Agent 刚打开的页签 id：页签条横向溢出时把它滚进可见。 */
@@ -212,36 +227,13 @@ export function PanelDock({
     onChange({ ...state, panels: [], activePanelId: null });
   }, [onChange, state]);
 
-  // —— Agent 的 panel_open / panel_close：入表 / 高亮 / 关非当前 ——
-  useEffect(
-    () =>
-      window.goodjob.ui.onPanelOpen((panel) => {
-        flash(panel.id);
-        // 只入表 + 展开右栏（如果关着），**不改 activePanelId**：用户正在看的不被切走。
-        const known = state.panels.some((item) => item.id === panel.id);
-        if (!known || !state.panelOpen) {
-          onChange({
-            ...state,
-            panelOpen: true,
-            panels: known ? state.panels : [...state.panels, panel],
-            activePanelId: known ? state.activePanelId : (state.activePanelId ?? panel.id),
-          });
-        }
-      }),
-    [flash, onChange, state],
-  );
-
-  useEffect(
-    () =>
-      window.goodjob.ui.onPanelClose((panel) => {
-        // 不关当前聚焦那个：那会在用户眼皮底下抽走他正在看的东西。
-        if (state.activePanelId === panel.id) return;
-        if (!state.panels.some((item) => item.id === panel.id)) return;
-        const rest = state.panels.filter((item) => item.id !== panel.id);
-        onChange({ ...state, panels: rest });
-      }),
-    [onChange, state],
-  );
+  // —— Agent 点亮页签：只在令牌变化时闪一次（App 决定哪个事件值得强调） ——
+  const lastPulseToken = useRef(0);
+  useEffect(() => {
+    if (pulse === null || pulse.token === lastPulseToken.current) return;
+    lastPulseToken.current = pulse.token;
+    flash(pulse.id);
+  }, [pulse, flash]);
 
   const active = state.panels.find((item) => item.id === state.activePanelId) ?? null;
 
@@ -285,6 +277,8 @@ export function PanelDock({
       <ResumePanel host={host} />
     ) : active.kind === "jobs" ? (
       <JobsPanel
+        filter={filters.jobs}
+        onFilterChange={(filter) => onFilterChange({ kind: "jobs", filter })}
         onOpenJob={(jobId) => openPanel({ id: `job:${jobId}`, kind: "job", targetId: jobId })}
         onOpenCompany={panelHost.onOpenCompany}
       />
@@ -292,6 +286,8 @@ export function PanelDock({
       <JobPanel jobId={active.targetId} host={panelHost} />
     ) : active.kind === "companies" ? (
       <CompaniesPanel
+        filter={filters.companies}
+        onFilterChange={(filter) => onFilterChange({ kind: "companies", filter })}
         onOpenCompany={(companyId) =>
           openPanel({ id: `company:${companyId}`, kind: "company", targetId: companyId })
         }

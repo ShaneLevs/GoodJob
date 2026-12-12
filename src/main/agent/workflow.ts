@@ -894,7 +894,7 @@ export class WorkflowService {
   }
 
   private async executeSubagent(
-    /** 发起对话的 key：与主 Agent 共用会话生效模型（自动切换会写回它）。 */
+    /** 发起对话的 key：写进运行日志，便于把子任务归到它的对话上。 */
     originKey: ConversationKey,
     role: SubagentRole,
     targetId: string | null,
@@ -929,7 +929,8 @@ export class WorkflowService {
 
     const chain = await requireModelChain(
       this.deps.models,
-      await this.deps.modelSessions.chainFor(originKey),
+      // 子 Agent 用自己的默认模型（设置 → 模型 → 子 Agent 默认）；没配就跟随对话默认。
+      await this.deps.models.resolveSubagentChain(),
     );
     const target = chain[0]!;
     const key = subagentConversationKey(role, targetId);
@@ -962,7 +963,8 @@ export class WorkflowService {
         },
         onSuccess: (success) => {
           activeTarget = success;
-          this.deps.modelSessions.commit(originKey, success);
+          // 子 Agent 有自己的默认模型：自动切换只在这次子任务里生效，
+          // 不回写主对话的会话生效模型（否则子任务一开跑就把用户的对话模型换掉）。
         },
       }),
       instructions,

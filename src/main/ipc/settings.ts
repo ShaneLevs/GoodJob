@@ -78,6 +78,10 @@ export function registerSettingsIpc(deps: IpcDeps): void {
     deps.manager.resetModelSessions();
     return models.selectDefault(selection);
   });
+  // 子 Agent 默认模型与对话生效模型互不影响，不需要清会话状态。
+  ipcMain.handle(IPC.modelsSelectSubagent, (_event, selection: ModelSelection | null) =>
+    models.selectSubagentDefault(selection),
+  );
 
   // —— 设置页的两个「试一下」：拉模型列表 + 测连通性。
   // 两者都只用已存配置：设置页在发请求前会先 flush 一次自动保存，

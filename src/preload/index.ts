@@ -78,6 +78,7 @@ import type {
   VoiceSettingsDraft,
   VoiceState,
   VoiceVoiceCatalog,
+  PanelFilterUpdate,
   PanelRef,
   WindowState,
   WireMessage,
@@ -289,6 +290,8 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.modelsSave, draft) as Promise<ModelsConfig>,
     selectDefault: (selection: ModelSelection | null) =>
       ipcRenderer.invoke(IPC.modelsSelect, selection) as Promise<ModelsConfig>,
+    selectSubagentDefault: (selection: ModelSelection | null) =>
+      ipcRenderer.invoke(IPC.modelsSelectSubagent, selection) as Promise<ModelsConfig>,
     probeList: (providerId: string) =>
       ipcRenderer.invoke(IPC.modelsProbeList, providerId) as Promise<RemoteModelInfo[]>,
     probeModel: (providerId: string, modelId: string) =>
@@ -374,6 +377,8 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.uiSave, state) as Promise<WorkspaceUiState>,
     onPanelOpen: (listener: (panel: PanelRef) => void) => subscribe(IPC.panelOpen, listener),
     onPanelClose: (listener: (panel: PanelRef) => void) => subscribe(IPC.panelClose, listener),
+    onPanelFilter: (listener: (update: PanelFilterUpdate) => void) =>
+      subscribe(IPC.panelFilter, listener),
   },
   update: {
     getState: () => ipcRenderer.invoke(IPC.updateGet) as Promise<UpdateState>,

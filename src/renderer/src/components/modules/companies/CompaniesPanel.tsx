@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Building2, LoaderCircle, Plus, Scale, Search } from "lucide-react";
 
-import type { Company } from "@shared/types";
+import {
+  defaultCompaniesPanelFilter,
+  type CompaniesPanelFilter,
+  type Company,
+} from "@shared/types";
 
 import { DocumentPreview } from "@/components/document/DocumentPreview";
 import { Button } from "@/components/ui/button";
@@ -62,14 +66,24 @@ function useCompanies(): {
  * 公司面板（右栏列表）：名称 / 行业 / 城市 / 更新时间，点行进 `company:<id>`。
  * 宽表在这里没有意义：侧栏只负责"有哪些公司"，档案与调研在详情面板里看。
  */
-export function CompaniesPanel({ onOpenCompany }: { onOpenCompany: (companyId: string) => void }) {
+export function CompaniesPanel({
+  filter,
+  onFilterChange,
+  onOpenCompany,
+}: {
+  filter: CompaniesPanelFilter;
+  onFilterChange: (next: CompaniesPanelFilter) => void;
+  onOpenCompany: (companyId: string) => void;
+}) {
   const { companies, error, reload } = useCompanies();
   const [creating, setCreating] = useState(false);
-  const [query, setQuery] = useState("");
-  const [cityFilter, setCityFilter] = useState(FILTER_ALL);
-  const [industryFilter, setIndustryFilter] = useState(FILTER_ALL);
-  const [scaleFilter, setScaleFilter] = useState(FILTER_ALL);
-  const [researchFilter, setResearchFilter] = useState(FILTER_ALL);
+  // 筛选条件住在 App 里：切页签 / 收起右栏不丢，Agent 也能通过 panel_filter 改。
+  const { query, city: cityFilter, industry: industryFilter } = filter;
+  const { scale: scaleFilter, research: researchFilter } = filter;
+
+  const patchFilter = (patch: Partial<CompaniesPanelFilter>): void => {
+    onFilterChange({ ...filter, ...patch });
+  };
 
   const cityOptions = useMemo(
     () => buildCityOptions((companies ?? []).map((company) => company.city)),
@@ -92,11 +106,7 @@ export function CompaniesPanel({ onOpenCompany }: { onOpenCompany: (companyId: s
     researchFilter !== FILTER_ALL;
 
   const clearFilters = (): void => {
-    setQuery("");
-    setCityFilter(FILTER_ALL);
-    setIndustryFilter(FILTER_ALL);
-    setScaleFilter(FILTER_ALL);
-    setResearchFilter(FILTER_ALL);
+    onFilterChange(defaultCompaniesPanelFilter());
   };
 
   const rows = useMemo(() => {
@@ -162,23 +172,27 @@ export function CompaniesPanel({ onOpenCompany }: { onOpenCompany: (companyId: s
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/40 px-2 py-1.5">
-        <FilterSearch value={query} onChange={setQuery} placeholder="搜公司 / 行业 / 调研" />
+        <FilterSearch
+          value={query}
+          onChange={(next) => patchFilter({ query: next })}
+          placeholder="搜公司 / 行业 / 调研"
+        />
         <FilterSelect
           value={cityFilter}
           options={cityOptions}
-          onChange={setCityFilter}
+          onChange={(next) => patchFilter({ city: next })}
           ariaLabel="按城市筛选"
         />
         <FilterSelect
           value={industryFilter}
           options={industryOptions}
-          onChange={setIndustryFilter}
+          onChange={(next) => patchFilter({ industry: next })}
           ariaLabel="按行业筛选"
         />
         <FilterSelect
           value={scaleFilter}
           options={scaleOptions}
-          onChange={setScaleFilter}
+          onChange={(next) => patchFilter({ scale: next })}
           ariaLabel="按公司规模筛选"
         />
         <FilterSelect
@@ -188,7 +202,9 @@ export function CompaniesPanel({ onOpenCompany }: { onOpenCompany: (companyId: s
             { value: "has", label: "调研：有快照" },
             { value: "none", label: "调研：没有" },
           ]}
-          onChange={setResearchFilter}
+          onChange={(next) =>
+            patchFilter({ research: next as CompaniesPanelFilter["research"] })
+          }
           ariaLabel="按调研状态筛选"
         />
         {hasFilters && <ClearFilters onClear={clearFilters} />}

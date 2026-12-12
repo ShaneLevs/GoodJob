@@ -54,6 +54,8 @@ interface StoredProvider extends ProviderConfig {
 interface StoredModels {
   version: number;
   defaultModel: ModelSelection | null;
+  /** 子 Agent 的默认模型；null 表示跟随 `defaultModel`。 */
+  subagentModel: ModelSelection | null;
   providers: StoredProvider[];
   /** 全局自动压缩阈值（百分比），所有模型共用。 */
   compactionThreshold: number;
@@ -137,6 +139,7 @@ export class ModelsStore {
     return {
       version: this.doc.version,
       defaultModel: this.doc.defaultModel,
+      subagentModel: this.doc.subagentModel,
       providers: this.doc.providers.map((provider) => ({
         ...toProviderConfig(provider),
         hasApiKey: provider.apiKeyEncrypted !== null,
@@ -191,17 +194,25 @@ export class ModelsStore {
     }));
 
     const ids = new Set(providers.map((provider) => provider.id));
-    // 设置页不再写 defaultModel：省略即沿用旧值，只在指向已删除的供应商时清空。
+    // 设置页的「默认模型」可以写这两个字段：省略即沿用旧值，指向已删除的
+    // 供应商 / 模型时清空，避免把配置写坏。
     const selection =
       draft.defaultModel === undefined ? this.doc.defaultModel : draft.defaultModel;
     const defaultModel =
       selection !== null && selection !== undefined && ids.has(selection.providerId)
-        ? selection
+        ? settleSelection(selection, providers)
         : null;
+    const subSelection =
+      draft.subagentModel === undefined ? this.doc.subagentModel : draft.subagentModel;
+    const subagentModel =
+      subSelection === null || subSelection === undefined
+        ? null
+        : settleSelection(subSelection, providers);
 
     this.doc = {
       version: VERSION,
       defaultModel,
+      subagentModel,
       providers,
       compactionThreshold:
         draft.compactionThreshold === undefined
@@ -217,29 +228,35 @@ export class ModelsStore {
   }
 
   /**
-   * 对话侧模型选择器写入默认模型：只改 `defaultModel`，供应商清单和 Key 原样保留。
-   * 指向不存在的供应商 / 未启用的模型时不做任何修改，避免把配置写坏。
+   * 对话侧模型选择器（以及设置页的「对话默认」）写入默认模型：只改 `defaultModel`，
+   * 供应商清单和 Key 原样保留。指向不存在的供应商 / 未启用的模型时不做任何修改，
+   * 避免把配置写坏。
    */
   async selectDefault(selection: ModelSelection | null): Promise<ModelsConfig> {
-    if (selection !== null) {
-      const provider = this.doc.providers.find(
-        (item) => item.id === selection.providerId && item.enabled,
-      );
-      const model = provider?.models.find(
-        (item) => item.id === selection.modelId && item.enabled,
-      );
-      if (provider === undefined || model === undefined) return this.toPublic();
-    }
-
-    this.doc = {
-      ...this.doc,
-      defaultModel:
-        selection === null
-          ? null
-          : { providerId: selection.providerId, modelId: selection.modelId },
-    };
+    if (!this.selectable(selection)) return this.toPublic();
+    this.doc = { ...this.doc, defaultModel: copySelection(selection) };
     await this.persist();
     return this.toPublic();
+  }
+
+  /**
+   * 设置页的「子 Agent 默认模型」：只改 `subagentModel`（null = 跟随对话默认）。
+   * 校验口径与 `selectDefault` 一致：只能选启用供应商下启用的模型。
+   */
+  async selectSubagentDefault(selection: ModelSelection | null): Promise<ModelsConfig> {
+    if (!this.selectable(selection)) return this.toPublic();
+    this.doc = { ...this.doc, subagentModel: copySelection(selection) };
+    await this.persist();
+    return this.toPublic();
+  }
+
+  /** 选择是否可落盘：null（自动 / 跟随）永远合法；否则要求供应商与模型都启用。 */
+  private selectable(selection: ModelSelection | null): boolean {
+    if (selection === null) return true;
+    const provider = this.doc.providers.find(
+      (item) => item.id === selection.providerId && item.enabled,
+    );
+    return provider?.models.some((item) => item.id === selection.modelId && item.enabled) === true;
   }
 
   /** Resolves the model a chat message should go to, or `null` when unconfigured. */
@@ -283,6 +300,15 @@ export class ModelsStore {
       }
     }
     return chain;
+  }
+
+  /**
+   * 子 Agent 的候选链：起点是「子 Agent 默认模型」，没配或已失效时沿用
+   * `resolveChain` 的回退顺序（对话默认 → 第一个可用模型）。
+   * 子 Agent 的自动切换不写回任何会话状态（见 workflow.ts）。
+   */
+  async resolveSubagentChain(options: ResolveChainOptions = {}): Promise<ResolvedModel[]> {
+    return this.resolveChain(this.doc.subagentModel, options);
   }
 
   /**
@@ -472,6 +498,7 @@ export class ModelsStore {
       return {
         version: VERSION,
         defaultModel,
+        subagentModel: readSelection(record.subagentModel),
         providers,
         compactionThreshold: normalizeCompactionThreshold(record.compactionThreshold),
         autoFallback: record.autoFallback !== false,
@@ -480,6 +507,7 @@ export class ModelsStore {
       return {
         version: VERSION,
         defaultModel: null,
+        subagentModel: null,
         providers: [],
         compactionThreshold: DEFAULT_COMPACTION_THRESHOLD,
         autoFallback: true,
@@ -548,6 +576,23 @@ function readSelection(input: unknown): ModelSelection | null {
   if (!isRecord(input)) return null;
   if (typeof input.providerId !== "string" || typeof input.modelId !== "string") return null;
   return { providerId: input.providerId, modelId: input.modelId };
+}
+
+/** 保存时收敛默认选择：只留落在当前供应商 / 模型列表里的那一个。 */
+function settleSelection(
+  selection: ModelSelection,
+  providers: StoredProvider[],
+): ModelSelection | null {
+  const provider = providers.find((item) => item.id === selection.providerId);
+  return provider?.models.some((item) => item.id === selection.modelId) === true
+    ? { providerId: selection.providerId, modelId: selection.modelId }
+    : null;
+}
+
+function copySelection(selection: ModelSelection | null): ModelSelection | null {
+  return selection === null
+    ? null
+    : { providerId: selection.providerId, modelId: selection.modelId };
 }
 
 function normalizeModels(models: ModelEntry[]): ModelEntry[] {

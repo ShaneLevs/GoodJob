@@ -101,13 +101,15 @@ renderer shadcn/ui + Tailwind 界面，不接触 node / 凭据
 - 启动时 `process.umask(0o077)`；目录 `0700`，JSON 文件 `0600`。新增持久化路径先登记到
   `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由 `ensureWorkspaceDirs()` 建目录。
 - `models.json` 是全局设置，所有工作空间共用一套模型配置。它支持多供应商 / 多模型 /
-  默认模型选择，字段对齐 AI SDK 适配器的 `baseURL` / `apiKey` 配置；`protocol` 决定用哪个适配器
+  默认模型选择（对话默认与子 Agent 默认两个起点），字段对齐 AI SDK 适配器的 `baseURL` /
+  `apiKey` 配置；`protocol` 决定用哪个适配器
   （`openai-chat` / `openai-responses` / `anthropic-messages` / `google-generative-ai`）：
 
   ```json
   {
     "version": 1,
     "defaultModel": { "providerId": "p1", "modelId": "gpt-4o" },
+    "subagentModel": { "providerId": "p1", "modelId": "claude-sonnet-4-5" },
     "providers": [
       {
         "id": "p1",
@@ -125,7 +127,10 @@ renderer shadcn/ui + Tailwind 界面，不接触 node / 凭据
   }
   ```
 - 渲染层看到的是去掉 Key 的投影（只有 `hasApiKey`），保存时按供应商 id 合并旧密文。
-- 设置页只维护供应商与模型清单；`defaultModel` 由对话区的模型下拉写入（`models:select`）。
+- 设置页只维护供应商与模型清单，外加两个默认起点：`defaultModel`（对话默认，对话区的
+  模型下拉也写它，走 `models:select`）与 `subagentModel`（子 Agent 默认，走
+  `models:select-subagent`；null = 跟随对话默认）。子 Agent 的自动切换只在一次子任务内生效，
+  不回写主对话的会话生效模型。
 - 未配置模型时后端返回 `llm_not_configured`，**不生成任何假回复**。
 - 本地 OpenAI 兼容服务（如 Ollama）可只填 Base URL 与模型，key 用占位符。
 

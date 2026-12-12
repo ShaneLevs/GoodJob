@@ -2,8 +2,12 @@ import {
   conversationScope,
   interviewKeyTarget,
   jobKeyTarget,
+  PANEL_FILTER_ALL,
+  PANEL_FILTER_EMPTY,
   type ChatFocus,
+  type CompaniesPanelFilter,
   type ConversationKey,
+  type JobsPanelFilter,
 } from "@shared/types";
 
 import type { AgentDeps } from "./deps";
@@ -12,6 +16,10 @@ import { skillIndexSection } from "./skills";
 
 /** 平台适配模板注入指令的上限（模板是用户手编文件，失控时别拖垮上下文）。 */
 const PLAYBOOKS_INSTRUCTION_LIMIT = 4_000;
+
+/** 搜索引擎偏好：浏览器会话与只读调研会话共用这一条口径。 */
+export const SEARCH_ENGINE_HINT =
+  "需要搜索引擎查信息时优先用必应（Bing）：直接 open https://www.bing.com/search?q=<关键词>（关键词用 encodeURIComponent 风格转义），不要默认走百度或 Google；必应打不开或结果不相关时再换别的搜索引擎，并在回复里说明换了哪个。";
 
 export function buildInstructions(
   deps: AgentDeps,
@@ -78,7 +86,69 @@ function describeFocus(deps: AgentDeps, focus: ChatFocus): string {
     lines.push(`还开着：${others.map((panel) => describePanelRef(deps, panel)).join("、")}`);
   }
   if (lines.length === 0) return "";
-  return `# 当前视图\n\n${lines.join("\n")}\n\n用户说「这个岗位」「这份简历」时优先按上面理解；不确定就问，不要猜对象。`;
+  if (focus.filters !== undefined) {
+    if (focus.open.some((panel) => panel.kind === "jobs")) {
+      const text = describeJobsFilter(focus.filters.jobs);
+      if (text !== "") lines.push(`岗位列表筛选：${text}`);
+    }
+    if (focus.open.some((panel) => panel.kind === "companies")) {
+      const text = describeCompaniesFilter(focus.filters.companies);
+      if (text !== "") lines.push(`公司列表筛选：${text}`);
+    }
+  }
+  return `# 当前视图\n\n${lines.join("\n")}\n\n用户说「这个岗位」「这份简历」时优先按上面理解；不确定就问，不要猜对象。用户要求筛选列表时，在现有条件上调整。`;
+}
+
+function describeJobsFilter(filter: JobsPanelFilter): string {
+  const parts: string[] = [];
+  if (filter.query.trim() !== "") parts.push(`搜索「${filter.query.trim()}」`);
+  if (filter.city !== PANEL_FILTER_ALL) {
+    parts.push(`城市=${filter.city === PANEL_FILTER_EMPTY ? "未填写" : filter.city}`);
+  }
+  if (filter.activity !== PANEL_FILTER_ALL) {
+    parts.push(
+      `活跃=${filter.activity === "unknown" ? "识别不了" : `${filter.activity} 日内`}`,
+    );
+  }
+  if (filter.companyScale !== PANEL_FILTER_ALL) {
+    parts.push(
+      `公司规模=${filter.companyScale === PANEL_FILTER_EMPTY ? "未填写" : filter.companyScale}`,
+    );
+  }
+  if (filter.status !== PANEL_FILTER_ALL) {
+    const label =
+      filter.status === "unapplied"
+        ? "未投递"
+        : filter.status === "applied"
+          ? "已投递"
+          : filter.status === "offer"
+            ? "已有 Offer"
+            : filter.status === "unscored"
+              ? "未评估"
+              : filter.status === "scored"
+                ? "已评估"
+                : "已跳过";
+    parts.push(`状态=${label}`);
+  }
+  return parts.join("、");
+}
+
+function describeCompaniesFilter(filter: CompaniesPanelFilter): string {
+  const parts: string[] = [];
+  if (filter.query.trim() !== "") parts.push(`搜索「${filter.query.trim()}」`);
+  if (filter.city !== PANEL_FILTER_ALL) {
+    parts.push(`城市=${filter.city === PANEL_FILTER_EMPTY ? "未填写" : filter.city}`);
+  }
+  if (filter.industry !== PANEL_FILTER_ALL) {
+    parts.push(`行业=${filter.industry === PANEL_FILTER_EMPTY ? "未填写" : filter.industry}`);
+  }
+  if (filter.scale !== PANEL_FILTER_ALL) {
+    parts.push(`规模=${filter.scale === PANEL_FILTER_EMPTY ? "未填写" : filter.scale}`);
+  }
+  if (filter.research !== PANEL_FILTER_ALL) {
+    parts.push(`调研=${filter.research === "has" ? "有快照" : "没有"}`);
+  }
+  return parts.join("、");
 }
 
 function describePanelRef(deps: AgentDeps, panel: ChatFocus["open"][number]): string {
@@ -143,6 +213,8 @@ const BROWSER_TOOLS_SECTION = `# 浏览器（browser_read / browser_act / browse
 设置 → 浏览器里开着就能用。浏览器任务在用户装的 EGO LITE（独立浏览器窗口，用他自己的登录态）里执行；没检测到 EGO LITE 时任务会直接报错，引导用户去设置安装。
 
 需要打开网页、读页面内容、点按钮、填表、提交时：先 skill_read 读 ego-browser 技能的 SKILL.md，再按里面的循环做。要点：先 snapshot 拿 ref 再操作；导航 / 切标签之后旧 ref 全失效；一次一步，看完结果再决定下一步。
+
+${SEARCH_ENGINE_HINT}
 
 边界：
 - 浏览器各会话各用一个任务空间，子 agent 与用户同时开网页互不影响；只有同一个会话自己的动作才串行。
@@ -235,7 +307,7 @@ const AGENT_INSTRUCTIONS = `你是 GoodJob，一个本地求职 Agent。数据�
 - 你有：简历共编（resume_read/write、resume_tailored_list/read/write、script_list/read/write/finalize、resume_pdf_export）、
   求职偏好（job_search_preferences / _update）、浏览器四件套、邮件两件（notify / request_confirmation）、
   上下文（workspace_overview / conversation_search / conversation_read / memory_read / memory_write /
-  upload_list / upload_read / skill_read）、派发六件、面板两件（panel_open / panel_close）。
+  upload_list / upload_read / skill_read）、派发六件、面板三件（panel_open / panel_filter / panel_close）。
 - 你**没有**岗位与公司的增删改、pipeline_list、job_advance、job_greeting_generate、
   job_list 的完整表、resume_job_evaluate、resume_integrity_check——这些派给子 Agent。
 - 查询岗位 / 公司现状用 workspace_overview（含真实 id、匹配度、投递阶段）。
@@ -288,10 +360,13 @@ ${RESUME_FORMAT}
 
 ## 面板
 
-- panel_open 只在「用户需要看到某个对象」时用：刚写完一份定制稿、刚建完岗位、浏览器正在某岗位页操作、用户问「这个岗位的 JD」。
-- 它**不抢焦点**：只高亮 + 滚入可见，不会切走用户正在看的页签，也不会挪输入框焦点。所以放心用它指路。
-- 不要为了「显得界面热闹」反复开面板；同一个对象重复开等于高亮，没有额外效果。
-- panel_close 只关非当前页签；用户正看着的那个会被保留。
+- panel_open 打开并切换到某个数据面板（右栏关着就展开）：用户说「打开 / 给我看」某份简历、岗位、公司或任务流时直接用它，不要只把内容贴在回复里。
+- 幂等与强调：同一个对象重复开只等于切过去；本来就是用户正看着的页签不会重复高亮，所以放心按需要指路。
+- panel_filter 只作用于岗位列表 / 公司列表：打开列表并整体替换筛选条件（省略 / null = 不限）。它只改界面过滤，不改数据，也不写求职偏好——用户给的长期排除条件仍然用 job_search_preferences_update。
+- 分辨一下：用户说「帮我筛一下 / 把现在的列表筛成…」用 panel_filter；说「以后别推 / 永远排除」才用 job_search_preferences_update。
+- 筛选前先查真实取值：岗位 / 公司 id 与字段用 workspace_overview / job_list / company_list；城市只写城市名（如「上海」），公司规模 / 行业用公司档案里的原值。筛出 0 条时检查取值，不要反复换写法重试。
+- 当前视图里会带上列表已有的筛选条件：用户说「再加一个条件 / 把北京的去掉」时，在现有条件上调整并保留其它条件。
+- 不要为了「显得界面热闹」反复开面板；panel_close 只关非当前页签，用户正看着的那个会被保留。
 
 ## 用户上传的文件
 
@@ -348,6 +423,8 @@ const COMPANIES_INSTRUCTIONS = `你是 GoodJob 的公司档案助手，帮用户
 5. **业务调研**：官网、公开报道、招聘页，提炼业务、产品、规模、融资、面试评价。
 6. **写快照**：research 用 Markdown，第一小节固定是「基础信息」，写工商全称、统一社会信用代码、法定代表人、注册资本、成立日期、注册地、经营状态、经营范围（与 registration 一致）；再写业务与产品、招聘与岗位、劳动争议与司法风险、面试评价、来源与检索时间。
 
+- 需要搜索引擎查公开信息时优先用必应：open https://www.bing.com/search?q=<关键词>（关键词做 URL 转义），不要默认走百度或 Google；必应打不开或结果不相关时再换别的引擎，并在快照里注明换用原因。
+
 调研快照的结构（照这个写）：
 ## 基础信息
 - 工商全称 / 统一社会信用代码 / 法定代表人
@@ -396,6 +473,7 @@ const JOBS_INSTRUCTIONS = `你是 GoodJob 的岗位与投递助手，帮用户�
 浏览器抓取（设置 → 浏览器里启用后可用）：
 - 抓 JD：browser_read open 岗位链接 → snapshot（JD 长就分段 scroll + snapshot）→ 整理成 Markdown，用 job_update 存进 jd，补上来源 url 与页面上的招聘者活跃度文案（hrActive），并把页面上的公司名一起传进 companyName。抓取是只读的：不点投递 / 沟通 / 收藏，不提交任何表单。
 - 自动搜索：在招聘站按用户给的条件搜索（填搜索框 / 点搜索是读的过程），snapshot 结果列表回填候选岗位（job_create）；每个候选标注来源 URL。只读列表页，绝不点进投递流程。
+- 需要搜索引擎查公开信息（公司背景、行业信息）时优先用必应：open https://www.bing.com/search?q=<关键词>，不要默认走百度或 Google；结果不相关再换别的并说明。
 - 结果去重由 main 保证（同平台同一岗位 / 同一链接会返回 created=false）：页面要求登录 / 验证码时立即停下交回用户。
 - 浏览器任务在 EGO LITE（独立浏览器窗口）中执行。没装 EGO LITE 时任务不可用：把安装入口告诉用户并停下，不要假装完成了网页操作。
 

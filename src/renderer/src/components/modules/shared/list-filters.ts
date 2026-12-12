@@ -1,12 +1,16 @@
+import { PANEL_FILTER_ALL, PANEL_FILTER_EMPTY } from "@shared/types";
+
 /**
  * 岗位 / 公司列表的筛选小工具（纯函数）。
  *
  * 右栏列表是窄表，筛选放在渲染层做：数据量是「一个工作空间的岗位 / 公司」，
  * store 只保证全量可读，不为了几个下拉框加查询参数。
+ *
+ * 两个哨兵值与 `panel_filter` 工具共用 `shared/types/panel.ts` 里的定义，别再各写一份。
  */
 
-export const FILTER_ALL = "__all__";
-export const FILTER_EMPTY = "__empty__";
+export const FILTER_ALL = PANEL_FILTER_ALL;
+export const FILTER_EMPTY = PANEL_FILTER_EMPTY;
 
 export interface FilterOption {
   value: string;

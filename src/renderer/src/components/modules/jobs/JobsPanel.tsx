@@ -2,7 +2,14 @@ import { useMemo, useState } from "react";
 
 import { CircleAlert, Download, LoaderCircle, Plus, Settings2, TrendingUp } from "lucide-react";
 
-import type { Company, Job, JobExportFormat, PipelineConfig } from "@shared/types";
+import {
+  defaultJobsPanelFilter,
+  type Company,
+  type Job,
+  type JobExportFormat,
+  type JobsPanelFilter,
+  type PipelineConfig,
+} from "@shared/types";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,9 +71,13 @@ const STATUS_OPTIONS = [
  * `job:<id>` 详情面板里；流水线与 Offer 对比仍是弹层。
  */
 export function JobsPanel({
+  filter,
+  onFilterChange,
   onOpenJob,
   onOpenCompany,
 }: {
+  filter: JobsPanelFilter;
+  onFilterChange: (next: JobsPanelFilter) => void;
   onOpenJob: (jobId: string) => void;
   onOpenCompany: (companyId: string) => void;
 }) {
@@ -79,11 +90,13 @@ export function JobsPanel({
   /** 导出失败原样说出来（保存对话框取消时 main 返回 null，不报错）。 */
   const [exportError, setExportError] = useState<string | null>(null);
   // 列表筛选（渲染层内存过滤）：搜索 + 城市 + 活跃度 + 公司规模 + 进度状态。
-  const [query, setQuery] = useState("");
-  const [cityFilter, setCityFilter] = useState(FILTER_ALL);
-  const [activityFilter, setActivityFilter] = useState(FILTER_ALL);
-  const [companyScaleFilter, setCompanyScaleFilter] = useState(FILTER_ALL);
-  const [statusFilter, setStatusFilter] = useState(FILTER_ALL);
+  // 条件住在 App 里：切页签、收起右栏不丢，Agent 也能通过 panel_filter 改。
+  const { query, city: cityFilter, activity: activityFilter } = filter;
+  const { companyScale: companyScaleFilter, status: statusFilter } = filter;
+
+  const patchFilter = (patch: Partial<JobsPanelFilter>): void => {
+    onFilterChange({ ...filter, ...patch });
+  };
 
   const { jobs, pipeline, prefs, companyName, evaluating, scriptOf, stageOf } = view;
 
@@ -116,11 +129,7 @@ export function JobsPanel({
     statusFilter !== FILTER_ALL;
 
   const clearFilters = (): void => {
-    setQuery("");
-    setCityFilter(FILTER_ALL);
-    setActivityFilter(FILTER_ALL);
-    setCompanyScaleFilter(FILTER_ALL);
-    setStatusFilter(FILTER_ALL);
+    onFilterChange(defaultJobsPanelFilter());
   };
 
   /** 导出岗位表：main 起保存对话框；取消时静默返回。 */
@@ -309,29 +318,35 @@ export function JobsPanel({
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/40 px-2 py-1.5">
-        <FilterSearch value={query} onChange={setQuery} placeholder="搜岗位 / 公司 / JD" />
+        <FilterSearch
+          value={query}
+          onChange={(next) => patchFilter({ query: next })}
+          placeholder="搜岗位 / 公司 / JD"
+        />
         <FilterSelect
           value={cityFilter}
           options={cityOptions}
-          onChange={setCityFilter}
+          onChange={(next) => patchFilter({ city: next })}
           ariaLabel="按城市筛选"
         />
         <FilterSelect
           value={activityFilter}
           options={ACTIVITY_OPTIONS}
-          onChange={setActivityFilter}
+          onChange={(next) => patchFilter({ activity: next })}
           ariaLabel="按招聘者活跃度筛选"
         />
         <FilterSelect
           value={companyScaleFilter}
           options={companyScaleOptions}
-          onChange={setCompanyScaleFilter}
+          onChange={(next) => patchFilter({ companyScale: next })}
           ariaLabel="按公司规模筛选"
         />
         <FilterSelect
           value={statusFilter}
           options={STATUS_OPTIONS}
-          onChange={setStatusFilter}
+          onChange={(next) =>
+            patchFilter({ status: next as JobsPanelFilter["status"] })
+          }
           ariaLabel="按进度筛选"
         />
         {hasFilters && <ClearFilters onClear={clearFilters} />}

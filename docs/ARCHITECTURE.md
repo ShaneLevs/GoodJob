@@ -104,7 +104,7 @@ workspaces/<id>/
   因为 `ResumeEditorCard` 是为人机共编设计的），也做**调度**：`subagent_dispatch` 处理
   单角色任务（不建工作流），`workflow_dispatch` 处理多角色或有依赖的任务；两者**立刻返回**，
   不阻塞当前这一轮。`subagent_run` / `workflow_run` 是同步变体，只留给「必须现在拿到结果
-  才能继续」的场景。主 Agent 工具面共 33 个（派发 6 / 面板 2 / 上下文 8 / 偏好 2 /
+  才能继续」的场景。主 Agent 工具面共 34 个（派发 6 / 面板 3 / 上下文 8 / 偏好 2 /
   审批类 6 / 简历共编 9）；岗位与公司 CRUD、流水线、招呼语、评分任务全部派给子 agent。
   子 agent 复用各角色的 `buildInstructions` / `subagentToolsFor`，但不给通知 / 会话工具
   （AI SDK 的 subagent 不支持 `toolApproval`，放进去会绕过审批门）；浏览器只给只读的
@@ -141,7 +141,9 @@ workspaces/<id>/
   所以模块页第一次进入才挂载，之后只切 `visible / invisible`（保留布局，滚动锚定不丢）。
   右栏数据面板（`shell/PanelDock.tsx`）与对话卡解耦：切页签、开合、放大都只换右栏
   内容，对话卡不动；放大时对话 `invisible` 不卸载。右栏只在 `agent` 页展示，
-  放大 / 开合按钮都在顶栏。
+  放大 / 开合按钮都在顶栏。Agent 的 `panel:open` / `panel:close` / `panel:filter` 由常驻的
+  App 订阅（右栏收起时也不丢）：`panel_open` 打开并切到目标页签、只在真的换页签时高亮一次；
+  岗位 / 公司列表的筛选状态住在 App 会话里，Agent 可直接整体替换。
 - 工具注册表按域分组（file / domain / task / notify / browser / skill），入口在
   `agent/tools/index.ts` 的 `toolsFor(key)`，各域工厂在 `agent/tools/` 下按会话类型组装：领域会话拿类型化 CRUD（写操作的枚举 / 引用校验在 store，错误以 tool-error 带回
   模型）；`job:<jobId>` 会话的工具全部锁定该岗位（定制稿 / 话术无 id 参数）；

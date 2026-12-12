@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import type {
   ChatFocus,
   ConversationKey,
+  PanelFilters,
   UploadedFileMeta,
   WorkspaceUiState,
 } from "@shared/types";
@@ -25,6 +26,7 @@ import type { ModulePageProps } from "../shared/module-page";
  */
 export function AgentPage({
   ui,
+  panelFilters,
   draftPrompt,
   onDraftConsumed,
   autoSend,
@@ -33,6 +35,8 @@ export function AgentPage({
   ...props
 }: ModulePageProps & {
   ui: WorkspaceUiState;
+  /** 岗位 / 公司列表的筛选条件：随 focus 传给 main，模型才知道"再加一个条件"指什么。 */
+  panelFilters: PanelFilters;
   /** 面板里「让 Agent 起草 / 优化」填进来的提示词；消费一次即清。 */
   draftPrompt: string | null;
   onDraftConsumed: () => void;
@@ -50,8 +54,9 @@ export function AgentPage({
     () => ({
       active: ui.panels.find((panel) => panel.id === ui.activePanelId) ?? null,
       open: ui.panels,
+      filters: panelFilters,
     }),
-    [ui.panels, ui.activePanelId],
+    [ui.panels, ui.activePanelId, panelFilters],
   );
   // transport 只建一次：把快照放在 ref 里，每次发送时取最新的那一份。
   const focusRef = useRef(focus);

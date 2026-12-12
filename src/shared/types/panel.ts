@@ -62,12 +62,90 @@ export const MAX_PANEL_WIDTH = 760;
 export const DEFAULT_PANEL_RATIO = 0.6;
 
 /**
+ * 列表筛选的哨兵值：渲染层的下拉与 Agent 的 `panel_filter` 工具共用这一套。
+ * `PANEL_FILTER_ALL` = 不限；`PANEL_FILTER_EMPTY` = 未填写。
+ */
+export const PANEL_FILTER_ALL = "__all__";
+export const PANEL_FILTER_EMPTY = "__empty__";
+
+/** 岗位列表的进度筛选值（除「不限」外）。 */
+export type JobsStatusFilter =
+  | "unapplied"
+  | "applied"
+  | "offer"
+  | "unscored"
+  | "scored"
+  | "skipped";
+
+/**
+ * 岗位列表的筛选状态（渲染层内存过滤，不落盘、不改数据）。
+ * Agent 通过 `panel_filter` 整体替换它；省略 / 不限用 `PANEL_FILTER_ALL`。
+ */
+export interface JobsPanelFilter {
+  query: string;
+  city: string;
+  /** 招聘者活跃度上限（1 / 3 / 7 / 14 / 30 天）或 `unknown`。 */
+  activity: string;
+  companyScale: string;
+  status: typeof PANEL_FILTER_ALL | JobsStatusFilter;
+}
+
+/** 公司列表的筛选状态；research = all / has / none。 */
+export interface CompaniesPanelFilter {
+  query: string;
+  city: string;
+  industry: string;
+  scale: string;
+  research: typeof PANEL_FILTER_ALL | "has" | "none";
+}
+
+/** 右栏两个列表页签各自的筛选状态（按工作空间在当前会话里保留）。 */
+export interface PanelFilters {
+  jobs: JobsPanelFilter;
+  companies: CompaniesPanelFilter;
+}
+
+/** Agent 设置筛选时推送的事件：只针对岗位列表 / 公司列表。 */
+export type PanelFilterUpdate =
+  | { kind: "jobs"; filter: JobsPanelFilter }
+  | { kind: "companies"; filter: CompaniesPanelFilter };
+
+export function defaultJobsPanelFilter(): JobsPanelFilter {
+  return {
+    query: "",
+    city: PANEL_FILTER_ALL,
+    activity: PANEL_FILTER_ALL,
+    companyScale: PANEL_FILTER_ALL,
+    status: PANEL_FILTER_ALL,
+  };
+}
+
+export function defaultCompaniesPanelFilter(): CompaniesPanelFilter {
+  return {
+    query: "",
+    city: PANEL_FILTER_ALL,
+    industry: PANEL_FILTER_ALL,
+    scale: PANEL_FILTER_ALL,
+    research: PANEL_FILTER_ALL,
+  };
+}
+
+export function defaultPanelFilters(): PanelFilters {
+  return {
+    jobs: defaultJobsPanelFilter(),
+    companies: defaultCompaniesPanelFilter(),
+  };
+}
+
+/**
  * 用户此刻在看什么：随每条消息带给主 Agent，免得它在"这个岗位""那份简历"上猜。
- * 只有 active 才写进指令；open 用来理解"那几份"指什么。
+ * 只有 active 才写进指令；open 用来理解"那几份"指什么。列表页的筛选条件也一起带上，
+ * 这样用户说"再加一个条件"时模型知道当前筛的是什么。
  */
 export interface ChatFocus {
   active: PanelRef | null;
   open: PanelRef[];
+  filters?: PanelFilters;
 }
 
 

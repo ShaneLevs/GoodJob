@@ -20,7 +20,7 @@ import type {
   WireMessage,
 } from "./chat";
 import type { MarkdownSettings } from "./document";
-import type { PanelRef, WorkspaceUiState } from "./panel";
+import type { PanelFilterUpdate, PanelRef, WorkspaceUiState } from "./panel";
 import type {
   Company,
   CompanyPatch,
@@ -176,6 +176,7 @@ export const IPC = {
   modelsGet: "models:get",
   modelsSave: "models:save",
   modelsSelect: "models:select",
+  modelsSelectSubagent: "models:select-subagent",
   modelsProbeList: "models:probe-list",
   modelsProbeTest: "models:probe-test",
   modelsCatalog: "models:catalog",
@@ -223,11 +224,12 @@ export const IPC = {
   workspaceChanged: "workspace:changed",
   workspaceListChanged: "workspace:list-changed",
   workspaceBusy: "workspace:busy",
-  // 右栏页签（工作空间级 ui.json）：读写整份状态；Agent 打开面板是单向推送。
+  // 右栏页签（工作空间级 ui.json）：读写整份状态；Agent 打开面板 / 设置列表筛选是单向推送。
   uiGet: "ui:get",
   uiSave: "ui:save",
   panelOpen: "panel:open",
   panelClose: "panel:close",
+  panelFilter: "panel:filter",
   // 自动更新（GitHub Releases）：状态由 main 单向推送。
   updateGet: "update:get",
   updateCheck: "update:check",
@@ -481,6 +483,8 @@ export interface GoodjobApi {
     save: (draft: ModelsDraft) => Promise<ModelsConfig>;
     /** 对话侧模型选择器：只改这个工作空间的默认模型，不动供应商与 Key。 */
     selectDefault: (selection: ModelSelection | null) => Promise<ModelsConfig>;
+    /** 设置页的「子 Agent 默认模型」：null 表示跟随对话默认。 */
+    selectSubagentDefault: (selection: ModelSelection | null) => Promise<ModelsConfig>;
     /**
      * 按供应商已存的端点与 Key 拉模型列表（设置页「添加模型」的候选）。
      * 走 main 是因为 Key 只在 main 解密；渲染层拿不到明文。
@@ -585,10 +589,12 @@ export interface GoodjobApi {
   ui: {
     get: () => Promise<WorkspaceUiState>;
     save: (state: WorkspaceUiState) => Promise<WorkspaceUiState>;
-    /** Agent 调 `panel_open` 时推送：去重入表 + 高亮，不抢输入框焦点。 */
+    /** Agent 调 `panel_open` 时推送：打开并切到该页签，只在需要时高亮一次。 */
     onPanelOpen: (listener: (panel: PanelRef) => void) => () => void;
     /** Agent 调 `panel_close` 时推送：只关非当前页签。 */
     onPanelClose: (listener: (panel: PanelRef) => void) => () => void;
+    /** Agent 调 `panel_filter` 时推送：整体替换岗位 / 公司列表的筛选条件。 */
+    onPanelFilter: (listener: (update: PanelFilterUpdate) => void) => () => void;
   };
   /**
    * 自动更新：检查 / 下载 / 安装 GitHub Releases 上的新版本。

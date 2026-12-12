@@ -185,8 +185,9 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
                                   自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）、
                                   新手引导完成标记
-  models.json               0600  Agent 设置：模型供应商 + 模型能力 + 全局自动压缩阈值
-                                  （默认 50%）+ safeStorage 加密 Key
+  models.json               0600  Agent 设置：模型供应商 + 模型能力 + 对话默认模型 +
+                                  子 Agent 默认模型（空 = 跟随对话默认）+
+                                  全局自动压缩阈值（默认 50%）+ safeStorage 加密 Key
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼 / 火山引擎，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP 通知与确认邮件（密码密文）
   agent-browser.json        0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
@@ -310,7 +311,7 @@ pnpm build                      # 必须无警告级错误
  用户手动终止、回执钩子照常触发、HTTP 连接确实被中止。模型自动切换 / 候选链 / 会话生效模型改完跑
  `node scripts/p13-model-fallback-smoke.mjs`：验证 401 切下一个、全失败聚合错误、用户中止不切、
  流式出正文前切 / 出正文后不重放、视觉与停用 / 缺 Key 过滤、参数适配、关闭开关只有起点、
- 以及子 Agent 与主 Agent 共享会话状态。
+ 以及会话生效模型按对话隔离（子 Agent 用独立默认，不回写主对话）。
 - 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级）与
   `node scripts/p6-prefs-fix-smoke.mjs light|dark`（隔离实例 + CDP：单边薪资、数字框
   非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新）。

@@ -210,6 +210,7 @@ export class WorkspaceSession {
       },
       openPanel: (panel) => emit(IPC.panelOpen, panel),
       closePanel: (panel) => emit(IPC.panelClose, panel),
+      setPanelFilter: (update) => emit(IPC.panelFilter, update),
       systemNotify,
       emitChatProgress: (key, message) =>
         emit(IPC.chatProgress, {

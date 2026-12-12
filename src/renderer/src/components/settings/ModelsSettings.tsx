@@ -21,6 +21,7 @@ import type {
   ModelEntry,
   ModelModality,
   ModelProbeResult,
+  ModelSelection,
   ModelsConfig,
   ProviderConfig,
   ProviderDraft,
@@ -81,7 +82,9 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -283,6 +286,40 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
         </div>
       </div>
 
+      {/*
+       * 默认模型：两个起点分开配。对话默认是用户开新对话 / 没手动选过模型时的起点；
+       * 子 Agent 默认只影响派发的子任务，不配就跟随对话默认。
+       */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-6 pb-4">
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">对话默认</span>
+          <ModelSelect
+            providers={providers}
+            value={models.defaultModel}
+            inheritLabel="自动（第一个可用模型）"
+            ariaLabel="对话默认模型"
+            onSelect={(selection) => {
+              void window.goodjob.models.selectDefault(selection).then(onSaved);
+            }}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">子 Agent 默认</span>
+          <ModelSelect
+            providers={providers}
+            value={models.subagentModel}
+            inheritLabel="跟随对话默认"
+            ariaLabel="子 Agent 默认模型"
+            onSelect={(selection) => {
+              void window.goodjob.models.selectSubagentDefault(selection).then(onSaved);
+            }}
+          />
+        </div>
+        <span className="text-[11px] leading-relaxed text-muted-foreground">
+          子任务（公司调研 / 岗位建档 / 定制稿）用子 Agent 默认；对话里手动换模型不影响它。
+        </span>
+      </div>
+
       {autosave.error !== null && (
         <div className="mx-6 mb-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
@@ -444,6 +481,73 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
         }}
       />
     </div>
+  );
+}
+
+/** 默认模型下拉里的「自动」值：null 在 Radix Select 里没法当 value。 */
+const AUTO_MODEL_VALUE = "__auto__";
+
+function modelValue(selection: ModelSelection): string {
+  return `${selection.providerId}::${selection.modelId}`;
+}
+
+/**
+ * 「默认模型」的两个下拉共用这一个选择器：按供应商分组列出启用的模型。
+ * 停用的供应商 / 模型仍在列表里但不可选，这样已保存的选择不会变成一片空白。
+ */
+function ModelSelect({
+  providers,
+  value,
+  inheritLabel,
+  ariaLabel,
+  onSelect,
+}: {
+  providers: PublicProvider[];
+  value: ModelSelection | null;
+  /** 列表顶部的「不指定」项：对话默认是自动，子 Agent 默认是跟随对话。 */
+  inheritLabel: string;
+  ariaLabel: string;
+  onSelect: (selection: ModelSelection | null) => void;
+}) {
+  const groups = providers
+    .map((provider) => ({ provider, models: provider.models }))
+    .filter((group) => group.models.length > 0);
+
+  return (
+    <Select
+      value={value === null ? AUTO_MODEL_VALUE : modelValue(value)}
+      onValueChange={(next) => {
+        if (next === AUTO_MODEL_VALUE) {
+          onSelect(null);
+          return;
+        }
+        const [providerId, modelId] = next.split("::");
+        if (providerId !== undefined && modelId !== undefined) {
+          onSelect({ providerId, modelId });
+        }
+      }}
+    >
+      <SelectTrigger size="sm" className="w-60" aria-label={ariaLabel}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper" align="start">
+        <SelectItem value={AUTO_MODEL_VALUE}>{inheritLabel}</SelectItem>
+        {groups.map(({ provider, models }) => (
+          <SelectGroup key={provider.id}>
+            <SelectLabel>{provider.name || "未命名供应商"}</SelectLabel>
+            {models.map((model) => (
+              <SelectItem
+                key={modelValue({ providerId: provider.id, modelId: model.id })}
+                value={modelValue({ providerId: provider.id, modelId: model.id })}
+                disabled={!provider.enabled || !model.enabled}
+              >
+                {model.name || model.id}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

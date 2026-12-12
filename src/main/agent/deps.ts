@@ -1,4 +1,9 @@
-import type { ConversationKey, PanelRef, PdfExportPayload } from "@shared/types";
+import type {
+  ConversationKey,
+  PanelFilterUpdate,
+  PanelRef,
+  PdfExportPayload,
+} from "@shared/types";
 import type { UIMessage } from "ai";
 
 import type { SystemNotifyInput } from "../app/system-notify";
@@ -84,11 +89,13 @@ export interface AgentDeps {
   inbox: InboxStore;
   /**
    * 让渲染层打开一个右栏面板（`panel_open` 工具的唯一出口）。
-   * 只是广播，不改焦点：用户正在打字时不会被切走。
+   * 打开并切到该页签；是否高亮由渲染层按「有没有真的换页签」决定，不重复闪。
    */
   openPanel: (panel: PanelRef) => void;
   /** 让渲染层关掉一个右栏面板（不关当前聚焦那个）。 */
   closePanel: (panel: PanelRef) => void;
+  /** 整体替换岗位 / 公司列表的筛选条件（`panel_filter` 的唯一出口）。 */
+  setPanelFilter: (update: PanelFilterUpdate) => void;
   /** 系统通知（OS 通知中心）：执行完成 / 需要审批 / 后台子任务结束。 */
   systemNotify: (input: SystemNotifyInput) => void;
   /**
