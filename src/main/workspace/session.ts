@@ -26,6 +26,7 @@ import { CompaniesStore } from "../stores/domain/companies";
 import { InterviewsStore } from "../stores/domain/interviews";
 import { JobsStore } from "../stores/domain/jobs";
 import { PipelineStore } from "../stores/domain/pipeline";
+import type { ExportSettingsStore } from "../stores/export-settings";
 import { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
 import { JobSearchStore } from "../stores/job-search";
@@ -43,6 +44,8 @@ export interface WorkspaceSessionOptions {
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
   notify: NotifyService;
+  /** 用户授权的导出目录（全局设置，Agent 导出只认这里）。 */
+  exportSettings: ExportSettingsStore;
   systemNotify: (input: SystemNotifyInput) => void;
   sendToUi: SessionSendToUi;
   /** 当前空间是不是渲染层正在看的那一个；后台空间的事件直接丢弃。 */
@@ -100,6 +103,10 @@ export class WorkspaceSession {
     };
 
     this.conversations = new ConversationsStore(paths, () => this.markActivity());
+    // 归档 / 恢复 / 自动标题：列表与状态提示按工作空间过滤后刷新。
+    this.conversations.onMetaChange = (event) => {
+      emit(IPC.conversationsChanged, { key: event.key, workspaceId: paths.id });
+    };
     this.memory = new MemoryStore(paths);
     this.ui = new UiStore(paths);
 
@@ -198,6 +205,7 @@ export class WorkspaceSession {
       interviews: this.interviews,
       tasks: this.tasks,
       notify,
+      exportSettings: options.exportSettings,
       browser: sessionBrowser,
       browserSettings,
       inbox: this.inbox,
@@ -223,6 +231,9 @@ export class WorkspaceSession {
       notifyBusy: () => {
         this.markActivity();
         onBusyChange();
+      },
+      notifyConversationChanged: (key) => {
+        emit(IPC.conversationsChanged, { key, workspaceId: paths.id });
       },
       get workflow() {
         return workflow;

@@ -6,10 +6,9 @@ import type {
   ChatFocus,
   ConversationKey,
   ConversationScope,
+  ConversationThreadStatus,
   ConversationThreadSummary,
 } from "@shared/types";
-
-import { DeleteDialog } from "@/components/modules/shared/DeleteDialog";
 
 import { useConversationInitial, useModuleChat, type ModuleChat } from "./use-module-chat";
 
@@ -18,12 +17,14 @@ export interface ConversationControl {
   threads: ConversationThreadSummary[];
   activeKey: ConversationKey;
   creating: boolean;
-  /** 正在删除的对话 key；对应行的删除按钮显示加载态。 */
-  removingKey: ConversationKey | null;
+  /** 正在归档的对话 key；对应行的归档按钮显示加载态。 */
+  archivingKey: ConversationKey | null;
+  /** 每条对话的运行状态（主 Agent run / 后台工作流）。 */
+  statuses: Map<ConversationKey, ConversationThreadStatus>;
   onSelect: (key: ConversationKey) => void;
   onCreate: () => void;
-  /** 打开删除确认；真正删除由 ConversationPane 统一处理。 */
-  onRequestRemove: (key: ConversationKey) => void;
+  /** 归档对话（可恢复，永久删除只在设置 → 归档记录里做）。 */
+  onArchive: (key: ConversationKey) => void;
   onRefresh: () => void;
 }
 
@@ -49,8 +50,10 @@ export function ConversationPane({ scope, getFocus, onActiveKeyChange, children 
   const [threads, setThreads] = useState<ConversationThreadSummary[] | null>(null);
   const [activeKey, setActiveKey] = useState<ConversationKey | null>(null);
   const [creating, setCreating] = useState(false);
-  const [removingKey, setRemovingKey] = useState<ConversationKey | null>(null);
-  const [pendingRemove, setPendingRemove] = useState<ConversationKey | null>(null);
+  const [archivingKey, setArchivingKey] = useState<ConversationKey | null>(null);
+  const [statuses, setStatuses] = useState<Map<ConversationKey, ConversationThreadStatus>>(
+    new Map(),
+  );
 
   useEffect(() => {
     let alive = true;
@@ -96,18 +99,32 @@ export function ConversationPane({ scope, getFocus, onActiveKeyChange, children 
       .finally(() => setCreating(false));
   }, [creating, scope]);
 
-  const remove = useCallback(
+  const refreshStatuses = useCallback(() => {
+    void window.goodjob.conversations
+      .statuses(scope)
+      .then((items) => setStatuses(new Map(items.map((item) => [item.key, item]))))
+      .catch(() => {
+        // 状态提示是锦上添花：拉不到就只显示普通列表。
+      });
+  }, [scope]);
+
+  const archive = useCallback(
     async (key: ConversationKey): Promise<void> => {
-      if (removingKey !== null) return;
-      setRemovingKey(key);
+      if (archivingKey !== null) return;
+      setArchivingKey(key);
       try {
-        await window.goodjob.conversations.remove(key);
+        await window.goodjob.conversations.archive(key);
+        setStatuses((prev) => {
+          const next = new Map(prev);
+          next.delete(key);
+          return next;
+        });
         if (key !== activeKey) {
           setThreads((prev) => (prev ?? []).filter((thread) => thread.key !== key));
           return;
         }
-        // 删的是当前对话：切到下一条；如果一条都不剩，就补一条新的空对话
-        // （不能回落到旧版 scope key——它在 main 里已被标成删除，写入会被忽略）。
+        // 归档的是当前对话：切到下一条；如果一条都不剩，就补一条新的空对话
+        // （不能回落到旧版 scope key——它在 main 里已被标成归档，写入会被忽略）。
         const remaining = await window.goodjob.conversations.list(scope);
         if (remaining.length > 0) {
           setThreads(remaining);
@@ -118,14 +135,41 @@ export function ConversationPane({ scope, getFocus, onActiveKeyChange, children 
         setThreads([created]);
         setActiveKey(created.key);
       } catch (cause) {
-        console.error("删除对话失败", cause);
+        console.error("归档对话失败", cause);
         throw cause;
       } finally {
-        setRemovingKey(null);
+        setArchivingKey(null);
       }
     },
-    [activeKey, removingKey, scope],
+    [activeKey, archivingKey, scope],
   );
+
+  // 列表状态：主 Agent run / 工作流变化时刷新角标；归档 / 恢复 / 自动标题时刷新列表。
+  useEffect(() => {
+    refreshStatuses();
+    const offChanged = window.goodjob.conversations.onChanged(() => {
+      refresh();
+      refreshStatuses();
+    });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = (): void => {
+      if (timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        refreshStatuses();
+      }, 500);
+    };
+    const offProgress = window.goodjob.chat.onProgress(schedule);
+    const offWorkflow = window.goodjob.workflow.onEvent(schedule);
+    const offDispatch = window.goodjob.dispatch.onEvent(schedule);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      offChanged();
+      offProgress();
+      offWorkflow();
+      offDispatch();
+    };
+  }, [refresh, refreshStatuses]);
 
   useEffect(() => {
     onActiveKeyChange?.(activeKey);
@@ -133,41 +177,34 @@ export function ConversationPane({ scope, getFocus, onActiveKeyChange, children 
 
   if (activeKey === null) return <ChatLoading />;
 
-  const pendingTitle =
-    threads?.find((thread) => thread.key === pendingRemove)?.title ?? "新对话";
-
   const control: ConversationControl = {
     threads: threads ?? [],
     activeKey,
     creating,
-    removingKey,
+    archivingKey,
+    statuses,
     onSelect: setActiveKey,
     onCreate: create,
-    onRequestRemove: (key) => setPendingRemove(key),
-    onRefresh: refresh,
+    onArchive: (key) => {
+      void archive(key).catch(() => {
+        // 失败时保留原列表；错误已经打到控制台。
+      });
+    },
+    onRefresh: () => {
+      refresh();
+      refreshStatuses();
+    },
   };
 
   return (
-    <>
-      <ConversationThreadView
-        key={activeKey}
-        threadKey={activeKey}
-        control={control}
-        getFocus={getFocus}
-      >
-        {children}
-      </ConversationThreadView>
-      <DeleteDialog
-        open={pendingRemove !== null}
-        title={`删除「${pendingTitle}」？`}
-        description="这条对话和它的全部消息都会被删除，无法恢复。"
-        onClose={() => setPendingRemove(null)}
-        onConfirm={async () => {
-          if (pendingRemove === null) return;
-          await remove(pendingRemove);
-        }}
-      />
-    </>
+    <ConversationThreadView
+      key={activeKey}
+      threadKey={activeKey}
+      control={control}
+      getFocus={getFocus}
+    >
+      {children}
+    </ConversationThreadView>
   );
 }
 

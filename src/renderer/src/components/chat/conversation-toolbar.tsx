@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Check, History, LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { Archive, Check, History, LoaderCircle, Plus, Workflow } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -46,7 +46,28 @@ export function ConversationToolbar({ control }: { control: ConversationControl 
             ) : (
               control.threads.map((thread) => {
                 const active = thread.key === control.activeKey;
-                const removing = control.removingKey === thread.key;
+                const archiving = control.archivingKey === thread.key;
+                const status = control.statuses.get(thread.key);
+                const statusLine =
+                  status?.running === true
+                    ? {
+                        icon: <LoaderCircle className="size-3 animate-spin" />,
+                        text: "对话进行中",
+                        className: "text-primary",
+                      }
+                    : status?.workflow === "running"
+                      ? {
+                          icon: <Workflow className="size-3" />,
+                          text: "工作流运行中",
+                          className: "text-primary",
+                        }
+                      : status?.workflow === "queued"
+                        ? {
+                            icon: <Workflow className="size-3" />,
+                            text: "工作流排队中",
+                            className: "text-muted-foreground",
+                          }
+                        : null;
                 return (
                   <div
                     key={thread.key}
@@ -66,25 +87,37 @@ export function ConversationToolbar({ control }: { control: ConversationControl 
                       <span className="block truncate text-sm">
                         {thread.title ?? "新对话"}
                       </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {thread.messageCount === 0
-                          ? "还没有消息"
-                          : formatTime(thread.updatedAt)}
-                      </span>
+                      {statusLine !== null ? (
+                        <span
+                          className={cn(
+                            "flex items-center gap-1 text-xs",
+                            statusLine.className,
+                          )}
+                        >
+                          {statusLine.icon}
+                          {statusLine.text}
+                        </span>
+                      ) : (
+                        <span className="block text-xs text-muted-foreground">
+                          {thread.messageCount === 0
+                            ? "还没有消息"
+                            : formatTime(thread.updatedAt)}
+                        </span>
+                      )}
                     </button>
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-xs"
                       className="mr-1 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                      aria-label={`删除对话「${thread.title ?? "新对话"}」`}
-                      disabled={removing}
+                      aria-label={`归档对话「${thread.title ?? "新对话"}」`}
+                      disabled={archiving}
                       onClick={() => {
                         changeOpen(false);
-                        control.onRequestRemove(thread.key);
+                        control.onArchive(thread.key);
                       }}
                     >
-                      {removing ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
+                      {archiving ? <LoaderCircle className="animate-spin" /> : <Archive />}
                     </Button>
                     {active && (
                       <Check className="mr-1.5 size-4 shrink-0 text-primary group-hover:hidden" />

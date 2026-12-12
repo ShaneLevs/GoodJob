@@ -1,6 +1,6 @@
 # 技术栈定案
 
-> 最后核对：2026-12-02（依赖升级后的版本与运行环境）。改动这里之前先确认是否仍与代码一致。
+> 最后核对：2026-12-12（依赖升级后的版本与运行环境）。改动这里之前先确认是否仍与代码一致。
 
 ## 定案
 
@@ -19,6 +19,7 @@
 | 文档图标 | lucide-react + simple-icons | 1.x / 16.x | 通用图标走 lucide（已装）；品牌图标走 simple-icons（CC0），`icon:name` 注册表在 `components/document/icons.ts`，按需导入、单图标渲染缓存 |
 | React AI 钩子 | @ai-sdk/react | 4.x | `useChat` + 自定义 `ChatTransport`（IPC 桥），与 `ai@7` 成对 |
 | 文档抽取 | unpdf / mammoth | 2.x / 1.x | 上传旧简历抽正文（PDF / DOCX），只跑在 main |
+| 文档导出 | PDF 走 Electron `printToPDF`；Word 用 `docx`，Excel 用 `exceljs`，CSV 自建（含公式注入防护） | 9.x / 4.x | 只跑在 main；Agent 只能写进用户授权的导出目录（`~/.goodjob/exports.json`），路径由 main 拼并做 realpath 越界校验 |
 | 分栏 | react-resizable-panels | 4.x | 经 `components/ui/resizable` |
 | 模型调用 | Vercel AI SDK（`ai` + `@ai-sdk/anthropic` / `@ai-sdk/google` / `@ai-sdk/openai`） | 7.x / 4.x | 跑在 main 进程 |
 | 邮件通知 | nodemailer + imapflow | 10.x / 2.x | SMTP 发送 + IMAP 收信监控（连接空闲自动进 IDLE）；纯 JS、无构建脚本，不占 `allowBuilds`；只跑在 main |

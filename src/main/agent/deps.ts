@@ -19,6 +19,7 @@ import type { InterviewsStore } from "../stores/domain/interviews";
 import type { JobsStore } from "../stores/domain/jobs";
 import type { JobSearchStore } from "../stores/job-search";
 import type { PipelineStore } from "../stores/domain/pipeline";
+import type { ExportSettingsStore } from "../stores/export-settings";
 import type { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
 import type { ResumeStore } from "../stores/resumes";
@@ -57,6 +58,11 @@ export interface AgentDeps {
   tasks: TaskManager;
   /** 通知服务（P3 M3）：notify / request_confirmation 两个工具的后端。 */
   notify: NotifyService;
+  /**
+   * 用户授权的导出目录（`~/.goodjob/exports.json`，全局）：Agent 导出只认这里，
+   * 模型只能给 folderKey + 子路径 + 文件名，路径由 main 拼并校验。
+   */
+  exportSettings: ExportSettingsStore;
   /** 浏览器自动化（P4）：按工作空间加 key 前缀后的受控动作入口。 */
   browser: SessionBrowser;
   /** 浏览器自动化设置（P4）：启用开关与提交限速。 */
@@ -105,4 +111,6 @@ export interface AgentDeps {
   emitChatProgress: (key: ConversationKey, message: UIMessage) => void;
   /** run / 任务 / 工作流的忙碌状态变了：重算工作空间列表里的「工作中」。 */
   notifyBusy: () => void;
+  /** 某条对话的 run 状态变了（开始 / 结束）：历史列表的「进行中」角标据此刷新。 */
+  notifyConversationChanged: (key: ConversationKey) => void;
 }

@@ -155,6 +155,35 @@ export interface ConversationThreadSummary {
   createdAt: string | null;
   updatedAt: string | null;
   messageCount: number;
+  /** 归档时间（ISO）；未归档为 null。归档后不出现在普通列表里。 */
+  archivedAt: string | null;
+}
+
+/**
+ * 历史对话列表的状态提示：主 Agent 一轮 run / 后台工作流是否在跑。
+ * 列表每行靠它显示「对话进行中 / 工作流运行中 / 排队中」。
+ */
+export interface ConversationThreadStatus {
+  key: ConversationKey;
+  /** 主 Agent 这一轮还在流式 / 执行工具。 */
+  running: boolean;
+  /** 后台工作流：running = 正在执行；queued = 有排队等前一条结束。 */
+  workflow: "running" | "queued" | null;
+}
+
+/** 对话元数据变更（归档 / 恢复 / 自动标题）：列表与状态提示据此刷新。 */
+export interface ConversationChangedEvent {
+  key: ConversationKey;
+  workspaceId: string;
+}
+
+/** 设置 → 归档记录里的一项（按工作空间切换查看）。 */
+export interface ArchivedConversationSummary extends ConversationThreadSummary {
+  workspaceId: string;
+  workspaceName: string;
+  scope: ConversationScope;
+  /** 归档时间；这里恒为 ISO 字符串。 */
+  archivedAt: string;
 }
 
 /** 渲染层 → main 的一次 agent run：messages 是含新用户消息的完整 UI 历史。 */

@@ -152,7 +152,8 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
                   preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
                   岗位身份键 job-identity）；
                 services/（tasks 后台任务、scoring/ 评分·预筛·薪资·复核·招呼语·失败分级、
-                  notify 邮件、pdf-export、job-export 岗位导出、model-probe、
+                  notify 邮件、pdf-export、job-export 岗位导出、export/（PDF·Word·Excel·CSV
+                  生成与授权目录安全校验）、model-probe、
                   voice/ 语音 TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 +
                   官方模型 / 音色清单）；
                 ipc/（index + 分域注册）；workspace/（paths 路径登记、uploads）
@@ -195,6 +196,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   今日各站用量（含安全验证冻结与结构连败暂停）+ 失败熔断锁
                                   （跨重启生效，version 2）
   browser-playbooks.md      0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
+  exports.json              0600  Agent 设置：用户授权的导出目录（Agent 只能往这里写）
   cache/                    0700  根级可再生缓存（不跟工作空间走）：models-dev.json
                                   = models.dev 模型库（设置页自动补全模型信息）
   logs/                     0700  运行日志（跨工作空间统一，保留 7 天）：
@@ -203,7 +205,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   workspaces/               0700
     <workspaceId>/          0700  ws_ + 12 位 hex
       conversations/        0700  一条对话一个 <key>.json（key = scope 或 scope#threadId，
-                                  encodeURIComponent）+ threads.json 索引（标题/时间/条数）
+                                  encodeURIComponent）+ threads.json 索引（标题 / 时间 / 条数 /
+                                  归档时间；普通列表只显示未归档，永久删除只在设置 → 归档记录）
                                   + <key>.inbox.json 子任务回执
       resumes/              0700  主简历们：一份一个文件夹（resume.md / history /
                                   tailored/<jobId>.md 与 history / scripts 话术含定稿
@@ -337,6 +340,11 @@ pnpm build                      # 必须无警告级错误
 - 运行日志（统一日志层 / 截断 / 脱敏 / 7 天清理）改完跑 `node scripts/p10-log-smoke.mjs`
   （纯函数级，jiti 直跑 `src/main/logging/service.ts`）：断言正文截断与 data URL 占位、
   key / authorization 脱敏、按天目录的 7 天保留边界、按日期 / 来源 / 关键词查询。
+- Agent 导出（授权目录 / 路径校验 / PDF·Word·Excel·CSV·JSON）改完跑
+  `node scripts/p19-export-smoke.mjs`（纯函数级，jiti 直跑 main 侧 TS）：断言 `..` /
+  绝对路径 / 层级过深 / 软链接越界被拒、同名不覆盖、目录 0700 与文件 0600、CSV 带 BOM 且
+  公式注入被转义、XLSX 能被 exceljs 回读、DOCX 是合法 OOXML，以及 `exports.json` 的新增去重 /
+  默认目录回落。
 - 关窗留后台（托盘 / 菜单栏）改完跑 `pnpm build && node scripts/p12-tray-smoke.mjs`
   （macOS：用辅助功能按窗口关闭按钮，断言关窗只隐藏、单实例能把窗口叫回来、
   关掉偏好后关窗真的销毁窗口）。

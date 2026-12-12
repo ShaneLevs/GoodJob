@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 
 import {
+  Archive,
   ArrowLeft,
   AudioLines,
   FileText,
+  FolderOutput,
   Globe,
   Info,
   ListChecks,
@@ -28,6 +30,8 @@ import { cn } from "@/lib/utils";
 import { AboutSettings } from "./AboutSettings";
 import { AppearanceSettings as AppearanceSettingsPane } from "./AppearanceSettings";
 import { BrowserAgentSettings } from "./BrowserAgentSettings";
+import { ConversationArchiveSettings } from "./ConversationArchiveSettings";
+import { ExportSettings } from "./ExportSettings";
 import { LogSettings } from "./LogSettings";
 import { MarkdownSettings as ResumeThemeSettingsPane } from "./MarkdownSettings";
 import { ModelsSettings } from "./ModelsSettings";
@@ -38,10 +42,12 @@ import { VoiceSettings } from "./VoiceSettings";
 export type SettingsSection =
   | "appearance"
   | "resumeTheme"
+  | "archive"
   | "models"
   | "voice"
   | "skills"
   | "browser"
+  | "exports"
   | "notify"
   | "logs"
   | "about";
@@ -60,6 +66,7 @@ const NAV_GROUPS: {
     items: [
       { key: "appearance", label: "外观", icon: <Palette /> },
       { key: "resumeTheme", label: "简历主题", icon: <FileText /> },
+      { key: "archive", label: "归档记录", icon: <Archive /> },
       { key: "about", label: "关于", icon: <Info /> },
     ],
   },
@@ -70,6 +77,7 @@ const NAV_GROUPS: {
       { key: "voice", label: "语音模型", icon: <AudioLines /> },
       { key: "skills", label: "Skill 管理", icon: <Sparkles /> },
       { key: "browser", label: "浏览器", icon: <Globe /> },
+      { key: "exports", label: "导出位置", icon: <FolderOutput /> },
       { key: "notify", label: "邮箱配置", icon: <Mail /> },
       { key: "logs", label: "运行日志", icon: <ScrollText /> },
     ],
@@ -200,6 +208,8 @@ export function SettingsModal({
               <AppearanceSettingsPane appearance={appearance} onChange={onAppearanceChange} />
             ) : section === "resumeTheme" ? (
               <ResumeThemeSettingsPane settings={markdown} onChange={onMarkdownChange} />
+            ) : section === "archive" ? (
+              <ConversationArchiveSettings />
             ) : section === "about" ? (
               <AboutSettings />
             ) : section === "notify" ? (
@@ -208,6 +218,8 @@ export function SettingsModal({
               <LogSettings />
             ) : section === "browser" ? (
               <BrowserAgentSettings />
+            ) : section === "exports" ? (
+              <ExportSettings />
             ) : section === "voice" ? (
               <VoiceSettings />
             ) : section === "skills" ? (

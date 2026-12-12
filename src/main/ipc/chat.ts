@@ -8,9 +8,11 @@ import {
   UPLOAD_IMAGE_EXTENSIONS,
   conversationScope,
   isConversationScope,
+  type ArchivedConversationSummary,
   type ChatSendPayload,
   type ConversationKey,
   type ConversationScope,
+  type ConversationThreadStatus,
   type DispatchAbortPayload,
   type PastedUploadFile,
   type WireMessage,
@@ -21,6 +23,7 @@ import {
   saveUploadBytes,
   saveUploadFile,
 } from "../workspace/uploads";
+import type { WorkspaceSession } from "../workspace/session";
 import type { IpcDeps, SendToUi } from "./deps";
 
 /** 对话里的图片缩略图宽度：气泡内只显示 32px，320px 在高分屏上也不糊。 */
@@ -35,6 +38,21 @@ function clampUploadCount(limit: number | undefined): number {
 export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
   const { getWindow } = deps;
   const active = () => deps.manager.active();
+
+  /** 归档 / 永久删除前先停掉这条对话的主 run 与后台任务，避免隐藏对话继续耗模型。 */
+  const stopConversation = (session: WorkspaceSession, key: ConversationKey): void => {
+    session.runtime.abort(key);
+    session.workflow.abort(key);
+    session.workflow.dropActivities(key);
+    session.inbox.remove(key);
+  };
+
+  const resolveWorkspace = (workspaceId: string) => {
+    const target = deps.manager.state().items.find((item) => item.id === workspaceId);
+    if (target === undefined) throw new Error(`工作空间不存在：${workspaceId}`);
+    return target;
+  };
+  const resolveWorkspaceId = (workspaceId: string): string => resolveWorkspace(workspaceId).id;
 
   ipcMain.handle(IPC.chatSend, async (_event, payload: ChatSendPayload) => {
     // Fire and forget：chunk 流走 IPC.chatChunk，UI 保持响应。
@@ -110,17 +128,64 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     if (!isConversationScope(scope)) throw new Error(`未知的会话场景：${String(scope)}`);
     return active().conversations.create(scope);
   });
+  // 普通列表的「删除」入口统一走归档：先停掉这条对话的 run / 后台任务，再软删除。
+  ipcMain.handle(IPC.conversationsArchive, (_event, key: ConversationKey) => {
+    if (!isConversationScope(conversationScope(key))) return;
+    const session = active();
+    stopConversation(session, key);
+    session.conversations.archive(key);
+  });
+  ipcMain.handle(IPC.conversationsStatuses, (_event, scope: ConversationScope) => {
+    if (!isConversationScope(scope)) return [];
+    const session = active();
+    const statuses: ConversationThreadStatus[] = session.conversations
+      .list(scope)
+      .map((thread) => ({
+        key: thread.key,
+        running: session.runtime.isRunning(thread.key),
+        workflow: session.workflow.statusOf(thread.key),
+      }));
+    return statuses;
+  });
+  // 设置 → 归档记录：按工作空间取归档；只读，不创建不该创建的会话目录。
+  ipcMain.handle(IPC.conversationsArchived, (_event, workspaceId: string) => {
+    const target = resolveWorkspace(workspaceId);
+    const session = deps.manager.ensure(target.id);
+    const archived: ArchivedConversationSummary[] = session.conversations
+      .listArchived()
+      .map((thread) => ({
+        ...thread,
+        workspaceId: target.id,
+        workspaceName: target.name,
+        scope: conversationScope(thread.key),
+        archivedAt: thread.archivedAt ?? "",
+      }));
+    return archived;
+  });
+  ipcMain.handle(
+    IPC.conversationsRestore,
+    (_event, key: ConversationKey, workspaceId?: string) => {
+      if (!isConversationScope(conversationScope(key))) return;
+      const session = workspaceId === undefined ? active() : deps.manager.ensure(resolveWorkspaceId(workspaceId));
+      session.conversations.restore(key);
+    },
+  );
+  ipcMain.handle(
+    IPC.conversationsDeleteArchived,
+    (_event, key: ConversationKey, workspaceId?: string) => {
+      if (!isConversationScope(conversationScope(key))) return;
+      const session = workspaceId === undefined ? active() : deps.manager.ensure(resolveWorkspaceId(workspaceId));
+      stopConversation(session, key);
+      session.conversations.remove(key);
+      session.modelSessions.reset(key);
+    },
+  );
+  // 保留旧的永久删除通道（内部 / 兼容），普通界面已经不再调用。
   ipcMain.handle(IPC.conversationsRemove, (_event, key: ConversationKey) => {
     if (!isConversationScope(conversationScope(key))) return;
     const session = active();
-    // 先停掉正在跑的 run，避免删除后还有 chunk / 收尾写入把文件补回来。
-    session.runtime.abort(key);
-    // 后台派发的子任务也停：它们不挂在 run 上，删完对话还会继续写收件箱。
-    session.workflow.abort(key);
-    session.workflow.dropActivities(key);
-    session.inbox.remove(key);
+    stopConversation(session, key);
     session.conversations.remove(key);
-    // 会话的生效模型跟着对话一起消失，不留到下一次同 key 的新对话。
     session.modelSessions.reset(key);
   });
   // 写入带工作空间校验：页面卸载时的收尾写入可能晚于「切换工作空间」发生，那时绝不能
@@ -133,6 +198,8 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
       // main 已接管这条 run 的落盘：页面卸载时的旧快照不能把它覆盖回去。
       if (session.runtime.isOwned(key) || session.runtime.hasOwnedSnapshot(key)) return;
       session.conversations.updateMessages(key, messages);
+      // 第一轮（已完成）结束后用模型补一个标题；没模型 / 失败时保留临时标题。
+      void session.runtime.maybeSuggestTitle(key);
     },
   );
 

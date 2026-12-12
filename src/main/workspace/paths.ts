@@ -17,6 +17,7 @@ import { app } from "electron";
  *   notifications.json        0600  Agent 设置：通知 SMTP / IMAP 账户（通知与确认邮件）
  *   agent-browser.json        0600  Agent 设置：浏览器自动化开关 + 提交限速参数
  *   browser-playbooks.md      0600  Agent 设置：投递平台适配指令模板（用户可编辑）
+ *   exports.json              0600  Agent 设置：用户授权的导出目录（Agent 只能往这里写）
  *   cache/                    0700  根级可再生缓存（models-dev.json 模型库）
  *   workspaces/               0700
  *     <workspaceId>/          0700  目录名一律用 ID，人类可读的名字只在索引里
@@ -69,6 +70,8 @@ export interface RootPaths {
   agentBrowser: string;
   /** Agent 设置：投递平台适配指令模板（用户可编辑，Agent 投递前读进指令）。 */
   browserPlaybooks: string;
+  /** Agent 设置：用户授权的导出目录（`exports.json`，0600）；模型只能往这些根目录里写。 */
+  exportsConfig: string;
   /** 根级缓存目录（可再生的数据，不跟工作空间走）。 */
   cache: string;
   /** models.dev 模型库缓存（`cache/models-dev.json`），设置页自动填模型信息用。 */
@@ -140,6 +143,7 @@ export function rootPaths(root: string): RootPaths {
     notifications: path.join(root, "notifications.json"),
     agentBrowser: path.join(root, "agent-browser.json"),
     browserPlaybooks: path.join(root, "browser-playbooks.md"),
+    exportsConfig: path.join(root, "exports.json"),
     cache: path.join(root, "cache"),
     modelCatalog: path.join(root, "cache", "models-dev.json"),
     logs: path.join(root, "logs"),

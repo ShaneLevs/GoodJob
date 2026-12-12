@@ -17,6 +17,7 @@ export type LogSource =
   | "task"
   | "digest"
   | "summarize"
+  | "title"
   | "probe"
   | "browser"
   | "crash";
@@ -29,6 +30,7 @@ export const LOG_SOURCES: readonly LogSource[] = [
   "task",
   "digest",
   "summarize",
+  "title",
   "probe",
   "browser",
   "crash",

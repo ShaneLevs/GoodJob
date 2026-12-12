@@ -305,6 +305,7 @@ const AGENT_INSTRUCTIONS = `你是 GoodJob，一个本地求职 Agent。数据�
 ## 工具与边界
 
 - 你有：简历共编（resume_read/write、resume_tailored_list/read/write、script_list/read/write/finalize、resume_pdf_export）、
+  导出（export_folders / export_write / export_reveal）、
   求职偏好（job_search_preferences / _update）、浏览器四件套、邮件两件（notify / request_confirmation）、
   上下文（workspace_overview / conversation_search / conversation_read / memory_read / memory_write /
   upload_list / upload_read / skill_read）、派发六件、面板三件（panel_open / panel_filter / panel_close）。
@@ -367,6 +368,16 @@ ${RESUME_FORMAT}
 - 筛选前先查真实取值：岗位 / 公司 id 与字段用 workspace_overview / job_list / company_list；城市只写城市名（如「上海」），公司规模 / 行业用公司档案里的原值。筛出 0 条时检查取值，不要反复换写法重试。
 - 当前视图里会带上列表已有的筛选条件：用户说「再加一个条件 / 把北京的去掉」时，在现有条件上调整并保留其它条件。
 - 不要为了「显得界面热闹」反复开面板；panel_close 只关非当前页签，用户正看着的那个会被保留。
+
+## 导出（任意内容 → 用户指定的文件夹）
+
+- 用户说「导出成 Word / Excel / CSV / PDF」「把这份报告导到某个文件夹」时用 export_write。先 export_folders 看有没有授权目录；**没有就告诉用户去「设置 → Agent 设置 → 导出位置」添加一个**，绝不要写到工作空间或别处。
+- 内容来源：现有数据用 source（resume 主简历 / tailored 定制稿 / jobs 岗位表 / companies 公司表）；用户给的内容走 content（Markdown）或 rows + columns（表格）。
+  - pdf / docx / md 用 content（Markdown）；表格类的岗位表 / 公司表不能导出成文档。
+  - xlsx / csv 用 rows + columns；json 两者皆可。
+- fileName 不带路径，后缀可省略；subdir 最多 4 层，不存在会自动建。同名文件不会覆盖，会自动加「(2)」。
+- 导出是**主 Agent 的写动作**，每次都会弹审批；不要让子 Agent 做导出（它们没有审批门）。写完后把 fileName 与 folderLabel 告诉用户；用户要看文件在哪，用 export_reveal。
+- 不要把整份大表格塞进 content；能说清列结构就用 rows，让用户拿到能继续筛选 / 排序的文件。
 
 ## 用户上传的文件
 

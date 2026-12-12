@@ -72,6 +72,10 @@ export async function exportPdfToFile(
 }
 
 /** 起隐藏窗口渲染 + printToPDF，返回 PDF 字节（保存方式由调用方决定）。 */
+export async function renderPdfBytes(payload: PdfExportPayload): Promise<Buffer> {
+  return renderPdf(payload);
+}
+
 async function renderPdf(payload: PdfExportPayload): Promise<Buffer> {
   if (payload.markdown.trim() === "") throw new Error("内容是空的，没有可导出的东西。");
 

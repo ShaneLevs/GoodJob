@@ -6,13 +6,16 @@ import type {
 } from "./browser";
 import type { AgentStepEvent } from "./browser";
 import type {
+  ArchivedConversationSummary,
   ChatLiveState,
   ChatSendPayload,
   ChatStreamEvent,
   ContextUsage,
+  ConversationChangedEvent,
   ConversationKey,
   ConversationScope,
   ConversationState,
+  ConversationThreadStatus,
   ConversationThreadSummary,
   PastedUploadFile,
   UploadPickResult,
@@ -33,7 +36,13 @@ import type {
   PipelineConfig,
   PipelineDraft,
 } from "./domain";
-import type { JobExportFormat, JobExportResult, PdfExportPayload, PdfExportResult } from "./export";
+import type {
+  ExportSettings,
+  JobExportFormat,
+  JobExportResult,
+  PdfExportPayload,
+  PdfExportResult,
+} from "./export";
 import type {
   GreetingDraft,
   JobSearchPreferences,
@@ -107,6 +116,14 @@ export const IPC = {
   conversationsList: "conversations:list",
   conversationsCreate: "conversations:create",
   conversationsRemove: "conversations:remove",
+  // 删除改成归档：普通列表只归档；永久删除只在设置 → 归档记录里做。
+  conversationsArchive: "conversations:archive",
+  conversationsArchived: "conversations:archived",
+  conversationsRestore: "conversations:restore",
+  conversationsDeleteArchived: "conversations:delete-archived",
+  // 对话列表的状态提示（run / 工作流）+ 元数据变更推送。
+  conversationsStatuses: "conversations:statuses",
+  conversationsChanged: "conversations:changed",
   resumeList: "resume:list",
   resumeCreate: "resume:create",
   resumeRename: "resume:rename",
@@ -167,6 +184,11 @@ export const IPC = {
   agentGuardGet: "agent:guard-get",
   agentGuardUnlock: "agent:guard-unlock",
   pdfExport: "pdf:export",
+  // Agent 导出目录授权（设置 → Agent 设置 → 导出位置）：只能由系统对话框挑。
+  exportFoldersGet: "export:folders",
+  exportFolderAdd: "export:folder-add",
+  exportFolderRemove: "export:folder-remove",
+  exportFolderSetDefault: "export:folder-set-default",
   interviewsList: "interviews:list",
   interviewsCreate: "interviews:create",
   interviewsRemove: "interviews:remove",
@@ -316,6 +338,18 @@ export interface GoodjobApi {
     create: (scope: ConversationScope) => Promise<ConversationThreadSummary>;
     /** 删除一条对话（连同它的消息与摘要）。正在跑的这一轮会先被中止。 */
     remove: (key: ConversationKey) => Promise<void>;
+    /** 归档（软删除）：从普通列表隐藏；正在跑的 run / 工作流会先被停止。 */
+    archive: (key: ConversationKey) => Promise<void>;
+    /** 对话列表的状态提示：主 Agent run / 后台工作流是否在跑。 */
+    statuses: (scope: ConversationScope) => Promise<ConversationThreadStatus[]>;
+    /** 设置 → 归档记录：某个工作空间里的归档对话（跨工作空间查看）。 */
+    archived: (workspaceId: string) => Promise<ArchivedConversationSummary[]>;
+    /** 恢复归档：回到那个工作空间的普通列表。 */
+    restore: (key: ConversationKey, workspaceId: string) => Promise<void>;
+    /** 永久删除归档对话（只在设置 → 归档记录里允许）。 */
+    removeArchived: (key: ConversationKey, workspaceId: string) => Promise<void>;
+    /** 对话元数据变化（归档 / 恢复 / 自动标题），列表与状态提示据此刷新。 */
+    onChanged: (listener: (event: ConversationChangedEvent) => void) => () => void;
   };
   resume: {
     list: () => Promise<ResumeListState>;
@@ -438,6 +472,16 @@ export interface GoodjobApi {
   /** 简历 / 定制稿导出 PDF：main 起隐藏窗口走渲染层导出路由排版。取消返回 null。 */
   pdf: {
     export: (payload: PdfExportPayload) => Promise<PdfExportResult | null>;
+  };
+  /**
+   * Agent 导出目录授权：用户用系统对话框挑出来的文件夹才允许 Agent 写入。
+   * 删除只动索引，不删磁盘文件；`addFolder` 取消返回 null。
+   */
+  exports: {
+    folders: () => Promise<ExportSettings>;
+    addFolder: () => Promise<ExportSettings | null>;
+    removeFolder: (key: string) => Promise<ExportSettings>;
+    setDefaultFolder: (key: string | null) => Promise<ExportSettings>;
   };
   /**
    * 模拟面试（P3）：记录的增删与列表。轮次与总评由面试官 Agent 在

@@ -21,6 +21,7 @@ const SOURCE_LABELS: Record<LogSource, string> = {
   task: "后台任务",
   digest: "日报 / 周报（历史）",
   summarize: "摘要压缩",
+  title: "自动标题",
   probe: "模型探活",
   browser: "浏览器动作",
   crash: "崩溃",

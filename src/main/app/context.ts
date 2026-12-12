@@ -16,6 +16,7 @@ import { SystemNotifier } from "./system-notify";
 import { initRunLog, log, setLogWorkspace } from "../logging/service";
 import { ModelsStore } from "../stores/models";
 import { NotifyStore } from "../stores/notify";
+import { ExportSettingsStore } from "../stores/export-settings";
 import { PreferencesStore } from "../stores/preferences";
 import { VoiceSettingsStore } from "../stores/voice";
 import { WorkspacesStore } from "../stores/workspaces";
@@ -38,6 +39,8 @@ export interface AppContext {
   voiceSettings: VoiceSettingsStore;
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
+  /** 用户授权的导出目录（`~/.goodjob/exports.json`，全局设置）。 */
+  exportSettings: ExportSettingsStore;
   updates: UpdateService;
 
   // ——— 当前活动工作空间的会话字段（每次读取时解析，切换后自动指向新会话）———
@@ -135,6 +138,8 @@ export function createAppContext({
 
   // 浏览器自动化：执行器全局一个，任务空间按「工作空间 + 会话」隔离。
   const browserSettings = new BrowserAgentSettingsStore(workspaces.root);
+  // 用户授权的导出目录：Agent 只能往这里写；全局一份，所有工作空间共用。
+  const exportSettings = new ExportSettingsStore(workspaces.root);
   const egoDetector = new EgoLiteDetector();
   const browser = new BrowserAutomationService({
     detector: egoDetector,
@@ -165,6 +170,7 @@ export function createAppContext({
     browser,
     browserSettings,
     notify,
+    exportSettings,
     systemNotify: (input) => notifier.notify(input),
     sendToUi,
     activity,
@@ -201,6 +207,7 @@ export function createAppContext({
     voiceSettings,
     browser,
     browserSettings,
+    exportSettings,
     updates,
     get conversations() {
       return active().conversations;

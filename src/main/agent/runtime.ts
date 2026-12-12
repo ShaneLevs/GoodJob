@@ -5,6 +5,7 @@ import {
   ToolLoopAgent,
   convertToModelMessages,
   experimental_createSteering as createSteering,
+  generateText,
   isLoopFinished,
   pruneMessages,
   readUIMessageStream,
@@ -21,6 +22,7 @@ import {
   conversationScope,
   inboxItemText,
   isImageUploadName,
+  messageMetaOf,
   type ChatLiveState,
   type ChatSendPayload,
   type ChatStreamEvent,
@@ -108,6 +110,9 @@ export class AgentRuntime {
   private readonly ownedSnapshots = new Map<ConversationKey, UIMessage>();
   /** 渲染层卸载时记下的 key：run 还在解析模型时被切走，也要从第一段输出起落盘。 */
   private readonly detached = new Set<ConversationKey>();
+  /** 正在生成 / 已经尝试过自动标题的对话（每次 app 会话只试一次）。 */
+  private readonly titleRequests = new Set<ConversationKey>();
+  private readonly titleTried = new Set<ConversationKey>();
   /** 用户最近一次在场的时刻（发消息 / 点停止都刷新）：browser_submit 离场门的依据。 */
   private lastActivityAt = Date.now();
 
@@ -182,6 +187,8 @@ export class AgentRuntime {
     });
     this.ownedSnapshots.delete(key);
     this.deps.notifyBusy();
+    // 历史列表的「对话进行中」角标：开始与结束各推一次。
+    this.deps.notifyConversationChanged(key);
 
     const startedAt = Date.now();
     const chunkTypes = new Map<string, number>();
@@ -337,6 +344,21 @@ export class AgentRuntime {
         //   request_confirmation 邮件门（且仅当用户 ≥10 分钟无操作才可用）。
         // - 「自动通过所有请求」（设置 → 浏览器，默认关）打开时上面这些全部不弹。
         toolApproval: ({ toolCall }) => {
+          // 导出是「往用户磁盘写文件」：即使开了「自动通过所有请求」也照样弹审批，
+          // 这是和邮件 / 浏览器写动作不同的一类副作用。
+          if (toolCall.toolName === "export_write") {
+            const input = toolCall.input as { format?: unknown; fileName?: unknown };
+            const fileName =
+              typeof input.fileName === "string" && input.fileName.trim() !== ""
+                ? input.fileName.trim()
+                : "文件";
+            const format = typeof input.format === "string" ? input.format : "文件";
+            notifyApproval(toolCall.toolCallId, `Agent 想导出「${fileName}」（${format}），等你确认。`);
+            return {
+              type: "user-approval",
+              reason: `即将导出一个 ${format} 文件：${fileName}`,
+            };
+          }
           if (this.deps.browserSettings.isAutoApprove()) return undefined;
           if (toolCall.toolName === "notify") {
             notifyApproval(toolCall.toolCallId, "Agent 想发送一封邮件，等你确认。");
@@ -492,6 +514,7 @@ export class AgentRuntime {
       if (active !== undefined && active.runId === runId) this.steerings.delete(key);
       this.running.delete(key);
       this.deps.notifyBusy();
+      this.deps.notifyConversationChanged(key);
       // 浏览器任务的 tab 锁是会话级的：run 结束（正常 / 出错 / 被停）就收掉。
       this.deps.browser.endTask(key);
       // 还有没投出去的回执：推一次收件箱状态，让渲染层决定要不要自动续跑
@@ -591,6 +614,8 @@ export class AgentRuntime {
     } catch {
       // 工作空间可能已被删除：后台收尾不能反过来把失败抛给用户。
     }
+    // 第一轮结束后台 run 也要补自动标题（前台 run 走 conversations:sync 的入口）。
+    void this.maybeSuggestTitle(key);
     return assistant;
   }
 
@@ -641,6 +666,57 @@ export class AgentRuntime {
   /** 有没有正在跑的 run（工作空间列表的「工作中」用）。 */
   hasRunning(): boolean {
     return this.running.size > 0;
+  }
+
+  /** 某条对话是否有 main 这一轮的 run 在跑（历史对话列表的状态提示用）。 */
+  isRunning(key: ConversationKey): boolean {
+    return this.running.has(key);
+  }
+
+  /**
+   * 第一轮结束后用模型生成一个短标题。
+   *
+   * 只在「已经有用户消息 + 助手回复」且还没生成过时触发；每次 app 会话只尝试一次，
+   * 没配置模型 / 超时 / 出错都静默保留首条消息截断出来的临时标题，不影响对话。
+   * 调用方（前台 sync / 后台落盘）不 await。
+   */
+  async maybeSuggestTitle(key: ConversationKey): Promise<void> {
+    if (this.titleRequests.has(key) || this.titleTried.has(key)) return;
+    const doc = this.deps.conversations.get(key);
+    if (doc.titleGenerated || doc.archivedAt !== null) return;
+    const userText = firstUserText(doc.messages);
+    if (userText === null) return;
+    const assistantText = firstAssistantReplyText(doc.messages);
+    if (assistantText === null) return;
+
+    this.titleRequests.add(key);
+    this.titleTried.add(key);
+    try {
+      const chain = await requireModelChain(
+        this.deps.models,
+        await this.deps.modelSessions.chainFor(key),
+      );
+      const result = await generateText({
+        model: createLanguageModelChain(chain, {
+          ctx: { source: "title", trace: key, fields: {} },
+        }),
+        prompt: [
+          "给下面这轮求职助手对话起一个短标题。",
+          "要求：简体中文，6-18 个字，概括用户这次要办的事；只输出标题本身，不要引号、句号、编号或「标题：」前缀；不要用「对话」「咨询」这类空泛词。",
+          `用户：${clipText(userText, 600)}`,
+          `助手：${clipText(assistantText, 800)}`,
+        ].join("\n\n"),
+        maxOutputTokens: 40,
+        maxRetries: 0,
+        abortSignal: AbortSignal.timeout(20_000),
+      });
+      const title = cleanTitle(result.text);
+      if (title !== null) this.deps.conversations.setTitle(key, title, true);
+    } catch {
+      // 没模型 / 超时 / 中转站抽风：保留临时标题，绝不打扰对话。
+    } finally {
+      this.titleRequests.delete(key);
+    }
   }
 
   /** 删除工作空间前等所有 run 收尾（最多等 timeoutMs）。 */
@@ -836,4 +912,67 @@ function clipNotification(text: string): string {
   return single.length > NOTIFICATION_PREVIEW_CHARS
     ? `${single.slice(0, NOTIFICATION_PREVIEW_CHARS)}…`
     : single;
+}
+
+/** 一条消息里的正文（忽略工具 / 附件 part）。 */
+function messageText(message: WireMessage): string {
+  const texts: string[] = [];
+  for (const raw of message.parts) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const part = raw as { type?: unknown; text?: unknown };
+    if (part.type === "text" && typeof part.text === "string" && part.text.trim() !== "") {
+      texts.push(part.text);
+    }
+  }
+  return texts.join("\n").trim();
+}
+
+/** 第一条用户消息的正文；没有文本（纯附件）时返回 null。 */
+function firstUserText(messages: WireMessage[]): string | null {
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const text = messageText(message);
+    if (text !== "") return text;
+  }
+  return null;
+}
+
+/** 第一条用户消息之后的第一段已完成助手回复；还在流式 / 被停止 / 失败时返回 null。 */
+function firstAssistantReplyText(messages: WireMessage[]): string | null {
+  let seenUser = false;
+  for (const message of messages) {
+    if (message.role === "user") {
+      seenUser = true;
+      continue;
+    }
+    if (!seenUser || message.role !== "assistant") continue;
+    if (messageMetaOf(message.metadata).outcome !== "completed") continue;
+    const text = messageText(message);
+    if (text !== "") return text;
+  }
+  return null;
+}
+
+/** 喂给标题模型的正文截断（只用来生成标题，不落盘）。 */
+function clipText(text: string, limit: number): string {
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  return chars.length <= limit ? chars.join("") : `${chars.slice(0, limit).join("")}…`;
+}
+
+/** 清洗模型输出：去掉「标题：」前缀、引号、结尾标点，并限制长度。 */
+function cleanTitle(raw: string): string | null {
+  const firstLine = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== "");
+  if (firstLine === undefined) return null;
+  let text = firstLine.replace(/^(标题|题目)\s*[:：]\s*/, "");
+  text = text
+    .replace(/^["'“”‘’「」『』《》【】\s]+/, "")
+    .replace(/["'“”‘’「」『』《》【】\s]+$/, "")
+    .replace(/[。．.!！?？,，:：;；]+$/, "")
+    .trim();
+  const chars = Array.from(text);
+  if (chars.length === 0) return null;
+  return chars.length <= 18 ? chars.join("") : `${chars.slice(0, 18).join("")}…`;
 }

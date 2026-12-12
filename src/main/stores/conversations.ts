@@ -33,8 +33,12 @@ export interface ConversationDoc {
   summary: string | null;
   /** 第一条用户消息的摘要；还没发消息时为 null。 */
   title: string | null;
+  /** 标题是否已经由模型生成过（第一轮结束后）。只生成一次，不再覆盖用户手改的标题。 */
+  titleGenerated: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+  /** 归档时间（ISO）。归档对话不出现在普通列表，只在设置 → 归档记录里。 */
+  archivedAt: string | null;
 }
 
 interface ThreadIndex {
@@ -51,6 +55,13 @@ export class ConversationsStore {
    * 不挡住的话文件会原地复活。只活到应用退出，重启时文件已经不在。
    */
   private deleted = new Set<string>();
+  /**
+   * 对话元数据变更（归档 / 恢复 / 自动标题）：renderer 的列表与状态提示据此刷新。
+   * 由 WorkspaceSession 注入，带上工作空间 id 后单向推给界面。
+   */
+  onMetaChange:
+    | ((event: { key: ConversationKey; kind: "archive" | "restore" | "title" }) => void)
+    | null = null;
 
   constructor(
     workspace: WorkspacePaths,
@@ -87,13 +98,24 @@ export class ConversationsStore {
     return doc;
   }
 
-  /** 某个场景下的历史对话，最近更新的在前。 */
+  /** 某个场景下的历史对话，最近更新的在前。归档的不出现。 */
   list(scope: ConversationScope): ConversationThreadSummary[] {
     this.ensureIndex();
     return this.index!.threads
       .filter((thread) => conversationScope(thread.key) === scope)
+      .filter((thread) => (thread.archivedAt ?? null) === null)
       .sort(compareThreads)
-      .map((thread) => ({ ...thread }));
+      .map(normalizeSummary);
+  }
+
+  /** 归档对话：设置 → 归档记录按归档时间倒序展示。 */
+  listArchived(scope?: ConversationScope): ConversationThreadSummary[] {
+    this.ensureIndex();
+    return this.index!.threads
+      .filter((thread) => (thread.archivedAt ?? null) !== null)
+      .filter((thread) => scope === undefined || conversationScope(thread.key) === scope)
+      .sort((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? ""))
+      .map(normalizeSummary);
   }
 
   /** 新建一条空对话，返回它的 key 与元数据。 */
@@ -109,8 +131,10 @@ export class ConversationsStore {
       summarizedFrom: 0,
       summary: null,
       title: null,
+      titleGenerated: false,
       createdAt: now,
       updatedAt: now,
+      archivedAt: null,
     };
     this.cache.set(key, doc);
     this.persist(doc);
@@ -161,6 +185,44 @@ export class ConversationsStore {
     this.persist(doc);
     this.upsertMeta(doc);
     this.notifyChanged();
+  }
+
+  /**
+   * 第一轮结束后的模型标题：覆盖首条消息截断出来的临时标题。
+   * 只写一次（`titleGenerated`），不把 updatedAt 往前挪——标题变化不代表有新消息。
+   */
+  setTitle(key: ConversationKey, title: string, generated: boolean): void {
+    if (this.deleted.has(key)) return;
+    const doc = this.get(key);
+    const next = clipTitle(title.trim());
+    if (next === "" || (generated && doc.titleGenerated)) return;
+    doc.title = next;
+    if (generated) doc.titleGenerated = true;
+    this.persist(doc);
+    this.upsertMeta(doc);
+    this.onMetaChange?.({ key, kind: "title" });
+  }
+
+  /** 归档：从普通列表隐藏。调用方负责先中止这条对话的 run / 工作流。 */
+  archive(key: ConversationKey): void {
+    if (this.deleted.has(key)) return;
+    const doc = this.get(key);
+    if (doc.archivedAt !== null) return;
+    doc.archivedAt = new Date().toISOString();
+    this.persist(doc);
+    this.upsertMeta(doc);
+    this.onMetaChange?.({ key, kind: "archive" });
+  }
+
+  /** 恢复归档：回到普通列表。 */
+  restore(key: ConversationKey): void {
+    if (this.deleted.has(key)) return;
+    const doc = this.get(key);
+    if (doc.archivedAt === null) return;
+    doc.archivedAt = null;
+    this.persist(doc);
+    this.upsertMeta(doc);
+    this.onMetaChange?.({ key, kind: "restore" });
   }
 
   /** 删除一条会话：内存 + 磁盘一起清。 */
@@ -337,6 +399,7 @@ export class ConversationsStore {
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
       messageCount: doc.messages.length,
+      archivedAt: doc.archivedAt,
     };
   }
 
@@ -357,8 +420,18 @@ function emptyDoc(key: ConversationKey): ConversationDoc {
     summarizedFrom: 0,
     summary: null,
     title: null,
+    titleGenerated: false,
     createdAt: null,
     updatedAt: null,
+    archivedAt: null,
+  };
+}
+
+/** 旧索引里没有归档 / 自动标题字段：读出来时补默认值，避免列表拿到 undefined。 */
+function normalizeSummary(thread: ConversationThreadSummary): ConversationThreadSummary {
+  return {
+    ...thread,
+    archivedAt: thread.archivedAt ?? null,
   };
 }
 
@@ -405,8 +478,10 @@ function parseDoc(key: ConversationKey, value: unknown): ConversationDoc {
         : 0,
     summary: typeof record.summary === "string" ? record.summary : null,
     title: typeof record.title === "string" ? record.title : titleFrom(messages),
+    titleGenerated: record.titleGenerated === true,
     createdAt: typeof record.createdAt === "string" ? record.createdAt : updatedAt,
     updatedAt,
+    archivedAt: typeof record.archivedAt === "string" ? record.archivedAt : null,
   };
 }
 

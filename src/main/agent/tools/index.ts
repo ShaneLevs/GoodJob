@@ -10,6 +10,7 @@ import type { ToolSet } from "ai";
 import type { AgentDeps } from "../deps";
 import { conversationTools } from "./conversation";
 import { companyTools, jobTools } from "./domain";
+import { exportTools } from "./export";
 import { interviewSessionTools } from "./interview";
 import { jobWorkbenchTools } from "./job";
 import { mainAgentTools } from "./orchestrator";
@@ -89,6 +90,8 @@ export function toolsFor(
     // 简历共编（主简历 / 定制稿 / 话术）
     ...resumeTools(deps),
     ...skillTools(deps),
+    // 导出（任意内容 → 用户授权目录；写动作挂审批）
+    ...exportTools(deps),
   };
 }
 

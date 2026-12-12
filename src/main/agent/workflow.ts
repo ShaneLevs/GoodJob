@@ -277,6 +277,18 @@ export class WorkflowService {
     return this.controllers.size > 0 || this.queues.size > 0 || this.draining.size > 0;
   }
 
+  /**
+   * 某条对话的后台任务状态（历史对话列表的角标用）。
+   * `running` = 有工作流 / 子任务在执行；`queued` = 只有排队的、还没轮到。
+   */
+  statusOf(key: ConversationKey): "running" | "queued" | null {
+    if (this.active.has(key) || (this.controllersByKey.get(key)?.size ?? 0) > 0) {
+      return "running";
+    }
+    if ((this.queues.get(key)?.length ?? 0) > 0) return "queued";
+    return null;
+  }
+
   /** 当前 GoodJob 对话的最近一次工作流；没有时返回 null。 */
   get(key: ConversationKey): WorkflowState | null {
     const cached = this.cache.get(key);
@@ -512,6 +524,8 @@ export class WorkflowService {
         }
       }
     } finally {
+      // 先摘控制器再推「活动结束」：历史列表的 statusOf 不会因为注销晚一步而残留「运行中」。
+      link.dispose();
       // 循环没跑完就跳出（中止 / 提前退出）：没开跑的任务要落终态，否则活动条永远转圈。
       // 正常跑完时这段是空操作——所有任务都已经是终态。
       this.board?.closeActivity(
@@ -525,7 +539,6 @@ export class WorkflowService {
         status: link.signal.aborted ? "aborted" : tasks[0]?.status,
         error: tasks[0]?.error ?? null,
       });
-      link.dispose();
     }
   }
 
@@ -709,6 +722,8 @@ export class WorkflowService {
       }
       state.status = state.tasks.every((task) => task.status === "done") ? "done" : "failed";
       this.releaseActive(state);
+      // 先摘掉控制器，再推终态事件：历史列表查 statusOf 时不会因为「控制器晚一步注销」还显示运行中。
+      link.dispose();
       syncBoard();
       this.commit(state);
       log("workflow", "workflow:finish", {
@@ -723,7 +738,6 @@ export class WorkflowService {
           error: task.error,
         })),
       });
-      link.dispose();
     }
 
     try {

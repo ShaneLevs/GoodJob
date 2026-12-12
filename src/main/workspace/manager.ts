@@ -8,6 +8,7 @@ import type { BrowserAgentSettingsStore } from "../browser/automation/settings-s
 import { setLogWorkspace } from "../logging/service";
 import type { NotifyService } from "../services/notify";
 import type { ModelsStore } from "../stores/models";
+import type { ExportSettingsStore } from "../stores/export-settings";
 import type { WorkspacesStore } from "../stores/workspaces";
 import { workspacePaths } from "./paths";
 import type { WorkspaceActivity } from "./activity";
@@ -21,6 +22,8 @@ export interface WorkspaceManagerDeps {
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
   notify: NotifyService;
+  /** 用户授权的导出目录（全局设置，所有工作空间共用）。 */
+  exportSettings: ExportSettingsStore;
   systemNotify: (input: SystemNotifyInput) => void;
   sendToUi: SessionSendToUi;
   activity: WorkspaceActivity;
@@ -100,6 +103,7 @@ export class WorkspaceManager {
       browser: this.deps.browser,
       browserSettings: this.deps.browserSettings,
       notify: this.deps.notify,
+      exportSettings: this.deps.exportSettings,
       systemNotify: this.deps.systemNotify,
       sendToUi: this.deps.sendToUi,
       isActive: () => this.isActive(id),

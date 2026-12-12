@@ -4,6 +4,7 @@ import type {
   AgentStepEvent,
   AppearanceSettings,
   AppInfo,
+  ArchivedConversationSummary,
   BrowserAgentSettings,
   BrowserAgentSettingsDraft,
   BrowserBackendStatus,
@@ -14,9 +15,11 @@ import type {
   Company,
   CompanyPatch,
   ContextUsage,
+  ConversationChangedEvent,
   ConversationKey,
   ConversationScope,
   ConversationState,
+  ConversationThreadStatus,
   ConversationThreadSummary,
   GoodjobApi,
   InboxItem,
@@ -54,6 +57,7 @@ import type {
   DispatchAbortPayload,
   DispatchBoardState,
   DomainChangedEvent,
+  ExportSettings,
   PdfExportPayload,
   PdfExportResult,
   PipelineConfig,
@@ -148,6 +152,20 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.conversationsCreate, scope) as Promise<ConversationThreadSummary>,
     remove: (key: ConversationKey) =>
       ipcRenderer.invoke(IPC.conversationsRemove, key) as Promise<void>,
+    archive: (key: ConversationKey) =>
+      ipcRenderer.invoke(IPC.conversationsArchive, key) as Promise<void>,
+    statuses: (scope: ConversationScope) =>
+      ipcRenderer.invoke(IPC.conversationsStatuses, scope) as Promise<ConversationThreadStatus[]>,
+    archived: (workspaceId: string) =>
+      ipcRenderer.invoke(IPC.conversationsArchived, workspaceId) as Promise<
+        ArchivedConversationSummary[]
+      >,
+    restore: (key: ConversationKey, workspaceId: string) =>
+      ipcRenderer.invoke(IPC.conversationsRestore, key, workspaceId) as Promise<void>,
+    removeArchived: (key: ConversationKey, workspaceId: string) =>
+      ipcRenderer.invoke(IPC.conversationsDeleteArchived, key, workspaceId) as Promise<void>,
+    onChanged: (listener: (event: ConversationChangedEvent) => void) =>
+      subscribe(IPC.conversationsChanged, listener),
   },
   resume: {
     list: () => ipcRenderer.invoke(IPC.resumeList) as Promise<ResumeListState>,
@@ -255,6 +273,15 @@ const api: GoodjobApi = {
   pdf: {
     export: (payload: PdfExportPayload) =>
       ipcRenderer.invoke(IPC.pdfExport, payload) as Promise<PdfExportResult | null>,
+  },
+  exports: {
+    folders: () => ipcRenderer.invoke(IPC.exportFoldersGet) as Promise<ExportSettings>,
+    addFolder: () =>
+      ipcRenderer.invoke(IPC.exportFolderAdd) as Promise<ExportSettings | null>,
+    removeFolder: (key: string) =>
+      ipcRenderer.invoke(IPC.exportFolderRemove, key) as Promise<ExportSettings>,
+    setDefaultFolder: (key: string | null) =>
+      ipcRenderer.invoke(IPC.exportFolderSetDefault, key) as Promise<ExportSettings>,
   },
   interviews: {
     list: () => ipcRenderer.invoke(IPC.interviewsList) as Promise<Interview[]>,

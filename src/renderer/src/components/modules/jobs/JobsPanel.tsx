@@ -294,6 +294,9 @@ export function JobsPanel({
               <DropdownMenuItem onSelect={() => exportJobs("csv")}>
                 导出 CSV（表格列）
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => exportJobs("xlsx")}>
+                导出 Excel（表格列）
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button size="sm" onClick={() => setCreating(true)}>
