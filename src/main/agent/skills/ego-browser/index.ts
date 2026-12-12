@@ -7,9 +7,9 @@ import type { Skill } from "../types";
 export const egoBrowserSkill: Skill = {
   name: "ego-browser",
   title: "浏览器操作",
-  summary: "要打开网页 / 读页面 / 点按钮 / 填表 / 提交时先读它（任务在 EGO LITE 里执行）",
-  // 与 `tools/index.ts` 的 browserAllowed 一致：只有拿到浏览器工具的会话才挂这个技能。
-  // 主 Agent（agent）拿完整浏览器工具面；子 agent 靠 `subagentSkills` 单独追加。
+  summary: "要打开网页 / 读页面 / 点按钮 / 填表 / 提交时先读它（用 ego_skill + ego_run 在 EGO LITE 里跑）",
+  // 与 `tools/index.ts` 的注册一致：主 Agent（agent）拿 ego_skill / ego_run；
+  // 子 agent 靠 `subagentSkills` 追加，用的是只读的 browser_read / browser_tab。
   scenarios: ["agent"],
   files: [
     { path: "SKILL.md", content: skillMd },

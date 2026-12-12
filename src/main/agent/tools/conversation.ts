@@ -47,13 +47,13 @@ interface HistoryMatch {
   text: string;
 }
 
-function roleLabel(role: WireMessage["role"]): string {
+export function roleLabel(role: WireMessage["role"]): string {
   if (role === "user") return "用户";
   if (role === "assistant") return "助手";
   return "系统";
 }
 
-function clip(text: string, limit: number): string {
+export function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit)}…`;
 }
 
@@ -68,7 +68,7 @@ function stringifyValue(value: unknown): string {
 }
 
 /** 一条消息里可供检索 / 阅读的文本：正文、上传文件、工具调用与结果；思考过程不展开。 */
-function messageText(message: WireMessage): string {
+export function messageText(message: WireMessage): string {
   const bits: string[] = [];
   for (const raw of message.parts) {
     if (typeof raw !== "object" || raw === null) continue;
@@ -153,7 +153,7 @@ function renderPage(
   };
 }
 
-function snippetAround(text: string, terms: string[]): string {
+export function snippetAround(text: string, terms: string[]): string {
   const lower = text.toLowerCase();
   const positions = terms
     .map((term) => lower.indexOf(term))

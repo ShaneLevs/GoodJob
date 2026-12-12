@@ -30,23 +30,28 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
 7. **浏览器自动化只走 EGO LITE。**
    - 每次任务开始检测 `ego-browser`（PATH + 常见安装目录，只认能执行 `--version` 的路径）；
      未检测到就报错并引导用户去设置安装——没有回退后端。设置页必须显示当前检测结果。
-   - EGO LITE 动作走同一套 `browser_read / browser_act / browser_submit / browser_tab`
-     受控工具；main 生成固定脚本，模型不能拼 Node 代码或 CLI。
-   - **工具面按场景注册**（`tools/index.ts`）：只有主 Agent（`agent`）拿完整四件套；
-     子 agent 由 `subagentToolsFor()` 只拿只读的 `browser_read` / `browser_tab`
-     （AI SDK 的子 agent 没有 `toolApproval`，写动作会绕过审批门）。非 `agent` 的残留 key
-     退化成只读上下文，不回落到主 Agent 工具面。技能 `ego-browser` 的场景是
-     `["agent"]`，子 agent 靠 `subagentSkills` 追加。
-   - **任务空间按会话停放、按会话隔离**：每个会话（主 Agent、每个子 agent、每个 job 工作台）
-     各用一个 EGO TaskSpace，并行任务不会互相抢浏览器；一轮 run 结束（`endTask`）不关页面，
-     `BrowserAutomationService` 必须复用同一个 `EgoBrowserService` 实例（任务表与停放表在实例里）；
-     退出 / 删除工作空间 / 超过 10 分钟 TTL 才 `finish`（普通切换不关）。每次任务新建实例会让第二句话回到空白页。
-     同一会话自己的动作串行执行（AI SDK 默认并行同 step 工具调用）。
-   - 附件上传（`browser_act` 的 `kind=upload`）是受控动作：模型只给文件名，main 只认
-     工作空间 `uploads/` 与 `cache/exports/`（`resume_pdf_export` 生成），realpath 越界 /
-     非 PDF·PNG·JPG / 超 20MB 一律拒；上传单独计数，不占该站每日投递次数。
-   - 禁止 `eval` / `cookies` / `storage` / `state` / 网络劫持 / `install` / `upgrade`
-     这类能力。细节见 `docs/BROWSER-AGENT.md`。
+   - 主 Agent 走 EGO 官方 skill 的脚本模式：`ego_skill` 读当前安装版本的指南，
+     `ego_run` 执行模型写的 JS（`ego-browser nodejs`）。main 只做审批、同会话串行、
+     超时 / 中止、环境变量注入（`GOODJOB_UPLOADS_DIR` / `GOODJOB_EXPORTS_DIR` /
+     `GOODJOB_EGO_SPACE_PREFIX`）、输出截断与审计；不再做动作翻译。
+   - **脚本就是本地代码执行**：审批是唯一硬门（`ego_run` 每次 user-approval，
+     「自动通过所有请求」开关除外）；提示词禁止 fs / fetch / 子进程，但执行层不强制。
+     改这里必须同步 `docs/BROWSER-AGENT.md` 的威胁模型与已知风险。
+   - **工具面按场景注册**（`tools/index.ts`）：只有主 Agent（`agent`）拿 `ego_skill` /
+     `ego_run`；子 agent 由 `subagentToolsFor()` 只拿只读的 `browser_read` /
+     `browser_tab`（仍是受控动作，main 生成脚本；AI SDK 的子 agent 没有
+     `toolApproval`）。非 `agent` 的残留 key 退化成只读上下文，不回落到主 Agent 工具面。
+   - **任务空间隔离**：主 Agent 的脚本自己用 `process.env.GOODJOB_EGO_SPACE_PREFIX`
+     开头命名 TaskSpace；子 agent 的只读工具仍按会话停放、按会话隔离（复用同一个
+     `EgoBrowserService` 实例；退出 / 删除工作空间 / 10 分钟 TTL 才 `finish`）。
+     同一会话自己的脚本 / 动作串行执行。
+   - 附件：脚本模式从 `GOODJOB_UPLOADS_DIR` 与 `GOODJOB_EXPORTS_DIR` 取绝对路径，
+     文件名只来自 `upload_list` / `resume_pdf_export`；受控工具的 upload 仍由 main
+     做 realpath / 后缀 / 20MB 校验。
+   - 投递护栏（发送时段 / 单站额度 / 熔断）在脚本模式下**不拦截**，只保留设置项与
+     审计参考；主 Agent 不再有 `browser_act` / `browser_submit`。
+   - 禁止 `cookies` / `storage` / `state` / 网络劫持 / `install` / `upgrade` 这类
+     浏览器内部能力；脚本也不应使用 fs / fetch / 子进程。细节见 `docs/BROWSER-AGENT.md`。
 8. **AI 能力只走 AI SDK。** 模型调用、流式、工具循环、结构化输出、embedding、多模态、
    MCP 一律用 `ai`(7.x) + `@ai-sdk/*`(4.x) 的现成能力，不自拼 fetch/SSE、不自己写
    provider 适配层或 tool loop。
@@ -147,7 +152,7 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
                 agent/（runtime / context / instructions / model-provider / workflow /
                   dispatch-board / live-trace / inbox + tools/ 按会话组装 +
                   skills/ 内置技能，构建时 ?raw 内联）；
-                browser/（automation/ EGO LITE 检测·受控动作·护栏·审计·设置）；
+                browser/（automation/ EGO LITE 检测·指南缓存·原始脚本·护栏·审计·设置）；
                 stores/（json-collection 底座 + conversations/resumes/models/notify/
                   preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
                   岗位身份键 job-identity）；
@@ -326,10 +331,11 @@ pnpm build                      # 必须无警告级错误
   A 空间跑着时切到 B 不中断、A 的结果落盘、列表「工作中」出现 / 消失、删除正在跑的空间会中止。
 - 工作日志调度改完跑 `node scripts/p18-worklog-activity-smoke.mjs`（纯函数级）：活动标记
   0600 落盘、没有改动不调模型、调度遍历全部工作空间、只补有改动的那一天。
-- 附件上传（`browser_act` 的 `upload` / `resume_pdf_export` / 附件解析边界）改完跑
+- 附件上传（子 agent 受控动作的 `upload` / `resume_pdf_export` / 附件解析边界）改完跑
   `node scripts/p14-attachment-smoke.mjs`：它断言附件只来自工作空间 `uploads/` 与
   `cache/exports/`、带路径 / 软链接越界 / 非白名单后缀 / 超 20MB 一律拒绝，以及生成的 EGO
-  脚本确实走 `setInputFiles` + `waitForFileChooser`、附件路径由 main 注入。
+  脚本确实走 `setInputFiles` + `waitForFileChooser`。主 Agent 的脚本上传走
+  `GOODJOB_EXPORTS_DIR` / `GOODJOB_UPLOADS_DIR`，不再经过 main 的路径校验。
 - 上传落点 / 配图查找 / 派发指令上限改完跑 `node scripts/p8-acceptance-smoke.mjs`（纯函数级，
   jiti 直跑 main 侧 TS）：它断言上传只有工作空间 `uploads/` 一个落点、12000 字符的
   `instruction` 上限、`readPhotoDataUrl` 的两级查找与越界拒绝，以及旧模块页确实下线。

@@ -1,6 +1,6 @@
 import type { BrowserBackendStatus } from "@shared/types";
 
-import { EgoBrowserService, EgoLiteDetector, type EgoLiteInfo } from "./ego";
+import { EgoBrowserService, EgoLiteDetector, type EgoLiteInfo, type EgoRawResult } from "./ego";
 import { classifyBrowserError, detectChallengeSignature, sleepWithAbort } from "./guard";
 import type { ExecuteInput } from "./actions";
 import type { BrowserAgentSettingsStore } from "./settings-store";
@@ -55,6 +55,24 @@ export class BrowserAutomationService {
 
   status(): { running: boolean; key: string | null } {
     return this.ego?.service.status() ?? { running: false, key: null };
+  }
+
+  /** 当前安装版本的官方指南（脚本模式的用法说明）。 */
+  async guide(): Promise<string> {
+    const service = await this.pickService();
+    return service.guide();
+  }
+
+  /** 原始脚本模式：不经过护栏与动作翻译，整段交给 EGO 的 Node 运行时。 */
+  async runScript(input: {
+    key: string;
+    workspaceId: string;
+    script: string;
+    purpose?: string;
+    signal?: AbortSignal;
+  }): Promise<EgoRawResult> {
+    const service = await this.pickService();
+    return service.runScript(input);
   }
 
   async execute(input: ExecuteInput): Promise<Record<string, unknown>> {

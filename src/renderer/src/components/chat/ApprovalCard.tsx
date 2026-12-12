@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Mail, MousePointerClick, Send, ShieldQuestion } from "lucide-react";
+import { Code2, Mail, MousePointerClick, Send, ShieldQuestion } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -104,6 +104,19 @@ function viewOf(toolName: string, input: unknown, requestReason: string | undefi
         browser: true,
       };
     }
+    case "ego_run": {
+      const purpose = str(data.purpose);
+      const code = str(data.code);
+      return {
+        title: "要在 EGO LITE 里执行这段脚本吗？",
+        detail: [purpose === "" ? "" : clamp(purpose, 120), clamp(code, 360)]
+          .filter((part) => part !== "")
+          .join("\n"),
+        reason:
+          "脚本会在 EGO LITE 的 Node 运行时里执行，可以打开页面、点击、填写与提交；确认它只做你要求的事。",
+        browser: true,
+      };
+    }
     case "notify":
       return {
         title: "要发送这封邮件吗？",
@@ -122,6 +135,7 @@ function viewOf(toolName: string, input: unknown, requestReason: string | undefi
 }
 
 function iconOf(toolName: string) {
+  if (toolName === "ego_run") return <Code2 />;
   if (toolName === "browser_act") return <MousePointerClick />;
   if (toolName === "browser_submit") return <Send />;
   if (toolName === "notify") return <Mail />;

@@ -9,6 +9,7 @@ import type { UIMessage } from "ai";
 import type { SystemNotifyInput } from "../app/system-notify";
 
 import type { BrowserAutomationService } from "../browser/automation/controller";
+import type { EgoRawResult } from "../browser/automation/ego";
 import type { ExecuteInput } from "../browser/automation/actions";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { NotifyService } from "../services/notify";
@@ -36,6 +37,15 @@ export type SessionBrowser = Pick<
   "isEnabled" | "currentHostFor" | "endTask"
 > & {
   execute(input: Omit<ExecuteInput, "workspaceId">): Promise<Record<string, unknown>>;
+  /** 原始脚本模式：key 由外面加上工作空间前缀，workspaceId 由外面补。 */
+  runScript(input: {
+    key: string;
+    script: string;
+    purpose?: string;
+    signal?: AbortSignal;
+  }): Promise<EgoRawResult>;
+  /** 当前安装版本的官方指南。 */
+  guide(): Promise<string>;
 };
 
 export interface AgentDeps {
@@ -43,6 +53,8 @@ export interface AgentDeps {
   workspaceId: string;
   /** 这个会话是不是当前活动空间（run 启动瞬间被切走时要立刻转后台落盘）。 */
   isActiveWorkspace: () => boolean;
+  /** 某个对话这一轮是否正在跑（history_list 的状态列用；与渲染层的状态同一口径）。 */
+  isConversationRunning: (key: ConversationKey) => boolean;
   models: ModelsStore;
   /** 会话级生效模型（自动切换后写回，只在 main 内存里）。 */
   modelSessions: ModelSessionStore;

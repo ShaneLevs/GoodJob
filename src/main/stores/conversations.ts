@@ -98,6 +98,11 @@ export class ConversationsStore {
     return doc;
   }
 
+  /** 单条对话的元数据（按 key 直接算，不依赖索引）：Agent 读指定对话时用。 */
+  threadSummary(key: ConversationKey): ConversationThreadSummary {
+    return this.summaryOf(this.get(key));
+  }
+
   /** 某个场景下的历史对话，最近更新的在前。归档的不出现。 */
   list(scope: ConversationScope): ConversationThreadSummary[] {
     this.ensureIndex();

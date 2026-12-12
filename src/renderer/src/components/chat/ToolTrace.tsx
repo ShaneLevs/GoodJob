@@ -137,6 +137,8 @@ const TOOL_SPECIAL: Record<string, string> = {
   browser_read: "读取页面",
   browser_act: "操作页面",
   browser_submit: "提交表单",
+  ego_skill: "读取浏览器指南",
+  ego_run: "执行浏览器脚本",
   // 子任务派发面（P6-G）：后台派发、查询、中止。
   subagent_dispatch: "派发子任务",
   subagent_run: "等待子任务",

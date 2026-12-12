@@ -98,6 +98,9 @@ export class WorkspaceSession {
       isEnabled: () => browser.isEnabled(),
       execute: (input) =>
         browser.execute({ ...input, workspaceId: paths.id, key: scopedKey(input.key) }),
+      runScript: (input) =>
+        browser.runScript({ ...input, workspaceId: paths.id, key: scopedKey(input.key) }),
+      guide: () => browser.guide(),
       currentHostFor: (key) => browser.currentHostFor(scopedKey(key)),
       endTask: (key) => browser.endTask(scopedKey(key)),
     };
@@ -193,6 +196,7 @@ export class WorkspaceSession {
     const agentDeps: AgentDeps = {
       workspaceId: paths.id,
       isActiveWorkspace: options.isActive,
+      isConversationRunning: (key) => runtime.isRunning(key),
       models,
       modelSessions: this.modelSessions,
       conversations: this.conversations,

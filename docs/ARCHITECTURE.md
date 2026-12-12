@@ -33,7 +33,7 @@ main       app/context.ts（store / service 装配）
 | 7 | 通知整条流程封装为独立工具 | 模型只见 `notify` / `requestConfirmation` 两个工具与 approved / timeout 结果；SMTP/IMAP 凭据 safeStorage 加密，不进渲染层、不进日志 |
 | 8 | 语音后置（P5） | 文本先行；届时用 AI SDK `transcribe`（ASR）+ `generateSpeech`（TTS） |
 | 9 | 门控分级 | 在场：`toolApproval` 界面审批；离场：邮件确认工具。副作用动作必过其一 |
-| 10 | 多对话 + 滚动摘要 | 每个场景（模块 / 岗位工作台）可以有多条对话（`conversations/<key>.json`，key = `scope` 或 `scope#threadId`），对话列表从 `threads.json` 索引读；预算按模型配置的 `contextWindow`（默认 200K）算，用到约 90%（并为 `maxOutputTokens` 预留空间）就把更早消息压缩进摘要，切点对齐到 user 消息；完整历史始终保留，Agent 可用 `conversation_search` / `conversation_read` 回查被压缩的原文。渲染层有上下文用量气泡（可手动压缩） |
+| 10 | 多对话 + 滚动摘要 | 每个场景（模块 / 岗位工作台）可以有多条对话（`conversations/<key>.json`，key = `scope` 或 `scope#threadId`），对话列表从 `threads.json` 索引读；预算按模型配置的 `contextWindow`（默认 200K）算，用到约 90%（并为 `maxOutputTokens` 预留空间）就把更早消息压缩进摘要，切点对齐到 user 消息；完整历史始终保留，Agent 可用 `conversation_search` / `conversation_read` 回查被压缩的原文；跨对话用 `history_list` / `history_read` / `history_search`（一次回执不超过 10000 字符）。渲染层有上下文用量气泡（可手动压缩） |
 
 ## 3. 目录布局
 
@@ -160,20 +160,21 @@ workspaces/<id>/
   `ego-browser`（GoodJob 主会话 + 公司 + 岗位与投递；子 agent 经 `subagentSkills`
   显式追加，因为它们的角色 key 与模块会话重名但工具集不同）。
   同一份注册表经 `skills:list` 暴露给设置 → Skill 管理（只读查看元数据与全部文件正文）。
-- 浏览器工具面（P6-F，P8 收敛）：只有主 Agent（`agent`）拿完整的
-  `browser_read` / `browser_act` / `browser_submit` / `browser_tab`，与
-  `skills/ego-browser` 的 `scenarios: ["agent"]` 一一对应；`interview:<id>` 与其它残留 key
-  不给浏览器（`toolsFor` 对非 `agent` 的 scope 退化成只读上下文）。子 agent 只拿
-  `browserTools(..., "read-only")`——AI SDK 的子 agent 没有 `toolApproval`，写动作进来
-  会绕过审批门（决策 9）。子 agent 的浏览器任务 key 是 `subagentBrowserKey(...)`，
-  与模块会话分开，避免用户自己在浏览时被判成「另一个会话在操作」。
+- 浏览器工具面（脚本模式，2026-12-12）：主 Agent（`agent`）拿 `ego_skill`（读当前安装
+  版本的官方指南）与 `ego_run`（执行模型写的 JS，整段审批）；与
+  `skills/ego-browser` 的 `scenarios: ["agent"]` 一一对应。`interview:<id>` 与其它残留
+  key 不给浏览器（`toolsFor` 对非 `agent` 的 scope 退化成只读上下文）。子 agent 只拿
+  `browserTools(..., "read-only")`（受控动作，main 生成脚本）——AI SDK 的子 agent
+  没有 `toolApproval`，脚本与写动作进来会绕过审批门（决策 9）。子 agent 的浏览器任务
+  key 是 `subagentBrowserKey(...)`，与模块会话分开。
 - 后台 `resume-integrity` 任务直接复用 `resume-review` 的 `references/scoring-rubric.md`
   作为评分规则，输出 `score` + 整页 HTML；评分卡在 sandbox iframe 里渲染，
   渲染前经 DOMPurify 清洗并注入 CSP。
 - 审批分级：只读自动放行；工作空间内写文件自动放行但先快照到 `history/`；
-  邮件外发、浏览器写动作（browser_act）走 `toolApproval` 界面审批；浏览器提交
-  （browser_submit）双重门——在场（默认）界面审批并展示「将要提交的内容摘要」，
-  离场（用户 ≥10 分钟无操作才允许）走 request_confirmation 邮件确认门。
+  邮件外发、浏览器脚本 `ego_run` 走 `toolApproval` 界面审批（每次弹，展示 purpose
+  与代码片段）；导出始终审批。
+- 浏览器脚本模式不再有动作白名单与投递护栏拦截：脚本在 EGO 的 Node 运行时里执行，
+  护栏只保留在受控动作入口（子 agent 只读），设置页有明确提示。这是已知的取舍。
 - 运行边界：主 / 子 Agent 都不设步数与总时长上限；唯一的硬限制是**单次 AI 接口调用
   15 分钟**（`agent/model-timeout.ts`）。超时只结束这一次请求，换新连接重试；
   已经开始出正文的调用不重放，避免重复内容。
@@ -336,12 +337,13 @@ NotifyService + 调度 + 确认门。
 **P4 浏览器自动化 ✅（2026-10-25；EGO LITE 唯一后端 2026-12-07）**：按 BROWSER-AGENT.md
 接入 EGO LITE。任务走 `ego-browser` 命令行在用户本机的 EGO LITE TaskSpace 里执行；
 应用里没有内嵌浏览器，也没装 EGO LITE 时任务直接失败并引导安装。
-`src/main/browser/automation/`：`ego.ts`（检测 / TaskSpace 停放 / 固定脚本生成）、
-`controller.ts`（唯一入口 + 护栏执行点）、`actions.ts`（受控动作枚举，模型拼不了 CLI）、
+`src/main/browser/automation/`：`ego.ts`（检测 / 指南缓存 / 原始脚本执行 / TaskSpace 停放）、
+`controller.ts`（入口 + 受控动作护栏）、`actions.ts`（子 agent 只读动作枚举）、
 `settings-store.ts`（开关与限速）。
-每一轮完成写 `<workspace>/logs/agent.log`，agent:step 事件推渲染层。工具面：browser_read
-（只读）/ browser_act（写，逐条界面审批）/ browser_submit（双重门）/ browser_tab，
-只在主 Agent（`agent`）注册；子 agent 只拿只读的 browser_read 与 browser_tab（P6-F）。设置页「浏览器」节管开关、EGO LITE 检测、护栏与今日用量。
+每个脚本完成写 `<workspace>/logs/agent.log`，执行中推状态胶囊。工具面：主 Agent 用
+ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 browser_read 与 browser_tab
+（受控动作）。设置页「浏览器」节管开关、EGO LITE 检测、护栏与今日用量（护栏在脚本模式
+下不拦截）。
 场景：公司调研、链接抓 JD、自动搜索（只读）与 M4 填表投递（平台适配模板
 `~/.goodjob/browser-playbooks.md`，用户可编辑）。
 > **P6-A 投递护栏（2026-12-03）**：限速从工具层下移到 `controller.ts` 的 `execute`

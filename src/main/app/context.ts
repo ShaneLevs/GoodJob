@@ -4,7 +4,7 @@ import type { BrowserWindow } from "electron";
 
 import { IPC } from "@shared/types";
 
-import { resolveAttachmentFile } from "../browser/automation/attachments";
+import { exportsDir as attachmentExportsDir, resolveAttachmentFile } from "../browser/automation/attachments";
 import { BrowserAutomationService } from "../browser/automation/controller";
 import { EgoBrowserService, EgoLiteDetector } from "../browser/automation/ego";
 import { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
@@ -152,6 +152,9 @@ export function createAppContext({
         cacheDir: (workspaceId) => workspacePaths(workspaces.root.root, workspaceId).cache,
         resolveAttachment: (workspaceId, fileName) =>
           resolveAttachmentFile(workspacePaths(workspaces.root.root, workspaceId), fileName),
+        uploadsDir: (workspaceId) => workspacePaths(workspaces.root.root, workspaceId).uploads,
+        exportsDir: (workspaceId) =>
+          attachmentExportsDir(workspacePaths(workspaces.root.root, workspaceId)),
         sendToUi,
       }),
   });

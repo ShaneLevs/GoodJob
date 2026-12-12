@@ -51,9 +51,9 @@ export function resumeTools(deps: AgentDeps): ToolSet {
     }),
     resume_pdf_export: tool({
       description:
-        "把主简历或某个岗位的定制简历渲染成 PDF，写进工作空间缓存并返回文件名。" +
-        "这个文件名可以直接填进 browser_act 的 upload 动作（file / file 字段）去上传附件简历；" +
-        "先 export 再 upload，不要拿旧的导出文件猜名字。",
+        "把主简历或某个岗位的定制简历渲染成 PDF，写进工作空间缓存并返回文件名与绝对路径。" +
+        "在 ego_run 里上传附件简历时直接用返回的绝对路径（chooser.setFiles / setInputFiles）；" +
+        "先 export 再上传，不要拿旧的导出文件猜名字。",
       inputSchema: z.object({
         jobId: z.string().optional().describe("岗位 jobId；不传就是主简历"),
       }),
@@ -83,7 +83,7 @@ export function resumeTools(deps: AgentDeps): ToolSet {
         return {
           file: fileName,
           path: target,
-          hint: "用 browser_act 的 upload 动作上传这个文件：file 填上面这个文件名，ref 指向页面的上传按钮。",
+          hint: "在 ego_run 脚本里上传这个文件：chooser.setFiles(path)（或 setInputFiles(path)），path 用上面的绝对路径。",
         };
       },
     }),

@@ -9,7 +9,9 @@ import type { ToolSet } from "ai";
 
 import type { AgentDeps } from "../deps";
 import { conversationTools } from "./conversation";
+import { historyTools } from "./history";
 import { companyTools, jobTools } from "./domain";
+import { egoTools } from "./ego";
 import { exportTools } from "./export";
 import { interviewSessionTools } from "./interview";
 import { jobWorkbenchTools } from "./job";
@@ -44,7 +46,7 @@ import { skillLibraryTools, subagentSkillTools } from "./skills";
 export function toolsFor(
   deps: AgentDeps,
   key: ConversationKey,
-  lastActivityAt: () => number,
+  _lastActivityAt: () => number,
 ): ToolSet {
   // 场景决定工具集；key 里的线程后缀只影响会话落盘 / 浏览器任务绑定。
   const scope = conversationScope(key);
@@ -75,6 +77,8 @@ export function toolsFor(
   return {
     // 上下文：会话回查 / 记忆 / 上传 / 技能
     ...conversationTools(deps, key),
+    // 历史对话：列对话 / 读指定对话 / 跨对话搜关键词（只读）
+    ...historyTools(deps, key),
     ...memoryTools(deps),
     ...uploadTools(deps),
     ...skillLibraryTools(key),
@@ -84,8 +88,8 @@ export function toolsFor(
     ...panelTools(deps),
     // 求职偏好
     ...preferenceTools(deps),
-    // 审批类：浏览器四件套 + 邮件两件
-    ...browserTools(deps, key, lastActivityAt),
+    // 审批类：浏览器原始脚本（ego_skill / ego_run）+ 邮件两件
+    ...egoTools(deps, key),
     ...notifyTools(deps),
     // 简历共编（主简历 / 定制稿 / 话术）
     ...resumeTools(deps),

@@ -233,10 +233,10 @@ export function BrowserAgentSettings() {
             <div className="min-w-0">
               <Label className="text-sm font-medium">启用浏览器自动化</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                开启后，GoodJob 主对话与公司 / 岗位 / 投递对话里都会出现浏览器工具（browser_read /
-                browser_act / browser_submit），派给子 agent 的任务也能用只读的
-                browser_read 自己开网页。任务在 EGO LITE 的独立窗口里执行，顶栏胶囊会亮成
-                「执行中」；写动作（点击 / 填写 / 提交）逐条弹确认卡片。每一步都会留下审计记录。
+                开启后，GoodJob 主对话会出现浏览器工具（ego_skill / ego_run）：先读 EGO 的
+                版本指南，再执行脚本；每次脚本都会弹确认卡片。派给子 agent 的任务也能用只读的
+                browser_read / browser_tab 自己开网页。任务在 EGO LITE 的独立窗口里执行，顶栏
+                胶囊会亮成「执行中」；每一步都会留下审计记录。
               </p>
             </div>
             <Switch
@@ -330,8 +330,12 @@ export function BrowserAgentSettings() {
             <div className="min-w-0">
               <Label className="text-sm font-medium">投递护栏</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                约束所有对外提交（browser_submit）与页面导航。间隔不是固定值：按高斯分布
-                取，偶尔还会多等几秒，看起来更像人在操作。规则跨重启生效。
+                约束受控动作入口（子 Agent 的只读面与历史数据）的提交与导航。主 Agent 的
+                ego_run 脚本不经过这条路：脚本里的一次提交不会被时段、额度、间隔或熔断拦截。
+                间隔不是固定值：按高斯分布取，偶尔还会多等几秒，看起来更像人在操作。
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-destructive">
+                脚本模式下护栏不强制执行；投递前仍应让 Agent 把提交摘要给你确认。
               </p>
             </div>
 

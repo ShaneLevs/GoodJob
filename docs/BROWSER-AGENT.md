@@ -1,7 +1,8 @@
 # 浏览器控制方案：EGO LITE
 
 > 状态：**已接入（P4，2026-10-25）；EGO LITE 优先后端（2026-12-03）；
-> 内嵌 agent-browser 回退下线，EGO LITE 成为唯一路径（2026-12-07）**。
+> 内嵌 agent-browser 回退下线，EGO LITE 成为唯一路径（2026-12-07）；
+> 主 Agent 改为 EGO 官方脚本模式（ego_skill / ego_run，2026-12-12）**。
 > 实现落点 `src/main/browser/automation/`（ego.ts / controller.ts / actions.ts /
 > guard.ts / settings-store.ts）。本文的"安全边界"与"验收清单"仍是实现与走查的准绳。
 
@@ -12,6 +13,10 @@
 `EgoLiteDetector` 检测到可用的 `ego-browser` 命令行时，Agent 在 EGO LITE 的独立浏览器
 窗口里执行任务（独立的 Chromium、用户自己的登录态）。EGO LITE 不暴露 GoodJob 自己的
 UI webContents，实测访问 Boss 直聘不会触发保护程序。
+
+主 Agent 的执行方式是 **EGO 官方 skill 的脚本模式**：先 `ego_skill` 读当前安装版本的
+指南，再用 `ego_run` 执行模型写的 JavaScript（等价于 `ego-browser nodejs`）。
+子 agent 仍只有只读的受控动作（`browser_read` / `browser_tab`）。
 
 未检测到 EGO LITE 时浏览器任务**直接失败**并引导用户安装：应用里没有内嵌浏览器，
 也没有回退后端。
@@ -39,20 +44,24 @@ UI webContents，实测访问 Boss 直聘不会触发保护程序。
 ## 2. 运行时架构
 
 ```
-renderer ──IPC──> main ── spawn ──> ego-browser nodejs（短命进程，stdin 收脚本）
+renderer ──IPC──> main ── spawn ──> ego-browser nodejs（短命进程；主 Agent 传原始脚本，
+                     │                   子 agent 传 main 生成的受控动作脚本）
                      │                    └──> EGO LITE TaskSpace（独立浏览器窗口）
-                     └─ BrowserAutomationService（护栏唯一执行点）
+                     └─ BrowserAutomationService（检测 / 护栏 / 审计）
 ```
 
-- 一个 GoodJob 会话对应一个 EGO TaskSpace；每次工具调用起一个短命
-  `ego-browser nodejs` 进程，main 把受控动作编译成固定脚本写进 stdin，模型拼不了
-  Node 代码或 CLI。
-- 脚本结果用标记行（`__GOODJOB_EGO_RESULT__`）回传 JSON；main 解析成模型视图并写审计。
-- **一轮 run 结束只是停放**（`endTask` → `park`），页面留在 EGO LITE 窗口里：用户
-  下一句「点第二个结果」接着用同一个页面，登录交接也是「他登完回来说一声」。
-  停放超过 10 分钟、应用退出、删除工作空间才真正 `finish`；普通切换不关页面。
+- **主 Agent（脚本模式）**：`ego_run` 把模型写的脚本原样写进 stdin；main 在脚本前插入
+  `process.env.GOODJOB_UPLOADS_DIR` / `GOODJOB_EXPORTS_DIR` / `GOODJOB_EGO_SPACE_PREFIX`
+  的赋值（EGO 会丢掉 spawn 时传入的自定义环境变量），并负责同会话串行、超时（5 分钟）、
+  中止（杀子进程）与输出截断。任务空间由脚本自己用 `createTaskSpace` / `useTaskSpace`
+  管理，名字以 `GOODJOB_EGO_SPACE_PREFIX` 开头。
+- **子 agent（只读受控动作）**：`browser_read` / `browser_tab` 仍由 main 把受控动作编译
+  成固定脚本，结果用标记行（`__GOODJOB_EGO_RESULT__`）回传 JSON；模型拼不了脚本。
+- **一轮 run 结束**：子 agent 的受控任务空间只停放（`endTask` → `park`），页面留在
+  EGO LITE 窗口里，10 分钟 TTL / 应用退出 / 删除工作空间才 `finish`。主 Agent 的空间
+  由脚本自己 `task.finish()`；未 finish 的空间留在 EGO 里，下一轮用 `useTaskSpace` 恢复。
 - 停放表住在 `BrowserAutomationService` 复用的那个 `EgoBrowserService` 实例里——
-  每次任务新建实例会把表一起丢掉，表现为「第二个回合回到空白页」。
+  每次任务新建实例会把表一起丢掉，表现为子 agent「第二个回合回到空白页」。
 
 ## 2.5 检测与安装
 
@@ -72,41 +81,49 @@ main startup
 
 ## 2.6 工具面
 
-- 模型工具面：`browser_read` / `browser_act` / `browser_submit` / `browser_tab`。
-  四个工具在 GoodJob 主会话、公司、岗位与投递三个场景注册；子 agent 只拿只读的
-  `browser_read` / `browser_tab`（它们没有 `toolApproval`，写动作会绕过审批门）。
-- 技能 `ego-browser` 与工具面同步：主会话能在系统提示里看到它，子 agent 通过
-  `subagentSkills` 显式拿到。技能讲循环与报错对照，工具描述讲单步参数。
-- EGO snapshot 的 ref 形态是 `[ref=1]`，由工具 schema 归一成操作参数，模型只需使用
-  snapshot 返回的 ref。
-- `tab list / new / switch / close` 映射到 EGO TaskSpace 的
-  `tabs / newPage / page / close`；`click newTab=true` 先监听 popup，再接管新 Page。
-  任务始终只有一个当前页。
+- **主 Agent（`agent`）**：`ego_skill`（读 `ego-browser skill` 的版本指南）与
+  `ego_run`（执行模型写的 JavaScript）。`ego_run` 每次弹界面审批；脚本内容不经过
+  main 的动作翻译，也没有 `browser_submit` 之类的第二道门。
+- **子 agent**：仍只有只读的 `browser_read` / `browser_tab`（受控动作，main 生成脚本）。
+  它们没有 `toolApproval`，所以写动作与脚本入口都不给。
+- 技能 `ego-browser` 与工具面同步：主 Agent 能看到，子 agent 通过 `subagentSkills` 追加。
+  指南正文来自安装版本（`ego_skill`），内置 `SKILL.md` 只放 GoodJob 的流程与边界。
+- 脚本里用 EGO 的 TaskSpace / Page API：`createTaskSpace` / `useTaskSpace` / `page.*`、
+  `snapshot` 的 `[ref=1]`、`waitForSelector` / `waitForFileChooser` 等，细节以
+  `ego-browser skill` 的输出为准。
 - EGO LITE 的登录态和浏览数据由它自己的浏览器 profile 管理，本应用不读取或迁移。
 
 ## 3. 安全边界（这一节最重要）
 
 ### 威胁模型
 
-浏览器任务跑在用户自己的浏览器资料里，所以边界不是「不给站点暴露我们的 UI」，而是
-「模型只能发受控动作、不能借浏览器做任意事情」：
+浏览器任务跑在用户自己的浏览器资料里，且主 Agent 的脚本由 EGO 的 Node 运行时执行。
+边界从「模型只能发受控动作」变成了「模型写的代码只在用户批准后才跑」：
 
-- **命令白名单**：模型构造不出枚举之外的动作；
-- **审批门**：写动作逐步审批，提交双重门；
-- **护栏**：提交 / 导航有限额与熔断；
-- **审计**：每一步落 `logs/agent.log`，不含页面正文。
+- **整段审批**：每次 `ego_run` 都要用户批准；「自动通过所有请求」打开后不弹。
+- **没有动作白名单**：脚本可以用 `process` / `require` / `fetch` / `fs`——执行层不拦，
+  只能靠提示词禁止与用户审阅。这是脚本模式已知的最大风险。
+- **审计**：每次脚本记一条 `ego.script`（长度、purpose、退出码、stderr 摘要），
+  **不落完整脚本与页面正文**。
+- **子 agent 仍是受控只读**：没有脚本入口，写动作与提交进不来。
 
 ### 缓解措施
 
 | # | 措施 | 说明 |
 | --- | --- | --- |
-| M1 | **命令白名单** | 模型永远不能拼脚本或 CLI 字符串；输出必须解析成受控动作枚举，再由 main 生成固定脚本 |
-| M2 | **审计** | 每条动作与结果摘要写入 `<workspace>/logs/agent.log`（**不记录页面正文**） |
-| M3 | **终止开关** | 用户中止 → 杀子进程（`SIGTERM`，必要时 `SIGKILL`），并结束 TaskSpace |
-| M4 | **退出清理** | `before-quit` 收掉当前与停放的全部任务空间 |
-| M5 | **投递护栏** | 见 §3.5：发送时段、单站额度（提交 + 导航）、失败熔断与随机节奏，全部在 `controller.execute` 唯一入口执行 |
+| M1 | **审批门** | `ego_run` 每次 `user-approval`；导出等其它副作用仍各自审批 |
+| M2 | **审计** | 脚本执行记入 `<workspace>/logs/agent.log`（长度 / 用途 / 退出码 / 错误摘要） |
+| M3 | **终止开关** | 用户中止 → 杀子进程（`SIGTERM`，必要时 `SIGKILL`） |
+| M4 | **退出清理** | `before-quit` 收掉全部任务空间与正在跑的脚本 |
+| M5 | **子 agent 只读** | 子 agent 没有 `ego_run`，只拿受控只读动作 |
+| M6 | **投递护栏（降级）** | 发送时段 / 单站额度 / 熔断在脚本模式下**不拦截**，只保留设置与审计参考 |
 
-### 3.5 投递护栏（P6-A）
+### 3.5 投递护栏（P6-A，脚本模式下不生效）
+
+护栏代码仍在 `controller.execute`（受控动作入口），但主 Agent 已不再走那个入口：
+脚本里的一次提交不会被时段、额度、间隔或熔断拦截。设置页里的「投递护栏」只作为
+用户自己的参考项保留；后续要恢复强制，只能在脚本层加可验证的提交声明（例如单独的
+`ego_submit` 工具），或者在 EGO 侧做拦截。
 
 实现：`browser/automation/guard.ts`（纯逻辑 + 注入时钟）+ `controller.ts`（唯一执行点）。
 
@@ -185,25 +202,29 @@ tab）不受结构暂停与验证码冻结影响——页面出问题时模型�
 
 ## 5. 已知行为坑
 
-1. **导航后 ref 失效**：`open` 之后旧 ref 全部作废，必须重新 snapshot。
-2. **停放不是关闭**：一轮 run 结束页面还在 EGO LITE 窗口里；只有退出 / 删除工作空间 /
-   超时才 `finish`。改 `endTask` 为直接关闭会让下一句从空白页重来。
-3. **实例要复用**：`BrowserAutomationService` 必须复用同一个 `EgoBrowserService`，
-   否则第二句话回到空白页。
-4. **找不到任务空间**：用户手动关掉 EGO LITE 窗口 / TaskSpace 后，恢复会失败，
-   这时静默开一个新的，不弹吓人的错误。
+1. **导航后 ref 失效**：`goto` 之后旧 ref 全部作废，必须重新 `snapshot()`。
+2. **脚本空间要自己收尾**：主 Agent 的空间不会自动停放；脚本没 `finish` 就留在 EGO 里，
+   下一轮用 `useTaskSpace` 恢复，长时间不理会变成没人认领的页面。
+3. **子 agent 实例要复用**：`BrowserAutomationService` 必须复用同一个 `EgoBrowserService`，
+   否则子 agent 的受控任务空间停放表会丢，第二句话回到空白页。
+4. **找不到任务空间**：用户手动关掉 EGO LITE 窗口 / TaskSpace 后，受控动作恢复会失败，
+   这时静默开一个新的；脚本模式由模型按指南 `claimTaskSpace` / 新建。
 5. **站点检测到自动化会自己折腾**：遇到验证码 / 扫码 / 人机校验立即停下交回用户，
-   该站当天会被自动冻结（`challengedUntil`），不要靠重试绕过；
+   该站当天会被自动冻结（`challengedUntil`，仅受控入口记录），不要靠重试绕过；
    不要为了「绕过登录」去清 profile。
+6. **脚本输出会很长**：snapshot 一次可能上万字符；`ego_run` 截到 50k，模型应只打印下一步要用的部分。
+7. **`createTaskSpace` 接管的 p1 可能是 `chrome://newtab`**：对它的 `page.title()` / `goto()` 会报
+   `Not allowed`。脚本要用 `await task.newPage()` 新建可操作页面；内置 SKILL.md 已写明。
 
 ## 6. 与现有代码的接口
 
 ```
-src/main/browser/automation/ego.ts        EGO LITE 检测、TaskSpace 停放、受控脚本执行
-src/main/browser/automation/controller.ts 浏览器任务唯一入口 + 护栏执行点
-src/main/browser/automation/actions.ts    受控动作枚举 + 白名单校验 + ExecuteInput
-src/main/browser/automation/guard.ts      投递护栏（时段 / 额度 / 退避 / 熔断）
-src/main/browser/automation/settings-store.ts  开关 / 限速 / 提交记账
+src/main/browser/automation/ego.ts        EGO LITE 检测、指南缓存、原始脚本执行、TaskSpace 停放
+src/main/browser/automation/controller.ts 浏览器任务入口（脚本模式 / 受控动作）+ 护栏执行点
+src/main/browser/automation/actions.ts    受控动作枚举 + 白名单校验 + ExecuteInput（子 agent 只读面）
+src/main/browser/automation/guard.ts      投递护栏（时段 / 额度 / 退避 / 熔断；脚本模式下不拦截）
+src/main/browser/automation/settings-store.ts  开关 / 限速 / 提交记账 / 平台适配模板
+src/main/agent/tools/ego.ts               主 Agent 的 ego_skill / ego_run
 src/shared/types/browser.ts               AgentStep / AgentStepEvent / 设置类型
 src/shared/types/ipc.ts                   IPC 频道名 + GoodjobApi
 src/preload/index.ts                      agent 事件订阅（窄接口）
@@ -226,12 +247,13 @@ src/renderer/src/lib/browser-backend.ts   顶栏胶囊状态机（纯函数）
 
 - [ ] 设置 → 浏览器能显示 EGO LITE 检测结果、版本与命令路径
 - [ ] 未装 EGO LITE 时顶栏胶囊读作「未安装」，浏览器工具报错并引导安装（不伪造成功）
-- [ ] 冷启动 → Agent 打开页面 → 后续对话复用同一个 TaskSpace（不回到空白页）
-- [ ] 中止任务后子进程与 TaskSpace 都不残留
-- [ ] 一轮 run 结束后写 `logs/agent.log`，不含页面正文
-- [ ] `browser_submit` 受额度 / 时段 / 熔断约束，被拒时如实回话
-- [ ] `resume_pdf_export` 生成的 PDF 只落在 `/workspaces/<id>/cache/exports/`，且能被
-      `browser_act` 的 `upload` 直接上传；越界路径 / 超 20MB / 非 PDF 被拒
+- [ ] 主 Agent 的 `ego_skill` 返回与安装版本一致的指南；升级后缓存失效
+- [ ] `ego_run` 每次弹审批，用户拒绝后脚本不执行；执行中状态胶囊显示「执行中」
+- [ ] 同一会话的脚本串行；中止任务后子进程不残留
+- [ ] 一轮脚本结束写 `logs/agent.log`（`ego.script`，不含完整脚本与页面正文）
+- [ ] 子 agent 仍只有 `browser_read` / `browser_tab`，没有脚本入口
+- [ ] `resume_pdf_export` 生成的 PDF 只落在 `/workspaces/<id>/cache/exports/`；脚本能用
+      `GOODJOB_EXPORTS_DIR` 找到它（越界路径不再由 main 校验，属于已知风险）
 
 ## 8. 相关
 

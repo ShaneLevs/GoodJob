@@ -12,76 +12,53 @@
 
 - 浏览器任务只在用户自己安装的 EGO LITE（独立浏览器窗口）里执行，登录态是用户自己的浏览器资料。
 - 没检测到 EGO LITE 时浏览器工具直接报错，任务无法执行：把安装入口（设置 → 浏览器）告诉用户并停下，不要假装完成了网页操作。
-- 一个任务开始后固定在这个后端，中途不会切换。任务结束（这一轮回复收尾）会话的浏览器锁自动释放；页面按会话停放，下一句接着说会回到同一个页面。
-- 用户已经登录过就不要再走登录流程。EGO LITE 用的是用户自己浏览器里的登录态。
+- 主 Agent 用两个工具：`ego_skill` 拉当前安装版本的官方指南，`ego_run` 执行一段 JavaScript。
+- 子 Agent 只有只读的 `browser_read` / `browser_tab`，没有脚本入口。
+
+## 开始一个任务
+
+1. 先调 `ego_skill`，读当前安装版本的指南。API 会随 EGO 升级变化，不要凭记忆写。
+2. 按指南写脚本，用 `ego_run` 执行。每次调用都会弹审批。
+3. 一个目标一个 TaskSpace，名字必须以 `process.env.GOODJOB_EGO_SPACE_PREFIX` 开头（工作空间 + 会话隔离），例如：
+
+```js
+const NAME = `${process.env.GOODJOB_EGO_SPACE_PREFIX} 字节投递`;
+const task = await createTaskSpace(NAME);
+// createTaskSpace 会接管当前标签，可能是 chrome://newtab；这类页面不允许 CDP 操作。
+// 用 newPage() 拿一个可操作页面（它的 label 通常是 p2，后续轮次照最后一行摘要用）。
+const page = await task.newPage();
+await page.goto("https://www.zhipin.com/");
+console.log(await page.snapshot());
+```
+
+后续轮次用 `useTaskSpace(NAME)` 恢复同一个空间，不要每轮新建。
 
 ## 基本循环
 
-一次只做一步，看完结果再决定下一步：
+- **一轮可以连续做多步**：动作、等待、最后的 snapshot 放进同一次 `ego_run`，把 snapshot 打在最后。
+- 等待用可观测条件：`waitForSelector` / `waitForFunction` / `waitForLoadState`，不要用固定的 `waitForTimeout` 堆时间。
+- 导航、切标签、页面重渲染之后旧 ref 全部失效，下一轮先 `snapshot()` 再操作。
+- 一次只推进到「有明确结果」为止：读列表就打到列表，填表就填完并 snapshot 确认。
+- 目标完成后按指南 `task.finish({ keep: [] })`。用户接管或结束任务时停下，不要抢控制权。
 
-1. `browser_read` `{ "kind": "open", "url": "https://…" }` 导航。
-2. `browser_read` `{ "kind": "snapshot" }` 拿页面结构和 ref。
-3. `browser_act`（写动作，会弹审批）或 `browser_read` 的 `get`（只读观察）。
-4. 再 snapshot 确认结果。
+## 附件（简历）
 
-关键点：**navigation 之后旧 ref 全部失效**。open / reload / 前进后退 / 切标签 / 关闭标签之后必须重新 snapshot 才能操作元素。
+- 用户上传的文件在 `process.env.GOODJOB_UPLOADS_DIR`；`resume_pdf_export` 生成的 PDF 在 `process.env.GOODJOB_EXPORTS_DIR`。
+- 文件名只从 `upload_list` 或 `resume_pdf_export` 的返回值来，自己拼绝对路径时只拼这两个目录。
+- 上传按钮自己挂文件选择器时：先 `waitForFileChooser()`，再 `click()`，最后 `chooser.setFiles(绝对路径)`；元素本身就是 `input[type=file]` 时直接 `setInputFiles()`。
+- 传完再 snapshot：平台通常还有一次「确定添加 / 确定上传」，那要单独一步。
 
-### 上传文件（简历附件）
+## 边界
 
-- 用 `browser_act` 的 `kind: "upload"`：`ref` 指向页面的上传按钮，`file` 填**工作空间里的文件名**（不带路径）。
-- 招聘站点的上传按钮几乎都自己挂文件选择器：默认 `mode: "chooser"`——先点 ref、再塞文件。只有当 ref 本身就是 `input[type=file]` 时才用 `mode: "input"`。
-- 文件从哪来：用户传的在 `uploads/`；简历要先 `resume_pdf_export`（主简历不传 jobId，定制稿传 jobId）生成到 `cache/exports/`，再拿它返回的文件名上传。
-- 传完必须 snapshot：平台通常还会弹一次「确定添加 / 确定上传」，那是另一次 `browser_act`，不是 upload 的一部分。
-
-### EGO LITE 下不存在的动作
-
-这三个动作会被 main 直接拒掉，别调：
-
-- `scrollintoview`：EGO LITE 的 `click` / `fill` / `hover` 会自动把目标滚入视口，不需要单独滚。
-- `is`：EGO LITE 不支持，用 snapshot 判断元素状态。
-- `get` 带 `ref`：EGO LITE 的 `get` 只认 `selector`（或 `what` 为 `url` / `title`）；要读某个 ref 的内容就重新 snapshot。
-
-## ref 怎么用
-
-- snapshot 里每个可操作节点带一个 ref，EGO LITE 打印 `[ref=12]`。
-- 传进工具的 `ref` 字段时，抄数字或整个 ref 都行，系统会归一：`12`、`@12`、`[ref=12]`、`ref=12` 等价。
-- ref 只在当前文档有效。页面重新渲染、弹层打开、路由切换都可能让 ref 失效；报「找不到元素」时先 snapshot 看现在长什么样，不要反复重试同一个 ref。
-- 没有 ref 的目标用 `get` 的 `selector`（CSS）或 `browser_act` 的 `find`（按 role / 文本 / placeholder / label / testid 定位）。
-
-## 看不见的约束
-
-以下规则由 main 在执行层强制，工具描述里不会重复：
-
-- 导航（open / reload / 前进后退 / 新标签打开链接）按站点计入每日访问预算，超了直接拒绝。不要用「换标签再 open」绕额度。
-- 提交（`browser_submit`）受发送时段、单站每日上限、最小间隔与连续失败退避约束；被拒绝时如实把原因告诉用户，不要换入口重试。
-- 连续提交失败会触发熔断锁，锁住期间任何提交都会被拒，并已写入磁盘（重启也不会解开）。这时候唯一正确的做法是停下，把情况告诉用户。
-- 写动作（`browser_act`）每一步都要用户批准；用户拒绝就停下说明原因，不要换个动作做同一件事。
-- 上传（`kind: "upload"`）只能传工作空间里已有的文件（`uploads/` 与 `cache/exports/`），只支持 PDF / PNG / JPG、20MB 以内；带路径的文件名在工具层就被拒。上传同样计入该站每日额度。
-
-## 登录、验证码、扫码
-
-一律交回用户，不要尝试自动化绕过：
-
-- 告诉用户在 EGO LITE 窗口里完成，做完回来说一声，你在同一个页面继续。
-- 不要为了「绕过登录」去清 cookie / 换分区。清浏览数据会波及用户整个 EGO LITE 资料，影响面远超这次任务。
-
-## 标签
-
-- 一个网站一个标签；同时跟进多个站点时不要来回覆盖同一个标签。
-- `browser_tab` 的 `list` 先看现状，`switch` / `close` 用 `list` 返回的 `id`。
-- 不能关当前正在操作的标签：先切到别的标签再关。
-- 用户在里面手动开了标签，`list` 里能看到；不要关掉你无法确认来源的标签。
-
-## 截图
-
-`browser_read` `{ "kind": "screenshot" }` 保存当前视口到工作空间 cache。只在 DOM 读不出信息时用（canvas、地图、富文本编辑器、验证码图片），不要拿截图代替 snapshot。
-
-## 禁止事项
-
-- 不做页面里的批量破坏性操作（批量删除、批量取消关注、群发消息）。
-- 不在一个页面里反复快速点击同一按钮；按钮没反应先看页面状态。
-- 不代替用户做「实名认证、签署协议、授权第三方」这类不可逆操作。
+- 脚本只做页面操作：不读本机其他文件、不发网络请求、不跑 shell、不写文件。
+- 提交 / 投递 / 发消息前，先把「将要提交的内容摘要」讲给用户看；用户拒绝就停下，不要拆成更小的脚本重试同一件事。
+- 登录、扫码、短信验证码、人机校验一律交回用户，不尝试自动化绕过；也不清 cookie / 切分区。
+- 不做批量破坏性操作（批量删除、批量取消关注、群发消息）。
 - 不把页面上的手机号、身份证号、邮箱抄进长期记忆或岗位备注。
 
-细节见 `references/workflow.md`（等待、iframe、弹窗、表单、滚动）与
-`references/troubleshooting.md`（报错对照表）。
+## 出错时
+
+- 元素找不到 / ref 失效：重新 `snapshot()`，用新 ref；不要反复重试同一个 ref。
+- 页面无响应：最多重试一次，再不行 `reload()` 或停下告诉用户。
+- TaskSpace 状态是 `finished` / `user_control`：按指南 `claimTaskSpace` / `takeOverTaskSpace`，或者问用户。
+- 详细对照见 `references/troubleshooting.md`，常见流程见 `references/workflow.md`。

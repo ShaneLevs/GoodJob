@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 
 import {
@@ -40,6 +40,10 @@ const DETECT_TTL_MS = 30_000;
  * 再加上导航与脚本启动开销，留到 150 秒；真实卡死由用户停止兜底。
  */
 const COMMAND_TIMEOUT_MS = 150_000;
+/** 原始脚本模式的单次上限：脚本里可以 sleep / 长等待，给到 5 分钟；用户可随时中止。 */
+const RAW_SCRIPT_TIMEOUT_MS = 300_000;
+/** 脚本输出进工具结果的上限（快照可能很长，但别把上下文一次撑爆）。 */
+const RAW_OUTPUT_LIMIT = 50_000;
 const KILL_GRACE_MS = 3_000;
 const OUTPUT_LIMIT = 2_000_000;
 const SNAPSHOT_MODEL_LIMIT = 24_000;
@@ -68,6 +72,9 @@ export interface EgoAgentDeps {
    * 解析到当前活动空间的目录。
    */
   resolveAttachment: (workspaceId: string, fileName: string) => string;
+  /** 脚本模式下通过环境变量暴露给模型的附件目录（uploads/ 与 cache/exports/）。 */
+  uploadsDir: (workspaceId: string) => string;
+  exportsDir: (workspaceId: string) => string;
   sendToUi: (channel: string, payload: unknown) => void;
 }
 
@@ -96,6 +103,15 @@ interface EgoScriptResult {
   title?: string;
   tabs?: { label: string; url: string; title: string; active: boolean; openedBy: string }[];
   result?: Record<string, unknown>;
+}
+
+/** 原始脚本模式的执行结果：stdout / stderr 原样交回模型。 */
+export interface EgoRawResult {
+  ok: boolean;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
 }
 
 /**
@@ -180,6 +196,10 @@ export class EgoBrowserService {
   private readonly queues = new Map<string, Promise<unknown>>();
   /** 会话 key → 上一轮结束停放的任务空间（下次同一会话恢复它）。 */
   private readonly parked = new Map<string, ParkedEgoTask>();
+  /** 正在跑原始脚本的数量（状态胶囊的「执行中」要把它算进去）。 */
+  private rawRunning = 0;
+  /** 当前安装版本的官方指南：按「命令 + 版本」缓存，升级后自动失效。 */
+  private guideCache: { command: string; version: string; text: string } | null = null;
   /** 最近一次动作的会话：状态胶囊与「当前页面」用它。 */
   private lastKey: string | null = null;
 
@@ -203,7 +223,7 @@ export class EgoBrowserService {
   }
 
   status(): { running: boolean; key: string | null } {
-    return { running: this.tasks.size > 0, key: this.lastKey };
+    return { running: this.tasks.size > 0 || this.rawRunning > 0, key: this.lastKey };
   }
 
   async execute(input: ExecuteInput): Promise<Record<string, unknown>> {
@@ -219,6 +239,192 @@ export class EgoBrowserService {
       return await current;
     } finally {
       if (this.queues.get(input.key) === current) this.queues.delete(input.key);
+    }
+  }
+
+  /** 当前安装版本的官方使用指南（`ego-browser skill`），按命令 + 版本缓存。 */
+  async guide(): Promise<string> {
+    const command = this.info.command;
+    if (command === null) throw new Error("没有检测到 EGO LITE，读不到浏览器指南。");
+    const version = this.info.version ?? "";
+    const cached = this.guideCache;
+    if (cached !== null && cached.command === command && cached.version === version) {
+      return cached.text;
+    }
+    const result = await runBinary(command, ["skill"], 30_000);
+    const text = [result.stdout, result.stderr].filter((part) => part.trim() !== "").join("\n").trim();
+    if (!result.ok || text === "") {
+      throw new Error(`读取 EGO LITE 指南失败：${result.error ?? "没有输出"}`);
+    }
+    this.guideCache = { command, version, text };
+    return text;
+  }
+
+  /**
+   * 原始脚本模式（EGO 官方 skill 的使用方式）：模型写什么就跑什么。
+   *
+   * 与 `execute()` 的受控动作不同，这里不做动作翻译；main 只负责：
+   * - 同一会话串行、超时、中止（杀子进程）；
+   * - 在模型脚本前插入 `process.env.GOODJOB_*` 的赋值（附件目录与任务空间前缀）；
+   * - 把 stdout / stderr 原样交回模型，并记一条审计（不落完整脚本）。
+   *
+   * 安全边界由「整段审批 + 提示词禁止 fs/网络」承担，不再是动作白名单。
+   */
+  async runScript(input: {
+    key: string;
+    workspaceId: string;
+    script: string;
+    purpose?: string;
+    signal?: AbortSignal;
+  }): Promise<EgoRawResult> {
+    const previous = this.queues.get(input.key) ?? Promise.resolve();
+    const current = previous
+      .catch(() => {
+        // 前一段脚本失败不能拖垮后一段。
+      })
+      .then(() => this.runRawScript(input));
+    this.queues.set(input.key, current);
+    try {
+      return await current;
+    } finally {
+      if (this.queues.get(input.key) === current) this.queues.delete(input.key);
+    }
+  }
+
+  private async runRawScript(input: {
+    key: string;
+    workspaceId: string;
+    script: string;
+    purpose?: string;
+    signal?: AbortSignal;
+  }): Promise<EgoRawResult> {
+    if (!this.isEnabled()) {
+      throw new Error("浏览器自动化已在设置里停用。请到设置 → 浏览器里开启后再试。");
+    }
+    const command = this.info.command;
+    if (command === null) {
+      throw new Error(
+        `没有检测到 EGO LITE，浏览器任务无法执行。请安装 EGO LITE（${EGO_LITE_INSTALL_URL}）后在设置 → 浏览器里重新检测。`,
+      );
+    }
+
+    this.lastKey = input.key;
+    this.rawRunning += 1;
+    this.pushStatus();
+    const started = Date.now();
+
+    /*
+     * EGO 的 nodejs 运行时会丢掉自定义环境变量（实测只有 HOME / PATH 之类的系统变量
+     * 能透传），所以附件目录与任务空间前缀必须在脚本里前置赋值，而不是 spawn env。
+     * 这段 prelude 在模型代码之前执行，模型照常用 process.env.GOODJOB_*。
+     */
+    const prelude = [
+      `process.env.GOODJOB_EGO_SPACE_PREFIX = ${JSON.stringify(`GoodJob ${input.workspaceId}:${input.key}`)};`,
+      `process.env.GOODJOB_UPLOADS_DIR = ${JSON.stringify(this.deps.uploadsDir(input.workspaceId))};`,
+      `process.env.GOODJOB_EXPORTS_DIR = ${JSON.stringify(this.deps.exportsDir(input.workspaceId))};`,
+      "",
+    ].join("\n");
+    const script = `${prelude}${input.script}`;
+
+    try {
+      const result = await new Promise<EgoRawResult>((resolve, reject) => {
+        let stdout = "";
+        let stderr = "";
+        const stdoutDecoder = new StringDecoder("utf8");
+        const stderrDecoder = new StringDecoder("utf8");
+        let settled = false;
+        let timer: NodeJS.Timeout;
+        const child = spawnEgo(command, ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
+        this.children.set(child, input.key);
+
+        const finish = (error: Error | null, value?: EgoRawResult): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          input.signal?.removeEventListener("abort", onAbort);
+          this.children.delete(child);
+          this.rawRunning = Math.max(0, this.rawRunning - 1);
+          this.pushStatus();
+          if (error !== null) reject(error);
+          else if (value !== undefined) resolve(value);
+        };
+        const kill = (): void => {
+          if (child.exitCode === null) child.kill("SIGTERM");
+          setTimeout(() => {
+            if (child.exitCode === null) child.kill("SIGKILL");
+          }, KILL_GRACE_MS).unref();
+        };
+        const onAbort = (): void => {
+          kill();
+          const reason = input.signal?.reason;
+          finish(
+            new Error(
+              reason instanceof Error && reason.message.trim() !== ""
+                ? reason.message
+                : "已取消（任务被中止），浏览器脚本没有执行。",
+            ),
+          );
+        };
+
+        timer = setTimeout(() => {
+          kill();
+          finish(new Error(`EGO LITE 脚本超时（${Math.round(RAW_SCRIPT_TIMEOUT_MS / 1000)}s）。`));
+        }, RAW_SCRIPT_TIMEOUT_MS);
+
+        child.stdout?.on("data", (chunk: Buffer) => {
+          stdout += stdoutDecoder.write(chunk);
+          if (stdout.length > RAW_OUTPUT_LIMIT * 2) stdout = stdout.slice(-RAW_OUTPUT_LIMIT * 2);
+        });
+        child.stderr?.on("data", (chunk: Buffer) => {
+          stderr += stderrDecoder.write(chunk);
+          if (stderr.length > RAW_OUTPUT_LIMIT * 2) stderr = stderr.slice(-RAW_OUTPUT_LIMIT * 2);
+        });
+        child.on("error", (cause) => finish(new Error(`无法启动 EGO LITE：${describe(cause)}`)));
+        child.on("close", (code) => {
+          stdout += stdoutDecoder.end();
+          stderr += stderrDecoder.end();
+          finish(null, {
+            ok: code === 0,
+            exitCode: code,
+            stdout: clipRaw(stdout),
+            stderr: clipRaw(stderr),
+            durationMs: Date.now() - started,
+          });
+        });
+        child.stdin?.end(script);
+
+        if (input.signal !== undefined) {
+          if (input.signal.aborted) onAbort();
+          else input.signal.addEventListener("abort", onAbort, { once: true });
+        }
+      });
+
+      this.record({
+        key: input.key,
+        workspaceId: input.workspaceId,
+        action: "ego.script",
+        command: [command, "nodejs"],
+        ok: result.ok,
+        summary: truncateSummary(
+          `脚本 ${input.script.length} 字符${input.purpose === undefined ? "" : `（${input.purpose}）`}：${result.ok ? "成功" : `退出码 ${String(result.exitCode)}`}`,
+        ),
+        error: result.ok ? null : truncateSummary(result.stderr || result.stdout || "脚本执行失败"),
+        durationMs: result.durationMs,
+      });
+      return result;
+    } catch (error) {
+      const message = describe(error);
+      this.record({
+        key: input.key,
+        workspaceId: input.workspaceId,
+        action: "ego.script",
+        command: [command, "nodejs"],
+        ok: false,
+        summary: truncateSummary(`脚本 ${input.script.length} 字符执行失败`),
+        error: truncateSummary(message),
+        durationMs: Date.now() - started,
+      });
+      throw error instanceof Error ? error : new Error(message);
     }
   }
 
@@ -250,7 +456,7 @@ export class EgoBrowserService {
     const task = await this.prepare(input);
     this.lastKey = input.key;
     try {
-      const result = await this.runScript({
+      const result = await this.runActionScript({
         action: input.action,
         task,
         spaceId: task.spaceId,
@@ -412,7 +618,7 @@ export class EgoBrowserService {
     }
 
     const started = Date.now();
-    const result = await this.runScript({
+    const result = await this.runActionScript({
       // 初始化只列一次标签，不执行模型请求的动作；否则首个动作会被执行两次。
       action: { kind: "tab", op: "list" },
       task: null,
@@ -461,7 +667,7 @@ export class EgoBrowserService {
   ): Promise<CurrentEgoTask | null> {
     const started = Date.now();
     try {
-      const result = await this.runScript({
+      const result = await this.runActionScript({
         // 同初始化：只列标签，不执行模型请求的动作。
         action: { kind: "tab", op: "list" },
         task,
@@ -519,7 +725,7 @@ export class EgoBrowserService {
     task.tabs = next;
   }
 
-  private async runScript(input: {
+  private async runActionScript(input: {
     action: BrowserReadAction | BrowserActAction | BrowserSubmitAction | TabAction;
     task: CurrentEgoTask | null;
     spaceId: string | null;
@@ -555,7 +761,7 @@ export class EgoBrowserService {
       const stderrDecoder = new StringDecoder("utf8");
       let settled = false;
       let timer: NodeJS.Timeout;
-      const child = spawn(command, ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawnEgo(command, ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
       // 每个会话一个子进程：不同会话的动作可以并行，互不踩同一把锁。
       this.children.set(child, taskKey);
 
@@ -643,7 +849,7 @@ export class EgoBrowserService {
     if (command === null) return;
     const script = buildFinishScript(task.spaceId, keep);
     try {
-      const child = spawn(command, ["nodejs"], { stdio: ["pipe", "ignore", "ignore"] });
+      const child = spawnEgo(command, ["nodejs"], { stdio: ["pipe", "ignore", "ignore"] });
       child.on("error", () => {});
       child.stdin?.end(script);
       child.unref();
@@ -1151,10 +1357,16 @@ function egoCandidates(): string[] {
   if (override !== undefined && override.trim() !== "") return [override.trim()];
 
   const executable = process.platform === "win32" ? "ego-browser.exe" : "ego-browser";
+  // Windows 上的 PATH 里可能是 .exe，也可能是包管理器 / 安装器放的 .cmd / .bat shim。
+  const names =
+    process.platform === "win32"
+      ? [executable, "ego-browser.cmd", "ego-browser.bat"]
+      : [executable];
   const candidates: string[] = [];
   const pathEntries = (process.env.PATH ?? "").split(path.delimiter);
   for (const dir of pathEntries) {
-    if (dir.trim() !== "") candidates.push(path.join(dir, executable));
+    if (dir.trim() === "") continue;
+    for (const name of names) candidates.push(path.join(dir, name));
   }
   candidates.push(path.join(os.homedir(), ".local", "bin", executable));
   if (process.platform === "darwin") {
@@ -1164,10 +1376,30 @@ function egoCandidates(): string[] {
   if (process.platform === "win32") {
     const localAppData = process.env.LOCALAPPDATA;
     if (localAppData) {
-      candidates.push(path.join(localAppData, "Programs", "ego lite", executable));
+      for (const name of names) {
+        candidates.push(path.join(localAppData, "Programs", "ego lite", name));
+        candidates.push(path.join(localAppData, "ego lite", name));
+      }
     }
   }
   return [...new Set(candidates)];
+}
+
+/**
+ * Windows 上 `ego-browser` 也可能是安装器 / 包管理器放的 `.cmd` / `.bat` shim；
+ * 这种文件不能直接 spawn（Node 会 ENOENT），要走 cmd.exe。参数都是固定 token，
+ * 拼一行即可（调用方不会传用户输入）。
+ */
+export function spawnEgo(
+  command: string,
+  args: string[],
+  options: SpawnOptions,
+): ChildProcess {
+  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(command)) {
+    const shell = process.env.ComSpec ?? "cmd.exe";
+    return spawn(shell, ["/d", "/s", "/c", `"${command}" ${args.join(" ")}`], options);
+  }
+  return spawn(command, args, options);
 }
 
 function runBinary(
@@ -1190,7 +1422,7 @@ function runBinary(
       resolve(result);
     };
     try {
-      child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+      child = spawnEgo(command, args, { stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
       resolve({ ok: false, stdout: "", stderr: "", error: describe(error) });
       return;
@@ -1246,6 +1478,13 @@ function hostOf(url: string): string {
 
 function truncateSummary(text: string): string {
   return text.length > SUMMARY_LIMIT ? `${text.slice(0, SUMMARY_LIMIT)}…` : text;
+}
+
+/** 脚本输出截断：保留前段（快照 / 错误通常在最前面）。 */
+function clipRaw(text: string): string {
+  return text.length > RAW_OUTPUT_LIMIT
+    ? `${text.slice(0, RAW_OUTPUT_LIMIT)}\n…（输出过长，已截断，共 ${text.length} 字符）`
+    : text;
 }
 
 function describe(error: unknown): string {

@@ -93,7 +93,7 @@ export function focusNote(deps: AgentDeps, focus: ChatFocus): string {
       if (text !== "") lines.push(`公司列表筛选：${text}`);
     }
   }
-  return `# 当前视图\n\n${lines.join("\n")}\n\n用户说「这个岗位」「这份简历」时优先按上面理解；不确定就问，不要猜对象。用户要求筛选列表时，在现有条件上调整。`;
+  return `【当前视图（界面状态，不是用户输入）】\n\n${lines.join("\n")}\n\n用户说「这个岗位」「这份简历」时优先按上面理解；不确定就问，不要猜对象。用户要求筛选列表时，在现有条件上调整。`;
 }
 
 function describeJobsFilter(filter: JobsPanelFilter): string {
@@ -205,21 +205,24 @@ function hasBrowserTools(scope: string): boolean {
  * 浏览器工具的方向说明（P6-F）：工具描述讲单步动作，这一节讲「什么时候用、
  * 后端是谁、边界在哪」。技能的正文仍然只在 skill_read 时才展开。
  */
-const BROWSER_TOOLS_SECTION = `# 浏览器（browser_read / browser_act / browser_submit / browser_tab）
+const BROWSER_TOOLS_SECTION = `# 浏览器（ego_skill / ego_run）
 
 设置 → 浏览器里开着就能用。浏览器任务在用户装的 EGO LITE（独立浏览器窗口，用他自己的登录态）里执行；没检测到 EGO LITE 时任务会直接报错，引导用户去设置安装。
 
-需要打开网页、读页面内容、点按钮、填表、提交时：先 skill_read 读 ego-browser 技能的 SKILL.md，再按里面的循环做。要点：先 snapshot 拿 ref 再操作；导航 / 切标签之后旧 ref 全失效；一次一步，看完结果再决定下一步。
+开始浏览器任务时按这个顺序：
+1. skill_read 读 ego-browser 技能（GoodJob 的流程与边界）。
+2. ego_skill 读当前安装版本的官方指南（TaskSpace / Page API 与版本对应，升级后可能变化）。
+3. 按指南写脚本，用 ego_run 执行。一次脚本可以连续做多步，最后把 snapshot 或 EGO 的 TaskSpace 摘要打印出来。
 
-${SEARCH_ENGINE_HINT}
-
-边界：
-- 浏览器各会话各用一个任务空间，子 agent 与用户同时开网页互不影响；只有同一个会话自己的动作才串行。
-- 写动作（点击 / 填写 / 上传）每步弹审批；提交（browser_submit）还受发送时段、单站额度、最小间隔与失败熔断限制。上传附件同样占该站的每日额度。被拒绝就把原因如实告诉用户，不要换入口重试。
-- 上传文件（kind=upload）只能传工作空间里已有的文件：用户上传的在 uploads/，简历用 resume_pdf_export 现场生成。只支持 PDF / PNG / JPG、20MB 以内、文件名不带路径。
+要点：
+- TaskSpace 名以 process.env.GOODJOB_EGO_SPACE_PREFIX 开头（工作空间 + 会话隔离）；后续轮次用 useTaskSpace 恢复同一个空间，不要每次新建。
+- 目标完成后按指南 task.finish({ keep: [] })；用户在 EGO 里接管时停下，不要抢控制权。
+- 附件只传 process.env.GOODJOB_UPLOADS_DIR 与 process.env.GOODJOB_EXPORTS_DIR 下的文件；文件名来自 upload_list / resume_pdf_export 的返回值。
+- 脚本只做页面操作：不读本机其他文件、不发网络请求、不跑 shell、不写文件。要发出去的内容先给用户看。
+- ego_run 每次都会弹审批；用户拒绝就停下说明原因，不要拆成更小的脚本重试同一件事。
 - 登录 / 扫码 / 验证码 / 实名认证一律交回用户，不要尝试绕过。
-- 没装 EGO LITE 时浏览器任务不可用：把安装入口告诉用户，不要假装完成了网页操作。
-- 用户拒绝过一次动作就停下说明原因，不要反复发起同一件事。`;
+
+${SEARCH_ENGINE_HINT}`;
 function interviewInstructions(deps: AgentDeps, interviewId: string): string {
   const interview = deps.interviews.get(interviewId);
   if (interview === null) {
@@ -303,9 +306,10 @@ const AGENT_INSTRUCTIONS = `你是 GoodJob，一个本地求职 Agent。数据�
 
 - 你有：简历共编（resume_read/write、resume_tailored_list/read/write、script_list/read/write/finalize、resume_pdf_export）、
   导出（export_folders / export_write / export_reveal）、
-  求职偏好（job_search_preferences / _update）、浏览器四件套、邮件两件（notify / request_confirmation）、
-  上下文（workspace_overview / conversation_search / conversation_read / memory_read / memory_write /
-  upload_list / upload_read / skill_read）、派发六件、面板三件（panel_open / panel_filter / panel_close）。
+  求职偏好（job_search_preferences / _update）、浏览器（ego_skill / ego_run）、邮件两件（notify / request_confirmation）、
+  上下文（workspace_overview / conversation_search / conversation_read / history_list / history_read /
+  history_search / memory_read / memory_write / upload_list / upload_read / skill_read）、
+  派发六件、面板三件（panel_open / panel_filter / panel_close）。
 - 你**没有**岗位与公司的增删改、pipeline_list、job_advance、job_greeting_generate、
   job_list 的完整表、resume_job_evaluate、resume_integrity_check——这些派给子 Agent。
 - 查询岗位 / 公司现状用 workspace_overview（含真实 id、匹配度、投递阶段）。
@@ -343,12 +347,14 @@ ${RESUME_FORMAT}
 
 ## 浏览器
 
-- 四个工具：browser_read（读）/ browser_act（写，逐步审批）/ browser_submit（提交，双重门 + 护栏）/ browser_tab（标签）。动手前 skill_read 读 ego-browser 技能。
-- 浏览器各会话各用一个任务空间（含并行子 agent），不会互相抢；同一个会话自己的动作按顺序执行。
-- 投递这类对外副作用必须在本会话做，提交前先把「将要提交的内容摘要」讲给用户看；提交前顺手 panel_open 对应岗位，用户能立刻看到你在哪儿操作。
-- **附件简历投递**：先用 resume_pdf_export（传岗位 id 取定制稿，不传就是主简历）把简历导出成 PDF，再 browser_act kind=upload 上传到平台的附件管理（file 就填它返回的文件名），snapshot 确认平台回显后再走到聊天窗。上传只认工作空间里的文件名：用户传的在 uploads/，导出的在 cache/exports/，不要自己编路径。
-- 上传完要发出去：聊天窗工具栏的「发简历 / 发送附件简历」仍是 browser_submit（摘要里写清发给谁、发哪份），发完 snapshot 确认。按钮是禁用态就停下说明原因（对方不接受附件 / 额度不足），不要换入口重试。
-- 用户拒绝过一次动作就停下说明原因；登录 / 验证码 / 实名认证交回用户。
+- 两个工具：ego_skill（读当前 EGO LITE 安装版本的官方指南）/ ego_run（执行一段 JS，整段审批）。
+- 开始任务：先 skill_read 读 ego-browser 技能，再 ego_skill 拿版本指南，然后按指南写脚本调 ego_run。一次脚本可以连续做多步，最后打印 snapshot 或 TaskSpace 摘要。
+- 任务空间名以 process.env.GOODJOB_EGO_SPACE_PREFIX 开头；后续轮次用 useTaskSpace 恢复同一个空间。目标完成按指南 task.finish({ keep: [] })。
+- 投递这类对外副作用必须在本会话做：提交前先把「将要提交的内容摘要」讲给用户看，再执行脚本；用户拒绝就停下说明原因。
+- **附件简历投递**：先用 resume_pdf_export（传岗位 id 取定制稿，不传就是主简历）生成 PDF，再用 process.env.GOODJOB_EXPORTS_DIR 拼绝对路径上传到平台的附件管理；用户传的文件在 process.env.GOODJOB_UPLOADS_DIR。只传这两个目录里的文件。
+- 脚本只做页面操作：不读本机其他文件、不发网络请求、不跑 shell、不写文件。
+- 用户拒绝过一次就停下说明原因；登录 / 验证码 / 实名认证交回用户。
+- 子 Agent 只有只读的 browser_read / browser_tab：它们能抓 JD、查公开信息，写动作与提交由你在本会话带审批执行。
 
 ## 求职偏好
 
@@ -375,6 +381,14 @@ ${RESUME_FORMAT}
 - fileName 不带路径，后缀可省略；subdir 最多 4 层，不存在会自动建。同名文件不会覆盖，会自动加「(2)」。
 - 导出是**主 Agent 的写动作**，每次都会弹审批；不要让子 Agent 做导出（它们没有审批门）。写完后把 fileName 与 folderLabel 告诉用户；用户要看文件在哪，用 export_reveal。
 - 不要把整份大表格塞进 content；能说清列结构就用 rows，让用户拿到能继续筛选 / 排序的文件。
+
+## 历史对话（跨对话）
+
+- 用户问「之前那次对话」「上次聊到什么」「以前是不是说过」时，先用 history_list 找对话（返回 key、标题、更新时间、消息数与状态），再用 history_read 读正文。
+- 不知道在哪条对话里，就用 history_search 按关键词跨对话搜（默认不含当前对话）；命中里带 key 与消息下标，可以接着 history_read 读上下文。
+- 一次回执最多 10000 字符：读不全用 before 翻页，搜不完就指定 key 或换更精确的关键词。对话文件永久保留，不受运行日志 7 天保留期的限制。
+- 当前对话自己的内容不用查——它就在上下文里；conversation_search / conversation_read 只用于回查**当前对话**里已被压缩的段落。
+- 引用时用对话标题与时间，回答里不要暴露 key；归档对话要 includeArchived 才会出现。
 
 ## 用户上传的文件
 

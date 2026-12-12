@@ -114,7 +114,7 @@ export class AgentRuntime {
   /** 正在生成 / 已经尝试过自动标题的对话（每次 app 会话只试一次）。 */
   private readonly titleRequests = new Set<ConversationKey>();
   private readonly titleTried = new Set<ConversationKey>();
-  /** 用户最近一次在场的时刻（发消息 / 点停止都刷新）：browser_submit 离场门的依据。 */
+  /** 用户最近一次在场的时刻（发消息 / 点停止都刷新）：历史离场门的依据。 */
   private lastActivityAt = Date.now();
 
   constructor(private readonly deps: AgentDeps) {}
@@ -349,10 +349,9 @@ export class AgentRuntime {
         // provider-default 的值当 reasoning_effort 发出去，标准模型会被严格中转 400。
         ...(target.reasoning ? { reasoning: this.effortFor(payload.effort) } : {}),
         // 审批分级（ARCHITECTURE §4）：
-        // - notify（外发邮件）与 browser_act（浏览器写动作）一律界面审批；
-        // - browser_submit 双重门：mode=interactive 走界面审批（附上模型给的
-        //   「将要提交的内容摘要」）；mode=offline 不走界面审批，由工具内调用
-        //   request_confirmation 邮件门（且仅当用户 ≥10 分钟无操作才可用）。
+        // - notify（外发邮件）与 ego_run（浏览器原始脚本）一律界面审批；
+        // - export_write 永远审批（即使开了自动通过）；
+        // - 子 Agent 没有 ego_run，浏览器只读面仍走受控动作。
         // - 「自动通过所有请求」（设置 → 浏览器，默认关）打开时上面这些全部不弹。
         toolApproval: ({ toolCall }) => {
           // 导出是「往用户磁盘写文件」：即使开了「自动通过所有请求」也照样弹审批，
@@ -371,6 +370,18 @@ export class AgentRuntime {
             };
           }
           if (this.deps.browserSettings.isAutoApprove()) return undefined;
+          if (toolCall.toolName === "ego_run") {
+            const input = toolCall.input as { purpose?: unknown };
+            const purpose =
+              typeof input.purpose === "string" && input.purpose.trim() !== ""
+                ? input.purpose.trim()
+                : "一段浏览器脚本";
+            notifyApproval(toolCall.toolCallId, `Agent 想在 EGO LITE 里执行脚本：${purpose}`);
+            return {
+              type: "user-approval",
+              reason: `即将在 EGO LITE 里执行脚本：${purpose}`,
+            };
+          }
           if (toolCall.toolName === "notify") {
             notifyApproval(toolCall.toolCallId, "Agent 想发送一封邮件，等你确认。");
             return "user-approval";

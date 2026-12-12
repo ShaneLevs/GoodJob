@@ -200,8 +200,8 @@ export function GreetingSection({
         </div>
 
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          确认后文本锁定，AI 重生成不会覆盖；发送不在这里——复制到平台后，提交仍走
-          browser_submit 的审批与投递护栏。
+          确认后文本锁定，AI 重生成不会覆盖；发送不在这里——复制到平台后，提交走
+          ego_run 的审批，提交前仍应把内容摘要给你确认。
         </p>
       </div>
     </DetailSection>
