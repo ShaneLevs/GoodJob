@@ -118,6 +118,32 @@ export function modelMessagesTokens(messages: ModelMessage[]): number {
   return total;
 }
 
+/**
+ * 把一段「请求时附注」拼到最后一条 user 消息的末尾。
+ *
+ * 易变上下文（当前视图等）走这里而不是 system：供应商的前缀缓存从第一个 token
+ * 起逐字匹配，system 里改一个字，后面整段对话历史都要重算；贴在末尾只影响这一轮。
+ * 返回新数组、不改原消息，调用方**不要**把结果写回磁盘。
+ */
+export function appendTextToLastUserMessage(
+  messages: ModelMessage[],
+  text: string,
+): ModelMessage[] {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message === undefined || message.role !== "user") continue;
+    const content = message.content;
+    const copy = messages.slice();
+    copy[index] = {
+      ...message,
+      content:
+        typeof content === "string" ? `${content}\n\n${text}` : [...content, { type: "text", text }],
+    };
+    return copy;
+  }
+  return messages;
+}
+
 /** 按角色/部件拆开用量：界面上分 Input / Output / Reasoning 三行展示。 */
 export function measureMessages(messages: WireMessage[]): {
   input: number;

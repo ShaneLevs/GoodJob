@@ -37,6 +37,7 @@ import { readUploadImageDataUrl } from "../workspace/uploads";
 import { createLanguageModel, createLanguageModelChain, requireModelChain } from "./model-provider";
 import type { ResolvedModel } from "../stores/models";
 import {
+  appendTextToLastUserMessage,
   chooseCutoff,
   contextBudget,
   estimateSize,
@@ -46,7 +47,7 @@ import {
   summarize,
 } from "./context";
 import type { AgentDeps } from "./deps";
-import { buildInstructions as buildSessionInstructions } from "./instructions";
+import { buildInstructions as buildSessionInstructions, focusNote } from "./instructions";
 import { describeError, describeStreamError, sanitizeBaseURL } from "./logging";
 import { logEvent, withLogWorkspace } from "../logging/service";
 import { toolsFor as buildTools } from "./tools";
@@ -225,8 +226,17 @@ export class AgentRuntime {
         key,
         doc.summary,
         this.deps.memory.read(),
-        payload.focus ?? null,
       );
+      /*
+       * 「当前视图」是每条消息都可能变的易变上下文，不进系统提示词：前缀缓存从
+       * 第一个 token 起逐字匹配，塞进 system 会让「切一次页签」连带整段历史失效。
+       * 改成请求时贴在当轮最后一条 user 消息末尾（不落盘、下一轮重新取）。
+       * 只有主 Agent 会话有这一节，面试 / 子 agent 不传 focus。
+       */
+      const focusText =
+        payload.focus !== undefined && conversationScope(key) === "agent"
+          ? focusNote(this.deps, payload.focus)
+          : "";
 
       this.logChat({
         event: "run:start",
@@ -243,6 +253,7 @@ export class AgentRuntime {
         chars: estimateSize(tail),
         inputTokens: measureMessages(tail).total,
         instructionsChars: instructions.length,
+        focusChars: focusText.length,
       });
 
       // 子任务回执行的 steering 入口：run 期间到达的回执经它插一句 user 消息，
@@ -416,8 +427,13 @@ export class AgentRuntime {
           };
         },
       });
+      // 视图附注只进这次请求：落盘的用户消息仍是用户原话（回放对话时不会看到它）。
+      const requestMessages =
+        focusText === ""
+          ? modelMessages
+          : appendTextToLastUserMessage(modelMessages, focusText);
       const result = await agent.stream({
-        messages: modelMessages,
+        messages: requestMessages,
         abortSignal: controller.signal,
         experimental_steering: steering,
       });

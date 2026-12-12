@@ -108,7 +108,8 @@ export interface ModuleChat {
  * sendAutomaticallyWhen 兑现 toolApproval 界面审批（P1 预留位）：批准 / 拒绝后自动续跑。
  *
  * `getFocus` 是主 Agent 页传进来的「右栏此刻在看什么」：每次发送时取一次，
- * main 据此拼「当前视图」注入指令。其他会话不传，就没有这一节。
+ * main 据此把「当前视图」贴到当轮用户消息末尾（不进系统提示词，保住前缀缓存）。
+ * 其他会话不传，就没有这一节。
  */
 export function useModuleChat(
   key: ConversationKey,

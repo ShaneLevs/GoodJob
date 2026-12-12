@@ -26,8 +26,6 @@ export function buildInstructions(
   key: ConversationKey,
   summary: string | null,
   memoryText: string,
-  /** 用户此刻在看的面板（右栏）；只有主 Agent 会话会传。 */
-  focus: ChatFocus | null = null,
 ): string {
   // 场景决定指令 / 工具 / 上传目录；key 里的 `#threadId` 只用来区分对话。
   const scope = conversationScope(key) as string;
@@ -55,11 +53,6 @@ export function buildInstructions(
     if (playbooks !== "") sections.push(playbooks);
   }
 
-  // 用户此刻在看什么：让"这个岗位""那份简历"有明确指向，不用模型猜。
-  const focusSection =
-    focus === null || interviewKey !== null ? "" : describeFocus(deps, focus);
-  if (focusSection !== "") sections.push(focusSection);
-
   if (summary !== null && summary.trim() !== "") {
     sections.push(
       `# 之前对话的摘要\n\n更早的消息已压缩，以下是保留的要点：\n\n${summary.trim()}\n\n摘要不够时，用 conversation_search 搜索被压缩的原文，或 conversation_read 按时间读取。`,
@@ -75,8 +68,12 @@ export function buildInstructions(
 /**
  * 「当前视图」：用户右栏正在看的面板。标题与 id 在 main 侧用实体查出来，
  * 不让渲染层拼文案（它只有 id）。
+ *
+ * 它是**每条消息都可能变**的易变上下文，所以不进系统提示词：供应商的前缀缓存
+ * 按开头逐字匹配，塞在 system 里会让「切一次页签」连带整段对话历史一起失效。
+ * 由 runtime 在组装请求时贴到当轮最后一条 user 消息末尾（不落盘）。
  */
-function describeFocus(deps: AgentDeps, focus: ChatFocus): string {
+export function focusNote(deps: AgentDeps, focus: ChatFocus): string {
   const lines: string[] = [];
   if (focus.active !== null) {
     lines.push(`用户正在看：${describePanelRef(deps, focus.active)}`);
