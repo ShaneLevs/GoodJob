@@ -80,8 +80,8 @@ export function companyTools(deps: AgentDeps): ToolSet {
     company_update: tool({
       description:
         "更新公司资料；只传要改的字段。registration 写工商信息（注册资本 / 注册地 / 法定代表人等）；" +
-        "links.boss 写从 BOSS 岗位页进入的公司主页真实链接（/gongsi/<id>.html，不要填 /gongsi/?query= 搜索页）；" +
-        "links.wenshu 写裁判文书网检索页；legal 写劳动争议摘要（案件数 + 要点），main 自动记检索时间；" +
+        "links.boss 写这家公司在招聘平台上的公司主页链接（字段名是历史原因，任何平台都存这里：BOSS 直聘是 /gongsi/<id>.html，猎聘 / 智联 / 前程无忧 用各自的公司页，不要填平台搜索页）；" +
+        "website 写公司官网；links.wenshu 写裁判文书网检索页；legal 写劳动争议摘要（案件数 + 要点），main 自动记检索时间；" +
         "research 写调研快照（Markdown，标注来源）。",
       inputSchema: z.object({
         id: z.string(),

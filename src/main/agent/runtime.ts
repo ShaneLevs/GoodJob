@@ -23,6 +23,7 @@ import {
   inboxItemText,
   isImageUploadName,
   messageMetaOf,
+  repairStaleToolParts,
   type ChatLiveState,
   type ChatSendPayload,
   type ChatStreamEvent,
@@ -152,6 +153,18 @@ export class AgentRuntime {
     const { key, runId } = payload;
     this.detached.delete(key);
     this.lastActivityAt = Date.now();
+
+    /*
+     * 先把历史里「停在半路的工具调用」收成终态再交给模型（见 repairStaleToolParts）：
+     * 过期审批 / 上次被打断的工具调用如果原样送进 AI SDK，整条对话的每一轮都会以
+     * "Tool result is missing for tool call …" 失败。发送这一刻这条会话还没有正在跑的
+     * run（下面还有一道 running 检查），所以活动消息里的 input-available 也一定是
+     * 上一轮留下的，一并修。
+     */
+    payload = {
+      ...payload,
+      messages: repairStaleToolParts(payload.messages, { repairActiveToolInput: true }),
+    };
 
     const fail = (errorText: string): void => {
       emit({ key, runId, type: "chunk", chunk: { type: "error", errorText } });
@@ -352,7 +365,9 @@ export class AgentRuntime {
         // - notify（外发邮件）与 ego_run（浏览器原始脚本）一律界面审批；
         // - export_write 永远审批（即使开了自动通过）；
         // - 子 Agent 没有 ego_run，浏览器只读面仍走受控动作。
-        // - 「自动通过所有请求」（设置 → 浏览器，默认关）打开时上面这些全部不弹。
+        // - 「自动通过所有请求」（设置 → 浏览器，默认关）打开时上面这些全部不弹；
+        // - 「永久允许浏览器操作」（审批卡片的「永久允许」按钮，设置里可关）只放行
+        //   浏览器动作，外发邮件仍然弹审批。
         toolApproval: ({ toolCall }) => {
           // 导出是「往用户磁盘写文件」：即使开了「自动通过所有请求」也照样弹审批，
           // 这是和邮件 / 浏览器写动作不同的一类副作用。
@@ -370,7 +385,9 @@ export class AgentRuntime {
             };
           }
           if (this.deps.browserSettings.isAutoApprove()) return undefined;
+          const browserOpen = this.deps.browserSettings.isAutoApproveBrowser();
           if (toolCall.toolName === "ego_run") {
+            if (browserOpen) return undefined;
             const input = toolCall.input as { purpose?: unknown };
             const purpose =
               typeof input.purpose === "string" && input.purpose.trim() !== ""
@@ -387,12 +404,14 @@ export class AgentRuntime {
             return "user-approval";
           }
           if (toolCall.toolName === "browser_act") {
+            if (browserOpen) return undefined;
             notifyApproval(toolCall.toolCallId, "Agent 想在 EGO LITE 里执行写操作，等你确认。");
             return "user-approval";
           }
           if (toolCall.toolName === "browser_submit") {
             const input = toolCall.input as { mode?: unknown; summary?: unknown };
             if (input.mode === "offline") return undefined;
+            if (browserOpen) return undefined;
             const summary =
               typeof input.summary === "string" && input.summary.trim() !== ""
                 ? input.summary

@@ -54,17 +54,17 @@ interface OnboardingDialogProps {
   models: ModelsConfig | null;
   voice: VoiceSettings | null;
   resumeStarted: boolean;
-  /** 是否已经授权过至少一个导出目录（最后一步的完成判据）。 */
+  /** 是否已经授权过至少一个导出目录（第 4 步的完成判据）。 */
   exportReady: boolean;
   /** 强制重新探测 EGO LITE（用户可能刚装完切回来）。 */
   onRefreshBackend: () => Promise<void>;
   onOpenModelSettings: () => void;
   onOpenVoiceSettings: () => void;
-  /** 打开设置 → Agent 设置 → 导出位置（最后一步的授权入口）。 */
+  /** 打开设置 → Agent 设置 → 导出位置（第 4 步的授权入口）。 */
   onOpenExportSettings: () => void;
   /**
    * 选简历文件 → 上传 → 自动发送第一条消息。返回 false 表示用户取消了选择。
-   * 成功后引导自己走到下一步（最后一步的导出授权），不关弹窗。
+   * 成功后停在最后一步（上传简历本身），关闭弹窗后才看对话。
    */
   onUploadResume: () => Promise<boolean>;
   /** 关闭 / 退出引导：写「已看过」标记，之后不再自动弹出。 */
@@ -72,12 +72,12 @@ interface OnboardingDialogProps {
 }
 
 /**
- * 首次启动的新手引导：全屏弹窗，五步分别检查 EGO LITE、模型、语音模型、第一份简历
- * 与导出文件夹授权。
+ * 首次启动的新手引导：全屏弹窗，五步分别检查 EGO LITE、模型、语音模型、导出文件夹
+ * 授权与第一份简历。
  *
  * - 每一步都可以从弹窗左下角跳过；下一步按钮只在对应任务真的完成时可用。
  * - 右上角关闭会先确认，确认后写完成标记。
- * - 第 2、3、5 步会打开设置弹窗（盖在引导上面），关闭设置后引导仍然在这里。
+ * - 第 2、3、4 步会打开设置弹窗（盖在引导上面），关闭设置后引导仍然在这里。
  */
 export function OnboardingDialog({
   open,
@@ -130,9 +130,10 @@ export function OnboardingDialog({
     setUploadError(null);
     setUploading(true);
     try {
-      // 上传成功不关弹窗：直接走到最后一步（导出授权），用户在关闭引导后才看对话。
+      // 上传成功不关弹窗：简历是最后一步，停在这里等 Agent 建好（完成按钮随之可用）；
+      // 用户点「完成」关闭引导后才看对话里正在生成的简历。
       if (await onUploadResume()) {
-        setStep((current) => Math.min(ONBOARDING_TOTAL - 1, current + 1));
+        setStep(ONBOARDING_TOTAL - 1);
       }
     } catch (cause) {
       setUploadError(cause instanceof Error ? cause.message : String(cause));
@@ -365,6 +366,26 @@ export function OnboardingDialog({
                 {step === 3 && (
                   <div className="flex flex-col gap-4">
                     <StatusLine
+                      ok={exportReady}
+                      okText="已授权导出文件夹"
+                      pendingText="还没有授权导出文件夹"
+                    />
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Agent 导出 PDF / Word / Excel / CSV 时只能写进你授权的文件夹。
+                      打开导出位置，用系统对话框选一个文件夹授权即可；设置弹窗关闭后会回到这里。
+                    </p>
+                    <div>
+                      <Button onClick={onOpenExportSettings}>
+                        <FolderOutput />
+                        打开导出位置
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {step === 4 && (
+                  <div className="flex flex-col gap-4">
+                    <StatusLine
                       ok={resumeStarted}
                       okText="已创建第一份简历"
                       pendingText="还没有填写过简历内容"
@@ -384,26 +405,6 @@ export function OnboardingDialog({
                           <FileUp />
                         )}
                         {uploading ? "正在上传…" : "选择简历文件"}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {step === 4 && (
-                  <div className="flex flex-col gap-4">
-                    <StatusLine
-                      ok={exportReady}
-                      okText="已授权导出文件夹"
-                      pendingText="还没有授权导出文件夹"
-                    />
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Agent 导出 PDF / Word / Excel / CSV 时只能写进你授权的文件夹。
-                      打开导出位置，用系统对话框选一个文件夹授权即可；设置弹窗关闭后会回到这里。
-                    </p>
-                    <div>
-                      <Button onClick={onOpenExportSettings}>
-                        <FolderOutput />
-                        打开导出位置
                       </Button>
                     </div>
                   </div>
@@ -470,9 +471,9 @@ function StepIcon({ step }: { step: number }) {
     case 2:
       return <Mic className="size-5" />;
     case 3:
-      return <FileUp className="size-5" />;
-    default:
       return <FolderOutput className="size-5" />;
+    default:
+      return <FileUp className="size-5" />;
   }
 }
 
@@ -485,9 +486,9 @@ function stepDescription(step: number): string {
     case 2:
       return "如果你要用模拟面试，配置语音模型：面试官要能开口朗读，也要能听懂你的回答。";
     case 3:
-      return "再上传一份简历：Agent 会读取文件内容，为你建立第一份可编辑的主简历。";
+      return "再授权一个导出文件夹：Agent 导出的 PDF、Word、Excel 等文件只会写进这里。";
     default:
-      return "最后授权一个导出文件夹：Agent 导出的 PDF、Word、Excel 等文件只会写进这里。";
+      return "最后上传一份简历：Agent 会读取文件内容，为你建立第一份可编辑的主简历。";
   }
 }
 

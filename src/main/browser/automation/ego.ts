@@ -174,6 +174,7 @@ export class EgoLiteDetector {
  * 一轮 run 结束**不关闭**任务空间，而是按会话 key 停放（park）：用户下一句
  * 「再点那个按钮」接着用同一个页面；「请你先去登录」也让页面留在他眼前。
  * 停放超过 PARKED_TTL_MS 没有动作才回收，退出 / 删除工作空间时立即回收。
+ * 子 agent 例外：它是一次性任务，结束就 `closeTaskSpace` 直接关掉，不进入停放表。
  * 早期版本在 endTask 里直接 finish：第二个回合就从空白页重来，登录交接更是
  * 页面直接消失。
  */
@@ -508,6 +509,30 @@ export class EgoBrowserService {
     this.tasks.delete(key);
     // 停放而不是关闭：下一段对话接着说「点那个第二个结果」时要还在原页面。
     this.park(task);
+    this.pushStatus();
+  }
+
+  /**
+   * 关闭某个会话自己的任务空间（`finish`，不保留页面）。
+   *
+   * 子 agent 是一个一次性任务：跑完就没有「下一句接着说」的场景，留着空间只会
+   * 在 EGO LITE 里堆一堆没人认领的窗口。主 Agent 的对话是长会话，仍然走
+   * `endTask` 停放；模型在任务收尾时自己 `task.finish()`（提示词硬性要求）。
+   */
+  closeTaskSpace(key: string): void {
+    // 任务结束（含被中止）时先停掉这个会话还在跑的脚本，再关空间，避免 finish 和
+    // 一条仍在执行的脚本抢同一个 TaskSpace。
+    this.killChild(key);
+    const task = this.tasks.get(key);
+    if (task !== undefined) {
+      this.tasks.delete(key);
+      this.finishTask(task, []);
+    }
+    const parked = this.parked.get(key);
+    if (parked !== undefined) {
+      this.parked.delete(key);
+      this.finishTask(parked, []);
+    }
     this.pushStatus();
   }
 

@@ -93,11 +93,11 @@ export function App() {
   /** 语音面试的配置状态：既用来判断引导第 3 步，也用来算设置里的 n/总数。 */
   const [voice, setVoice] = useState<VoiceSettings | null>(null);
   /**
-   * 当前主简历是否已经有真实内容：引导第 4 步的完成判据。新建工作空间自带一份
+   * 当前主简历是否已经有真实内容：引导第 5 步的完成判据。新建工作空间自带一份
    * starter，所以不能只看简历条数；上传后 Agent 写入 / 手动编辑会把它变成 true。
    */
   const [resumeStarted, setResumeStarted] = useState(false);
-  /** 是否已经授权过导出目录：引导第 5 步（最后一步）的完成判据，全局设置。 */
+  /** 是否已经授权过导出目录：引导第 4 步的完成判据，全局设置。 */
   const [exportReady, setExportReady] = useState(false);
   /**
    * 要**直接发给**主 Agent 的一条消息（自动开始一轮，不经过输入框）。等 AgentPage
@@ -276,7 +276,7 @@ export function App() {
     [],
   );
 
-  // 主简历内容状态：引导第 4 步与设置里的 n/总数 都看它；Agent 写入 / 手动编辑后推送。
+  // 主简历内容状态：引导第 5 步与设置里的 n/总数 都看它；Agent 写入 / 手动编辑后推送。
   useEffect(() => {
     const refresh = (): void => {
       void window.goodjob.resume
@@ -466,11 +466,11 @@ export function App() {
   };
 
   /**
-   * 引导第 4 步：选简历 → 落工作空间 uploads/ → 记下待发消息。真正的发送由
+   * 引导第 5 步：选简历 → 落工作空间 uploads/ → 记下待发消息。真正的发送由
    * AgentPage 在对话加载好之后做（App 不碰 useChat）。用户取消时返回 false。
    *
-   * 成功时**不关闭引导**：弹窗会走到最后一步（授权导出文件夹），关闭后才让用户看到
-   * 对话框里正在生成的简历。
+   * 这是引导的最后一步，成功时**不关闭引导**：停在这一步等 Agent 建好简历（完成按钮
+   * 随之可用），用户点完成后才看到对话框里正在生成的简历。
    */
   const uploadResumeFromOnboarding = async (): Promise<boolean> => {
     // 引导只认一份主简历：额度显式给 1，多选也只收第一个（与输入框共用同一套上限）。

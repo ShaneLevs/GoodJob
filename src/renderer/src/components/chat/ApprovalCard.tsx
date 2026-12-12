@@ -184,6 +184,7 @@ export function ApprovalCard({
   input,
   requestReason,
   onRespond,
+  onAlwaysAllow,
   className,
 }: {
   toolName: string;
@@ -191,6 +192,11 @@ export function ApprovalCard({
   requestReason?: string;
   /** approved=true 才继续执行；父级负责在批准浏览器写动作时把面板打开。 */
   onRespond: (approved: boolean) => void;
+  /**
+   * 「永久允许」：批准这次，并打开「永久允许浏览器操作」。
+   * 只有浏览器类动作（脚本 / 页面写操作 / 提交）给这个按钮，外发邮件没有。
+   */
+  onAlwaysAllow?: () => void;
   className?: string;
 }) {
   const view = viewOf(toolName, input, requestReason);
@@ -217,6 +223,17 @@ export function ApprovalCard({
         )}
       </ItemContent>
       <ItemActions>
+        {view.browser && onAlwaysAllow !== undefined && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs text-muted-foreground"
+            title="批准这一类浏览器操作，以后不再逐次确认（可在 设置 → 浏览器 关闭）"
+            onClick={onAlwaysAllow}
+          >
+            永久允许
+          </Button>
+        )}
         <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onRespond(false)}>
           拒绝
         </Button>

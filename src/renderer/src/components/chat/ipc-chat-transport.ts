@@ -1,6 +1,7 @@
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
 
 import type { ChatFocus, ChatStreamEvent, ConversationKey, ReasoningEffort, WireMessage } from "@shared/types";
+import { repairStaleToolParts } from "@shared/types";
 
 /**
  * 把 AI SDK 的 ChatTransport 桥到 Electron IPC：
@@ -64,7 +65,11 @@ export function createIpcChatTransport(
       await window.goodjob.chat.send({
         key,
         runId,
-        messages: messages as unknown as WireMessage[],
+        // 交给模型的永远是修好的历史：过期审批 / 被打断的工具调用会让 AI SDK
+        // 直接报 "Tool result is missing"，不能指望界面上那一份已经收过尾。
+        messages: repairStaleToolParts(messages as unknown as WireMessage[], {
+          repairActiveToolInput: true,
+        }),
         effort: getEffort?.(),
         focus: getFocus?.() ?? undefined,
       });

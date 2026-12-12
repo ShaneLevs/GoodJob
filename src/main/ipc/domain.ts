@@ -6,7 +6,6 @@ import {
   type GreetingDraft,
   type InterviewCreateInput,
   type Job,
-  type JobExportFormat,
   type JobPatch,
   type JobSearchPreferencesDraft,
   type PipelineDraft,
@@ -48,9 +47,9 @@ export function registerDomainIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.jobsDelete, (_event, id: string) => {
     active().jobs.remove(id);
   });
-  // 导出岗位表：JSON 完整快照 / CSV 表格列；用户取消返回 null。
-  ipcMain.handle(IPC.jobsExport, (_event, format: JobExportFormat) =>
-    exportJobs(getWindow(), { jobs: active().jobs, companies: active().companies }, format),
+  // 导出岗位表：固定 Excel（.xlsx），传入当前列表展示的岗位 id 与顺序；用户取消返回 null。
+  ipcMain.handle(IPC.jobsExport, (_event, jobIds?: string[]) =>
+    exportJobs(getWindow(), { jobs: active().jobs, companies: active().companies }, jobIds),
   );
 
   // —— 求职偏好（P6-C，工作空间级 job-search.json）：预筛与评分开关 ——

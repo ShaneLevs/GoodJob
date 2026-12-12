@@ -47,10 +47,11 @@ export interface CompanyRegistration {
 
 /**
  * 外部入口：由 Agent 调研时记录真实链接，不要靠公司名拼搜索页。
- * BOSS 的公司主页是 `zhipin.com/gongsi/<id>.html`，`/gongsi/?query=` 只是搜索结果。
+ * 字段名 `boss` 是历史原因，存的是**招聘平台上的公司主页**（任何平台都用它）；
+ * BOSS 直聘的形态是 `zhipin.com/gongsi/<id>.html`，`/gongsi/?query=` 只是搜索结果。
  */
 export interface CompanyLinks {
-  /** BOSS 直聘公司主页。 */
+  /** 招聘平台（BOSS 直聘 / 猎聘 / 智联招聘 …）上的公司主页真实链接。 */
   boss: string;
   /** 中国裁判文书网的检索入口 / 结果页。 */
   wenshu: string;
@@ -248,6 +249,11 @@ export interface Job {
   offer: OfferInfo | null;
   /** 投递备注（渠道 / 内推人 / 结果等）。 */
   note: string;
+  /**
+   * 收藏星标：唯一作用是让这条岗位在列表里置顶（不参与评分 / 筛选 / 匹配）。
+   * 老数据没有这个字段时按 false 读取。
+   */
+  starred: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -293,6 +299,8 @@ export interface JobPatch {
   timeline?: JobTimelineEntry[];
   offer?: OfferInfo | null;
   note?: string;
+  /** 收藏置顶；只改这一项时不刷新 updatedAt（不改变「最近更新」顺序）。 */
+  starred?: boolean;
 }
 
 /** 流水线阶段（`pipeline.json`）：有序 + 终态标记，工作空间级可配置。 */

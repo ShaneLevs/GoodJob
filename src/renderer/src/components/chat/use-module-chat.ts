@@ -16,7 +16,13 @@ import type {
   UploadedFileMeta,
   WireMessage,
 } from "@shared/types";
-import { DEFAULT_REASONING_EFFORT, inboxItemHeadline, inboxItemText, messageMetaOf } from "@shared/types";
+import {
+  DEFAULT_REASONING_EFFORT,
+  inboxItemHeadline,
+  inboxItemText,
+  messageMetaOf,
+  repairStaleToolParts,
+} from "@shared/types";
 
 import { createIpcChatTransport } from "./ipc-chat-transport";
 
@@ -52,7 +58,9 @@ export function useConversationInitial(key: ConversationKey): UIMessage[] | null
  * 落盘的快照里可能带着还停在流式中的 part。这类 part 如果原样回放，正文会一直
  * 停在半截、工具行会一直转圈。读回来时把它们收成终态：
  * - 已经产出文字的部分（text / reasoning）标记 done——文字就是它死时的样子；
- * - 参数还没生成完的工具调用直接丢掉（模型连参数都没写完，什么都没执行过）。
+ * - 参数还没生成完的工具调用直接丢掉（模型连参数都没写完，什么都没执行过）；
+ * - 停在上一次 run 里、永远等不到结果的工具调用 / 审批见 `repairStaleToolParts`
+ *   （过期审批不收成终态，整条对话之后每一轮都会报 Tool result is missing）。
  */
 function repairInterrupted(messages: UIMessage[]): UIMessage[] {
   let touched = false;
@@ -75,7 +83,10 @@ function repairInterrupted(messages: UIMessage[]): UIMessage[] {
     });
     return kept.length === parts.length ? message : { ...message, parts: kept };
   });
-  return touched ? repaired : messages;
+  const withTerminalTools = repairStaleToolParts(
+    (touched ? repaired : messages) as unknown as WireMessage[],
+  );
+  return withTerminalTools as unknown as UIMessage[];
 }
 
 export interface ModuleChat {
@@ -95,6 +106,11 @@ export interface ModuleChat {
    * （完整历史经 IPC transport 再发一次 main，工具在第二个 run 里真正执行）。
    */
   respondApproval: (approvalId: string, approved: boolean) => void;
+  /**
+   * 审批卡片上的「永久允许」：批准这一次，并打开「永久允许浏览器操作」
+   * （设置 → 浏览器 可关）。只用于浏览器类动作；邮件审批没有这个按钮。
+   */
+  allowBrowserPermanently: (approvalId: string) => void;
   /** 收件箱快照（子任务回执）；没有挂载续跑时也是 null。 */
   inbox: InboxState | null;
   /** 这条会话正被后台接管（切回空间时只能看，不能发）。 */
@@ -361,6 +377,22 @@ export function useModuleChat(
   }, [key]);
 
   /*
+   * 空闲时把「永远不会执行的审批 / 被打断的工具调用」收成终态（repairStaleToolParts）。
+   *
+   * 两种历史会长出这种 part：等待批准时收件箱回执自动续跑了一轮、用户在较早那条
+   * 审批上点了批准。AI SDK 只重放最后一条消息里的审批，这些残留会让之后每一轮都
+   * 以 "Tool result is missing for tool call …" 失败，而且卡片会一直显示「等待批准」。
+   *
+   * 只在 run 结束后修：流式期间最后一条助手消息就是本轮要执行的调用，碰它就是坏事。
+   */
+  useEffect(() => {
+    if (status !== "ready" && status !== "error") return;
+    const repaired = repairStaleToolParts(messages as unknown as WireMessage[]);
+    if (repaired === (messages as unknown as WireMessage[])) return;
+    setMessages(repaired as unknown as UIMessage[]);
+  }, [messages, setMessages, status]);
+
+  /*
    * 落盘策略：空闲时同步写，run 进行中按 600ms 节流写。
    *
    * 为什么流式期间也要写：以前只在 run 结束（ready / error）时 sync，于是「刚发出去
@@ -380,7 +412,12 @@ export function useModuleChat(
       const pending = pendingRef.current;
       pendingRef.current = null;
       if (pending !== null) {
-        void window.goodjob.conversations.sync(key, pending, workspaceIdRef.current ?? undefined);
+        // 写盘前再修一次：run 结束那一帧的 setMessages 还没渲染出来，不能把过期审批写回去。
+        void window.goodjob.conversations.sync(
+          key,
+          repairStaleToolParts(pending),
+          workspaceIdRef.current ?? undefined,
+        );
       }
     };
     const streaming = status === "streaming" || status === "submitted";
@@ -407,7 +444,7 @@ export function useModuleChat(
       const workspaceId = workspaceIdRef.current;
       // 拿不到工作空间 id 就不写：宁可不落这一笔，也不要把旧工作空间的消息写串。
       if (pending !== null && pending.length > 0 && workspaceId !== null) {
-        void window.goodjob.conversations.sync(key, pending, workspaceId);
+        void window.goodjob.conversations.sync(key, repairStaleToolParts(pending), workspaceId);
       }
     },
     [key],
@@ -446,6 +483,11 @@ export function useModuleChat(
     inbox,
     respondApproval: (approvalId: string, approved: boolean) => {
       void addToolApprovalResponse({ id: approvalId, approved });
+    },
+    allowBrowserPermanently: (approvalId: string) => {
+      // 先落盘再批：设置写失败也照样放行这一次（用户点的就是批准），只是下次还会问。
+      void window.goodjob.agent.saveSettings({ autoApproveBrowser: true }).catch(() => undefined);
+      void addToolApprovalResponse({ id: approvalId, approved: true });
     },
   };
 }

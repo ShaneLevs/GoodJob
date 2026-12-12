@@ -151,6 +151,7 @@ console.log("② 子任务 instruction 上限");
       status: () => ({ running: false, key: null }),
       execute: async () => {},
       endTask: () => {},
+      closeTaskSpace: () => {},
     },
     browserSettings: { isAutoApprove: () => false, ensurePlaybooks: () => "" },
     logsDir: () => tmp,

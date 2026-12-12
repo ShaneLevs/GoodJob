@@ -35,16 +35,17 @@ GoodJob：一个本地优先的求职助手桌面端，浏览器任务交给本�
      超时 / 中止、环境变量注入（`GOODJOB_UPLOADS_DIR` / `GOODJOB_EXPORTS_DIR` /
      `GOODJOB_EGO_SPACE_PREFIX`）、输出截断与审计；不再做动作翻译。
    - **脚本就是本地代码执行**：审批是唯一硬门（`ego_run` 每次 user-approval，
-     「自动通过所有请求」开关除外）；提示词禁止 fs / fetch / 子进程，但执行层不强制。
+     「自动通过所有请求」/「永久允许浏览器操作」两个开关除外）；提示词禁止 fs / fetch /
+     子进程，但执行层不强制。
      改这里必须同步 `docs/BROWSER-AGENT.md` 的威胁模型与已知风险。
    - **工具面按场景注册**（`tools/index.ts`）：只有主 Agent（`agent`）拿 `ego_skill` /
      `ego_run`；子 agent 由 `subagentToolsFor()` 只拿只读的 `browser_read` /
      `browser_tab`（仍是受控动作，main 生成脚本；AI SDK 的子 agent 没有
      `toolApproval`）。非 `agent` 的残留 key 退化成只读上下文，不回落到主 Agent 工具面。
    - **任务空间隔离**：主 Agent 的脚本自己用 `process.env.GOODJOB_EGO_SPACE_PREFIX`
-     开头命名 TaskSpace；子 agent 的只读工具仍按会话停放、按会话隔离（复用同一个
-     `EgoBrowserService` 实例；退出 / 删除工作空间 / 10 分钟 TTL 才 `finish`）。
-     同一会话自己的脚本 / 动作串行执行。
+     开头命名 TaskSpace，任务收尾必须 `task.finish()`；子 agent 的只读工具仍按会话停放、
+     按会话隔离（复用同一个 `EgoBrowserService` 实例），但子任务结束（成功 / 失败 / 中止）
+     由 main 直接关闭它自己的空间，不留停放窗口。同一会话自己的脚本 / 动作串行执行。
    - 附件：脚本模式从 `GOODJOB_UPLOADS_DIR` 与 `GOODJOB_EXPORTS_DIR` 取绝对路径，
      文件名只来自 `upload_list` / `resume_pdf_export`；受控工具的 upload 仍由 main
      做 realpath / 后缀 / 20MB 校验。
@@ -197,6 +198,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼 / 火山引擎，Key 密文）
   notifications.json        0600  Agent 设置：SMTP / IMAP 通知与确认邮件（密码密文）
   agent-browser.json        0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
+                                  永久允许浏览器操作（默认关，审批卡片「永久允许」会打开）+
                                   投递护栏规则（发送时段 / 单站提交与导航额度 / 期望间隔）+
                                   今日各站用量（含安全验证冻结与结构连败暂停）+ 失败熔断锁
                                   （跨重启生效，version 2）
@@ -351,6 +353,11 @@ pnpm build                      # 必须无警告级错误
   绝对路径 / 层级过深 / 软链接越界被拒、同名不覆盖、目录 0700 与文件 0600、CSV 带 BOM 且
   公式注入被转义、XLSX 能被 exceljs 回读、DOCX 是合法 OOXML，以及 `exports.json` 的新增去重 /
   默认目录回落。
+- 工具审批 / 历史修复（过期审批、被打断的工具调用、`autoApproveBrowser`）改完跑
+  `node scripts/p20-tool-history-smoke.mjs`（纯函数级，jiti 直跑 shared / main TS）：
+  断言「较早消息里的 approval-responded」会让 AI SDK 报 `Tool result is missing`、
+  过一遍 `repairStaleToolParts` 后能正常请求模型、修复幂等且不动最后一条助手消息里的
+  等待审批、`input-available` 收成中断、「永久允许浏览器操作」的落盘与关闭。
 - 关窗留后台（托盘 / 菜单栏）改完跑 `pnpm build && node scripts/p12-tray-smoke.mjs`
   （macOS：用辅助功能按窗口关闭按钮，断言关窗只隐藏、单实例能把窗口叫回来、
   关掉偏好后关窗真的销毁窗口）。

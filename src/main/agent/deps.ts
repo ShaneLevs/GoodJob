@@ -34,7 +34,7 @@ import type { WorkflowService } from "./workflow";
  */
 export type SessionBrowser = Pick<
   BrowserAutomationService,
-  "isEnabled" | "currentHostFor" | "endTask"
+  "isEnabled" | "currentHostFor" | "endTask" | "closeTaskSpace"
 > & {
   execute(input: Omit<ExecuteInput, "workspaceId">): Promise<Record<string, unknown>>;
   /** 原始脚本模式：key 由外面加上工作空间前缀，workspaceId 由外面补。 */

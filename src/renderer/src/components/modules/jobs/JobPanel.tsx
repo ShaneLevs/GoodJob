@@ -8,6 +8,7 @@ import {
   Plus,
   Send,
   Sparkles,
+  Star,
   Trash2,
   Users,
 } from "lucide-react";
@@ -89,6 +90,8 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   /** 本地「已点过」标记：任务事件回到渲染层之前先把按钮按住，避免连点。 */
   const [starting, setStarting] = useState(false);
   const [evaluateError, setEvaluateError] = useState<string | null>(null);
+  /** 收藏置顶失败：如实报错，不假装成功。 */
+  const [starError, setStarError] = useState<string | null>(null);
   const evaluateButtonRef = useRef<HTMLButtonElement | null>(null);
   const startFallbackRef = useRef<number | null>(null);
   /** 后台任务注册表里这条岗位真的在跑。用 jobId 取，才能写在下面的提前 return 之前。 */
@@ -170,6 +173,14 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
     });
   };
 
+  /** 收藏星标：和列表共用同一个字段，切换后由 domain 变更事件刷新。 */
+  const toggleStar = (): void => {
+    setStarError(null);
+    void window.goodjob.jobs.update(job.id, { starred: !job.starred }).catch((cause: unknown) => {
+      setStarError(cause instanceof Error ? cause.message : String(cause));
+    });
+  };
+
   return (
     <Tabs
       value={tab}
@@ -218,6 +229,20 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
             ) : (
               <span className="text-[11px] text-muted-foreground">未评估</span>
             )}
+            {/* 收藏星标：与列表右上角是同一个开关，只控制列表置顶。 */}
+            <button
+              type="button"
+              className={cn(
+                "grid size-7 place-items-center rounded-md outline-none transition-colors hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/30",
+                job.starred ? "text-warning" : "text-muted-foreground/60 hover:text-foreground",
+              )}
+              aria-label={job.starred ? "取消置顶" : "收藏并置顶"}
+              aria-pressed={job.starred}
+              title={job.starred ? "取消置顶" : "收藏置顶"}
+              onClick={toggleStar}
+            >
+              <Star className={cn("size-4", job.starred && "fill-current")} />
+            </button>
           </div>
         </div>
 
@@ -262,6 +287,11 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         {evaluateError !== null && (
           <p className="mt-1 text-[11px] leading-relaxed text-destructive" role="alert">
             {evaluateError}
+          </p>
+        )}
+        {starError !== null && (
+          <p className="mt-1 text-[11px] leading-relaxed text-destructive" role="alert">
+            收藏失败：{starError}
           </p>
         )}
       </div>

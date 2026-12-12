@@ -186,7 +186,7 @@ console.log("子任务回执冒烟");
     interviews: { list: () => [] },
     tasks: {},
     notify: {},
-    browser: { endTask: () => {}, isEnabled: () => true, currentHost: () => "",
+    browser: { endTask: () => {}, closeTaskSpace: () => {}, isEnabled: () => true, currentHost: () => "",
       currentHostFor: () => "", status: () => ({ running: false, key: null }) },
     browserSettings: { isAutoApprove: () => false, ensurePlaybooks: () => "" },
     logsDir: () => paths.logs,

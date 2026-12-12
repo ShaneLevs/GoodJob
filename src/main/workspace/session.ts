@@ -103,6 +103,7 @@ export class WorkspaceSession {
       guide: () => browser.guide(),
       currentHostFor: (key) => browser.currentHostFor(scopedKey(key)),
       endTask: (key) => browser.endTask(scopedKey(key)),
+      closeTaskSpace: (key) => browser.closeTaskSpace(scopedKey(key)),
     };
 
     this.conversations = new ConversationsStore(paths, () => this.markActivity());

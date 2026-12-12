@@ -72,6 +72,7 @@ const deps = {
       throw new Error("冒烟不应该真的执行浏览器动作");
     },
     endTask: () => {},
+    closeTaskSpace: () => {},
   },
   browserSettings: { isAutoApprove: () => false, ensurePlaybooks: () => "" },
   logsDir: () => logs,
@@ -213,7 +214,7 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
 // ———————————————— 8.5 子 agent 结束释放浏览器锁 ————————————————
 
 {
-  const ended = [];
+  const closed = [];
   const workflowDeps = {
     ...deps,
     models: {
@@ -233,17 +234,17 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
       get: () => null,
     },
     modelSessions: { chainFor: async () => [], commit() {} },
-    browser: { ...deps.browser, endTask: (key) => ended.push(key) },
+    browser: { ...deps.browser, closeTaskSpace: (key) => closed.push(key) },
   };
   const wf = new WorkflowService(workflowDeps, paths, () => {});
-  // 模型调用必然失败（没有真实网关），但 finally 里的解锁必须照样执行。
+  // 模型调用必然失败（没有真实网关），但 finally 里的收尾必须照样执行。
   await wf.runSubagent({ key: "agent", agent: "companies", title: "t", instruction: "查一下" }).catch(() => {});
   assert.deepEqual(
-    ended,
+    closed,
     [subagentBrowserKey("companies", null)],
-    "子 agent 结束（含失败）要 endTask 释放浏览器锁",
+    "子 agent 结束（含失败）要关闭自己的浏览器任务空间",
   );
-  console.log("  ✓ 子 agent 结束释放浏览器锁（成功与失败都走 finally）");
+  console.log("  ✓ 子 agent 结束关闭自己的任务空间（成功与失败都走 finally）");
 }
 
 // ———————————————— 9. ref 归一（EGO LITE 的 [ref=12] 必须能直接回填） ————————————————

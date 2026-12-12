@@ -45,6 +45,8 @@ interface StoredSettings {
   enabled: boolean;
   /** 自动通过所有需要审批的工具（浏览器动作 + 外发邮件）。 */
   autoApprove: boolean;
+  /** 永久允许浏览器操作（外发邮件仍然审批）。审批卡片的「永久允许」按钮会打开它。 */
+  autoApproveBrowser: boolean;
   submit: { dailyLimitPerSite: number; minIntervalSeconds: number };
   /** P6-A 护栏：规则 + 熔断 + 今日用量（v1 的 usage 迁进这里）。 */
   guard: GuardState;
@@ -74,6 +76,7 @@ export class BrowserAgentSettingsStore {
     return {
       enabled: this.doc.enabled,
       autoApprove: this.doc.autoApprove,
+      autoApproveBrowser: this.doc.autoApproveBrowser,
       submit: {
         dailyLimitPerSite: this.doc.submit.dailyLimitPerSite,
         minIntervalSeconds: this.doc.submit.minIntervalSeconds,
@@ -187,9 +190,17 @@ export class BrowserAgentSettingsStore {
     return this.doc.autoApprove;
   }
 
+  /** 永久允许浏览器操作（审批卡片的「永久允许」/ 设置页的「永久允许浏览器操作」）。 */
+  isAutoApproveBrowser(): boolean {
+    return this.doc.autoApproveBrowser;
+  }
+
   save(draft: BrowserAgentSettingsDraft): BrowserAgentSettings {
     if (draft.enabled !== undefined) this.doc.enabled = draft.enabled === true;
     if (draft.autoApprove !== undefined) this.doc.autoApprove = draft.autoApprove === true;
+    if (draft.autoApproveBrowser !== undefined) {
+      this.doc.autoApproveBrowser = draft.autoApproveBrowser === true;
+    }
     if (draft.submit !== undefined) {
       if (draft.submit.dailyLimitPerSite !== undefined) {
         this.doc.submit.dailyLimitPerSite = clampInt(
@@ -251,6 +262,7 @@ export class BrowserAgentSettingsStore {
       version: VERSION,
       enabled: true,
       autoApprove: false,
+      autoApproveBrowser: false,
       submit: {
         dailyLimitPerSite: DEFAULT_DAILY_LIMIT_PER_SITE,
         minIntervalSeconds: DEFAULT_MIN_INTERVAL_SECONDS,
@@ -287,6 +299,7 @@ export class BrowserAgentSettingsStore {
         // 首次启用是默认开的：没写过这个字段不等于「用户关掉了」。
         enabled: raw.enabled !== false,
         autoApprove: raw.autoApprove === true,
+        autoApproveBrowser: raw.autoApproveBrowser === true,
         submit: {
           dailyLimitPerSite: clampInt(
             typeof submit.dailyLimitPerSite === "number" ? submit.dailyLimitPerSite : undefined,
@@ -328,6 +341,7 @@ const DEFAULT_PLAYBOOKS = `# 投递平台适配指令（模板）
 - 浏览器任务只在 EGO LITE 中执行；未安装 EGO LITE 时任务无法进行，先让用户安装。
 - EGO LITE 用的是用户自己的浏览器资料：登录、扫码、验证码一律交回用户，不要尝试绕过。
 - 只投递用户明确指定的岗位；搜索场景绝不点击投递 / 沟通 / 收藏这类改变平台状态的按钮。
+- 搜岗位时偏好和站内筛选一起用：先读求职偏好，把城市 / 薪资 / 经验 / 学历 / 公司规模 / 行业 / 招聘者活跃度映射到平台自带的搜索筛选，再补关键词；站内筛不了的（排除词、外包、双休、最晚下班、劳动争议）留给抓取后的本地预筛。
 - 表单里写不准的字段（期望薪资、到岗时间）宁可留空问用户，不要替用户编。
 - 遇到验证码 / 扫码登录 / 人机校验：立即停下，把页面情况告诉用户，交回人工。
 - 提交前必须先展示「将要提交的内容摘要」，经用户确认后再执行提交脚本。
@@ -351,6 +365,10 @@ const DEFAULT_PLAYBOOKS = `# 投递平台适配指令（模板）
 - 只改在线简历的分区字段：不改隐私设置与简历公开状态，不在这个流程里顺手上传附件（上传附件走上面「简历附件」那条），不做与简历无关的操作。
 
 ## 平台：猎聘（示例占位）
+
+- （待补充）
+
+## 平台：智联招聘（示例占位）
 
 - （待补充）
 

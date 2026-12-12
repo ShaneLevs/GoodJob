@@ -7,12 +7,12 @@ const task = await useTaskSpace(`${process.env.GOODJOB_EGO_SPACE_PREFIX} 查岗�
 // 已有 http(s) 页面就接着用；只有 chrome://newtab 之类不可操作的页面时才新建。
 const existing = (await task.tabs()).find((tab) => /^https?:/i.test(tab.url));
 const page = existing?.page ?? await task.newPage();
-await page.goto("https://www.zhipin.com/");
+await page.goto("https://www.liepin.com/");
 await page.waitForSelector("loc=role:link", { timeout: 15000 }).catch(() => undefined);
 console.log(await page.snapshot());
 ```
 
-把「动作 → 等待 → 观察」放进同一轮，snapshot 打在最后。下一轮从 EGO 输出的最后一行 TaskSpace 摘要恢复页面。
+站点只是示例（这里用猎聘），BOSS 直聘 / 智联招聘 / 前程无忧 / 拉勾同样适用。把「动作 → 等待 → 观察」放进同一轮，snapshot 打在最后。下一轮从 EGO 输出的最后一行 TaskSpace 摘要恢复页面。
 
 ## 等待
 
@@ -66,7 +66,8 @@ console.log(await page.snapshot());
 
 ## 收尾
 
-- 目标完成：`task.finish({ keep: [] })`；需要留给用户看的结果页才写 `keep: ["p2"]`。
+- 目标完成：`task.finish({ keep: [] })` 关掉自己的空间（硬性要求，别把 TaskSpace 留在 EGO LITE 里）；需要留给用户看的结果页才写 `keep: ["p2"]`。
+- 确认放弃 / 不再重试 / 用户说停：同样 finish 关掉，并在回复里说明。
 - 把结果如实讲出来：打开了哪个页面、读到了什么、哪些没读到。
 - 有产出（JD、公司信息、调研结论）用对应业务工具落进工作空间。
 - 没做完的说清楚卡在哪：登录、验证码、页面结构不一样、被限速。

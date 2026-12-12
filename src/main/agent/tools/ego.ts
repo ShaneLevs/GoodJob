@@ -37,7 +37,7 @@ export function egoTools(deps: AgentDeps, key: string): ToolSet {
 
     ego_run: tool({
       description:
-        "在 EGO LITE 的 Node 运行时里执行一段 JavaScript（等价于 `ego-browser nodejs`）。脚本可以直接调官方指南里的 createTaskSpace / useTaskSpace / task.page / page.goto / page.snapshot / page.click 等；一次可以连续做多步，最后把页面状态（snapshot 或 EGO 输出的 TaskSpace 摘要）打印出来。每次调用都会弹审批。附件路径只用 process.env.GOODJOB_UPLOADS_DIR / process.env.GOODJOB_EXPORTS_DIR 下的文件；任务空间名以 process.env.GOODJOB_EGO_SPACE_PREFIX 开头。",
+        "在 EGO LITE 的 Node 运行时里执行一段 JavaScript（等价于 `ego-browser nodejs`）。脚本可以直接调官方指南里的 createTaskSpace / useTaskSpace / task.page / page.goto / page.snapshot / page.click 等；一次可以连续做多步，最后把页面状态（snapshot 或 EGO 输出的 TaskSpace 摘要）打印出来。任务空间名以 process.env.GOODJOB_EGO_SPACE_PREFIX 开头；**任务收尾必须在脚本里 `task.finish({ keep: [] })` 关掉自己开的 TaskSpace**（成功 / 放弃都要关，只有用户明确要留结果页看才 keep）。每次调用都会弹审批。附件路径只用 process.env.GOODJOB_UPLOADS_DIR / process.env.GOODJOB_EXPORTS_DIR 下的文件。",
       inputSchema: z.object({
         code: z
           .string()

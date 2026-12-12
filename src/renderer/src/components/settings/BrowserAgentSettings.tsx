@@ -20,6 +20,7 @@ import { useAutoSave } from "./use-autosave";
 interface AgentForm {
   enabled: boolean;
   autoApprove: boolean;
+  autoApproveBrowser: boolean;
   dailyLimit: string;
   intervalSeconds: string;
   windowEnabled: boolean;
@@ -32,6 +33,7 @@ interface AgentForm {
 interface AgentSnapshot {
   enabled: boolean;
   autoApprove: boolean;
+  autoApproveBrowser: boolean;
   dailyLimit: number;
   intervalSeconds: number;
   windowEnabled: boolean;
@@ -136,6 +138,7 @@ export function BrowserAgentSettings() {
     const next = await window.goodjob.agent.saveSettings({
       enabled: snapshot.enabled,
       autoApprove: snapshot.autoApprove,
+      autoApproveBrowser: snapshot.autoApproveBrowser,
       // 规则只走 guard 一份，submit.* 由 main 同步，避免两份数字各说各话。
       guard: {
         windowEnabled: snapshot.windowEnabled,
@@ -177,6 +180,7 @@ export function BrowserAgentSettings() {
     autosave.schedule({
       enabled: next.enabled,
       autoApprove: next.autoApprove,
+      autoApproveBrowser: next.autoApproveBrowser,
       dailyLimit,
       intervalSeconds,
       windowEnabled: next.windowEnabled,
@@ -323,6 +327,23 @@ export function BrowserAgentSettings() {
               checked={form.autoApprove}
               aria-label="自动通过所有请求"
               onCheckedChange={(checked) => update((prev) => ({ ...prev, autoApprove: checked }))}
+            />
+          </section>
+
+          <section className="flex items-center justify-between gap-4 rounded-xl border p-4">
+            <div className="min-w-0">
+              <Label className="text-sm font-medium">永久允许浏览器操作</Label>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                打开后，浏览器脚本、页面写操作与提交不再逐次弹确认卡片；外发邮件仍然要你确认。
+                对话里的审批卡片左侧有「永久允许」按钮，点一次就会打开这个开关，随时可以在这里关掉。
+              </p>
+            </div>
+            <Switch
+              checked={form.autoApproveBrowser}
+              aria-label="永久允许浏览器操作"
+              onCheckedChange={(checked) =>
+                update((prev) => ({ ...prev, autoApproveBrowser: checked }))
+              }
             />
           </section>
 
@@ -577,6 +598,7 @@ function formFrom(settings: BrowserAgentSettings): AgentForm {
   return {
     enabled: settings.enabled,
     autoApprove: settings.autoApprove,
+    autoApproveBrowser: settings.autoApproveBrowser,
     dailyLimit: String(settings.guard.rules.dailyLimitPerSite),
     intervalSeconds: String(settings.guard.rules.minIntervalSeconds),
     windowEnabled: settings.guard.rules.windowEnabled,
@@ -621,6 +643,13 @@ function reconcile(current: AgentForm, sent: AgentSnapshot, fresh: AgentForm): A
 
   if (current.windowEnabled === sent.windowEnabled && current.windowEnabled !== fresh.windowEnabled) {
     next.windowEnabled = fresh.windowEnabled;
+    changed = true;
+  }
+  if (
+    current.autoApproveBrowser === sent.autoApproveBrowser &&
+    current.autoApproveBrowser !== fresh.autoApproveBrowser
+  ) {
+    next.autoApproveBrowser = fresh.autoApproveBrowser;
     changed = true;
   }
   return changed ? next : null;

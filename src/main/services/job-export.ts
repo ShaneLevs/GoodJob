@@ -5,7 +5,6 @@ import { dialog, type BrowserWindow } from "electron";
 import type {
   Company,
   Job,
-  JobExportFormat,
   JobExportResult,
   ExportColumn,
 } from "@shared/types";
@@ -13,19 +12,18 @@ import type {
 import type { CompaniesStore } from "../stores/domain/companies";
 import type { JobsStore } from "../stores/domain/jobs";
 
-import { buildCsv } from "./export/csv";
 import { buildXlsx } from "./export/xlsx";
 
 /**
- * 岗位表导出（P6 §9）：JSON 完整快照 / CSV 表格列 / Excel 表格。
+ * 岗位表导出（P6 §9）：固定导出 Excel（`.xlsx`），不再让用户选格式。
  *
  * 三个要点：
- * 1. **CSV 公式注入**：单元格以 `= + - @` 开头时 Excel 会当公式跑。所有单元格先过
- *    `csvSafe`（前缀单引号），岗位标题 / 公司名 / 备注都是用户与网页来的内容，必须走它。
- * 2. **JSON 不裁剪**：导出的用途是备份与外部分析，所以给完整实体（含匹配度 trace），
- *    不像 CSV 只给表格里那几列。
- * 3. **表格数据只建一次**：CSV 与 XLSX 共用 `jobTableData` / `companyTableData`，
- *    保证两个格式的列永远一致；Agent 的 `export_write` 也从这里取行。
+ * 1. **只导出列表里看到的数据**：渲染层把当前列表（筛选后）的岗位 id 按显示顺序传进来；
+ *    不传（Agent / 旧调用）才导出全部。列就是列表里能看到的那些字段。
+ * 2. **公式注入**：xlsx 生成层会把以 `= + - @` 开头的字符串强制成文本，岗位标题 /
+ *    公司名 / 备注都是用户与网页来的内容，必须走它。
+ * 3. **表格数据只建一次**：`jobTableData` / `companyTableData` 同时给界面导出与
+ *    Agent 的 `export_write` 用，保证列永远一致。
  */
 
 export interface JobExportDeps {
@@ -36,26 +34,21 @@ export interface JobExportDeps {
 export async function exportJobs(
   parent: BrowserWindow | null,
   deps: JobExportDeps,
-  format: JobExportFormat,
+  jobIds?: string[],
 ): Promise<JobExportResult | null> {
-  const jobs = deps.jobs.list();
+  const all = deps.jobs.list();
+  const jobs = jobIds === undefined ? all : selectJobs(all, jobIds);
   if (jobs.length === 0) throw new Error("岗位表还是空的，没有可导出的内容。");
 
   const companies = new Map(deps.companies.list().map((company) => [company.id, company]));
-  const stamp = new Date().toISOString().slice(0, 10);
-  const table = format === "json" ? null : jobTableData(jobs, companies);
-  const payload =
-    format === "json"
-      ? `${JSON.stringify(buildSnapshot(jobs, companies), null, 2)}\n`
-      : format === "csv"
-        ? buildCsv(table!.columns, table!.rows)
-        : await buildXlsx("岗位表", table!.columns, table!.rows);
+  const table = jobTableData(jobs, companies);
+  const payload = await buildXlsx("岗位表", table.columns, table.rows);
 
-  const extensions = format === "json" ? ["json"] : format === "csv" ? ["csv"] : ["xlsx"];
+  const stamp = new Date().toISOString().slice(0, 10);
   const options: Electron.SaveDialogOptions = {
-    title: format === "json" ? "导出岗位快照" : "导出岗位表",
-    defaultPath: `goodjob-jobs-${stamp}.${format}`,
-    filters: [{ name: format === "json" ? "JSON" : format === "csv" ? "CSV" : "Excel", extensions }],
+    title: "导出岗位表",
+    defaultPath: `goodjob-jobs-${stamp}.xlsx`,
+    filters: [{ name: "Excel", extensions: ["xlsx"] }],
   };
   const choice =
     parent === null || parent.isDestroyed()
@@ -64,25 +57,19 @@ export async function exportJobs(
   if (choice.canceled || choice.filePath === undefined || choice.filePath === "") return null;
 
   fs.writeFileSync(choice.filePath, payload, { mode: 0o600 });
-  return { savedTo: choice.filePath, format, count: jobs.length };
+  return { savedTo: choice.filePath, count: jobs.length };
 }
 
-/** JSON 快照：岗位完整实体 + 公司名（公司本体单独一节，避免重复）。 */
-function buildSnapshot(jobs: Job[], companies: Map<string, Company>): unknown {
-  const referenced = new Set(jobs.map((job) => job.companyId).filter((id): id is string => id !== null));
-  return {
-    exportedAt: new Date().toISOString(),
-    schema: 1,
-    companyCount: referenced.size,
-    jobCount: jobs.length,
-    companies: [...referenced]
-      .map((id) => companies.get(id))
-      .filter((company): company is Company => company !== undefined),
-    jobs,
-  };
+/** 按渲染层给的 id 顺序取岗位；已经不存在的 id 直接跳过，不打断整次导出。 */
+function selectJobs(jobs: Job[], jobIds: string[]): Job[] {
+  const byId = new Map(jobs.map((job) => [job.id, job]));
+  return jobIds.flatMap((id) => {
+    const job = byId.get(id);
+    return job === undefined ? [] : [job];
+  });
 }
 
-/** 岗位表的表格列：CSV / XLSX 共用一份，导出后能用 Excel 筛 / 排序。 */
+/** 岗位表的表格列（界面导出与 Agent 的 export_write 共用一份）。 */
 export function jobTableData(
   jobs: Job[],
   companies: Map<string, Company>,
@@ -92,6 +79,7 @@ export function jobTableData(
     { key: "company", label: "公司" },
     { key: "salaryBand", label: "薪资带" },
     { key: "baseLocation", label: "Base地" },
+    { key: "hrActive", label: "招聘者活跃度" },
     { key: "matchScore", label: "匹配度" },
     { key: "stage", label: "当前阶段" },
     { key: "appliedAt", label: "投递时间" },
@@ -109,6 +97,7 @@ export function jobTableData(
       company: company?.name ?? (job.companyId === null ? "" : "公司已删除"),
       salaryBand: job.salaryBand,
       baseLocation: job.baseLocation,
+      hrActive: job.hrActive,
       matchScore: job.matchReport === null ? null : job.matchReport.score,
       stage: latest?.stage ?? "未投递",
       appliedAt: latest?.at ?? "",

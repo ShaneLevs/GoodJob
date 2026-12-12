@@ -482,6 +482,7 @@ function InterviewChatLoaded({
         onSend={chat.send}
         onStop={chat.stop}
         onApprovalResponse={chat.respondApproval}
+        onApprovalAlwaysAllow={chat.allowBrowserPermanently}
         conversationKey={`interview:${interview.id}`}
         aboveComposer={
           voiceEnabled && running ? (

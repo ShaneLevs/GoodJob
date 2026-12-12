@@ -41,6 +41,12 @@ export interface BrowserAgentSettings {
    * 打开后 Agent 不再弹确认卡片，重要账号不建议开。
    */
   autoApprove: boolean;
+  /**
+   * 永久允许浏览器操作（ego_run / browser_act / browser_submit 不再弹确认卡片），
+   * 外发邮件仍然要确认。默认关闭；审批卡片左侧的「永久允许」按钮会把它打开，
+   * 设置 → 浏览器 里可以随时关掉。
+   */
+  autoApproveBrowser: boolean;
   submit: {
     /** 单站每日提交上限（默认 10）。 */
     dailyLimitPerSite: number;
@@ -134,6 +140,8 @@ export interface BrowserBackendStatus {
 export interface BrowserAgentSettingsDraft {
   enabled?: boolean;
   autoApprove?: boolean;
+  /** 永久允许浏览器操作（审批卡片「永久允许」按钮 / 设置页开关）。 */
+  autoApproveBrowser?: boolean;
   submit?: {
     dailyLimitPerSite?: number;
     minIntervalSeconds?: number;

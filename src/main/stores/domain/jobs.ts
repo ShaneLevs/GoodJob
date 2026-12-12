@@ -104,6 +104,7 @@ export class JobsStore {
       timeline: this.normalizeTimeline(patch.timeline ?? [], []),
       offer: normalizeOffer(patch.offer),
       note: patch.note ?? "",
+      starred: patch.starred === true,
       createdAt: now,
       updatedAt: now,
     };
@@ -114,7 +115,9 @@ export class JobsStore {
 
   update(id: string, patch: JobPatch): Job {
     const current = this.mustGet(id);
-    const next: Job = { ...current, updatedAt: nowIso() };
+    // 纯收藏切换不算「更新」：不改 updatedAt，否则取消置顶会把岗位顶到「最近更新」最前。
+    const starOnly = Object.keys(patch).every((key) => key === "starred");
+    const next: Job = { ...current, updatedAt: starOnly ? current.updatedAt : nowIso() };
     if (patch.companyId !== undefined) {
       next.companyId = this.normalizeRef(patch.companyId, "company_list");
     }
@@ -142,6 +145,7 @@ export class JobsStore {
     }
     if (patch.offer !== undefined) next.offer = normalizeOffer(patch.offer);
     if (patch.note !== undefined) next.note = patch.note;
+    if (patch.starred !== undefined) next.starred = patch.starred;
     this.store.put(next);
     this.indexJob(next);
     return next;
@@ -307,6 +311,7 @@ function reviveJob(raw: unknown, file: string): Job | null {
     timeline: reviveTimeline(raw.timeline),
     offer: isRecord(raw.offer) ? normalizeOffer(raw.offer) : null,
     note: str(raw.note),
+    starred: raw.starred === true,
     createdAt: str(raw.createdAt) || now,
     updatedAt: str(raw.updatedAt) || now,
   };

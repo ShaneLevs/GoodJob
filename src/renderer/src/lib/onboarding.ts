@@ -25,8 +25,8 @@ export const ONBOARDING_STEPS = [
   { title: "安装 EGO LITE", short: "浏览器" },
   { title: "配置模型", short: "模型" },
   { title: "配置语音模型", short: "语音" },
-  { title: "上传第一份简历", short: "简历" },
   { title: "授权导出文件夹", short: "导出" },
+  { title: "上传第一份简历", short: "简历" },
 ] as const;
 
 export const ONBOARDING_TOTAL = ONBOARDING_STEPS.length;
@@ -38,8 +38,8 @@ export function onboardingDone(signals: OnboardingSignals): boolean[] {
     // activeModel 非空 = 至少有一个启用的供应商 + 启用的模型。
     signals.models?.activeModel !== null && signals.models?.activeModel !== undefined,
     signals.voice?.ready.interview === true,
-    signals.resumeStarted,
     signals.exportReady,
+    signals.resumeStarted,
   ];
 }
 

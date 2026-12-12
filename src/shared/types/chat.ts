@@ -93,6 +93,107 @@ export interface WireMessage {
   metadata?: unknown;
 }
 
+/**
+ * 过期审批的说明。写进工具 part 的 `approval.reason`：卡片消失、工具行显示
+ * 「已取消」时，用户展开还能读到为什么没有执行。
+ */
+export const STALE_APPROVAL_REASON =
+  "这次审批已经过期：等待确认时对话已经继续，脚本没有执行。需要时会重新询问。";
+
+/** 工具执行被打断（应用关闭 / 对话被中止）时的错误正文。 */
+export const INTERRUPTED_TOOL_TEXT = "这次执行被打断了，工具没有跑完（应用关闭或对话被中止）。";
+
+/** 结构化的工具 part 视图：只取修历史要用的字段。 */
+interface ToolPartView {
+  type: string;
+  state?: unknown;
+  approval?: Record<string, unknown> | null;
+}
+
+export interface RepairToolHistoryOptions {
+  /**
+   * 连「最后一条助手消息里参数已到、还没有结果」的工具调用也一起修。
+   * 只给发送前用：那一刻这条会话没有正在跑的 run，`input-available` 一定是
+   * 上一次被打断留下的，原样交给模型会报「Tool result is missing」。
+   */
+  repairActiveToolInput?: boolean;
+}
+
+/**
+ * 修补「停在半路的工具调用」，让历史永远能交给模型。
+ *
+ * AI SDK 的审批续跑只认**最后一条消息**里的审批响应（见 `collectToolApprovals`），
+ * 更早的 `approval-responded` 不会被重放；它们留下的 assistant tool-call 没有对应
+ * tool-result，下一轮请求就会被 `MissingToolResultsError` 顶回来（整条对话从此发不出去）。
+ * 收件箱回执自动续跑、用户先点了较早那条「批准」，都会造出这种历史。
+ *
+ * 规则：
+ * - 不在最后一条助手消息里的「等待批准 / 已批准 / 参数已到」→ 收成终态（取消 / 中断）；
+ * - 最后一条助手消息保持原样：那里的审批正是 SDK 这一轮要执行的；
+ * - `input-streaming`（参数都没生成完，模型根本没看到）在非活动消息里直接丢掉。
+ *
+ * 纯函数、幂等：没有可修的就返回原数组（调用方据此判断要不要写回）。
+ */
+export function repairStaleToolParts(
+  messages: WireMessage[],
+  options: RepairToolHistoryOptions = {},
+): WireMessage[] {
+  const last = messages.length - 1;
+  const activeAssistant = last >= 0 && messages[last]?.role === "assistant" ? last : -1;
+  let changed = false;
+
+  const repaired = messages.map((message, index) => {
+    if (message.role !== "assistant") return message;
+    const active = index === activeAssistant;
+    let partsChanged = false;
+    const parts: unknown[] = [];
+
+    for (const raw of message.parts) {
+      if (typeof raw !== "object" || raw === null) {
+        parts.push(raw);
+        continue;
+      }
+      const part = raw as ToolPartView;
+      if (typeof part.type !== "string" || !part.type.startsWith("tool-")) {
+        parts.push(raw);
+        continue;
+      }
+      const state = part.state;
+      if (state === "input-streaming") {
+        // 活动消息里正在生成参数：交给流继续；其余消息里是死掉的半截调用。
+        if (active) parts.push(raw);
+        else partsChanged = true;
+        continue;
+      }
+      if (state === "approval-requested" || state === "approval-responded") {
+        if (active) {
+          parts.push(raw);
+          continue;
+        }
+        partsChanged = true;
+        parts.push({
+          ...part,
+          state: "output-denied",
+          approval: { ...(part.approval ?? {}), approved: false, reason: STALE_APPROVAL_REASON },
+        });
+        continue;
+      }
+      if (state === "input-available" && (!active || options.repairActiveToolInput === true)) {
+        partsChanged = true;
+        parts.push({ ...part, state: "output-error", errorText: INTERRUPTED_TOOL_TEXT });
+        continue;
+      }
+      parts.push(raw);
+    }
+
+    if (!partsChanged) return message;
+    changed = true;
+    return { ...message, parts };
+  });
+
+  return changed ? repaired : messages;
+}
+
 /** `chat:live` 快照：某个会话是否有 run 在跑 / 是否由 main 接管落盘。 */
 export interface ChatLiveState {
   key: ConversationKey;

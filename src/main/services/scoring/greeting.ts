@@ -39,7 +39,7 @@ export type GreetingOutput = z.infer<typeof greetingSchema>;
  *
  * 三条约束来自真实投递场景：
  * 1. 只引用简历里出现过的事实 / 链接（编造的成果一被追问就露馅）；
- * 2. 40–90 字、最多 300 字（BOSS 的打招呼窗口会截断长文）；
+ * 2. 40–90 字、最多 300 字（BOSS 直聘 / 猎聘等平台的打招呼窗口会截断长文）；
  * 3. 最近 8 条已确认招呼语的开头要避开（同一批投递不能全是同一个句式）。
  */
 export function greetingPrompt(input: {

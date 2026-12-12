@@ -906,27 +906,18 @@ try {
     return true;
   })()`);
   await sleep(800);
-  const exportOpened = await evaluate(`(() => {
+  // 只保留一个「导出」按钮（固定 Excel）：点了会弹系统保存对话框，走查里不点，
+  // 只断言它是普通按钮、没有下拉菜单。
+  const exportButton = await evaluate(`(() => {
     const button = [...document.querySelectorAll('section[aria-label="数据面板"] button')].find(
       (node) => (node.textContent ?? "").trim() === "导出",
     );
     if (!button) return "no button";
-    window.__tap(button);
-    return "ok";
+    return button.getAttribute("aria-haspopup") === null ? "ok" : "has menu";
   })()`);
-  assertEqual(exportOpened, "ok", "岗位列表有「导出」按钮");
-  await sleep(600);
-  const exportMenu = await evaluate(`(() => {
-    const menu = document.querySelector("[role=menu]");
-    return menu === null ? "" : menu.innerText;
-  })()`);
-  assert(exportMenu.includes("JSON"), "导出下拉有 JSON");
-  assert(exportMenu.includes("CSV"), "导出下拉有 CSV");
+  assertEqual(exportButton, "ok", "岗位列表只有一个「导出」按钮（无格式下拉）");
   // 收起前的页签快照：⑨ 要比对「收起 / 展开不丢页签」。
   const tabsBeforeCollapse = await evaluate(LAYOUT_EXPR);
-  // 先关掉下拉（Esc 在 Radix 里只关菜单），再按一次 Esc 收起右栏。
-  await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
-  await sleep(300);
   await evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
   await sleep(500);
 

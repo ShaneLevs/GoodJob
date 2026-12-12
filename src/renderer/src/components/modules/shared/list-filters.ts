@@ -77,7 +77,22 @@ export function buildCityOptions(locations: Iterable<string>): FilterOption[] {
 export function parseActiveDays(raw: string): number | null {
   let text = raw.trim().toLowerCase();
   if (text === "") return null;
-  for (const noise of ["来自boss直聘", "boss直聘", "kanzhun", "直聘", "boss", "来自"]) {
+  for (const noise of [
+    "来自boss直聘",
+    "boss直聘",
+    "来自猎聘",
+    "猎聘",
+    "来自智联招聘",
+    "智联招聘",
+    "来自前程无忧",
+    "前程无忧",
+    "51job",
+    "拉勾",
+    "kanzhun",
+    "直聘",
+    "boss",
+    "来自",
+  ]) {
     text = text.split(noise).join("");
   }
   text = text.replace(/\s+/g, "");

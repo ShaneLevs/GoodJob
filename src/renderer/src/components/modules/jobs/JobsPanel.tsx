@@ -1,24 +1,17 @@
 import { useMemo, useState } from "react";
 
-import { CircleAlert, Download, LoaderCircle, Plus, Settings2, TrendingUp } from "lucide-react";
+import { CircleAlert, Download, LoaderCircle, Plus, Settings2, Star, TrendingUp } from "lucide-react";
 
 import {
   defaultJobsPanelFilter,
   type Company,
   type Job,
-  type JobExportFormat,
   type JobsPanelFilter,
   type PipelineConfig,
 } from "@shared/types";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { buildFunnel } from "@/lib/funnel";
@@ -89,6 +82,8 @@ export function JobsPanel({
   const [creating, setCreating] = useState(false);
   /** 导出失败原样说出来（保存对话框取消时 main 返回 null，不报错）。 */
   const [exportError, setExportError] = useState<string | null>(null);
+  /** 收藏置顶失败（写入被拒时不能说成成功）。 */
+  const [starError, setStarError] = useState<string | null>(null);
   // 列表筛选（渲染层内存过滤）：搜索 + 城市 + 活跃度 + 公司规模 + 进度状态。
   // 条件住在 App 里：切页签、收起右栏不丢，Agent 也能通过 panel_filter 改。
   const { query, city: cityFilter, activity: activityFilter } = filter;
@@ -132,11 +127,20 @@ export function JobsPanel({
     onFilterChange(defaultJobsPanelFilter());
   };
 
-  /** 导出岗位表：main 起保存对话框；取消时静默返回。 */
-  const exportJobs = (format: JobExportFormat): void => {
+  /** 导出岗位表：固定 Excel，只导出列表里当前看到的行（筛选 / 排序后的顺序）。 */
+  const exportJobs = (): void => {
+    if (rows === null || rows.length === 0) return;
     setExportError(null);
-    void window.goodjob.jobs.export(format).catch((cause: unknown) => {
+    void window.goodjob.jobs.export(rows.map((job) => job.id)).catch((cause: unknown) => {
       setExportError(cause instanceof Error ? cause.message : String(cause));
+    });
+  };
+
+  /** 收藏星标：只切换 starred，列表靠 domain 变更事件自动刷新。 */
+  const toggleStar = (job: Job): void => {
+    setStarError(null);
+    void window.goodjob.jobs.update(job.id, { starred: !job.starred }).catch((cause: unknown) => {
+      setStarError(cause instanceof Error ? cause.message : String(cause));
     });
   };
 
@@ -201,6 +205,8 @@ export function JobsPanel({
       return haystack.includes(needle);
     });
     return [...filtered].sort((a, b) => {
+      // 收藏星标 = 置顶：高于任何排序字段（升序降序都一样），组内再按当前排序字段排。
+      if (a.starred !== b.starred) return a.starred ? -1 : 1;
       const asc = sort.direction === "asc";
       switch (sort.sortKey) {
         case "title":
@@ -280,25 +286,17 @@ export function JobsPanel({
             <Settings2 />
             流水线
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="text-muted-foreground">
-                <Download />
-                导出
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => exportJobs("json")}>
-                导出 JSON（完整快照）
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => exportJobs("csv")}>
-                导出 CSV（表格列）
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => exportJobs("xlsx")}>
-                导出 Excel（表格列）
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground"
+            disabled={rows === null || rows.length === 0}
+            title="导出为 Excel（只包含列表里当前看到的岗位）"
+            onClick={exportJobs}
+          >
+            <Download />
+            导出
+          </Button>
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus />
             新建
@@ -311,6 +309,9 @@ export function JobsPanel({
       )}
       {exportError !== null && (
         <p className="shrink-0 px-3 py-1.5 text-xs text-destructive">导出失败：{exportError}</p>
+      )}
+      {starError !== null && (
+        <p className="shrink-0 px-3 py-1.5 text-xs text-destructive">收藏失败：{starError}</p>
       )}
 
       <div className="flex shrink-0 items-center gap-1 border-b border-border/40 px-3 py-1 text-[11px] text-muted-foreground">
@@ -472,6 +473,23 @@ export function JobsPanel({
                       ) : (
                         <span className="text-[11px] text-muted-foreground">未评估</span>
                       )}
+                      {/* 收藏星标：列表右上角，点它只切换置顶，不打开详情。 */}
+                      <button
+                        type="button"
+                        className={cn(
+                          "grid size-6 place-items-center rounded-md outline-none transition-colors hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/30",
+                          job.starred ? "text-warning" : "text-muted-foreground/60 hover:text-foreground",
+                        )}
+                        aria-label={job.starred ? `取消置顶「${job.title}」` : `收藏并置顶「${job.title}」`}
+                        aria-pressed={job.starred}
+                        title={job.starred ? "取消置顶" : "收藏置顶"}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleStar(job);
+                        }}
+                      >
+                        <Star className={cn("size-4", job.starred && "fill-current")} />
+                      </button>
                     </span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">

@@ -27,7 +27,8 @@ export interface BrowserBackendDeps {
  * 执行结果只影响「连续失败熔断」。这样中途崩溃不会漏记。
  *
  * 任务空间的生命周期：一轮 run 结束（`endTask`）只是**停放**，页面留着给用户
- * 下一句接着用；应用退出 / 删除工作空间 / 超过 TTL 才真正关闭。停放状态住在复用的
+ * 下一句接着用；子 agent 结束走 `closeTaskSpace` 直接关闭；应用退出 / 删除工作空间 /
+ * 超过 TTL 才真正关闭。停放状态住在复用的
  * `EgoBrowserService` 实例里，所以这里必须复用实例，不能每次任务新建一个。
  */
 export class BrowserAutomationService {
@@ -173,6 +174,11 @@ export class BrowserAutomationService {
 
   endTask(key: string): void {
     this.ego?.service.endTask(key);
+  }
+
+  /** 关掉某个会话自己的任务空间（子 agent 任务结束用；不保留页面）。 */
+  closeTaskSpace(key: string): void {
+    this.ego?.service.closeTaskSpace(key);
   }
 
   abort(): void {

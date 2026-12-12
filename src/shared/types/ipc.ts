@@ -38,7 +38,6 @@ import type {
 } from "./domain";
 import type {
   ExportSettings,
-  JobExportFormat,
   JobExportResult,
   PdfExportPayload,
   PdfExportResult,
@@ -404,8 +403,11 @@ export interface GoodjobApi {
      */
     advance: (id: string, stage: string, note?: string, at?: string) => Promise<Job>;
     remove: (id: string) => Promise<void>;
-    /** 导出岗位表（JSON 完整快照 / CSV 表格列）；用户取消返回 null。 */
-    export: (format: JobExportFormat) => Promise<JobExportResult | null>;
+    /**
+     * 导出岗位表为 Excel：传入当前列表里展示的岗位 id（顺序原样保留，筛选后只导出看到的）；
+     * 不传则导出全部。点击后由 main 起保存对话框，用户取消返回 null。
+     */
+    export: (jobIds?: string[]) => Promise<JobExportResult | null>;
   };
   /** 求职偏好（工作空间级 job-search.json）：预筛与评分开关。 */
   jobSearch: {

@@ -57,11 +57,12 @@ renderer ──IPC──> main ── spawn ──> ego-browser nodejs（短命�
   管理，名字以 `GOODJOB_EGO_SPACE_PREFIX` 开头。
 - **子 agent（只读受控动作）**：`browser_read` / `browser_tab` 仍由 main 把受控动作编译
   成固定脚本，结果用标记行（`__GOODJOB_EGO_RESULT__`）回传 JSON；模型拼不了脚本。
-- **一轮 run 结束**：子 agent 的受控任务空间只停放（`endTask` → `park`），页面留在
-  EGO LITE 窗口里，10 分钟 TTL / 应用退出 / 删除工作空间才 `finish`。主 Agent 的空间
-  由脚本自己 `task.finish()`；未 finish 的空间留在 EGO 里，下一轮用 `useTaskSpace` 恢复。
+- **一轮 run 结束**：主 Agent 的空间**停放**（`endTask` → `park`），页面留在 EGO LITE
+  窗口里，10 分钟 TTL / 应用退出 / 删除工作空间才 `finish`；脚本做完任务时按提示词
+  自己 `task.finish()` 关掉。子 agent 是一次性任务，结束（成功 / 失败 / 中止）直接
+  `closeTaskSpace` → `finish`，不进入停放表，也不在 EGO LITE 里留窗口。
 - 停放表住在 `BrowserAutomationService` 复用的那个 `EgoBrowserService` 实例里——
-  每次任务新建实例会把表一起丢掉，表现为子 agent「第二个回合回到空白页」。
+  每次任务新建实例会把表一起丢掉，表现为主会话「第二个回合回到空白页」。
 
 ## 2.5 检测与安装
 
@@ -101,6 +102,8 @@ main startup
 边界从「模型只能发受控动作」变成了「模型写的代码只在用户批准后才跑」：
 
 - **整段审批**：每次 `ego_run` 都要用户批准；「自动通过所有请求」打开后不弹。
+  「永久允许浏览器操作」（设置 → 浏览器，或审批卡片左侧的「永久允许」按钮）只放行
+  浏览器动作（`ego_run` / `browser_act` / `browser_submit`），外发邮件仍逐次确认。
 - **没有动作白名单**：脚本可以用 `process` / `require` / `fetch` / `fs`——执行层不拦，
   只能靠提示词禁止与用户审阅。这是脚本模式已知的最大风险。
 - **审计**：每次脚本记一条 `ego.script`（长度、purpose、退出码、stderr 摘要），
@@ -111,7 +114,7 @@ main startup
 
 | # | 措施 | 说明 |
 | --- | --- | --- |
-| M1 | **审批门** | `ego_run` 每次 `user-approval`；导出等其它副作用仍各自审批 |
+| M1 | **审批门** | `ego_run` 每次 `user-approval`；「永久允许浏览器操作」只放行浏览器动作，导出 / 邮件仍各自审批 |
 | M2 | **审计** | 脚本执行记入 `<workspace>/logs/agent.log`（长度 / 用途 / 退出码 / 错误摘要） |
 | M3 | **终止开关** | 用户中止 → 杀子进程（`SIGTERM`，必要时 `SIGKILL`） |
 | M4 | **退出清理** | `before-quit` 收掉全部任务空间与正在跑的脚本 |
@@ -203,10 +206,11 @@ tab）不受结构暂停与验证码冻结影响——页面出问题时模型�
 ## 5. 已知行为坑
 
 1. **导航后 ref 失效**：`goto` 之后旧 ref 全部作废，必须重新 `snapshot()`。
-2. **脚本空间要自己收尾**：主 Agent 的空间不会自动停放；脚本没 `finish` 就留在 EGO 里，
-   下一轮用 `useTaskSpace` 恢复，长时间不理会变成没人认领的页面。
+2. **脚本空间要自己收尾**：主 Agent 的空间由模型在脚本里 `task.finish()` 关闭（提示词硬性要求）；
+   没 finish 就留在 EGO 里，下一轮用 `useTaskSpace` 恢复，长时间不理会变成没人认领的页面。
+   子 agent 的任务空间由 main 在任务结束时直接关闭，不进停放表。
 3. **子 agent 实例要复用**：`BrowserAutomationService` 必须复用同一个 `EgoBrowserService`，
-   否则子 agent 的受控任务空间停放表会丢，第二句话回到空白页。
+   否则主会话的停放表会丢，第二句话回到空白页。
 4. **找不到任务空间**：用户手动关掉 EGO LITE 窗口 / TaskSpace 后，受控动作恢复会失败，
    这时静默开一个新的；脚本模式由模型按指南 `claimTaskSpace` / 新建。
 5. **站点检测到自动化会自己折腾**：遇到验证码 / 扫码 / 人机校验立即停下交回用户，

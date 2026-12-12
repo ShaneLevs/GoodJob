@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import type { UIMessage } from "ai";
 
+import { STALE_APPROVAL_REASON } from "@shared/types";
+
 import {
   CodeBlock,
   CodeBlockActions,
@@ -34,6 +36,8 @@ export interface ToolPartView {
     id: string;
     requestReason?: string;
     isAutomatic?: boolean;
+    /** 已拒绝 / 过期取消时给用户看的说明。 */
+    reason?: string;
   };
 }
 
@@ -332,6 +336,8 @@ function ToolRow({ part }: { part: ToolPartView }) {
     part.state === "approval-responded";
   const failed = part.state === "output-error";
   const denied = part.state === "output-denied";
+  // 过期审批被收成 output-denied，但那是「没等到你就继续了」，不是用户点了拒绝。
+  const cancelled = denied && part.approval?.reason === STALE_APPROVAL_REASON;
   const waiting =
     part.state === "approval-requested" && part.approval !== undefined && !part.approval.isAutomatic;
 
@@ -345,17 +351,22 @@ function ToolRow({ part }: { part: ToolPartView }) {
 
   const title = failed
     ? `运行 ${label} 失败`
-    : denied
-      ? `已拒绝：${label}`
-      : waiting
-        ? `等待批准：${label}`
-        : `运行 ${label}`;
+    : cancelled
+      ? `已取消：${label}`
+      : denied
+        ? `已拒绝：${label}`
+        : waiting
+          ? `等待批准：${label}`
+          : `运行 ${label}`;
 
   const errorText = failed ? part.errorText : undefined;
+  // 过期审批收成「已取消」：原因写在 approval.reason 里，展开时给用户看一眼。
+  const note = denied ? part.approval?.reason : undefined;
   const hasDetail =
     (part.input !== undefined && part.input !== null) ||
     (part.output !== undefined && part.output !== null) ||
-    (errorText !== undefined && errorText !== "");
+    (errorText !== undefined && errorText !== "") ||
+    (note !== undefined && note !== "");
 
   const line = (
     <TraceLine status={status}>
@@ -369,7 +380,7 @@ function ToolRow({ part }: { part: ToolPartView }) {
         <TraceCollapsible open={open ?? (running || waiting)} onOpenChange={setOpen}>
           <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
           <TraceCollapsibleContent className="text-xs">
-            <ToolDetail input={part.input} output={part.output} errorText={errorText} />
+            <ToolDetail input={part.input} output={part.output} errorText={errorText} note={note} />
           </TraceCollapsibleContent>
         </TraceCollapsible>
       ) : (
@@ -384,13 +395,18 @@ function ToolDetail({
   input,
   output,
   errorText,
+  note,
 }: {
   input: unknown;
   output: unknown;
   errorText: string | undefined;
+  note: string | undefined;
 }) {
   return (
     <div className="flex flex-col gap-2">
+      {note !== undefined && note !== "" && (
+        <p className="text-xs text-muted-foreground">{note}</p>
+      )}
       {input !== undefined && input !== null && (
         <CodeBlock size="sm">
           <CodeBlockHeader>

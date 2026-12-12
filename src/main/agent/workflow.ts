@@ -950,8 +950,8 @@ export class WorkflowService {
     const key = subagentConversationKey(role, targetId);
     const instructions = buildSubagentInstructions(this.deps, key);
     // 浏览器任务的会话 key 与模块会话分开：子 agent 与用户各用一个 EGO LITE
-    // 任务空间，互不影响。任务结束必须 endTask 释放这个会话的空间，否则它一直
-    // 挂着不进入停放表，下一轮就要重开新空间。
+    // 任务空间，互不影响。子 agent 是一次性任务，结束就**关闭**自己的空间，
+    // 不留在 EGO LITE 里等人认领；下一轮需要就重新开一个。
     const browserKey = subagentBrowserKey(role, targetId, parallelKey);
     // 预算跟着当前生效候选走：切到窗口更小的备用模型时门槛也要跟着降。
     let activeTarget = target;
@@ -1086,8 +1086,9 @@ export class WorkflowService {
       if (abortKey !== null) this.taskControllers.delete(abortKey);
       live?.dispose();
       link.dispose();
-      // 释放这把子 agent 的浏览器锁（任务空间会停放，页面不丢）。
-      this.deps.browser.endTask(browserKey);
+      // 关掉这个子任务自己的浏览器任务空间：子 agent 的一次性任务结束（成功 /
+      // 失败 / 被中止）都不留窗口，主会话的停放页不受影响。
+      this.deps.browser.closeTaskSpace(browserKey);
     }
   }
 
@@ -1244,9 +1245,9 @@ export function subagentConversationKey(
  * 子 agent 的浏览器任务 key：与模块会话（用户自己也在用的那个）分开，
  * 免得用户在岗位页里开着网页时，子 agent 被判定成「另一个会话在操作」。
  *
- * 按角色稳定（同一角色同一个岗位复用一把），这样上一轮停放的任务空间能在
- * 下一轮恢复；用随机 key 会让每次停放都变成没人认领的死页面。默认按角色串行
- * 的任务共用一把锁；并行调研的任务靠 `parallelKey` 各分一个任务空间，互不干扰。
+ * 按角色稳定（同一角色同一个岗位复用一把），并行调研的任务靠 `parallelKey`
+ * 各分一个任务空间，互不干扰。子任务结束时这个空间会被关闭（子 agent 是一次性
+ * 任务），同一个 key 的下一轮任务重新开一个即可。
  */
 export function subagentBrowserKey(
   role: SubagentRole,
@@ -1270,6 +1271,8 @@ function buildSubagentInstructions(deps: AgentDeps, key: ConversationKey): strin
 - 只完成本次任务，不要向用户提问，也不要等待用户确认。信息不足时按已有资料保守完成，并在结果里列出缺口。
 - 上传文件只有只读的 upload_list / upload_read，读的是工作空间的 uploads/（和主 Agent 同一份，只有一个落点）；需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
 - 浏览器只有只读面：browser_read（打开 / snapshot / get / wait / 滚动）与 browser_tab（list / new / switch / close）。先读系统提示里的「技能库 → ego-browser」。点击、填写、提交一律没有工具——需要写动作时在结果里写清「要在哪一步点什么 / 填什么」，交给 GoodJob 回到会话里带审批执行。
+- 你的浏览器任务空间在任务结束时会**自动关闭**，不需要也不能手动 finish；要收拾页面只用 browser_tab close 关标签，不要留给下一轮。
+- 招聘站不限 BOSS 直聘：猎聘 / 智联招聘 / 前程无忧 / 拉勾等都按同一套流程。搜岗时先看 instruction 里的条件（会话里有 job_search_preferences 就先读求职偏好），把城市 / 薪资 / 经验 / 学历 / 公司规模 / 行业 / 活跃度用在平台自带的搜索筛选里，再补关键词，减少无关列表；站内筛不了的条件留给本地预筛。
 - 浏览器各会话各用一个任务空间，和主会话 / 其他子 agent 同时跑也不会互相抢；同一个会话的动作是串行的。
 - 抓页面优先用 browser_read 的 get（带 selector）直接取字段；不要反复用 wait 等页面，wait 的 ref / 文本等待各有 15 秒上限，连着等几轮就会吃掉整个任务预算。确需等待时最多等一次。
 - 下载 / 上传文件、发邮件、查当前对话都没有工具。

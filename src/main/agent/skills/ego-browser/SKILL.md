@@ -19,7 +19,7 @@
 
 1. 先调 `ego_skill`，读当前安装版本的指南。API 会随 EGO 升级变化，不要凭记忆写。
 2. 按指南写脚本，用 `ego_run` 执行。每次调用都会弹审批。
-3. 一个目标一个 TaskSpace，名字必须以 `process.env.GOODJOB_EGO_SPACE_PREFIX` 开头（工作空间 + 会话隔离），例如：
+3. 一个目标一个 TaskSpace，名字必须以 `process.env.GOODJOB_EGO_SPACE_PREFIX` 开头（工作空间 + 会话隔离）。示例里用 BOSS 直聘演示，猎聘 / 智联招聘 / 前程无忧 / 拉勾等站点同理，换 URL 即可：
 
 ```js
 const NAME = `${process.env.GOODJOB_EGO_SPACE_PREFIX} 字节投递`;
@@ -33,13 +33,28 @@ console.log(await page.snapshot());
 
 后续轮次用 `useTaskSpace(NAME)` 恢复同一个空间，不要每轮新建。
 
+## 搜岗：偏好 + 站内筛选一起用
+
+1. 先读求职偏好（`job_search_preferences`），拿到城市、薪资、经验 / 学历、公司规模、行业、招聘者活跃度这些能映射的条件。
+2. 打开招聘站的搜索页，先 snapshot 看清它的筛选控件（每个平台的文案和位置不同），按偏好勾选，再补关键词搜索。
+3. 站内筛不了的条件——标题 / JD 排除词、外包 / 驻场、双休、最晚下班、劳动争议——不要硬塞进站内筛选，抓回列表后交给本地预筛。
+4. 筛完先确认条件真的生效（列表计数 / 已选筛选项 / 结果变化），再开始翻页；只读列表页，不点投递 / 沟通 / 收藏。
+
 ## 基本循环
 
 - **一轮可以连续做多步**：动作、等待、最后的 snapshot 放进同一次 `ego_run`，把 snapshot 打在最后。
 - 等待用可观测条件：`waitForSelector` / `waitForFunction` / `waitForLoadState`，不要用固定的 `waitForTimeout` 堆时间。
 - 导航、切标签、页面重渲染之后旧 ref 全部失效，下一轮先 `snapshot()` 再操作。
 - 一次只推进到「有明确结果」为止：读列表就打到列表，填表就填完并 snapshot 确认。
-- 目标完成后按指南 `task.finish({ keep: [] })`。用户接管或结束任务时停下，不要抢控制权。
+- 用户接管或结束任务时停下，不要抢控制权。
+
+## 收尾：必须关掉自己的 TaskSpace
+
+- 一个目标做完（成功、确认放弃、或用户说不用继续了），在**最后一次** `ego_run` 里执行 `await task.finish({ keep: [] })`。不要只结束脚本、把空间留在 EGO LITE 里。
+- 需要用户接手登录 / 验证 / 手动确认时先别关：把页面留在空间里说明情况；用户回来做完、目标真正收尾后再 finish。
+- 失败不会自动关闭：判断不再重试，就在那轮脚本末尾 finish，并在回复里说明已经关掉。
+- 同一目标跨多轮脚本时用 `useTaskSpace` 复用，不要提前 finish；一个目标一个空间，目标结束才关。
+- `keep` 只在用户明确要留下结果页给他看时才用（`keep: ["<label>"]`），默认 `[]`。
 
 ## 附件（简历）
 

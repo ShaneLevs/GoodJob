@@ -134,7 +134,7 @@ export function subagentToolsFor(
     case "companies":
       return { ...companyTools(deps), ...common };
     case "jobs":
-      return { ...jobTools(deps), ...common };
+      return { ...jobTools(deps), ...preferenceTools(deps), ...common };
     case "resume":
       return {
         ...resumeTools(deps),

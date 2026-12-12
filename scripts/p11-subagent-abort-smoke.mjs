@@ -106,6 +106,7 @@ try {
     notify: {},
     browser: {
       endTask: () => {},
+      closeTaskSpace: () => {},
       isEnabled: () => true,
       currentHost: () => "",
       currentHostFor: () => "",

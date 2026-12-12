@@ -66,6 +66,11 @@ interface ChatPanelProps {
    * 不传时等待态只显示状态、不给按钮。
    */
   onApprovalResponse?: (approvalId: string, approved: boolean) => void;
+  /**
+   * 审批卡片上的「永久允许」：批准这次并打开「永久允许浏览器操作」。
+   * 只对浏览器类动作显示；不传时卡片上只有批准 / 拒绝。
+   */
+  onApprovalAlwaysAllow?: (approvalId: string) => void;
   /** 会话 key：用来查上下文用量（用量只在 main 算，界面只展示 / 触发压缩）。 */
   conversationKey?: ConversationKey;
   /** 历史对话 / 新建对话入口；模拟面试保持单会话，不传。 */
@@ -229,6 +234,7 @@ export function ChatPanel({
   placeholder = "说说你想找什么岗位，或者直接问我",
   allowUpload = true,
   onApprovalResponse,
+  onApprovalAlwaysAllow,
   conversationKey,
   conversation,
   initialDraft = null,
@@ -266,6 +272,16 @@ export function ChatPanel({
     lastMessage.parts.some((part) => part.type === "reasoning" && part.text.trim() !== "");
   const waiting = busy && !lastHasText && !lastHasReasoning;
   const busySeconds = useBusySeconds(busy);
+  /*
+   * 只有最后一条助手消息里的审批会被 AI SDK 执行（下一轮请求只重放这条消息里的
+   * approval-response，见 convertToModelMessages / collectToolApprovals）。更早的
+   * 审批已经过期：历史会被 repairStaleToolParts 收成「已取消」，这里也不给按钮，
+   * 免得用户点了却没有工具真正执行。
+   */
+  const lastAssistantIndex = messages.reduce(
+    (last, message, index) => (message.role === "assistant" ? index : last),
+    -1,
+  );
 
   const empty = messages.length === 0;
   // 后台派发活动：派发那一刻就出现，活干完、回执带进对话后退场。
@@ -393,15 +409,18 @@ export function ChatPanel({
                   const fallbacks = modelFallbackParts(message);
                   const groups = groupTraceParts(message.parts);
                   // 等待批准的工具不进思维链：它们是「等你回答的问题」，不是活动。
-                  const pendingParts = message.parts.filter((part) => {
-                    const view = part as unknown as ToolPartView;
-                    return (
-                      view.type.startsWith("tool-") &&
-                      view.state === "approval-requested" &&
-                      view.approval !== undefined &&
-                      view.approval.isAutomatic !== true
-                    );
-                  }) as unknown as ToolPartView[];
+                  const pendingParts =
+                    index !== lastAssistantIndex
+                      ? []
+                      : (message.parts.filter((part) => {
+                          const view = part as unknown as ToolPartView;
+                          return (
+                            view.type.startsWith("tool-") &&
+                            view.state === "approval-requested" &&
+                            view.approval !== undefined &&
+                            view.approval.isAutomatic !== true
+                          );
+                        }) as unknown as ToolPartView[]);
                   // 最后一块正文是这轮的答复（留在外面），它前面的思考 / 工具 / 中间正文
                   // 全部打包进「工作过程」。
                   const last = groups[groups.length - 1];
@@ -453,6 +472,11 @@ export function ChatPanel({
                                   input={part.input}
                                   requestReason={approval.requestReason}
                                   onRespond={(approved) => onApprovalResponse?.(approval.id, approved)}
+                                  onAlwaysAllow={
+                                    onApprovalAlwaysAllow === undefined
+                                      ? undefined
+                                      : () => onApprovalAlwaysAllow(approval.id)
+                                  }
                                 />
                               );
                             })}

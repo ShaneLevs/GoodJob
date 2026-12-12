@@ -125,6 +125,7 @@ function AgentSession({
         onSend={chat.send}
         onStop={chat.stop}
         onApprovalResponse={chat.respondApproval}
+        onApprovalAlwaysAllow={chat.allowBrowserPermanently}
         conversationKey={conversation.activeKey}
         conversation={conversation}
         initialDraft={draftPrompt}

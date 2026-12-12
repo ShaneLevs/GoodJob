@@ -30,7 +30,6 @@ import type {
   Interview,
   Job,
   JobCreateResult,
-  JobExportFormat,
   JobExportResult,
   JobPatch,
   JobSearchPreferences,
@@ -221,8 +220,8 @@ const api: GoodjobApi = {
     advance: (id: string, stage: string, note?: string, at?: string) =>
       ipcRenderer.invoke(IPC.jobsAdvance, id, stage, note, at) as Promise<Job>,
     remove: (id: string) => ipcRenderer.invoke(IPC.jobsDelete, id) as Promise<void>,
-    export: (format: JobExportFormat) =>
-      ipcRenderer.invoke(IPC.jobsExport, format) as Promise<JobExportResult | null>,
+    export: (jobIds?: string[]) =>
+      ipcRenderer.invoke(IPC.jobsExport, jobIds) as Promise<JobExportResult | null>,
   },
   jobSearch: {
     get: () => ipcRenderer.invoke(IPC.jobSearchGet) as Promise<JobSearchPreferences>,

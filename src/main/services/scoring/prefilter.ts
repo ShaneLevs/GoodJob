@@ -40,8 +40,23 @@ const OUTSOURCING_RE = /外包|驻场|人力外包|劳务派遣|猎头|人力服
 const WEEKEND_POSITIVE_RE = /双休|周末休|五天工作制|周休二日|做五休二|上五休二|朝九晚六双休/;
 const WEEKEND_NEGATIVE_RE = /大小周|单休|单双休|单双轮休|做六休一|上六休一|六天工作制|每周六天|大小休|排班休|轮休制|996|995/;
 
-/** HR 活跃度文案里的渠道水印（BOSS 会把「来自 BOSS 直聘」插进活跃度里）。 */
-const HR_ACTIVE_NOISE = ["来自boss直聘", "boss直聘", "kanzhun", "直聘", "boss", "来自"];
+/** HR 活跃度文案里的渠道水印（BOSS / 猎聘 / 智联等会把平台名插进活跃度里）。 */
+const HR_ACTIVE_NOISE = [
+  "来自boss直聘",
+  "boss直聘",
+  "来自猎聘",
+  "猎聘",
+  "来自智联招聘",
+  "智联招聘",
+  "来自前程无忧",
+  "前程无忧",
+  "51job",
+  "拉勾",
+  "kanzhun",
+  "直聘",
+  "boss",
+  "来自",
+];
 
 /** 预筛输入：岗位本体 + 公司侧的三个可判字段。 */
 export interface PrefilterInput {
