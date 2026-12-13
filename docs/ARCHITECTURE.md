@@ -65,9 +65,10 @@ workspaces/<id>/
                                          匹配度报告 + 预筛跳过标记 + 招呼语 + 投递时间线 +
                                          Offer + 备注）
   pipeline.json                          工作空间级状态流水线：有序阶段 + 终态标记（可增删改名）
-  job-search.json                        工作空间级求职偏好：硬筛条件 / 薪资期望 / 关键词城市 /
-                                         最低匹配分 / 二次复核开关（Agent 可直接编辑的独立
-                                         配置文件：工具 job_search_preferences(+_update)）
+  job-search.json                        工作空间级求职偏好：默认硬筛条件 / 按城市覆盖的
+                                         cityProfiles / 薪资期望 / 关键词城市 / 最低匹配分 /
+                                         二次复核开关（Agent 可直接编辑的独立配置文件：
+                                         工具 job_search_preferences(+_update)）
   interviews/<id>.json                   模拟面试（P3 M1）：config { rounds, mode } + 结构化
                                          逐轮记录 + 总评；问答消息本体在 conversations/ 的
                                          interview:<id> 会话里
@@ -363,7 +364,9 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   `Job.prefilterSkip` 并**不写 matchReport**——「为什么没评估」在岗位表上看得见。
   薪资文本由 `salary.ts` 归一成月薪 K：日薪 / 周薪 / 时薪显式视为无法解析（否则
   「200–300 元/天」会被读成 0.2K 误杀）；薪资事实由 `salary-fit.ts` 算好注入提示词，
-  模型不再做区间算术。偏好存工作空间级 `job-search.json`（不同求职方向 = 不同工作空间）。
+  模型不再做区间算术。偏好存工作空间级 `job-search.json`（不同求职方向 = 不同工作空间）；
+  `cityProfiles` 只存与默认不同的字段，评估时按岗位 Base 地自动匹配（「杭州·余杭」命中
+  「杭州」），没配的城市走默认方案。
 - **二次复核与失败分级（D）**：总分落 68–79 且用户开启时再独立评一次，
   `scoring/merge.ts` 按「逐维 floor 平均 + 余数补给奇数维」合并（总和守恒，cap 取并集）。
   `scoring/errors.ts` 按 AI SDK 错误类型分流：结构不合法走纠正重试、`finishReason=length`

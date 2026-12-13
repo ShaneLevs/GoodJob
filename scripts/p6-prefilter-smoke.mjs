@@ -37,9 +37,15 @@ const {
   formatMinutes,
 } =
   await jiti.import("../src/main/services/scoring/prefilter.ts");
-const { defaultPreferences, normalizePreferences, JobSearchStore } = await jiti.import(
-  "../src/main/stores/job-search.ts",
-);
+const {
+  defaultPreferences,
+  normalizePreferences,
+  JobSearchStore,
+  resolveFilters,
+  matchCityProfile,
+  applyCityProfileOperations,
+  normalizeCityName,
+} = await jiti.import("../src/main/stores/job-search.ts");
 const { salaryFitSummary, salaryFitPromptSection } = await jiti.import(
   "../src/main/services/scoring/salary-fit.ts",
 );
@@ -449,7 +455,8 @@ assert.equal(skip.at, "2026-12-03T10:00:00.000Z");
     },
     scoring: { minMatchScore: 60 },
   });
-  assert.equal(legacy.version, 2);
+  assert.equal(legacy.version, 3);
+  assert.deepEqual(legacy.cityProfiles, [], "旧配置没有城市方案");
   assert.deepEqual(legacy.filters.company.excludeCompanies, ["某某外包"], "旧屏蔽公司迁到企业侧");
   assert.equal(legacy.filters.job.allowOutsourcing, false, "旧开关迁到岗位侧");
   assert.deepEqual(legacy.filters.job.excludeTitleWords, ["销售"]);
@@ -457,6 +464,117 @@ assert.equal(skip.at, "2026-12-03T10:00:00.000Z");
   assert.deepEqual(legacy.filters.job.salary, { min: 30, max: null });
   assert.equal(legacy.filters.job.matchCities, false, "旧数据不会突然开启城市硬筛");
   assert.equal(legacy.scoring.minMatchScore, 60);
+}
+
+// ———————————————— 城市方案：默认 + 覆盖 ————————————————
+
+assert.equal(normalizeCityName("杭州市"), "杭州");
+assert.equal(normalizeCityName(" 杭州 余杭 "), "杭州余杭");
+assert.equal(normalizeCityName("杭州·余杭"), "杭州·余杭");
+
+{
+  const prefs = normalizePreferences({
+    filters: {
+      job: { salary: { min: 25, max: 40 }, keywords: ["TypeScript"] },
+      company: { scale: { min: 500, max: null } },
+    },
+    cityProfiles: [
+      { cities: ["杭州", "杭州市"], company: { scale: { min: 1000, max: null } } },
+      {
+        cities: ["南昌"],
+        job: { salary: { min: 15, max: null } },
+        company: { scale: { min: 20, max: null } },
+      },
+      { cities: ["杭州"], job: { keywords: ["支付"] } },
+      { cities: [], job: { allowInternship: false } },
+    ],
+  });
+
+  assert.equal(prefs.version, 3);
+  assert.equal(prefs.cityProfiles.length, 2, "重复城市 / 空城市方案被丢弃");
+  assert.equal(prefs.cityProfiles[0].cities.length, 1, "同一方案内的「杭州 / 杭州市」去重");
+  assert.deepEqual(
+    prefs.filters.job.cities,
+    ["杭州", "南昌"],
+    "城市方案里的城市自动并进期望城市清单",
+  );
+  assert.ok(prefs.cityProfiles[0].id.startsWith("cp_"), "main 生成城市方案 id");
+  assert.deepEqual(prefs.cityProfiles[0].company.scale, { min: 1000, max: null });
+  assert.equal("salary" in prefs.cityProfiles[0].job, false, "没有出现的字段不写进覆盖");
+
+  const hangzhou = resolveFilters(prefs, "杭州·余杭");
+  assert.deepEqual(hangzhou.company.scale, { min: 1000, max: null }, "命中杭州方案");
+  assert.deepEqual(hangzhou.job.salary, { min: 25, max: 40 }, "没覆盖的字段继承默认");
+  assert.deepEqual(hangzhou.job.keywords, ["TypeScript"], "关键词也继承默认");
+
+  const nanchang = resolveFilters(prefs, "南昌市·西湖区");
+  assert.deepEqual(nanchang.job.salary, { min: 15, max: null }, "南昌覆盖薪资");
+  assert.deepEqual(nanchang.company.scale, { min: 20, max: null }, "南昌覆盖公司规模");
+  assert.deepEqual(nanchang.job.keywords, ["TypeScript"], "南昌未覆盖关键词，继承默认");
+
+  assert.deepEqual(
+    resolveFilters(prefs, "北京·朝阳").company.scale,
+    { min: 500, max: null },
+    "没配的城市走默认方案",
+  );
+  assert.deepEqual(
+    resolveFilters(prefs, "").company.scale,
+    { min: 500, max: null },
+    "Base 地为空走默认方案",
+  );
+
+  // 多个城市名都命中时，取更长的那个（「杭州余杭」优先于「杭州」）。
+  const longer = normalizePreferences({
+    filters: {},
+    cityProfiles: [
+      { cities: ["杭州"], job: { keywords: ["杭州默认"] } },
+      { cities: ["杭州余杭"], job: { keywords: ["余杭"] } },
+    ],
+  });
+  assert.deepEqual(
+    resolveFilters(longer, "杭州余杭区").job.keywords,
+    ["余杭"],
+    "城市名更长（更具体）的方案优先",
+  );
+  assert.equal(matchCityProfile(longer.cityProfiles, "北京"), null);
+}
+
+// 城市方案增量：新建 / 改覆盖 / 恢复继承 / 删除。
+{
+  let profiles = applyCityProfileOperations([], {
+    city: "南昌",
+    company: { scale: { min: 20, max: null } },
+  });
+  assert.equal(profiles.length, 1);
+  assert.deepEqual(profiles[0].cities, ["南昌"]);
+  assert.deepEqual(profiles[0].company.scale, { min: 20, max: null });
+
+  const updated = applyCityProfileOperations(profiles, {
+    city: "南昌市",
+    job: { salary: { min: 15, max: null } },
+  });
+  assert.equal(updated.length, 1, "「南昌市」命中已有的「南昌」方案，不新建");
+  assert.deepEqual(updated[0].company.scale, { min: 20, max: null }, "没提到的覆盖保持原值");
+  assert.deepEqual(updated[0].job.salary, { min: 15, max: null });
+
+  const inherited = applyCityProfileOperations(updated, {
+    city: "南昌",
+    inherit: { company: ["scale"] },
+    company: { allowUnknown: false },
+  });
+  assert.equal("scale" in inherited[0].company, false, "inherit 删掉覆盖");
+  assert.equal(inherited[0].company.allowUnknown, false, "inherit 之后仍可再覆盖别的字段");
+
+  const removed = applyCityProfileOperations(inherited, { city: "南昌", remove: true });
+  assert.equal(removed.length, 0);
+
+  // 明确传 null 是有效覆盖（该城市薪资不限），不是「恢复继承」。
+  const explicitNull = applyCityProfileOperations([], {
+    city: "杭州",
+    job: { salary: null },
+  });
+  assert.equal("salary" in explicitNull[0].job, true);
+  assert.equal(explicitNull[0].job.salary, null);
 }
 
 // ———————————————— Store：读写与坏文件回退 ————————————————
@@ -589,7 +707,43 @@ assert.equal(reread.filters.company.weekend, "double");
 const noop = agentStore.apply({});
 assert.deepEqual(noop, agentStore.get());
 
+// 城市方案落盘 + Agent 增量编辑。
+{
+  const cityStore = new JobSearchStore(paths);
+  cityStore.apply({
+    patch: {
+      cityProfiles: [{ cities: ["杭州"], company: { scale: { min: 1000, max: null } } }],
+    },
+  });
+  const saved = new JobSearchStore(paths).get();
+  assert.equal(saved.cityProfiles.length, 1, "城市方案跨重启保留");
+  assert.ok(saved.cityProfiles[0].id.startsWith("cp_"), "落盘时补上稳定 id");
+  assert.deepEqual(
+    resolveFilters(saved, "杭州·滨江").company.scale,
+    { min: 1000, max: null },
+    "重读后仍按 Base 地命中杭州",
+  );
+
+  cityStore.apply({ cityProfile: { city: "杭州", company: { weekend: "double" } } });
+  assert.equal(cityStore.get().cityProfiles[0].company.weekend, "double");
+  assert.deepEqual(
+    cityStore.get().cityProfiles[0].company.scale,
+    { min: 1000, max: null },
+    "cityProfile 增量不丢其它覆盖",
+  );
+
+  cityStore.apply({ cityProfile: { city: "杭州", inherit: { company: ["scale"] } } });
+  assert.equal(
+    resolveFilters(cityStore.get(), "杭州").company.scale,
+    null,
+    "恢复继承默认后回到默认规模",
+  );
+
+  cityStore.apply({ cityProfile: { city: "杭州", remove: true } });
+  assert.equal(cityStore.get().cityProfiles.length, 0, "删除城市方案");
+}
+
 fs.rmSync(root, { recursive: true, force: true });
 console.log(
-  "p6-prefilter-smoke: ok（岗位侧六类 / 城市 / 企业侧规模·双休·下班·劳动 / 旧配置迁移 / 偏好清洗 / Agent 增量编辑）",
+  "p6-prefilter-smoke: ok（岗位侧六类 / 城市 / 企业侧规模·双休·下班·劳动 / 旧配置迁移 / 偏好清洗 / Agent 增量编辑 / 城市方案覆盖与匹配）",
 );

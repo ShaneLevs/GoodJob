@@ -222,12 +222,13 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
       jobs/                 0700  一个岗位一个 <id>.json（JD + 工作地点（Base地 / 详细地址 / 地图链接）+ 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
                                   招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）
       pipeline.json         0600  投递状态流水线（工作空间级：有序阶段 + 终态）
-      job-search.json       0600  求职偏好（工作空间级，version 2：filters 分两个模块——
+      job-search.json       0600  求职偏好（工作空间级，version 3：filters 是默认方案，分
                                   job 岗位侧（薪资 / 类型 / 标题·JD 排除词 / 活跃度 / 城市）
                                   与 company 企业侧（屏蔽公司 / 规模 / 双休 / 最晚下班 /
-                                  劳动争议 / 缺数据放行），另有最低匹配分与二次复核开关；
-                                  旧平铺配置读取时自动迁移）。评估前先过它；
-                                  **Agent 可直接编辑的独立配置文件**（工具
+                                  劳动争议 / 缺数据放行）；cityProfiles 按城市只存与默认
+                                  不同的字段，评估时按岗位 Base 地自动匹配，没配的城市走
+                                  默认；另有最低匹配分与二次复核开关。旧配置读取时自动迁移）。
+                                  评估前先过它；**Agent 可直接编辑的独立配置文件**（工具
                                   job_search_preferences / _update）
       interviews/           0700  一场 <id>.json（config + 逐轮记录 + 总评；问答本体在
                                   conversations/ 的 interview:<id> 会话）
@@ -322,7 +323,7 @@ pnpm build                      # 必须无警告级错误
  `node scripts/p13-model-fallback-smoke.mjs`：验证 401 切下一个、全失败聚合错误、用户中止不切、
  流式出正文前切 / 出正文后不重放、视觉与停用 / 缺 Key 过滤、参数适配、关闭开关只有起点、
  以及会话生效模型按对话隔离（子 Agent 用独立默认，不回写主对话）。
-- 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级）与
+- 求职偏好改完跑 `node scripts/p6-prefilter-smoke.mjs`（纯函数级，含城市方案的覆盖与 Base 地匹配）与
   `node scripts/p6-prefs-fix-smoke.mjs light|dark`（隔离实例 + CDP：单边薪资、数字框
   非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新）。
 - 界面结构 / 右栏面板改完跑 `pnpm build && node scripts/p8-panels-ui-smoke.mjs light|dark`：

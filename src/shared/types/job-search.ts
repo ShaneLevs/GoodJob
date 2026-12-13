@@ -12,6 +12,10 @@
  * - `job`：岗位本身的条件（薪资、岗位类型、标题 / JD 排除词、招聘者活跃度、城市）；
  * - `company`：企业侧的条件（屏蔽公司、公司规模、双休、最晚下班时间、劳动争议）。
  * 关键词 / 城市仍是给自动搜索留的字段（本期只存）。
+ *
+ * 城市差异（version 3）：`filters` 是默认方案，`cityProfiles` 只存「这个城市不一样的字段」。
+ * 评估岗位时按岗位 Base 地自动匹配城市方案；没配的城市（或 Base 地为空）走默认方案。
+ * 这样「南昌公司规模 20 人以上、杭州 500 人以上」不用维护两份完整配置。
  */
 
 /**
@@ -86,6 +90,27 @@ export interface JobSearchFilters {
   company: CompanyFilters;
 }
 
+/**
+ * 一个城市方案：只保存与默认方案不同的字段。
+ *
+ * `job` / `company` 里**出现的字段**覆盖默认，没出现的继承默认；`null` 与空列表是
+ * 有效覆盖（例如「这个城市薪资不限」），不要用 `undefined` 表达「继承」——没有这个 key
+ * 才是继承。
+ *
+ * 匹配看岗位的 `baseLocation`（如「杭州·余杭」）：方案 `cities` 里任意一个城市名包含在
+ * Base 地里就算命中。多个方案同时命中时取城市名更长的那个，仍相同则取靠前的方案。
+ */
+export interface CityProfile {
+  /** 稳定标识：界面定位 / 删除用，由 main 在新建时生成。 */
+  id: string;
+  /** 适用城市（如「杭州」「南昌」）。 */
+  cities: string[];
+  /** 岗位侧覆盖：只放与默认不同的字段。 */
+  job: Partial<JobFilters>;
+  /** 企业侧覆盖：只放与默认不同的字段。 */
+  company: Partial<CompanyFilters>;
+}
+
 export interface JobSearchScoring {
   /** 低于此分在岗位表上标警示色（不改数据）；null = 不标。 */
   minMatchScore: number | null;
@@ -95,12 +120,23 @@ export interface JobSearchScoring {
 
 export interface JobSearchPreferences {
   /**
-   * 2 = 排除条件已拆成 job / company 两个模块。
-   * 旧文件（1，平铺字段）读取时自动迁移成 2，不需要用户手动改。
+   * 3 = 排除条件拆成 job / company 两个模块，并支持按城市覆盖。
+   * 旧文件（1 平铺字段 / 2 无城市方案）读取时自动迁移成 3，不需要用户手动改。
    */
-  version: 2;
+  version: 3;
+  /** 默认方案：没有命中城市方案时用它。 */
   filters: JobSearchFilters;
   scoring: JobSearchScoring;
+  /** 城市方案：只存与默认方案不同的字段，按岗位 Base 地自动匹配。 */
+  cityProfiles: CityProfile[];
+}
+
+/** 城市方案的保存草稿：省略 id 时由 main 生成。 */
+export interface CityProfileDraft {
+  id?: string;
+  cities?: string[];
+  job?: Partial<JobFilters>;
+  company?: Partial<CompanyFilters>;
 }
 
 /** 保存入参：字段可省略（省略 = 保持原值），数组整体替换。 */
@@ -110,6 +146,8 @@ export interface JobSearchPreferencesDraft {
     company?: Partial<CompanyFilters>;
   };
   scoring?: Partial<JobSearchScoring>;
+  /** 整组城市方案替换；省略 = 保持原值。 */
+  cityProfiles?: CityProfileDraft[];
 }
 
 /*
@@ -134,13 +172,39 @@ export type PreferenceListKey =
   | "excludeTitleWords"
   | "excludeJdWords";
 
+/**
+ * 城市方案的增量编辑：按城市名定位（`cities` 里包含它就算同一个方案），没有就新建。
+ *
+ * 执行顺序：`inherit` 先把字段恢复成继承默认，随后 `job` / `company` 里的同名字段
+ * 再覆盖（最终以覆盖为准）。`remove=true` 时只删这个方案，忽略其它字段。
+ */
+export interface CityProfileOperations {
+  /** 定位城市方案用的城市名（如「南昌」）；没有匹配方案时用它新建一个。 */
+  city: string;
+  /** 替换这个方案的适用城市；省略 = 不变（新建时默认 `[city]`）。 */
+  cities?: string[];
+  /** 覆盖默认的岗位侧字段；只传要改的，省略的保持原覆盖状态。 */
+  job?: Partial<JobFilters>;
+  /** 覆盖默认的企业侧字段。 */
+  company?: Partial<CompanyFilters>;
+  /** 把字段恢复成「继承默认」（删掉覆盖）。 */
+  inherit?: {
+    job?: (keyof JobFilters)[];
+    company?: (keyof CompanyFilters)[];
+  };
+  /** true = 删除这个城市方案。 */
+  remove?: boolean;
+}
+
 export interface PreferenceOperations {
-  /** 整字段替换。 */
+  /** 整字段替换（含整组 cityProfiles）。 */
   patch?: JobSearchPreferencesDraft;
   /** 列表增量：去重后追加。 */
   add?: Partial<Record<PreferenceListKey, string[]>>;
   /** 列表增量：按归一化后的值删除（先删后加）。 */
   remove?: Partial<Record<PreferenceListKey, string[]>>;
+  /** 城市方案增量：只改一个城市的覆盖项，不用把整组方案读出来再写回去。 */
+  cityProfile?: CityProfileOperations;
 }
 
 /** 预筛结果（纯函数回执；reason 只在 pass=false 时有值）。 */

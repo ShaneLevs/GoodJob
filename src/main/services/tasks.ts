@@ -9,7 +9,7 @@ import { createLanguageModel, requireActiveModel } from "../agent/model-provider
 import { RESUME_REVIEW_RUBRIC } from "../agent/skills/resume-review";
 import type { CompaniesStore } from "../stores/domain/companies";
 import type { JobsStore } from "../stores/domain/jobs";
-import type { JobSearchStore } from "../stores/job-search";
+import { resolveFilters, type JobSearchStore } from "../stores/job-search";
 import type { ModelsStore, ResolvedModel } from "../stores/models";
 import type { ResumeStore } from "../stores/resumes";
 import { classifyScoringError, describeScoringFailure } from "./scoring/errors";
@@ -222,6 +222,8 @@ export class TaskManager {
     if (job === null) throw new Error(`岗位不存在：${task.target}`);
 
     const preferences = this.deps.jobSearch.get();
+    // 按岗位 Base 地解析出实际生效的偏好（城市方案覆盖默认方案）。
+    const filters = resolveFilters(preferences, job.baseLocation);
     // 企业侧的条件要看公司档案：名称（屏蔽公司）、规模、劳动争议记录。
     const company = job.companyId === null ? null : this.deps.companies.get(job.companyId);
     const companyFacts =
@@ -232,7 +234,7 @@ export class TaskManager {
             scale: company.scale,
             laborDisputeCount: company.legal.laborDisputeCount,
           };
-    const decision = prefilter(prefilterInput(job, companyFacts), preferences.filters);
+    const decision = prefilter(prefilterInput(job, companyFacts), filters);
     if (!decision.pass) {
       const reason = decision.reason ?? "预筛未通过";
       this.patch(task, { progress: "预筛未通过，已跳过模型评估…" });
@@ -248,7 +250,7 @@ export class TaskManager {
     if (job.jd.trim() === "") throw new Error("这个岗位还没有填 JD，先在岗位表里补上再评估。");
 
     const resumeLabel = tailored === null ? "主简历" : "该岗位的定制简历";
-    const facts = [salaryFitPromptSection(job.salaryBand, preferences.filters.job.salary)];
+    const facts = [salaryFitPromptSection(job.salaryBand, filters.job.salary)];
 
     this.patch(task, { progress: "正在逐项核对 JD 与简历证据…" });
     const first = await this.generateMatchReport({
@@ -376,6 +378,8 @@ export class TaskManager {
     if (resumeText.trim() === "") throw new Error("简历还是空的，先写一份再生成招呼语。");
     const companyName = job.companyId === null ? null : this.deps.companies.get(job.companyId)?.name ?? "";
     const preferences = this.deps.jobSearch.get();
+    // 关键词也可能按城市不同（例如杭州关注支付、南昌关注 ERP）。
+    const keywords = resolveFilters(preferences, job.baseLocation).job.keywords;
 
     this.patch(task, { progress: "正在起草招呼语…" });
     const { output } = await generateText({
@@ -388,7 +392,7 @@ export class TaskManager {
         companyName: companyName ?? "",
         resumeText,
         recentOpeners: this.deps.jobs.recentGreetingOpeners(GREETING_DUPLICATE_WINDOW),
-        keywords: preferences.filters.job.keywords,
+        keywords,
       }),
     });
 

@@ -233,7 +233,7 @@ await sleep(500);
 // ———————————————— 0. 清空偏好，从默认值开始 ————————————————
 
 await evaluate
-  (`window.goodjob.jobSearch.save({ filters: { job: { salary: null, hrActiveMaxDays: null, keywords: [], cities: [], matchCities: false }, company: { excludeCompanies: [], scale: null, weekend: "any", latestOffWork: null, maxLaborDisputes: null, allowUnknown: true } }, scoring: { minMatchScore: null, secondReview: false } })`);
+  (`window.goodjob.jobSearch.save({ filters: { job: { salary: null, hrActiveMaxDays: null, keywords: [], cities: [], matchCities: false }, company: { excludeCompanies: [], scale: null, weekend: "any", latestOffWork: null, maxLaborDisputes: null, allowUnknown: true } }, scoring: { minMatchScore: null, secondReview: false }, cityProfiles: [] })`);
 await sleep(300);
 // 重载一次：页面只在挂载时读偏好，上一轮跑完留下的表单状态不该带进这一轮。
 await send("Page.reload");
@@ -298,6 +298,116 @@ const scoreState = await evaluate(`(async () => {
 })()`);
 assert(scoreState.saved === 100, `最低分夹到 100（${scoreState.saved}）`);
 assert(scoreState.shown === "100", `最低分输入框回填 100（${scoreState.shown}）`);
+
+// ———————————————— 2.5 城市方案：默认 + 覆盖 ————————————————
+
+console.log("②.5 城市方案");
+
+const clickButton = (text, scope = "button") => `(() => {
+  const hit = [...document.querySelectorAll(${JSON.stringify(scope)})].find(
+    (node) => (node.textContent ?? "").trim() === ${JSON.stringify(text)},
+  );
+  if (hit === undefined) return false;
+  window.__tap(hit);
+  return true;
+})()`;
+
+assert(await evaluate(clickButton("添加城市")), "点「添加城市」");
+await sleep(300);
+assert(
+  await evaluate(typeInto('input[placeholder="城市名，如：南昌"]', "杭州")),
+  "填杭州",
+);
+assert(await evaluate(clickButton("添加")), "提交城市名");
+await sleep(900);
+
+let cityPrefs = await evaluate(
+  `window.goodjob.jobSearch.get().then((p) => JSON.stringify({ profiles: p.cityProfiles, cities: p.filters.job.cities }))`,
+);
+let parsed = JSON.parse(cityPrefs);
+assert(parsed.profiles.length === 1, "城市方案落盘");
+assert(parsed.profiles[0].cities[0] === "杭州", "方案城市是杭州");
+assert(parsed.cities.includes("杭州"), "城市同步进全局城市清单");
+
+// 杭州：公司规模下限 1000；默认方案仍不限。
+assert(await evaluate(typeInto("#pref-scale-min", "1000")), "杭州规模下限填 1000");
+await sleep(1600);
+cityPrefs = await evaluate(`(async () => {
+  const p = await window.goodjob.jobSearch.get();
+  return { plain: p.filters.company.scale, city: p.cityProfiles[0]?.company?.scale ?? null };
+})()`);
+assert(cityPrefs.plain === null, `默认方案规模仍不限（${JSON.stringify(cityPrefs.plain)}）`);
+assert(
+  JSON.stringify(cityPrefs.city) === JSON.stringify({ min: 1000, max: null }),
+  "杭州只覆盖了公司规模",
+);
+
+// 默认方案改成 500：杭州覆盖不受影响。
+assert(await evaluate(clickButton("默认方案")), "切到默认方案");
+await sleep(300);
+assert(await evaluate(typeInto("#pref-scale-min", "500")), "默认规模下限填 500");
+await sleep(1600);
+cityPrefs = await evaluate(`(async () => {
+  const p = await window.goodjob.jobSearch.get();
+  return { plain: p.filters.company.scale, city: p.cityProfiles[0]?.company?.scale ?? null };
+})()`);
+assert(
+  JSON.stringify(cityPrefs.plain) === JSON.stringify({ min: 500, max: null }),
+  "默认方案规模 500",
+);
+assert(
+  JSON.stringify(cityPrefs.city) === JSON.stringify({ min: 1000, max: null }),
+  "杭州覆盖不随默认方案变化",
+);
+
+// 切回杭州看到 1000；恢复默认后回到 500。
+assert(await evaluate(clickButton("杭州")), "切回杭州方案");
+await sleep(300);
+assert(
+  (await evaluate(`document.querySelector("#pref-scale-min").value`)) === "1000",
+  "表单显示杭州覆盖值",
+);
+assert(await evaluate(clickButton("恢复默认")), "点「恢复默认」");
+await sleep(1600);
+cityPrefs = await evaluate(`(async () => {
+  const p = await window.goodjob.jobSearch.get();
+  return { profile: p.cityProfiles[0] ?? null, shown: document.querySelector("#pref-scale-min").value };
+})()`);
+assert(cityPrefs.profile?.company?.scale === undefined, "恢复默认后删掉规模覆盖");
+assert(cityPrefs.shown === "500", "表单回到默认值 500");
+
+// 删除方案：只删规则，默认方案保留。
+assert(await evaluate(clickButton("删除这个方案")), "点「删除这个方案」");
+await sleep(400);
+assert(
+  await evaluate(`(() => {
+    const dialog = document.querySelector('[role="alertdialog"]');
+    if (dialog === null) return false;
+    const hit = [...dialog.querySelectorAll("button")].find(
+      (node) => (node.textContent ?? "").trim() === "删除",
+    );
+    if (hit === undefined) return false;
+    hit.click();
+    return true;
+  })()`),
+  "确认删除城市方案",
+);
+await sleep(900);
+cityPrefs = await evaluate(`(async () => {
+  const p = await window.goodjob.jobSearch.get();
+  return { count: p.cityProfiles.length, plain: p.filters.company.scale };
+})()`);
+assert(cityPrefs.count === 0, "城市方案已删除");
+assert(
+  JSON.stringify(cityPrefs.plain) === JSON.stringify({ min: 500, max: null }),
+  "默认方案保留",
+);
+
+// 恢复基线：城市方案测试改过的规模 / 城市清单清掉，不干扰后面的岗位同步用例。
+await evaluate(
+  `window.goodjob.jobSearch.save({ filters: { company: { scale: null }, job: { cities: [] } } })`,
+);
+await sleep(500);
 
 // ———————————————— 3. 跨分区连续改动不互相覆盖 ————————————————
 
@@ -429,7 +539,7 @@ assert(!(await evaluate(badgeClass)).includes("amber"), "清空最低分后警�
 
 // 恢复偏好，避免影响后续人工使用。
 await evaluate
-  (`window.goodjob.jobSearch.save({ filters: { job: { salary: null, hrActiveMaxDays: null, keywords: [], cities: [], matchCities: false }, company: { excludeCompanies: [], scale: null, weekend: "any", latestOffWork: null, maxLaborDisputes: null, allowUnknown: true } }, scoring: { minMatchScore: null, secondReview: false } })`);
+  (`window.goodjob.jobSearch.save({ filters: { job: { salary: null, hrActiveMaxDays: null, keywords: [], cities: [], matchCities: false }, company: { excludeCompanies: [], scale: null, weekend: "any", latestOffWork: null, maxLaborDisputes: null, allowUnknown: true } }, scoring: { minMatchScore: null, secondReview: false }, cityProfiles: [] })`);
 await sleep(600);
 
 console.log(`p6-prefs-fix-smoke(${mode}): ok`);
