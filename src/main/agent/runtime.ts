@@ -67,6 +67,14 @@ const INLINE_PRUNE_KEEP_MESSAGES = 6;
 const MODEL_IMAGE_WIDTH = 1024;
 /** 一次请求最多附带最近这么多张图，避免整个会话的图片反复把上下文顶满。 */
 const MODEL_IMAGE_LIMIT = 6;
+/**
+ * 自动标题的输出预算。推理模型会先花思考 token 再出正文，预算太小（曾经的 40）
+ * 时思考就把额度吃光，正文为空，标题永远停在首条消息上。标题本身只有十几个字，
+ * 600 对思考 + 正文都够，成本可以忽略。
+ */
+const TITLE_MAX_OUTPUT_TOKENS = 600;
+/** 自动标题最多尝试次数：模型连续抽风时别每轮都烧一次调用，失败就保留临时标题。 */
+const TITLE_MAX_ATTEMPTS = 3;
 
 /**
  * 从会话尾部挑出最新的图片附件。只把图片送进模型（文档仍由 upload_read 读），
@@ -112,9 +120,12 @@ export class AgentRuntime {
   private readonly ownedSnapshots = new Map<ConversationKey, UIMessage>();
   /** 渲染层卸载时记下的 key：run 还在解析模型时被切走，也要从第一段输出起落盘。 */
   private readonly detached = new Set<ConversationKey>();
-  /** 正在生成 / 已经尝试过自动标题的对话（每次 app 会话只试一次）。 */
+  /** 正在生成自动标题的对话（同一条同时只飞一次请求）。 */
   private readonly titleRequests = new Set<ConversationKey>();
-  private readonly titleTried = new Set<ConversationKey>();
+  /** 已经成功写过模型标题的对话：不再尝试。 */
+  private readonly titleTitled = new Set<ConversationKey>();
+  /** 尝试次数：推理模型偶尔会把预算全花在思考上，给几次机会再放弃。 */
+  private readonly titleAttempts = new Map<ConversationKey, number>();
   /** 用户最近一次在场的时刻（发消息 / 点停止都刷新）：历史离场门的依据。 */
   private lastActivityAt = Date.now();
 
@@ -722,12 +733,14 @@ export class AgentRuntime {
   /**
    * 第一轮结束后用模型生成一个短标题。
    *
-   * 只在「已经有用户消息 + 助手回复」且还没生成过时触发；每次 app 会话只尝试一次，
+   * 只在「已经有用户消息 + 助手回复」且还没生成过时触发；最多尝试 TITLE_MAX_ATTEMPTS 次，
    * 没配置模型 / 超时 / 出错都静默保留首条消息截断出来的临时标题，不影响对话。
    * 调用方（前台 sync / 后台落盘）不 await。
    */
   async maybeSuggestTitle(key: ConversationKey): Promise<void> {
-    if (this.titleRequests.has(key) || this.titleTried.has(key)) return;
+    if (this.titleRequests.has(key) || this.titleTitled.has(key)) return;
+    const attempts = this.titleAttempts.get(key) ?? 0;
+    if (attempts >= TITLE_MAX_ATTEMPTS) return;
     const doc = this.deps.conversations.get(key);
     if (doc.titleGenerated || doc.archivedAt !== null) return;
     const userText = firstUserText(doc.messages);
@@ -736,7 +749,7 @@ export class AgentRuntime {
     if (assistantText === null) return;
 
     this.titleRequests.add(key);
-    this.titleTried.add(key);
+    this.titleAttempts.set(key, attempts + 1);
     try {
       const chain = await requireModelChain(
         this.deps.models,
@@ -752,12 +765,14 @@ export class AgentRuntime {
           `用户：${clipText(userText, 600)}`,
           `助手：${clipText(assistantText, 800)}`,
         ].join("\n\n"),
-        maxOutputTokens: 40,
+        maxOutputTokens: TITLE_MAX_OUTPUT_TOKENS,
         maxRetries: 0,
         abortSignal: AbortSignal.timeout(20_000),
       });
       const title = cleanTitle(result.text);
-      if (title !== null) this.deps.conversations.setTitle(key, title, true);
+      if (title === null) return; // 正文为空（思考吃光预算 / 被截断）：留给下一轮重试
+      this.deps.conversations.setTitle(key, title, true);
+      this.titleTitled.add(key);
     } catch {
       // 没模型 / 超时 / 中转站抽风：保留临时标题，绝不打扰对话。
     } finally {
