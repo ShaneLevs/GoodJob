@@ -195,32 +195,8 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         <div className="flex min-w-0 items-start gap-2">
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-semibold">{job.title}</h2>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-              {job.companyId === null ? (
-                <span>未关联公司</span>
-              ) : (
-                <button
-                  type="button"
-                  className={cn(
-                    "rounded-md text-left underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30",
-                    company.dangling && "text-destructive",
-                  )}
-                  onClick={() => host.onOpenCompany(job.companyId!)}
-                  title="查看公司详情"
-                >
-                  {company.dangling && (
-                    <CircleAlert className="mr-0.5 inline size-3 align-[-2px]" />
-                  )}
-                  {company.name}
-                </button>
-              )}
-              {job.salaryBand !== "" && <span>{job.salaryBand}</span>}
-              {location !== "" && (
-                <span className="max-w-72 truncate" title={location}>
-                  {location}
-                </span>
-              )}
-              <span>更新于 {formatTime(job.updatedAt)}</span>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              更新于 {formatTime(job.updatedAt)}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -312,6 +288,43 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         <div className="grid gap-4">
           <DetailSection title="岗位信息">
             <DetailGrid>
+              <DetailItem label="公司">
+                {job.companyId === null ? (
+                  <span className="text-muted-foreground">未关联公司</span>
+                ) : (
+                  <button
+                    type="button"
+                    className={cn(
+                      "max-w-full truncate rounded-md text-left underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30",
+                      company.dangling && "text-destructive",
+                    )}
+                    onClick={() => host.onOpenCompany(job.companyId!)}
+                    title="查看公司详情"
+                  >
+                    {company.dangling && (
+                      <CircleAlert className="mr-0.5 inline size-3 align-[-2px]" />
+                    )}
+                    {company.name}
+                  </button>
+                )}
+              </DetailItem>
+              <DetailItem label="薪资">
+                {job.salaryBand === "" ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  <span>{job.salaryBand}</span>
+                )}
+              </DetailItem>
+              <DetailItem label="工作地点" className="col-span-2">
+                {location === "" ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="min-w-0">{location}</span>
+                    {mapHref !== null && <MapLink href={mapHref} />}
+                  </span>
+                )}
+              </DetailItem>
               <DetailItem label="投递状态">
                 {job.timeline.length === 0 ? (
                   <span className="text-muted-foreground">未投递</span>
@@ -330,7 +343,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
                 {script === null ? (
                   <span className="text-muted-foreground">未生成</span>
                 ) : (
-                  <span className="text-xs">
+                  <span>
                     {script.modifiedSinceFinal ? "已定稿但有修改" : script.final ? "已定稿" : "草稿"}
                   </span>
                 )}
@@ -340,16 +353,6 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
                   <span className="text-muted-foreground">—</span>
                 ) : (
                   <ExternalLink href={job.url} />
-                )}
-              </DetailItem>
-              <DetailItem label="工作地点">
-                {location === "" ? (
-                  <span className="text-muted-foreground">—</span>
-                ) : (
-                  <span className="inline-flex items-start gap-2">
-                    <span>{location}</span>
-                    {mapHref !== null && <MapLink href={mapHref} />}
-                  </span>
                 )}
               </DetailItem>
               <DetailItem label="招聘者活跃度">

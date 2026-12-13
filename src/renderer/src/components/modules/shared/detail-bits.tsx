@@ -40,9 +40,9 @@ export function DetailItem({
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0">
+    <div className={cn("min-w-0", className)}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn("mt-0.5 min-w-0 text-sm", className)}>{children}</dd>
+      <dd className="mt-1 min-w-0 text-base leading-relaxed">{children}</dd>
     </div>
   );
 }
@@ -70,7 +70,7 @@ export function MapLink({ href, label = "地图" }: { href: string; label?: stri
   return (
     <button
       type="button"
-      className="inline-flex items-center gap-0.5 rounded-md text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
+      className="inline-flex shrink-0 items-center gap-0.5 rounded-md text-xs whitespace-nowrap text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
       title={href}
       onClick={() => void window.goodjob.app.openExternal(href).catch(() => {})}
     >
