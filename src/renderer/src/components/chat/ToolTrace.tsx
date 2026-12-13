@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { UIMessage } from "ai";
 
@@ -12,6 +12,7 @@ import {
   CodeBlockHeader,
   CodeBlockTitle,
 } from "@/components/ui/ai-elements/code-block";
+import { useMessageScrollerScrollable } from "@/components/ui/ai-elements/message-scroller";
 import {
   Trace,
   TraceCollapsible,
@@ -171,6 +172,102 @@ function valueText(value: unknown): string {
 }
 
 /**
+ * 折叠块自己收起时，把「折叠块下沿」钉在收起前的位置：下沿下面的正文不跟着往上跳。
+ *
+ * 为什么不用浏览器的原生滚动锚定：它挑的是视口里某个节点，遇到折叠块内部的高度
+ * 动画（Radix 的 accordion-up 是逐帧改高度的）并不总能保住正文的位置，实测会整体
+ * 上移一截。这里直接盯住折叠块的下沿——它下面是正文——在收起动画的每一帧按差值
+ * 修正 scrollTop，收起结束后停手。
+ *
+ * 只在两种前提下生效：
+ * - 读者已经翻到折叠块上沿之下（他在读折叠块或它下面的内容）；停在块上面时收起
+ *   发生在阅读位置下方，不该动他的位置；
+ * - 折叠块下沿之后还有可见内容。读者正停在块里时，收起来的正是他看的东西，
+ *   没有可以保持的位置。
+ * 滚轮 / 触摸 / 键盘一介入就立刻停手，不抢读者的滚动。
+ */
+function usePinBottomOnCollapse(open: boolean, enabled = true) {
+  const nodeRef = useRef<HTMLDivElement | null>(null);
+  const boxRef = useRef<{ top: number; bottom: number } | null>(null);
+  const previousOpen = useRef(open);
+  const stopRef = useRef<(() => void) | null>(null);
+
+  // 持续记录折叠块在视口里的位置：只在展开时记录（历史里已经收起的块没有可保持的位置，
+  // 也避免给每条老消息都挂一个 scroll / ResizeObserver 监听）。
+  useLayoutEffect(() => {
+    if (!open) return;
+    const node = nodeRef.current;
+    if (node === null) return;
+    const viewport = node.closest<HTMLElement>('[data-slot="message-scroller-viewport"]');
+    if (viewport === null) return;
+    const record = (): void => {
+      const rect = node.getBoundingClientRect();
+      boxRef.current = { top: rect.top, bottom: rect.bottom };
+    };
+    record();
+    viewport.addEventListener("scroll", record, { passive: true });
+    const observer = new ResizeObserver(record);
+    observer.observe(node);
+    observer.observe(viewport);
+    return () => {
+      viewport.removeEventListener("scroll", record);
+      observer.disconnect();
+      stopRef.current?.();
+    };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    const wasOpen = previousOpen.current;
+    previousOpen.current = open;
+    if (!wasOpen || open || !enabled) return;
+    const node = nodeRef.current;
+    const box = boxRef.current;
+    const viewport =
+      node === null ? null : node.closest<HTMLElement>('[data-slot="message-scroller-viewport"]');
+    if (node === null || box === null || viewport === null) return;
+    const viewportRect = viewport.getBoundingClientRect();
+    if (box.top > viewportRect.top + 1) return;
+    if (box.bottom > viewportRect.bottom) return;
+
+    stopRef.current?.();
+    const target = box.bottom;
+    const startedAt = performance.now();
+    let frame = 0;
+    let stopped = false;
+    const apply = (): boolean => {
+      if (stopped || !node.isConnected) return false;
+      const delta = node.getBoundingClientRect().bottom - target;
+      if (Math.abs(delta) > 0.5) viewport.scrollTop += delta;
+      return true;
+    };
+    const stop = (): void => {
+      if (stopped) return;
+      stopped = true;
+      if (frame !== 0) cancelAnimationFrame(frame);
+      viewport.removeEventListener("wheel", stop);
+      viewport.removeEventListener("touchmove", stop);
+      viewport.removeEventListener("keydown", stop);
+      if (stopRef.current === stop) stopRef.current = null;
+    };
+    viewport.addEventListener("wheel", stop, { passive: true });
+    viewport.addEventListener("touchmove", stop, { passive: true });
+    viewport.addEventListener("keydown", stop);
+    stopRef.current = stop;
+    apply();
+    const tick = (): void => {
+      if (!apply() || performance.now() - startedAt > 360) {
+        stop();
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  }, [enabled, open]);
+
+  return nodeRef;
+}
+
+/**
  * 一轮 run 的「工作过程」：思考 + 工具调用 + 中间正文整段折成一行「已工作 X 分 Y 秒」。
  * 跑的时候默认展开（看得见在动），这轮结束后默认收起；点标题随时展开。
  *
@@ -193,51 +290,63 @@ export function WorkBlock({
 }) {
   const [open, setOpen] = useState<boolean>();
   const active = streaming || pending;
+  const openState = open ?? active;
+  // 读者已经离开实时位置（往上翻着读）才由这里保位置；贴着底时让自动跟随去贴底，
+  // 两边都改 scrollTop 会在收起那一帧互相拉扯，反而闪一下。
+  const scrollable = useMessageScrollerScrollable();
+  const pinRef = usePinBottomOnCollapse(openState, scrollable.end);
 
   return (
-    <TraceCollapsible open={open ?? active} onOpenChange={setOpen}>
-      <div className="border-b border-border/60 pb-2">
-        <TraceCollapsibleTrigger>
-          <TraceLine status={streaming ? "running" : undefined}>
-            <TraceTitle>
-              {pending
-                ? "等待批准"
-                : elapsedMs === null
-                  ? "工作过程"
-                  : `已工作 ${formatWorkDuration(elapsedMs)}`}
-            </TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-      </div>
-      <TraceCollapsibleContent>
-        <Trace>
-          {groups.map((group) =>
-            group.kind === "text" ? (
-              <AssistantMarkdown key={group.key} streaming={streaming && group.part === tailPart}>
-                {group.part.text}
-              </AssistantMarkdown>
-            ) : (
-              group.parts.map((part, index) =>
-                part.type === "reasoning" ? (
-                  <ReasoningRow
-                    key={`${group.key}-${index}`}
-                    text={part.text}
-                    streaming={streaming && part === tailPart && part.state !== "done"}
-                  />
-                ) : part.type === "steering-message" ? (
-                  <SteeringRow
-                    key={`${group.key}-${index}`}
-                    part={part as unknown as SteeringPartView}
-                  />
-                ) : (
-                  <ToolRow key={`${group.key}-${index}`} part={part as unknown as ToolPartView} />
-                ),
-              )
-            ),
-          )}
-        </Trace>
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
+    <div ref={pinRef} className="min-w-0">
+      <TraceCollapsible open={openState} onOpenChange={setOpen}>
+        <div className="border-b border-border/60 pb-2">
+          <TraceCollapsibleTrigger>
+            <TraceLine status={streaming ? "running" : undefined}>
+              <TraceTitle>
+                {pending
+                  ? "等待批准"
+                  : elapsedMs === null
+                    ? "工作过程"
+                    : `已工作 ${formatWorkDuration(elapsedMs)}`}
+              </TraceTitle>
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+        </div>
+        <TraceCollapsibleContent>
+          <Trace>
+            {groups.map((group) =>
+              group.kind === "text" ? (
+                <AssistantMarkdown key={group.key} streaming={streaming && group.part === tailPart}>
+                  {group.part.text}
+                </AssistantMarkdown>
+              ) : (
+                group.parts.map((part, index) =>
+                  part.type === "reasoning" ? (
+                    <ReasoningRow
+                      key={`${group.key}-${index}`}
+                      text={part.text}
+                      streaming={streaming && part === tailPart && part.state !== "done"}
+                      runActive={active}
+                    />
+                  ) : part.type === "steering-message" ? (
+                    <SteeringRow
+                      key={`${group.key}-${index}`}
+                      part={part as unknown as SteeringPartView}
+                    />
+                  ) : (
+                    <ToolRow
+                      key={`${group.key}-${index}`}
+                      part={part as unknown as ToolPartView}
+                      runActive={active}
+                    />
+                  ),
+                )
+              ),
+            )}
+          </Trace>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </div>
   );
 }
 
@@ -273,11 +382,23 @@ function SteeringRow({ part }: { part: SteeringPartView }) {
  * 正文最多露 10 行，超出在框内滚动（跟随到底部，用户往上翻后不再抢滚动），
  * 否则长思考会把下面的工具行和正文一直往下推。
  */
-function ReasoningRow({ text, streaming }: { text: string; streaming: boolean }) {
+function ReasoningRow({
+  text,
+  streaming,
+  runActive,
+}: {
+  text: string;
+  streaming: boolean;
+  /** 整轮 run 还在跑：run 结束时外层 WorkBlock 会统一收起，这里不要再抢位置。 */
+  runActive: boolean;
+}) {
   const [open, setOpen] = useState<boolean>();
   const bodyRef = useRef<HTMLDivElement>(null);
   const lastHeightRef = useRef(0);
   const wasStreamingRef = useRef(streaming);
+  const openState = open ?? streaming;
+  const scrollable = useMessageScrollerScrollable();
+  const pinRef = usePinBottomOnCollapse(openState, runActive && scrollable.end);
 
   // 思考一结束就收起：即使读者在流式过程中手动展开过，也回到默认的折叠态。
   useEffect(() => {
@@ -304,28 +425,30 @@ function ReasoningRow({ text, streaming }: { text: string; streaming: boolean })
   if (text.length === 0) return line;
 
   return (
-    <TraceCollapsible
-      open={open ?? streaming}
-      onOpenChange={(next) => {
-        setOpen(next);
-        // 重新展开时按「从底部继续跟随」处理，而不是沿用折叠前的高度。
-        if (next) lastHeightRef.current = 0;
-      }}
-    >
-      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="whitespace-pre-wrap">
-        <div ref={bodyRef} className="max-h-[10lh] overflow-y-auto overscroll-contain">
-          {text}
-        </div>
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
+    <div ref={pinRef} className="min-w-0">
+      <TraceCollapsible
+        open={openState}
+        onOpenChange={(next) => {
+          setOpen(next);
+          // 重新展开时按「从底部继续跟随」处理，而不是沿用折叠前的高度。
+          if (next) lastHeightRef.current = 0;
+        }}
+      >
+        <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+        <TraceCollapsibleContent className="whitespace-pre-wrap">
+          <div ref={bodyRef} className="max-h-[10lh] overflow-y-auto overscroll-contain">
+            {text}
+          </div>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </div>
   );
 }
 
 /** 一条工具调用：标题是「运行 + 中文工具名」，无图标；输入 / 输出 / 错误折在行内。
  *  执行中展开，完成后默认收起。等待批准时只留一行状态——批准 / 拒绝的按钮跟
  *  `ApprovalCard` 一起待在思维链外面（见 AI Elements 的 confirmation）。 */
-function ToolRow({ part }: { part: ToolPartView }) {
+function ToolRow({ part, runActive }: { part: ToolPartView; runActive: boolean }) {
   const [open, setOpen] = useState<boolean>();
   const name = part.type.slice("tool-".length);
   const label = toolLabel(name);
@@ -367,6 +490,8 @@ function ToolRow({ part }: { part: ToolPartView }) {
     (part.output !== undefined && part.output !== null) ||
     (errorText !== undefined && errorText !== "") ||
     (note !== undefined && note !== "");
+  const scrollable = useMessageScrollerScrollable();
+  const pinRef = usePinBottomOnCollapse(open ?? (running || waiting), runActive && scrollable.end);
 
   const line = (
     <TraceLine status={status}>
@@ -375,7 +500,7 @@ function ToolRow({ part }: { part: ToolPartView }) {
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div ref={pinRef} className="flex min-w-0 flex-col gap-1.5">
       {hasDetail ? (
         <TraceCollapsible open={open ?? (running || waiting)} onOpenChange={setOpen}>
           <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>

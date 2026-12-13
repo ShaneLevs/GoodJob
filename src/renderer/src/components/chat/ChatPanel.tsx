@@ -367,7 +367,10 @@ export function ChatPanel({
                     return (
                       <Fragment key={message.id}>
                         {receipts.map((receipt, partIndex) => (
-                          <MessageScrollerItem key={`${message.id}-inbox-${partIndex}`}>
+                          <MessageScrollerItem
+                            key={`${message.id}-inbox-${partIndex}`}
+                            messageId={`${message.id}:inbox:${partIndex}`}
+                          >
                             <InboxReceipt
                               headline={receipt.data.headline}
                               text={receipt.data.text}
@@ -375,7 +378,7 @@ export function ChatPanel({
                           </MessageScrollerItem>
                         ))}
                         {(text !== "" || uploads.length > 0) && (
-                          <MessageScrollerItem scrollAnchor>
+                          <MessageScrollerItem messageId={message.id} scrollAnchor>
                             <Message align="end">
                               <MessageContent>
                                 {/* 用户气泡走主题色（实心 primary）：默认黑白主题下就是黑底白字，
@@ -447,11 +450,14 @@ export function ChatPanel({
                   return (
                     <Fragment key={message.id}>
                       {fallbacks.map((part, partIndex) => (
-                        <MessageScrollerItem key={`${message.id}-fallback-${partIndex}`}>
+                        <MessageScrollerItem
+                          key={`${message.id}-fallback-${partIndex}`}
+                          messageId={`${message.id}:fallback:${partIndex}`}
+                        >
                           <ModelFallbackNoticeRow notice={part.data} />
                         </MessageScrollerItem>
                       ))}
-                      <MessageScrollerItem>
+                      <MessageScrollerItem messageId={message.id}>
                         <Message>
                           <MessageContent className="gap-3">
                             {work.length > 0 && (
