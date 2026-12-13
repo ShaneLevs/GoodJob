@@ -5,7 +5,6 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
-  Download,
   FileUp,
   FolderOutput,
   Globe2,
@@ -36,6 +35,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Favicon } from "@/components/shared/Favicon";
 import {
   ONBOARDING_STEPS,
   ONBOARDING_TOTAL,
@@ -289,7 +289,7 @@ export function OnboardingDialog({
                             void window.goodjob.app.openExternal(EGO_LITE_SITE);
                           }}
                         >
-                          <Download />
+                          <Favicon href={EGO_LITE_SITE} className="size-3.5" />
                           前往官网下载
                         </Button>
                       )}
