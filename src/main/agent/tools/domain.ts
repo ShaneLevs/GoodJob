@@ -119,7 +119,7 @@ export function jobTools(deps: AgentDeps): ToolSet {
     ...preferenceTools(deps),
     job_list: tool({
       description:
-        "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 匹配度 / 当前投递状态 / Offer / 更新时间）。" +
+        "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 详细工作地点 / 匹配度 / 当前投递状态 / Offer / 更新时间）。" +
         "岗位与投递是同一条记录：timeline 为空表示还没投。",
       inputSchema: z.object({}),
       execute: () => jobSummaries(deps),
@@ -139,6 +139,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
         "公司优先用 companyName 传你从 JD / 页面识别出的公司名：main 会按名字去重关联，" +
         "公司库里没有就自动建一条（返回里会说明是新建还是关联）。companyId 只在已经确定要关联哪条档案时用。" +
         "从招聘页面抓的岗位要一并传 hrActive（页面上「N 日内活跃」这类文案），求职偏好的活跃度筛选要用。" +
+        "工作地点尽量补明确：baseLocation 写城市（筛选用），locationDetail 只从页面 / JD 抄详细地址（区 / 街道 / 写字楼，不要自己编），" +
+        "mapUrl 优先用页面自带的「查看地图 / 导航」链接；只有地址时去百度地图搜「城市 + 地址」，把 POI 详情页链接存进 mapUrl；都没有就省略，界面会按地点生成百度地图搜索入口。" +
         "传了 url 时 main 会按平台 + 平台内 id（或归一化链接）判重：同一岗位已建档就返回原记录（created=false），" +
         "这时要如实告诉用户「这个岗位已经在库里了」，不要再建一条。" +
         "建完要记录投递时，接着用 job_advance 追加第一个阶段。",
@@ -149,6 +151,10 @@ export function jobTools(deps: AgentDeps): ToolSet {
         url: z.string().optional(),
         salaryBand: z.string().optional(),
         baseLocation: z.string().optional(),
+        /** 比 Base地 更明确的工作地点（区 / 街道 / 写字楼），从岗位页或 JD 抄录。 */
+        locationDetail: z.string().optional(),
+        /** 招聘页的地图链接或百度地图 POI 详情页（https）；没有就省略，界面会按地点生成百度搜索。 */
+        mapUrl: z.string().optional(),
         jd: z.string().optional(),
         /** 岗位页上的招聘者活跃度文案（如「3 日内活跃」），抓取时一并带上。 */
         hrActive: z.string().optional(),
@@ -174,6 +180,10 @@ export function jobTools(deps: AgentDeps): ToolSet {
         url: z.string().optional(),
         salaryBand: z.string().optional(),
         baseLocation: z.string().optional(),
+        /** 详细工作地点（区 / 街道 / 写字楼）。 */
+        locationDetail: z.string().optional(),
+        /** 地图 / 导航链接（https，优先招聘页的，其次百度地图 POI 详情页）。 */
+        mapUrl: z.string().optional(),
         jd: z.string().optional(),
         /** 招聘者活跃度文案（如「3 日内活跃」）；抓取到就补上，硬筛会用。 */
         hrActive: z.string().optional(),

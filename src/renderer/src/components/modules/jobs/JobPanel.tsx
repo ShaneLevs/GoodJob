@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatTime } from "@/lib/format";
+import { formatJobLocation, jobMapUrl } from "@/lib/job-location";
 import { cn } from "@/lib/utils";
 
 import { AdvanceDialog } from "./AdvanceDialog";
@@ -35,7 +36,7 @@ import { ModelGateDialog } from "../shared/ModelGateDialog";
 import { DeleteDialog } from "../shared/DeleteDialog";
 import { ScorecardDialog } from "../shared/ScorecardDialog";
 import { ResumeEditorCard } from "../shared/ResumeEditorCard";
-import { DetailGrid, DetailItem, DetailSection, ExternalLink } from "../shared/detail-bits";
+import { DetailGrid, DetailItem, DetailSection, ExternalLink, MapLink } from "../shared/detail-bits";
 
 /** 无定制稿时让主 Agent 起草的指令（填进对话输入框，不自动发送）。 */
 const TAILORED_DRAFT_PROMPT =
@@ -148,6 +149,8 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   /** 任务事件回到渲染层之前也算忙碌：点下去按钮立刻按住，不给连点的窗口。 */
   const evaluateBusy = evaluating || starting;
   const stages = view.pipeline?.stages ?? [];
+  const location = formatJobLocation(job);
+  const mapHref = jobMapUrl(job);
 
   const evaluate = (): void => {
     requireModel(() => {
@@ -212,7 +215,11 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
                 </button>
               )}
               {job.salaryBand !== "" && <span>{job.salaryBand}</span>}
-              {job.baseLocation !== "" && <span>{job.baseLocation}</span>}
+              {location !== "" && (
+                <span className="max-w-72 truncate" title={location}>
+                  {location}
+                </span>
+              )}
               <span>更新于 {formatTime(job.updatedAt)}</span>
             </div>
           </div>
@@ -333,6 +340,16 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
                   <span className="text-muted-foreground">—</span>
                 ) : (
                   <ExternalLink href={job.url} />
+                )}
+              </DetailItem>
+              <DetailItem label="工作地点">
+                {location === "" ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  <span className="inline-flex items-start gap-2">
+                    <span>{location}</span>
+                    {mapHref !== null && <MapLink href={mapHref} />}
+                  </span>
                 )}
               </DetailItem>
               <DetailItem label="招聘者活跃度">

@@ -16,6 +16,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { buildFunnel } from "@/lib/funnel";
 import { formatTime } from "@/lib/format";
+import { formatJobLocation } from "@/lib/job-location";
 import { cn } from "@/lib/utils";
 
 import { ClearFilters, FilterSearch, FilterSelect } from "../shared/filter-bits";
@@ -440,7 +441,14 @@ export function JobsPanel({
                           </button>
                         )}
                         {job.salaryBand !== "" && <span>{job.salaryBand}</span>}
-                        {job.baseLocation !== "" && <span>{job.baseLocation}</span>}
+                        {formatJobLocation(job) !== "" && (
+                          <span
+                            className="max-w-56 truncate"
+                            title={formatJobLocation(job)}
+                          >
+                            {formatJobLocation(job)}
+                          </span>
+                        )}
                         {job.hrActive !== "" && <span>{job.hrActive}</span>}
                       </span>
                     </span>

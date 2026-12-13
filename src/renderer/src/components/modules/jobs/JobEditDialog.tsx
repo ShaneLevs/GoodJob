@@ -43,6 +43,8 @@ export function JobEditDialog({
     url: "",
     salaryBand: "",
     baseLocation: "",
+    locationDetail: "",
+    mapUrl: "",
     hrActive: "",
     jd: "",
     note: "",
@@ -65,6 +67,8 @@ export function JobEditDialog({
         url: "",
         salaryBand: "",
         baseLocation: "",
+        locationDetail: "",
+        mapUrl: "",
         hrActive: "",
         jd: "",
         note: "",
@@ -79,6 +83,8 @@ export function JobEditDialog({
       url: target.url,
       salaryBand: target.salaryBand,
       baseLocation: target.baseLocation,
+      locationDetail: target.locationDetail,
+      mapUrl: target.mapUrl,
       hrActive: target.hrActive,
       jd: target.jd,
       note: target.note,
@@ -104,6 +110,8 @@ export function JobEditDialog({
       url: draft.url.trim(),
       salaryBand: draft.salaryBand.trim(),
       baseLocation: draft.baseLocation.trim(),
+      locationDetail: draft.locationDetail.trim(),
+      mapUrl: draft.mapUrl.trim(),
       hrActive: draft.hrActive.trim(),
       jd: draft.jd,
       note: draft.note.trim(),
@@ -203,6 +211,23 @@ export function JobEditDialog({
                 placeholder="如：杭州·余杭"
                 onChange={(event) => setDraft((prev) => ({ ...prev, baseLocation: event.target.value }))}
               />
+              <p className="text-[11px] text-muted-foreground">
+                城市口径：岗位列表筛选和求职偏好匹配城市都用它。
+              </p>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="job-location-detail">详细工作地点</Label>
+              <Input
+                id="job-location-detail"
+                value={draft.locationDetail}
+                placeholder="如：杭州市余杭区文一西路 969 号"
+                onChange={(event) =>
+                  setDraft((prev) => ({ ...prev, locationDetail: event.target.value }))
+                }
+              />
+              <p className="text-[11px] text-muted-foreground">
+                写到区 / 街道 / 写字楼；岗位详情里会显示「地图」入口。
+              </p>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="job-hr-active">招聘者活跃度</Label>
@@ -215,6 +240,15 @@ export function JobEditDialog({
               <p className="text-[11px] text-muted-foreground">
                 从招聘页复制原文，求职偏好的活跃度筛选与岗位列表筛选都用它。
               </p>
+            </div>
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="job-map-url">地图链接</Label>
+              <Input
+                id="job-map-url"
+                value={draft.mapUrl}
+                placeholder="招聘页地图链接或百度地图 POI 地址；留空按地点生成百度地图搜索"
+                onChange={(event) => setDraft((prev) => ({ ...prev, mapUrl: event.target.value }))}
+              />
             </div>
             <div className="grid gap-1.5 sm:col-span-2">
               <Label htmlFor="job-url">链接</Label>

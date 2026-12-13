@@ -101,11 +101,11 @@ workspaces/<id>/
 - **GoodJob（主 Agent，`agent`）**：`ConversationScope` 只有 `agent` 与 `interview:<id>`。
   GoodJob 是左栏第一个菜单（品牌位：`🐝 GoodJob` 那一行，点它回到 Agent 首页），也是
   唯一从渲染层可达的对话入口。它既做**简历共编**（主简历 / 定制稿 / 话术直接读写，
-  因为 `ResumeEditorCard` 是为人机共编设计的），也做**调度**：`subagent_dispatch` 处理
-  单角色任务（不建工作流），`workflow_dispatch` 处理多角色或有依赖的任务；两者**立刻返回**，
-  不阻塞当前这一轮。`subagent_run` / `workflow_run` 是同步变体，只留给「必须现在拿到结果
-  才能继续」的场景。主 Agent 工具面共 34 个（派发 6 / 面板 3 / 上下文 8 / 偏好 2 /
-  审批类 6 / 简历共编 9）；岗位与公司 CRUD、流水线、招呼语、评分任务全部派给子 agent。
+  因为 `ResumeEditorCard` 是为人机共编设计的），也做**岗位与公司本地数据**（建档 / 改档 /
+  推进状态 / 流水线 / 招呼语 / 评分任务）——这些写入不经过审批门，一步能做完就不绕子 Agent。
+  `subagent_dispatch` / `workflow_dispatch` 只用于确实需要后台长时间跑的调研、批量处理或
+  多角色依赖任务；两者**立刻返回**，不阻塞当前这一轮。`subagent_run` / `workflow_run` 是
+  同步变体，只留给「必须现在拿到结果才能继续」的场景。
   子 agent 复用各角色的 `buildInstructions` / `subagentToolsFor`，但不给通知 / 会话工具
   （AI SDK 的 subagent 不支持 `toolApproval`，放进去会绕过审批门）；浏览器只给只读的
   `browser_read` / `browser_tab`；上传与主 Agent 读同一份工作空间 `uploads/`。工作流状态存

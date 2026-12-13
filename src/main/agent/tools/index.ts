@@ -30,7 +30,7 @@ import {
 import { skillLibraryTools, subagentSkillTools } from "./skills";
 
 /**
- * 主 Agent 的工具面（P8）：一个场景拿全量"主要工具"，其余全部派给子 agent。
+ * 主 Agent 的工具面（P8）。
  *
  * 分层依据是「有没有实时性要求 / 有没有审批门」，不是按业务领域切：
  * - **简历共编**（read / write / 定制稿 / 话术）留在主 Agent：`ResumeEditorCard`
@@ -40,8 +40,10 @@ import { skillLibraryTools, subagentSkillTools } from "./skills";
  *   写动作进来会绕过审批门（硬约束 7）。
  * - **求职偏好**是即时配置（"以后别推外包"），派一圈反而怪。
  * - **面板**只有主 Agent 能碰 UI。
- * - **岗位 / 公司 CRUD、流水线、招呼语、评分任务**全部派给子 agent：
- *   这些本来就是后台任务或一次性建档，子 agent 的工具面已经齐全。
+ * - **岗位 / 公司 CRUD、流水线、招呼语、评分任务**也留给主 Agent：本地数据写入
+ *   不经过审批门，一条数据的建档 / 改档 / 推进本来一步就能做完——以前全派给子
+ *   agent，连「把这条岗位标记已投递」都要绕一轮，明显更慢。子 agent 的工具面仍然
+ *   保留同一套，供确实需要后台批量处理的场景使用。
  */
 export function toolsFor(
   deps: AgentDeps,
@@ -88,6 +90,10 @@ export function toolsFor(
     ...panelTools(deps),
     // 求职偏好
     ...preferenceTools(deps),
+    // 岗位 / 公司本地数据：简单建档 / 改档 / 推进自己直接做，不绕子 Agent
+    ...companyTools(deps),
+    ...scoringTools(deps),
+    ...jobTools(deps),
     // 审批类：浏览器原始脚本（ego_skill / ego_run）+ 邮件两件
     ...egoTools(deps, key),
     ...notifyTools(deps),

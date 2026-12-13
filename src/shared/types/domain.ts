@@ -226,8 +226,19 @@ export interface Job {
   url: string;
   /** 薪资带（自由文本，如「25-40k·16 薪」）。 */
   salaryBand: string;
-  /** Base地（工作城市，自由文本，如「杭州·余杭」；界面叫「Base地」）。 */
+  /** Base地（工作城市，自由文本，如「杭州·余杭」；界面叫「Base地」，城市筛选只用它）。 */
   baseLocation: string;
+  /**
+   * 详细工作地点（比 Base地 更明确：区 / 街道 / 写字楼，如「杭州市余杭区文一西路 969 号」）。
+   * 手填或从招聘页抄录；为空时界面只展示 Base地。
+   */
+  locationDetail: string;
+  /**
+   * 地图链接（招聘页自带的「查看地图 / 导航」地址，Agent 在百度地图搜到的 POI 详情页，
+   * 或任何 https 地图 URL）。为空时界面用 locationDetail / Base地 生成百度地图搜索链接，
+   * 所以这个字段只用于覆盖。
+   */
+  mapUrl: string;
   /**
    * 来源平台（zhipin / liepin / 51job / zhaopin / …）：由岗位链接的 host 推出，
    * 手工录入为空。与 sourceJobId 一起构成跨会话不变的岗位身份（P6-B）。
@@ -291,6 +302,10 @@ export interface JobPatch {
   salaryBand?: string;
   /** Base地（工作城市，自由文本；Agent 建档时可从 JD 或页面抄录）。 */
   baseLocation?: string;
+  /** 详细工作地点（区 / 街道 / 写字楼，比 Base地 更明确）。 */
+  locationDetail?: string;
+  /** 地图链接（招聘页自带的地图 / 导航地址，https）。 */
+  mapUrl?: string;
   /** 来源平台 / 平台内 id：通常由链接推出，只在调用方已经确知时传。 */
   sourcePlatform?: string;
   sourceJobId?: string;

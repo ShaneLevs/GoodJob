@@ -137,15 +137,16 @@ export function skillTools(deps: AgentDeps): ToolSet {
 
 /**
  * 评分与岗位清单（`job_list` / `resume_job_evaluate` / `resume_integrity_check`）：
- * 只给简历子 agent。主 Agent 能派发它们，但自己不拿——岗位清单由
- * `workspace_overview` 提供，评分是后台任务，派给子 agent 更省上下文。
+ * 主 Agent 与简历子 agent 共用。主 Agent 拿到后，用户说「评估这个岗位」「查一下
+ * 主简历完整性」可以一步发起后台任务，不必再派一圈；子 agent 仍在做定制稿 /
+ * 评分时复用同一份。
  */
 export function scoringTools(deps: AgentDeps): ToolSet {
   const { resumes, jobs, tasks } = deps;
 
   return {
     job_list: tool({
-      description: "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 匹配度），用于把用户说的岗位对应到 jobId。",
+      description: "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 详细工作地点 / 匹配度），用于把用户说的岗位对应到 jobId。",
       inputSchema: z.object({}),
       execute: () => jobSummaries(deps),
     }),

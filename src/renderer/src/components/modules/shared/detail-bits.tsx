@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { MapPin } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
 /**
@@ -58,6 +60,22 @@ export function ExternalLink({ href }: { href: string }) {
       onClick={() => void window.goodjob.app.openExternal(href).catch(() => {})}
     >
       {href}
+    </button>
+  );
+}
+
+/** 地图跳转：与 ExternalLink 同一道 https 校验，只用短标签，不把整条 URL 铺在详情里。 */
+export function MapLink({ href, label = "地图" }: { href: string; label?: string }) {
+  if (!/^https:\/\//i.test(href)) return null;
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-0.5 rounded-md text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
+      title={href}
+      onClick={() => void window.goodjob.app.openExternal(href).catch(() => {})}
+    >
+      <MapPin className="size-3" />
+      {label}
     </button>
   );
 }

@@ -219,7 +219,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   tailored/<jobId>.md 与 history / scripts 话术含定稿
                                   sidecar / reports 评分报告 / upload 参考文件）
       companies/            0700  一个公司一个 <id>.json（含工商信息 / 外部链接 / 劳动争议摘要 / 调研快照）
-      jobs/                 0700  一个岗位一个 <id>.json（JD + 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
+      jobs/                 0700  一个岗位一个 <id>.json（JD + 工作地点（Base地 / 详细地址 / 地图链接）+ 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
                                   招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）
       pipeline.json         0600  投递状态流水线（工作空间级：有序阶段 + 终态）
       job-search.json       0600  求职偏好（工作空间级，version 2：filters 分两个模块——
