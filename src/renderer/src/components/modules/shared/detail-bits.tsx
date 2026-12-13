@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-import { MapPin } from "lucide-react";
-
 import { cn } from "@/lib/utils";
+
+import { Favicon } from "@/components/shared/Favicon";
 
 /**
  * 详情弹层的小件：分组标题 + 字段网格 + 外链。
@@ -55,11 +55,12 @@ export function ExternalLink({ href }: { href: string }) {
   return (
     <button
       type="button"
-      className="block max-w-full truncate rounded-md text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
+      className="flex max-w-full items-center gap-1.5 rounded-md text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
       title={href}
       onClick={() => void window.goodjob.app.openExternal(href).catch(() => {})}
     >
-      {href}
+      <Favicon href={href} />
+      <span className="min-w-0 truncate">{href}</span>
     </button>
   );
 }
@@ -70,11 +71,11 @@ export function MapLink({ href, label = "地图" }: { href: string; label?: stri
   return (
     <button
       type="button"
-      className="inline-flex shrink-0 items-center gap-0.5 rounded-md text-xs whitespace-nowrap text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
+      className="inline-flex shrink-0 items-center gap-1 rounded-md text-xs whitespace-nowrap text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
       title={href}
       onClick={() => void window.goodjob.app.openExternal(href).catch(() => {})}
     >
-      <MapPin className="size-3" />
+      <Favicon href={href} className="size-3" />
       {label}
     </button>
   );

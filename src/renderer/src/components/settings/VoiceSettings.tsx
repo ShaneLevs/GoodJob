@@ -36,6 +36,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Favicon } from "@/components/shared/Favicon";
 import { cn, ipcErrorMessage } from "@/lib/utils";
 
 import { useAutoSave } from "./use-autosave";
@@ -1399,12 +1400,13 @@ function ExternalLink({ href, children }: { href: string; children: React.ReactN
   return (
     <a
       href={href}
-      className="underline underline-offset-2 hover:text-foreground"
+      className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-foreground"
       onClick={(event) => {
         event.preventDefault();
         void window.goodjob.app.openExternal(href);
       }}
     >
+      <Favicon href={href} className="size-3" />
       {children}
     </a>
   );

@@ -5,7 +5,8 @@ const DEV_CSP = [
   // Vite dev server injects an inline react-refresh preamble and evals modules.
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // 链接前的站点图标走 main 的伪协议（见 services/favicon.ts），不直连外网。
+  "img-src 'self' data: blob: goodjob-favicon:",
   "font-src 'self' data:",
   "connect-src 'self' http://127.0.0.1:1420 ws://127.0.0.1:1420",
 ].join("; ");
@@ -15,7 +16,7 @@ const PROD_CSP = [
   "script-src 'self'",
   // Radix 的浮层靠 inline style 定位，Tailwind 产物则是同源样式表。
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: goodjob-favicon:",
   "font-src 'self' data:",
   "connect-src 'self'",
 ].join("; ");

@@ -5,12 +5,10 @@ import {
   CircleCheck,
   Download,
   ExternalLink,
-  Globe,
   Info,
   LoaderCircle,
   RefreshCw,
 } from "lucide-react";
-import { siGithub } from "simple-icons";
 
 import bee from "@/assets/bee.svg";
 import {
@@ -25,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { Favicon } from "@/components/shared/Favicon";
 
 import { InstallUpdateDialog } from "@/components/shell/InstallUpdateDialog";
 
@@ -120,12 +119,12 @@ export function AboutSettings() {
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             <Button variant="outline" onClick={() => openExternal(APP_WEBSITE_URL)}>
-              <Globe data-icon="inline-start" />
+              <Favicon href={APP_WEBSITE_URL} />
               官方网站
               <ExternalLink data-icon="inline-end" />
             </Button>
             <Button variant="outline" onClick={() => openExternal(APP_REPOSITORY_URL)}>
-              <GithubMark />
+              <Favicon href={APP_REPOSITORY_URL} />
               GitHub 仓库
               <ExternalLink data-icon="inline-end" />
             </Button>
@@ -175,9 +174,10 @@ export function AboutSettings() {
                 <Button
                   variant="link"
                   size="sm"
-                  className="h-auto px-0 text-xs"
+                  className="h-auto gap-1 px-0 text-xs"
                   onClick={() => openExternal(update.releaseUrl ?? "")}
                 >
+                  <Favicon href={update.releaseUrl} className="size-3" />
                   查看 Release
                   <ExternalLink data-icon="inline-end" />
                 </Button>
@@ -337,12 +337,4 @@ function formatCheckedAt(value: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
-}
-
-function GithubMark() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className="size-4 fill-current" data-icon="inline-start">
-      <path d={siGithub.path} />
-    </svg>
-  );
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Building2, LoaderCircle, Plus, Scale, Search } from "lucide-react";
+import { Building2, LoaderCircle, Plus } from "lucide-react";
 
 import {
   defaultCompaniesPanelFilter,
@@ -9,6 +9,7 @@ import {
 } from "@shared/types";
 
 import { DocumentPreview } from "@/components/document/DocumentPreview";
+import { Favicon } from "@/components/shared/Favicon";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
@@ -743,7 +744,7 @@ export function CompanyPanel({
               title={bossTitle}
               onClick={() => openExternal(bossHref)}
             >
-              <Building2 />
+              <Favicon href={bossHref} />
               {bossCompanyUrl === "" ? "BOSS 搜索" : "BOSS 公司页"}
             </Button>
             <Button
@@ -753,7 +754,7 @@ export function CompanyPanel({
               title={wenshuUrl}
               onClick={() => openExternal(wenshuUrl)}
             >
-              <Scale />
+              <Favicon href={wenshuUrl} />
               裁判文书网
             </Button>
             <Button
@@ -763,7 +764,7 @@ export function CompanyPanel({
               title={bingSearchUrl}
               onClick={() => openExternal(bingSearchUrl)}
             >
-              <Search />
+              <Favicon href={bingSearchUrl} />
               Bing 搜索
             </Button>
             {researchMode === "edit" && (

@@ -18,7 +18,8 @@ import { app } from "electron";
  *   agent-browser.json        0600  Agent 设置：浏览器自动化开关 + 提交限速参数
  *   browser-playbooks.md      0600  Agent 设置：投递平台适配指令模板（用户可编辑）
  *   exports.json              0600  Agent 设置：用户授权的导出目录（Agent 只能往这里写）
- *   cache/                    0700  根级可再生缓存（models-dev.json 模型库）
+ *   cache/                    0700  根级可再生缓存（models-dev.json 模型库、
+ *                                   favicons/ 站点图标：链接前的小图标，按站点一个文件）
  *   workspaces/               0700
  *     <workspaceId>/          0700  目录名一律用 ID，人类可读的名字只在索引里
  *       ui.json               0600  右栏页签 / 宽度 / 开合（谁在看什么）
@@ -76,6 +77,8 @@ export interface RootPaths {
   cache: string;
   /** models.dev 模型库缓存（`cache/models-dev.json`），设置页自动填模型信息用。 */
   modelCatalog: string;
+  /** 站点图标缓存（`cache/favicons/`），链接前的 favicon，按站点一个文件。 */
+  favicons: string;
   /** 运行日志根目录（`<root>/logs`）：按天分目录，只保留最近 7 天。 */
   logs: string;
 }
@@ -127,6 +130,7 @@ export function createRootPaths(): RootPaths {
   const paths = rootPaths(root);
   ensureDir(paths.workspaces);
   ensureDir(paths.cache);
+  ensureDir(paths.favicons);
   ensureDir(paths.logs);
   return paths;
 }
@@ -146,6 +150,7 @@ export function rootPaths(root: string): RootPaths {
     exportsConfig: path.join(root, "exports.json"),
     cache: path.join(root, "cache"),
     modelCatalog: path.join(root, "cache", "models-dev.json"),
+    favicons: path.join(root, "cache", "favicons"),
     logs: path.join(root, "logs"),
   };
 }

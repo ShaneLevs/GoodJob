@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CircleAlert, Download, Lock, RefreshCw, ShieldAlert } from "lucide-react";
+import { CircleAlert, Lock, RefreshCw, ShieldAlert } from "lucide-react";
 
 import type {
   BrowserAgentSettings,
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Favicon } from "@/components/shared/Favicon";
 import { cn } from "@/lib/utils";
 
 import { useAutoSave } from "./use-autosave";
@@ -308,7 +309,7 @@ export function BrowserAgentSettings() {
                     void window.goodjob.app.openExternal(backend.installUrl).catch(() => {})
                   }
                 >
-                  <Download className="size-3" />
+                  <Favicon href={backend.installUrl} className="size-3" />
                   安装 EGO LITE
                 </Button>
               </div>

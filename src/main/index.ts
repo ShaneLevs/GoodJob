@@ -10,6 +10,7 @@ import { TrayController } from "./app/tray";
 import { createMainWindow } from "./app/window";
 import { registerIpc } from "./ipc";
 import { log } from "./logging/service";
+import { installFaviconProtocol, registerFaviconScheme } from "./services/favicon";
 
 // 托盘图标：resources/ 走 asarUnpack，dev 下从仓库根找。
 import trayTemplateIcon from "../../resources/tray/trayTemplate.png?asset";
@@ -25,6 +26,9 @@ const isWindows = process.platform === "win32";
 // Windows 系统通知（任务完成 / 需要审批）需要 AppUserModelID 才能挂到应用上。
 // 与 electron-builder.yml 的 appId 保持一致。
 if (isWindows) app.setAppUserModelId("com.goodjob.desktop");
+
+// 链接前的站点图标伪协议：必须在 app ready 之前登记（standard + secure）。
+registerFaviconScheme();
 
 // Test/dev isolation. Relocating userData gives the instance its own single-instance
 // lock and Chromium profile, so a test run never fights with the real app.
@@ -201,6 +205,8 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     context = appContext;
+    // 站点图标：渲染层用 `<img src="goodjob-favicon://host/">` 取，main 抓取并缓存。
+    installFaviconProtocol(appContext.root.favicons);
     // 设置页改「关闭窗口时留在后台」后立刻生效：建 / 拆托盘。
     appContext.preferences.onAppearanceChange = () => syncTray();
     syncTray();

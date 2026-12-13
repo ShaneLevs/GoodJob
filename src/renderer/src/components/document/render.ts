@@ -1,6 +1,8 @@
 import DOMPurify from "dompurify";
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from "marked";
 
+import { faviconUrl } from "@/lib/favicon";
+
 import { iconSvg } from "./icons";
 
 /*
@@ -278,6 +280,28 @@ function applyImageUrls(html: string, imageUrls?: Readonly<Record<string, string
 }
 
 /**
+ * 给文档里的 http(s) 链接补站点图标（浏览器标签页上的 favicon）。
+ * 在 DOMPurify 之后注入：图标节点由我们生成，不经过消毒器，也不会把伪协议
+ * 交给 Markdown 作者控制。取不到时 main 返回默认地球图标，见 services/favicon.ts。
+ */
+function injectFavicons(html: string): string {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const anchor of template.content.querySelectorAll("a[href]")) {
+    const src = faviconUrl(anchor.getAttribute("href"));
+    if (src === null) continue;
+    const image = document.createElement("img");
+    image.className = "doc-favicon";
+    image.src = src;
+    image.alt = "";
+    image.setAttribute("aria-hidden", "true");
+    image.setAttribute("draggable", "false");
+    anchor.prepend(image);
+  }
+  return template.innerHTML;
+}
+
+/**
  * Markdown 正文 → 可直接注入预览纸面的 HTML。
  * 禁掉 `<style>`：文档里的样式块是 Typora 的用法，外观只由模板 CSS 决定。
  * imageUrls 是 upload/ 相对路径 → data URL 的映射；图片位置由正文自身的 HTML 决定。
@@ -288,7 +312,7 @@ export function renderMarkdownHtml(
 ): string {
   const html = marked.parse(protectEscapes(markdown)) as string;
   const sanitized = DOMPurify.sanitize(html, { FORBID_TAGS: ["style"] });
-  return restoreEscapes(injectIcons(applyImageUrls(sanitized, imageUrls)));
+  return restoreEscapes(injectFavicons(injectIcons(applyImageUrls(sanitized, imageUrls))));
 }
 
 /**
