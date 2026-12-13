@@ -162,7 +162,8 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
                   生成与授权目录安全校验）、model-probe、
                   voice/ 语音 TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 +
                   官方模型 / 音色清单）；
-                ipc/（index + 分域注册）；workspace/（paths 路径登记、uploads）
+                ipc/（index + 分域注册）；workspace/（paths 路径登记、uploads、
+                  删除岗位的级联清理 job-removal）
 src/preload/    contextBridge -> window.goodjob
 src/renderer/   App / main / globals.css；config/modules 左栏菜单（GoodJob / 求职偏好 /
                 模拟面试 / 记忆）；
@@ -189,9 +190,9 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 ```
 ~/.goodjob/                 0700
   workspaces.json           0600  索引：items[]（id / name / createdAt）+ currentId
-  preferences.json          0600  基础设置：界面主题、字号、深色文档预览、简历主题、
-                                  自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）、
-                                  新手引导完成标记
+  preferences.json          0600  基础设置：界面主题（深浅色 · 主题色 黑白/蓝/绿）、字号、
+                                  深色文档预览、简历主题、自动检查更新、关闭窗口时留在后台
+                                  （托盘 / 菜单栏）、新手引导完成标记
   models.json               0600  Agent 设置：模型供应商 + 模型能力 + 对话默认模型 +
                                   子 Agent 默认模型（空 = 跟随对话默认）+
                                   全局自动压缩阈值（默认 50%）+ safeStorage 加密 Key
@@ -205,7 +206,9 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
   browser-playbooks.md      0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
   exports.json              0600  Agent 设置：用户授权的导出目录（Agent 只能往这里写）
   cache/                    0700  根级可再生缓存（不跟工作空间走）：models-dev.json
-                                  = models.dev 模型库（设置页自动补全模型信息）
+                                  = models.dev 模型库（设置页自动补全模型信息）、favicons/
+                                  = 站点图标（链接前的小图标，按站点一个文件，14 天刷新；
+                                  由 main 的 goodjob-favicon:// 伪协议提供）
   logs/                     0700  运行日志（跨工作空间统一，保留 7 天）：
                                   <YYYY-MM-DD>/runs.jsonl 主 / 子 Agent、工作流、后台任务、
                                   单次 AI 调用、浏览器动作、崩溃事件（JSONL，正文截断、Key 脱敏）
@@ -263,8 +266,9 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 - EGO LITE 的浏览器资料（登录态、cookie）由它自己管理，`~/.goodjob/` 不保存也不迁移。
 - 首次启动索引为空时自动建「默认工作空间」。旧版的根目录 `conversations`/`cache`/`logs` 迁进默认
   工作空间；旧版放在工作空间里的设置文件搬回根目录（不覆盖已有设置）。
-- 实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；引用存 id 不存内容，删除不级联
-  （悬空引用由渲染层提示）。
+- 实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；引用存 id 不存内容。删除公司不级联
+  （悬空引用由渲染层提示）；删除岗位走 `WorkspaceSession.removeJob`，连带清理该岗位的
+  定制简历 / 话术（含历史快照）与模拟面试（含 `interview:<id>` 对话）。
 - 旧版独立投递（`applications/<id>.json`、`applications/pipeline.json`）在启动时合并进
   `jobs/<id>.json` 与 `pipeline.json`；旧目录改名 `applications.migrated` 留档。
 - 后台任务注册表只在内存：同 type 同 target 去重，退出 / 删除工作空间即停，不做断点续跑。
@@ -359,6 +363,10 @@ pnpm build                      # 必须无警告级错误
   断言「较早消息里的 approval-responded」会让 AI SDK 报 `Tool result is missing`、
   过一遍 `repairStaleToolParts` 后能正常请求模型、修复幂等且不动最后一条助手消息里的
   等待审批、`input-available` 收成中断、「永久允许浏览器操作」的落盘与关闭。
+- 删除岗位的级联清理改完跑 `node scripts/p21-job-cascade-smoke.mjs`（纯函数级，jiti 直跑
+  main 侧 TS）：断言岗位删除会连带清掉所有主简历里的定制稿 / 话术（含历史快照与定稿 sidecar）、
+  绑定它的模拟面试与 `interview:<id>` 会话，其他岗位的产物不受影响，后台任务先停，
+  岗位不存在时不产生副作用。
 - 关窗留后台（托盘 / 菜单栏）改完跑 `pnpm build && node scripts/p12-tray-smoke.mjs`
   （macOS：用辅助功能按窗口关闭按钮，断言关窗只隐藏、单实例能把窗口叫回来、
   关掉偏好后关窗真的销毁窗口）。
