@@ -22,8 +22,20 @@ export interface WorkspacesState {
  */
 export type ThemeMode = "system" | "light" | "dark";
 
+/**
+ * 主题色（强调色）：取自 shadcn 官方主题，只换 primary / secondary / sidebar-primary
+ * 这几个强调色变量，背景、边框、正文的中性灰不动。
+ * - `neutral`：默认的黑白（本项目原来的样子）；
+ * - `blue` / `green`：shadcn 的 blue / green，深浅色各一套取值。
+ * 在渲染层落到 `<html data-color>` 上，由 globals.css 里的
+ * `html[data-color="..."]` 规则覆盖。
+ */
+export type ThemeColor = "neutral" | "blue" | "green";
+
 export interface AppearanceSettings {
   themeMode: ThemeMode;
+  /** 主题色；`neutral` 时不写 data-color，沿用 globals.css 的中性值。 */
+  colorTheme: ThemeColor;
   /** 界面字号（px），10–18。 */
   fontSize: number;
   /**

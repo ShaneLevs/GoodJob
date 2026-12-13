@@ -378,8 +378,10 @@ export function ChatPanel({
                           <MessageScrollerItem scrollAnchor>
                             <Message align="end">
                               <MessageContent>
+                                {/* 用户气泡走主题色（实心 primary）：默认黑白主题下就是黑底白字，
+                                    蓝 / 绿主题下跟着强调色走。 */}
                                 {text !== "" && (
-                                  <Bubble align="end" variant="muted">
+                                  <Bubble align="end" variant="default">
                                     <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
                                   </Bubble>
                                 )}

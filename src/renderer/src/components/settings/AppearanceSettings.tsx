@@ -1,8 +1,13 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 
-import type { AppearanceSettings as AppearanceSettingsValue, ThemeMode } from "@shared/types";
+import type {
+  AppearanceSettings as AppearanceSettingsValue,
+  ThemeColor,
+  ThemeMode,
+} from "@shared/types";
 
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -22,6 +27,20 @@ const THEME_OPTIONS: { value: ThemeMode; label: string; icon: React.ReactNode }[
   { value: "system", label: "跟随系统", icon: <Monitor /> },
   { value: "light", label: "浅色", icon: <Sun /> },
   { value: "dark", label: "深色", icon: <Moon /> },
+];
+
+/**
+ * 主题色选项。色块写的是各主题 light 模式下的 primary 值（shadcn 官方 blue / green），
+ * 深色模式下 primary 会更深一档，但色块本身保持"就是一坨那个颜色"，便于辨认。
+ */
+const COLOR_OPTIONS: { value: ThemeColor; label: string; swatch: string }[] = [
+  {
+    value: "neutral",
+    label: "黑色",
+    swatch: "bg-[oklch(0.205_0_0)] dark:bg-[oklch(0.922_0_0)]",
+  },
+  { value: "blue", label: "蓝色", swatch: "bg-[oklch(0.488_0.243_264.376)]" },
+  { value: "green", label: "绿色", swatch: "bg-[oklch(0.527_0.154_150.069)]" },
 ];
 
 const FONT_SIZE_MIN = 10;
@@ -53,6 +72,34 @@ export function AppearanceSettings({ appearance, onChange }: AppearanceSettingsP
                 <SelectItem key={option.value} value={option.value}>
                   <span className="flex items-center gap-2 text-sm">
                     {option.icon}
+                    {option.label}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex items-center justify-between gap-6 p-4">
+          <div className="min-w-0">
+            <Label className="text-sm font-medium">主题色</Label>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              只换按钮、开关、复选框、进度条与链接的强调色，背景和文字保持中性灰。
+              浅色和深色各自有一套取值。
+            </p>
+          </div>
+          <Select
+            value={appearance.colorTheme}
+            onValueChange={(value) => onChange({ colorTheme: value as ThemeColor })}
+          >
+            <SelectTrigger className="w-44" aria-label="主题色">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {COLOR_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  <span className="flex items-center gap-2 text-sm">
+                    <span className={cn("size-3 rounded-full", option.swatch)} aria-hidden />
                     {option.label}
                   </span>
                 </SelectItem>

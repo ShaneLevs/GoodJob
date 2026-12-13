@@ -73,6 +73,7 @@ export function App() {
   const [workspaces, setWorkspaces] = useState<WorkspacesState | null>(null);
   const [appearance, setAppearance] = useState<AppearanceSettings>({
     themeMode: "system",
+    colorTheme: "neutral",
     fontSize: 13,
     markdownPreviewDark: false,
     closeToTray: true,
@@ -688,7 +689,11 @@ export function App() {
   return (
     <MarkdownThemeProvider themeId={markdown.themeId} previewDark={previewDark}>
       <TooltipProvider delayDuration={300}>
-        <ThemeApplier dark={dark} fontSize={appearance.fontSize} />
+        <ThemeApplier
+          dark={dark}
+          fontSize={appearance.fontSize}
+          colorTheme={appearance.colorTheme}
+        />
         {/* 后台任务起飞的落点层：`flyToTasks()` 在这里渲染幽灵，落地后脉冲顶栏角标。 */}
         <TaskFlightLayer />
         {/*

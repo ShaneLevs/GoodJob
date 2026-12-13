@@ -5,6 +5,7 @@ import {
   type AppearanceSettings,
   type MarkdownSettings,
   type OnboardingState,
+  type ThemeColor,
   type ThemeMode,
   type UpdatePreferences,
 } from "@shared/types";
@@ -13,6 +14,8 @@ import { createRootPaths, writeJsonFile, type RootPaths } from "../workspace/pat
 
 const VERSION = 1;
 const THEME_MODES: ThemeMode[] = ["system", "light", "dark"];
+/** 主题色白名单：只认这里列出的值，其余一律回落到默认的 neutral。 */
+const THEME_COLORS: ThemeColor[] = ["neutral", "blue", "green"];
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 18;
 
@@ -27,6 +30,7 @@ interface PreferencesDoc {
 
 const DEFAULTS: AppearanceSettings = {
   themeMode: "system",
+  colorTheme: "neutral",
   fontSize: 13,
   markdownPreviewDark: false,
   closeToTray: true,
@@ -138,6 +142,7 @@ export class PreferencesStore {
         version: VERSION,
         appearance: normalizeAppearance({
           themeMode: appearance.themeMode as ThemeMode | undefined,
+          colorTheme: appearance.colorTheme as ThemeColor | undefined,
           fontSize: typeof appearance.fontSize === "number" ? appearance.fontSize : undefined,
           markdownPreviewDark:
             typeof appearance.markdownPreviewDark === "boolean"
@@ -173,9 +178,12 @@ export class PreferencesStore {
 
 function normalizeAppearance(input: Partial<AppearanceSettings>): AppearanceSettings {
   const mode = input.themeMode;
+  const color = input.colorTheme;
   const size = input.fontSize;
   return {
     themeMode: mode !== undefined && THEME_MODES.includes(mode) ? mode : DEFAULTS.themeMode,
+    colorTheme:
+      color !== undefined && THEME_COLORS.includes(color) ? color : DEFAULTS.colorTheme,
     fontSize:
       typeof size === "number" && Number.isFinite(size)
         ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(size)))

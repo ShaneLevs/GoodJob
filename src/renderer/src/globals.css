@@ -137,6 +137,52 @@
 }
 
 /*
+ * 主题色（设置 → 外观 → 主题色）。
+ *
+ * 值来自 shadcn 官方主题（registry/themes.ts 的 blue / green），只覆盖强调色：
+ * primary / secondary / sidebar-primary 及成对的前景色。背景、卡片、边框、正文的
+ * 中性灰不动，所以壳层那套 --shell-* / --text-* 语义变量不用跟着改。
+ * neutral（默认黑白）没有覆盖块——直接用上面 :root / .dark 的中性值。
+ *
+ * 选择器要压过 :root / .dark 的默认值：html[data-color] 特指度 (0,1,1) 已经高于
+ * :root 与 .dark（(0,1,0)）；深色块再加 .dark 前缀到 (0,2,1)，无论顺序如何都生效。
+ * data-color 由 ThemeApplier 写在 <html> 上，neutral 时不写。
+ */
+html[data-color="blue"] {
+  --primary: oklch(0.488 0.243 264.376);
+  --primary-foreground: oklch(0.97 0.014 254.604);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --sidebar-primary: oklch(0.546 0.245 262.881);
+  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+}
+html.dark[data-color="blue"] {
+  --primary: oklch(0.424 0.199 265.638);
+  --primary-foreground: oklch(0.97 0.014 254.604);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.623 0.214 259.815);
+  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+}
+
+html[data-color="green"] {
+  --primary: oklch(0.527 0.154 150.069);
+  --primary-foreground: oklch(0.982 0.018 155.826);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --sidebar-primary: oklch(0.627 0.194 149.214);
+  --sidebar-primary-foreground: oklch(0.982 0.018 155.826);
+}
+html.dark[data-color="green"] {
+  --primary: oklch(0.448 0.119 151.328);
+  --primary-foreground: oklch(0.982 0.018 155.826);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.723 0.219 149.579);
+  --sidebar-primary-foreground: oklch(0.982 0.018 155.826);
+}
+
+/*
  * 壳层语义变量：名字保持旧 CSS 里的那套，值全部来自 shadcn token，
  * 这样迁移期间旧组件和新组件拿到的是同一个颜色。
  */
@@ -214,10 +260,20 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
+  /* 圆角刻度：全站唯一种子是 `:root { --radius }`（10px），下面全是它的表达式，
+     所以改 --radius 一处就能带动整条链。
+     2xl 以上必须在这里定义：不定义就退回 Tailwind 默认的 1rem / 1.5rem / 2rem，
+     链在 2xl 处断掉，卡片、输入框、按钮不再跟着 --radius 走。
+     （`@theme inline` 会把表达式内联进 utility；只有被 `rounded-[...]` 任意值引用的
+     那一档才会作为变量同时写进 :root，例如 --radius-4xl。） */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  /* dialog / alert-dialog 写的是 `min(var(--radius-4xl), 24px)`：链条再长也封顶 24px。 */
+  --radius-4xl: calc(var(--radius) + 16px);
 
   /* 字号刻度跟着“界面字号”走：改的是字，不是间距（和旧 antd fontSize token 同语义）。 */
   --text-xs: calc(var(--font-base) - 2px);
@@ -298,6 +354,23 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+}
+
+/*
+ * 文档预览里的链接图标：由 components/document/render.ts 注入
+ * `<img class="doc-favicon">`。尺寸跟正文联动，和文字基线对齐；
+ * 颜色 / 下划线仍由模板里的 `a` 规则决定。
+ */
+.doc-favicon {
+  display: inline-block;
+  width: 0.95em;
+  height: 0.95em;
+  margin-inline-end: 0.28em;
+  border-radius: 2px;
+  background-color: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08);
+  object-fit: contain;
+  vertical-align: -0.12em;
 }
 
 /*
