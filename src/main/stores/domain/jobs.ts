@@ -182,7 +182,8 @@ export class JobsStore {
   remove(id: string): void {
     if (!this.store.remove(id)) throw new Error(`岗位不存在：${id}`);
     this.rebuildIndex();
-    // 不级联：定制稿 / 话术 / 模拟面试引用保留，渲染层按悬空引用提示。
+    // store 只删实体本身；用户 / Agent 的删除入口走 WorkspaceSession.removeJob，
+    // 那里会连带清理定制稿、话术与模拟面试（含面试对话）。
   }
 
   /** 后台任务专用：整体替换匹配度报告（评分 / 维度 / 结论 / 评分时间）。 */

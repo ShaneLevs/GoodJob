@@ -492,7 +492,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
       <DeleteDialog
         open={deleting !== null}
         title={`删除「${deleting?.title ?? ""}」？`}
-        description="只删这个岗位及其投递记录；定制简历、话术和模拟面试都会保留，显示为悬空引用。"
+        description="删除这个岗位、投递记录，以及它专属的定制简历、话术和模拟面试（含面试对话）。操作不可撤销。"
         onClose={() => setDeleting(null)}
         onConfirm={async () => {
           if (deleting === null) return;

@@ -113,7 +113,7 @@ export function companyTools(deps: AgentDeps): ToolSet {
 }
 
 export function jobTools(deps: AgentDeps): ToolSet {
-  const { jobs, pipeline, tasks } = deps;
+  const { jobs, pipeline, tasks, removeJob } = deps;
 
   return {
     ...preferenceTools(deps),
@@ -211,11 +211,11 @@ export function jobTools(deps: AgentDeps): ToolSet {
     }),
     job_delete: tool({
       description:
-        "删除岗位（连同它的投递时间线与 Offer）。定制简历、话术、模拟面试会保留为悬空引用；删前先和用户确认。",
+        "删除岗位：投递时间线与 Offer 随岗位一起删，同时清理只属于它的定制简历、话术与模拟面试（含面试对话）。删前先和用户确认。",
       inputSchema: z.object({ id: z.string() }),
       execute: ({ id }) => {
-        jobs.remove(id);
-        return "已删除。相关的定制简历 / 话术 / 模拟面试会显示为悬空引用。";
+        removeJob(id);
+        return "已删除。这个岗位的定制简历、话术与模拟面试也已一起清理。";
       },
     }),
     pipeline_list: tool({

@@ -32,6 +32,7 @@ import type { ModelsStore } from "../stores/models";
 import { JobSearchStore } from "../stores/job-search";
 import { ResumeStore } from "../stores/resumes";
 import { UiStore } from "../stores/ui";
+import { removeJobCascade } from "./job-removal";
 import type { WorkspacePaths } from "./paths";
 
 /** UI 事件出口：只有当前活动工作空间才应该把事件送进渲染层。 */
@@ -205,6 +206,7 @@ export class WorkspaceSession {
       memory: this.memory,
       companies: this.companies,
       jobs: this.jobs,
+      removeJob: (id) => this.removeJob(id),
       jobSearch: this.jobSearch,
       pipeline,
       interviews: this.interviews,
@@ -325,6 +327,15 @@ export class WorkspaceSession {
   /** 有没有正在跑的 Agent / 工作流 / 后台任务（列表里的「工作中」）。 */
   isBusy(): boolean {
     return this.runtime.hasRunning() || this.workflow.hasActive() || this.tasks.hasRunning();
+  }
+
+  /**
+   * 删除岗位：岗位与投递记录之外，连带清理只属于它的派生产物——
+   * 各主简历里的定制稿 / 话术（含历史快照），以及绑定它的模拟面试（含面试对话）。
+   * 后台评分 / 招呼语任务同时停掉，避免删除后还往岗位里写。公司仍不级联。
+   */
+  removeJob(id: string): void {
+    removeJobCascade(this, id);
   }
 
   /** 停掉这个空间正在跑的 Agent / 子任务 / 后台任务（删除空间、退出应用用）。 */

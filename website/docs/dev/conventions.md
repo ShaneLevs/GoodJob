@@ -226,8 +226,9 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 - EGO LITE 的浏览器资料（登录态、cookie）由它自己管理，`~/.goodjob/` 不保存也不迁移。
 - 首次启动索引为空时自动建「默认工作区」。旧版的根目录 `conversations`/`cache`/`logs` 迁进默认
   工作区；旧版放在工作区里的设置文件搬回根目录（不覆盖已有设置）。
-- 实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；引用存 id 不存内容，删除不级联
-  （悬空引用由渲染层提示）。
+- 实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；引用存 id 不存内容。删除公司不级联
+  （悬空引用由渲染层提示）；删除岗位会连带清理定制简历 / 话术（含历史快照）与
+  模拟面试（含 `interview:<id>` 对话）。
 - 旧版独立投递（`applications/<id>.json`、`applications/pipeline.json`）在启动时合并进
   `jobs/<id>.json` 与 `pipeline.json`；旧目录改名 `applications.migrated` 留档。
 - 后台任务注册表只在内存：同 type 同 target 去重，退出 / 切工作区即停，不做断点续跑。

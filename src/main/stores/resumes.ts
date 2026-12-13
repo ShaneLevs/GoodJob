@@ -247,6 +247,47 @@ export class ResumeStore {
     return this.listTailored().map((doc) => doc.name);
   }
 
+  /**
+   * 删除岗位时清理与它 1:1 的简历副产物：所有主简历文件夹里的
+   * `tailored/<jobId>.md`、`scripts/<jobId>.md` / `.json`，连同对应的历史快照。
+   *
+   * 定制稿与话术按「当前简历」写入，但工作空间里可能有多份主简历——
+   * 用户换过主简历后，老简历文件夹里的同名岗位产物同样属于这个岗位，一并清掉。
+   * 当前简历被改动时广播事件，打开着的编辑器 / 列表会跟着刷新。
+   */
+  removeJobArtifacts(jobId: string): void {
+    let key: string;
+    try {
+      key = normalizeTailoredName(jobId);
+    } catch {
+      return;
+    }
+    const currentId = this.doc.currentId;
+    let currentTailored = false;
+    let currentScript = false;
+    for (const meta of this.doc.items) {
+      const tailoredDir = path.join(this.resumeDir(meta.id), "tailored");
+      const scriptsDir = path.join(this.resumeDir(meta.id), "scripts");
+      const tailoredFile = removeFileIfExists(path.join(tailoredDir, `${key}.md`));
+      const tailoredHistory = removePrefixedFiles(path.join(tailoredDir, "history"), key);
+      const scriptFile = removeFileIfExists(path.join(scriptsDir, `${key}.md`));
+      const scriptSidecar = removeFileIfExists(path.join(scriptsDir, `${key}.json`));
+      const scriptHistory = removePrefixedFiles(path.join(scriptsDir, "history"), key);
+      const tailored = tailoredFile || tailoredHistory;
+      const script = scriptFile || scriptSidecar || scriptHistory;
+      if (meta.id !== currentId) continue;
+      currentTailored = currentTailored || tailored;
+      currentScript = currentScript || script;
+    }
+    if (currentId === null) return;
+    if (currentTailored) {
+      this.emitFileChanged({ resumeId: currentId, kind: "tailored", file: key });
+    }
+    if (currentScript) {
+      this.emitFileChanged({ resumeId: currentId, kind: "script", file: key });
+    }
+  }
+
   /** 指定 id 的主简历正文（后台任务用；不存在的简历返回 null）。 */
   readMainById(id: string): string | null {
     if (!this.doc.items.some((item) => item.id === id)) return null;
@@ -686,6 +727,33 @@ export class ResumeStore {
 
 function targetFileLabel(target: ResumeDocTarget): string {
   return target.kind === "main" ? "main" : normalizeTailoredName(target.name);
+}
+
+/** 删文件（不存在算成功）；返回是否真的删掉了。 */
+function removeFileIfExists(file: string): boolean {
+  try {
+    if (!fs.existsSync(file)) return false;
+    fs.rmSync(file, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 删 history/ 里某个 key 的快照（命名固定为 `<key>-<时间戳>-<后缀>.md`）。 */
+function removePrefixedFiles(dir: string, key: string): boolean {
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return false;
+  }
+  let removed = false;
+  for (const name of entries) {
+    if (!name.endsWith(".md") || !name.startsWith(`${key}-`)) continue;
+    if (removeFileIfExists(path.join(dir, name))) removed = true;
+  }
+  return removed;
 }
 
 /** 定稿指纹：判断「定稿之后有没有又改过」。 */

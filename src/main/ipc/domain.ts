@@ -45,7 +45,7 @@ export function registerDomainIpc(deps: IpcDeps): void {
       active().jobs.advance(id, stage, note ?? "", at),
   );
   ipcMain.handle(IPC.jobsDelete, (_event, id: string) => {
-    active().jobs.remove(id);
+    active().removeJob(id);
   });
   // 导出岗位表：固定 Excel（.xlsx），传入当前列表展示的岗位 id 与顺序；用户取消返回 null。
   ipcMain.handle(IPC.jobsExport, (_event, jobIds?: string[]) =>

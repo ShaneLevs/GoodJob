@@ -88,7 +88,8 @@ workspaces/<id>/
 - 领域实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；一个实体一个 JSON 文件（0600），
   全量载内存（`src/main/stores/json-collection.ts` 的通用底座 + `src/main/stores/domain/`
   下的实体 store；`stores/domain/interviews.ts` 复用同一底座）。
-  引用存名不存内容，删除不级联，悬空引用由渲染层提示。
+  引用存名不存内容；删除公司不级联（悬空引用由渲染层提示），删除岗位会连带清理
+  定制稿、话术与模拟面试（含面试对话）。
 - 公司名的确定性去重：`CompaniesStore.findByName` 先比归一化全名（忽略大小写 / 空格 /
   标点），再比去掉「有限公司」这类法人后缀的核心名；`ensure()` 有则返回、无则新建。
   岗位建档（`job_create` / `job_update` 的 `companyName`）走它自动入库，避免同一家公司

@@ -63,6 +63,11 @@ export interface AgentDeps {
   memory: MemoryStore;
   companies: CompaniesStore;
   jobs: JobsStore;
+  /**
+   * 删除岗位的级联入口：岗位 + 投递记录 + 定制稿 / 话术 + 绑定它的模拟面试（含对话）。
+   * 工具层不直接调 jobs.remove，避免只删实体留下一地孤儿文件。
+   */
+  removeJob: (id: string) => void;
   /** 求职偏好（P6-C）：预筛条件与二次复核开关。 */
   jobSearch: JobSearchStore;
   pipeline: PipelineStore;

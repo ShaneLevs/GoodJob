@@ -182,6 +182,19 @@ export class InterviewsStore {
     // 不级联：岗位不受影响；对应的 interview:<id> 会话由 IPC 层一并清理。
   }
 
+  /**
+   * 删除岗位时清理这个岗位的全部模拟面试；返回被删的 id，
+   * 由调用方按 id 停掉并清理 `interview:<id>` 会话。
+   */
+  removeByJob(jobId: string): string[] {
+    const ids = this.store
+      .list()
+      .filter((interview) => interview.jobId === jobId)
+      .map((interview) => interview.id);
+    for (const id of ids) this.store.remove(id);
+    return ids;
+  }
+
   private mustGet(id: string): Interview {
     const interview = this.store.get(id);
     if (interview === null) throw new Error(`面试不存在：${id}`);

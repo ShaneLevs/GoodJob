@@ -161,6 +161,14 @@ export class TaskManager {
     this.registry.clear();
   }
 
+  /** 岗位被删除时停掉它的后台任务（匹配度 / 招呼语），避免任务尾写落到已删的岗位上。 */
+  cancelForTarget(target: string): void {
+    for (const task of this.registry.values()) {
+      if (task.target !== target || task.status !== "running") continue;
+      this.controllers.get(task.id)?.abort();
+    }
+  }
+
   private validateTarget(type: TaskType, target: string): void {
     if (type === "job-match" || type === "job-greeting") {
       if (this.deps.jobs.get(target) === null) {
@@ -192,7 +200,7 @@ export class TaskManager {
         status: "failed",
         progress: null,
         error: controller.signal.aborted
-          ? "已停止（应用退出或删除工作空间）。"
+          ? "已停止（应用退出、删除工作空间或移除关联岗位）。"
           : task.type === "job-greeting"
             ? describeError(error)
             : describeScoringFailure(error),

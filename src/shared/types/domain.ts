@@ -2,7 +2,8 @@
  * —— 领域实体（P2）——
  *
  * 一个实体一个 JSON 文件（`<集合目录>/<id>.json`，0600），ID 惯例 `co_` / `job_` / `app_`
- * + 12 位 hex。引用存名不存内容：岗位 / 投递被删时不级联，悬空引用由渲染层提示。
+ * + 12 位 hex。引用存名不存内容：删除公司不级联（悬空引用由渲染层提示）；
+ * 删除岗位会连带清理只属于它的定制简历 / 话术 / 模拟面试。
  * 排序 / 过滤在渲染层做（内存排序），store 只保证数据可排：list 原样返回全量。
  */
 
@@ -384,7 +385,7 @@ export interface InterviewReview {
 /** 面试档案（`interviews/<id>.json`）。 */
 export interface Interview {
   id: string;
-  /** 绑定的岗位；岗位被删后成为悬空引用（渲染层提示），不阻止面试记录本身。 */
+  /** 绑定的岗位；删除岗位时这条面试记录（含面试对话）会一起级联删除。 */
   jobId: string;
   /** 面试所依据的定制稿（tailored/<jobId>.md），发起时固化。 */
   resumeRef: string;
