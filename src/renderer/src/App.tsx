@@ -103,9 +103,9 @@ export function App() {
    * 要**直接发给**主 Agent 的一条消息（自动开始一轮，不经过输入框）。等 AgentPage
    * 的对话加载好再发，发完由它清空（App 不直接碰 useChat）。
    *
-   * 目前两个来源：新手引导选完简历后的第一条消息、简历面板「写入 BOSS 直聘」。
-   * 面板里其它按钮只填输入框（`chatDraft`），这一条专门给「用户已经确认过、就要
-   * 立刻开始」的动作用。
+   * 目前只有新手引导选完简历后的第一条消息会直接发送。
+   * 面板里的按钮（含简历面板的「写入在线简历」）都只填输入框（`chatDraft`），
+   * 由用户补充目标网站 / 确认后自己按下发送。
    */
   const [autoSend, setAutoSend] = useState<{
     id: string;
@@ -677,14 +677,6 @@ export function App() {
   const panelHost = {
     onPromptDraft: (text: string): void => {
       setChatDraft(text);
-      setActiveModule("agent");
-    },
-    /**
-     * 面板里已经和用户确认过的任务：直接发一轮，不再让用户按回车。
-     * 走和引导消息同一条通道（AgentPage 在对话就绪后发送）。
-     */
-    onRunPrompt: (text: string): void => {
-      setAutoSend({ id: crypto.randomUUID(), text, uploads: [] });
       setActiveModule("agent");
     },
     onOpenInterview: openInterview,
