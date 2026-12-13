@@ -206,7 +206,7 @@ jobIds.forEach((id, index) => {
         jd: "## 职责\n- 面板走查用 JD",
         note: "",
         timeline: [],
-        offer: null,
+        offer: index === 0 ? { salary: "40k·15薪", equity: "0.05%", note: "" } : null,
         matchReport: null,
         prefilterSkip: null,
         greeting: null,
@@ -379,6 +379,71 @@ try {
   await sleep(900);
   layout = await evaluate(LAYOUT_EXPR);
   assertEqual(layout.activeTab, "岗位", "岗位列表页签已激活");
+
+  // ———————————————— ③-a Offer 行的「对比」勾选框 ————————————————
+  console.log("③-a Offer 行的对比勾选框");
+  const rowExpr = (extra) => `(() => {
+    const row = [...document.querySelectorAll('section[aria-label="数据面板"] li')].find(
+      (node) => (node.textContent ?? "").includes(${JSON.stringify(jobTitles[0])}),
+    );
+    if (!row) return null;
+    ${extra}
+  })()`;
+  const checkboxInfo = await evaluate(
+    rowExpr(`const box = row.querySelector('[data-slot="checkbox"]');
+    return {
+      native: row.querySelector('input[type="checkbox"]') !== null,
+      tag: box === null ? "" : box.tagName,
+      role: box === null ? "" : box.getAttribute("role"),
+      checked: box === null ? "" : box.getAttribute("aria-checked"),
+      boxes: document.querySelectorAll('section[aria-label="数据面板"] [data-slot="checkbox"]').length,
+    };`),
+  );
+  assert(checkboxInfo !== null, "找到带 Offer 的岗位行");
+  assert(checkboxInfo.native === false, "行里不再有原生 checkbox");
+  assertEqual(checkboxInfo.tag, "BUTTON", "勾选框是 Radix 渲染的 button");
+  assertEqual(checkboxInfo.role, "checkbox", "带 role=checkbox，辅助技术可读");
+  assertEqual(checkboxInfo.checked, "false", "默认未勾选");
+  assertEqual(checkboxInfo.boxes, 1, "只有带 Offer 的行才有勾选框");
+
+  const toggleOnce = await evaluate(
+    rowExpr(`const label = row.querySelector("label");
+    if (!label) return "no label";
+    window.__tap(label);
+    return "ok";`),
+  );
+  assertEqual(toggleOnce, "ok", "点「对比」文字能切换勾选");
+  await sleep(400);
+  const afterToggle = await evaluate(
+    rowExpr(`const box = row.querySelector('[data-slot="checkbox"]');
+    return { checked: box === null ? "missing" : box.getAttribute("aria-checked") };`),
+  );
+  assertEqual(afterToggle.checked, "true", "勾选后 aria-checked=true");
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.activeTab, "岗位", "勾选不会顺手打开岗位详情页签");
+
+  // 截图留档：勾选态下的岗位列表（Offer 行右侧多一个「对比」勾选框）。
+  const shotsDirEarly = path.join(REPO, ".tmp", "p8-shots");
+  fs.mkdirSync(shotsDirEarly, { recursive: true });
+  const shotJobs = await send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(
+    path.join(shotsDirEarly, `jobs-offer-${theme}.png`),
+    Buffer.from(shotJobs.data, "base64"),
+  );
+
+  // 再点一次取消勾选，后面的用例从干净状态开始。
+  await evaluate(
+    rowExpr(`const label = row.querySelector("label");
+    window.__tap(label);
+    return "ok";`),
+  );
+  await sleep(400);
+  const afterUntoggle = await evaluate(
+    rowExpr(`const box = row.querySelector('[data-slot="checkbox"]');
+    return { checked: box === null ? "missing" : box.getAttribute("aria-checked") };`),
+  );
+  assertEqual(afterUntoggle.checked, "false", "再点一次取消勾选");
+
   const jobRow = await evaluate(`(() => {
     const button = [...document.querySelectorAll('section[aria-label="数据面板"] li button')].find(
       (node) => (node.textContent ?? "").includes(${JSON.stringify(jobTitles[0])}),

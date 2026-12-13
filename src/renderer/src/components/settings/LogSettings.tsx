@@ -11,6 +11,8 @@ import {
 } from "@shared/types";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 const SOURCE_LABELS: Record<LogSource, string> = {
@@ -28,6 +30,9 @@ const SOURCE_LABELS: Record<LogSource, string> = {
 };
 
 const PAGE_SIZE = 100;
+
+/** Radix Select 不允许空字符串作为 value，用哨兵值表示「全部来源」。 */
+const ALL_SOURCES = "__all__";
 
 /**
  * 设置 → 运行日志：按天看统一运行日志（`~/.goodjob/logs/<date>/runs.jsonl`）。
@@ -147,23 +152,28 @@ export function LogSettings() {
 
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={source}
-              onChange={(event) => setSource(event.target.value as LogSource | "")}
-              className="h-8 rounded-md border bg-transparent px-2 text-xs"
+            <Select
+              value={source === "" ? ALL_SOURCES : source}
+              onValueChange={(next) => setSource(next === ALL_SOURCES ? "" : (next as LogSource))}
             >
-              <option value="">全部来源</option>
-              {LOG_SOURCES.map((item) => (
-                <option key={item} value={item}>
-                  {SOURCE_LABELS[item]}
-                </option>
-              ))}
-            </select>
-            <input
+              <SelectTrigger size="sm" className="w-36 text-xs" aria-label="按来源过滤">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" align="start">
+                <SelectItem value={ALL_SOURCES}>全部来源</SelectItem>
+                {LOG_SOURCES.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {SOURCE_LABELS[item]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
               placeholder="按关键词过滤（模型名、错误、key…）"
-              className="h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2 text-xs"
+              aria-label="按关键词过滤"
+              className="min-w-0 flex-1 text-xs"
             />
             {page !== null && (
               <span className="text-[11px] text-muted-foreground tabular-nums">

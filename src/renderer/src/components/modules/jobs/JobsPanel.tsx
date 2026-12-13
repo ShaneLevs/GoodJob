@@ -12,6 +12,7 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { buildFunnel } from "@/lib/funnel";
@@ -532,12 +533,12 @@ export function JobsPanel({
                         className="inline-flex cursor-pointer items-center gap-1"
                         onClick={(event) => event.stopPropagation()}
                       >
-                        <input
-                          type="checkbox"
-                          className="size-3 accent-[var(--primary)]"
+                        <Checkbox
                           checked={selected.has(job.id)}
+                          onCheckedChange={() => toggleSelected(job.id)}
                           aria-label={`对比「${job.title}」的 Offer`}
-                          onChange={() => toggleSelected(job.id)}
+                          // registry 默认把点击热区外扩 12/8px；这一行很挤，收成 4px。
+                          className="after:-inset-1"
                         />
                         对比
                       </label>

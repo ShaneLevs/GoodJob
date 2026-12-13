@@ -297,7 +297,7 @@ try {
   assert(emptyAfterFilter.count === 0, "不命中关键词时列表为空");
   assert(emptyAfterFilter.text.includes("没有匹配的日志"), "空态提示出现");
 
-  // 展开一条看完整 JSON。
+  // 清空关键词，改用来源筛选（shadcn Select / Radix，触发器是 combobox）。
   await evaluate(`(() => {
     const input = [...document.querySelectorAll("input")].find((el) => (el.placeholder ?? "").includes("关键词"));
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
@@ -306,6 +306,74 @@ try {
     return true;
   })()`);
   await sleep(700);
+
+  console.log("④' 来源筛选是 shadcn Select");
+  const triggerInfo = await evaluate(`(() => {
+    const trigger = document.querySelector('[data-slot="select-trigger"]');
+    if (!trigger) return null;
+    return { text: (trigger.innerText ?? "").trim(), native: document.querySelector("select") !== null };
+  })()`);
+  assert(triggerInfo !== null, "来源筛选渲染成 Select 触发器");
+  assert(triggerInfo.text === "全部来源", `默认显示「全部来源」（实际 ${triggerInfo.text}）`);
+  assert(triggerInfo.native === false, "页面里不再有原生 <select>");
+
+  // Radix Select 靠 pointerdown 打开，光 click() 不够。
+  const opened = await evaluate(`(() => {
+    const trigger = document.querySelector('[data-slot="select-trigger"]');
+    if (!trigger) return "missing";
+    trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true, button: 0 }));
+    trigger.click();
+    return "ok";
+  })()`);
+  assert(opened === "ok", "能点开来源下拉");
+  await sleep(500);
+
+  const picked = await evaluate(`(() => {
+    const option = [...document.querySelectorAll('[role="option"]')].find((el) => (el.innerText ?? "").trim() === "主 Agent");
+    if (!option) return "missing";
+    option.click();
+    return "ok";
+  })()`);
+  assert(picked === "ok", "下拉里有「主 Agent」选项");
+  await sleep(800);
+
+  const afterSource = await evaluate(`(() => {
+    const trigger = document.querySelector('[data-slot="select-trigger"]');
+    const rows = [...document.querySelectorAll("li button")]
+      .filter((b) => (b.innerText ?? "").match(/\\d{2}:\\d{2}:\\d{2}/))
+      .map((b) => (b.innerText ?? "").replace(/\\s+/g, " ").trim());
+    return { trigger: (trigger?.innerText ?? "").trim(), rows };
+  })()`);
+  assert(afterSource.trigger === "主 Agent", `触发器显示所选来源（实际 ${afterSource.trigger}）`);
+  assert(afterSource.rows.length > 0, `筛选后仍有主 Agent 日志（${afterSource.rows.length} 条）`);
+  assert(
+    afterSource.rows.every((row) => row.includes("主 Agent")),
+    "筛选后列表只剩主 Agent 来源",
+  );
+
+  // 选回「全部来源」，列表数量不应变少（后续展开仍能拿到条目）。
+  await evaluate(`(() => {
+    const trigger = document.querySelector('[data-slot="select-trigger"]');
+    trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true, button: 0 }));
+    trigger.click();
+    return true;
+  })()`);
+  await sleep(500);
+  await evaluate(`(() => {
+    const option = [...document.querySelectorAll('[role="option"]')].find((el) => (el.innerText ?? "").trim() === "全部来源");
+    option?.click();
+    return true;
+  })()`);
+  await sleep(800);
+  const reset = await evaluate(`(() => {
+    const trigger = document.querySelector('[data-slot="select-trigger"]');
+    const rows = [...document.querySelectorAll("li button")].filter((b) => (b.innerText ?? "").match(/\\d{2}:\\d{2}:\\d{2}/));
+    return { trigger: (trigger?.innerText ?? "").trim(), count: rows.length };
+  })()`);
+  assert(reset.trigger === "全部来源", "能切回「全部来源」");
+  assert(reset.count >= afterSource.rows.length, `全部来源的条目不少于筛选结果（${reset.count} ≥ ${afterSource.rows.length}）`);
+
+  // 展开一条看完整 JSON。
   const expanded = await evaluate(`(() => {
     const item = [...document.querySelectorAll("li button")].find((b) => (b.innerText ?? "").match(/\\d{2}:\\d{2}:\\d{2}/));
     if (!item) return false;
