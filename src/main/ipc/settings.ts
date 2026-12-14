@@ -12,11 +12,13 @@ import {
   type NotifyTestRequest,
   type OnboardingState,
   type PdfExportPayload,
+  type ResumePdfSettings,
   type TaskType,
 } from "@shared/types";
 
 import { listSkillInfos } from "../agent/skills";
-import { exportPdf } from "../services/pdf-export";
+import { listSystemFonts } from "../services/fonts";
+import { exportPdf, fitPdfToOnePage, previewPdf } from "../services/pdf-export";
 import { lookupModelCatalog } from "../services/model-catalog";
 import { fetchModelList, testModel } from "../services/model-probe";
 import type { IpcDeps } from "./deps";
@@ -43,11 +45,33 @@ export function registerSettingsIpc(deps: IpcDeps): void {
 
   // —— PDF 导出：隐藏窗口走渲染层 #export 路由（约定见 pdf-export.ts 文件头）——
   // 调用方没指定模板时跟随设置里的 Markdown 主题：预览与成品用同一套排版。
-  ipcMain.handle(IPC.pdfExport, (_event, payload: PdfExportPayload) =>
-    exportPdf(getWindow(), {
+  // 排版参数没随 payload 带上来时用当前工作空间记住的那份（Agent 导出同一条路）。
+  const pdfPayload = (payload: PdfExportPayload): PdfExportPayload => {
+    const resumePdf = deps.manager.active().resumePdf;
+    const templateId = payload.templateId ?? preferences.markdown.themeId;
+    return {
       ...payload,
-      templateId: payload.templateId ?? preferences.markdown.themeId,
-    }),
+      templateId,
+      layout: payload.layout ?? resumePdf.get(templateId),
+    };
+  };
+  ipcMain.handle(IPC.pdfExport, (_event, payload: PdfExportPayload) =>
+    exportPdf(getWindow(), pdfPayload(payload)),
+  );
+  ipcMain.handle(IPC.resumePdfGet, (_event, templateId?: string) =>
+    deps.manager.active().resumePdf.get(templateId ?? preferences.markdown.themeId),
+  );
+  ipcMain.handle(
+    IPC.resumePdfSave,
+    (_event, settings: ResumePdfSettings, templateId?: string) =>
+      deps.manager.active().resumePdf.save(settings, templateId ?? preferences.markdown.themeId),
+  );
+  ipcMain.handle(IPC.resumePdfFonts, () => listSystemFonts());
+  ipcMain.handle(IPC.resumePdfPreview, (_event, payload: PdfExportPayload) =>
+    previewPdf(pdfPayload(payload)),
+  );
+  ipcMain.handle(IPC.resumePdfFit, (_event, payload: PdfExportPayload) =>
+    fitPdfToOnePage(pdfPayload(payload)),
   );
 
   // —— 通知（P3 M3）：配置 / 连通性测试。密码只在 main 解密，不回渲染层 ——

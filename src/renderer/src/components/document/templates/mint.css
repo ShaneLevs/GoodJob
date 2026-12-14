@@ -34,37 +34,44 @@
   --tpl-inline-bg: #f1f1f1;
   --tpl-inline-fg: #0f111a;
 
+  /* 版式基准：导出弹层 / 导出路由用内联变量覆盖，未覆盖时就是 0.3.9 的默认值。 */
+  --doc-font-size: 14px;
+  --doc-line-height: 1.6;
+  --doc-block-gap: 4px;
+  --doc-font-family-default: "GoodJob Lexend", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+
   position: relative;
   max-width: 760px;
   padding: 36px 46px 28px;
   color: var(--tpl-fg);
-  font-family: "GoodJob Lexend", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 14px;
-  line-height: 1.6;
+  font-family: var(--doc-font-family, var(--doc-font-family-default));
+  font-size: var(--doc-font-size);
+  line-height: var(--doc-line-height);
 }
 
 /* —— 标题层级 —— */
 .tpl-mint h1 {
   font-size: 1.8em;
   line-height: 1.15;
-  margin: 8px 0;
+  margin: calc(var(--doc-block-gap) * 2) 0;
   font-weight: 700;
 }
 .tpl-mint h2 {
   font-size: 1.4em;
-  margin: 12px 0 8px;
+  margin: calc(var(--doc-block-gap) * 3) 0 calc(var(--doc-block-gap) * 2);
   font-weight: 700;
 }
 .tpl-mint h3 {
   font-size: 1.2em;
-  margin: 14px 0 8px;
+  margin: calc(var(--doc-block-gap) * 3.5) 0 calc(var(--doc-block-gap) * 2);
   font-weight: 700;
 }
 .tpl-mint h4,
 .tpl-mint h5,
 .tpl-mint h6 {
   font-size: 1em;
-  margin: 10px 0 6px;
+  margin: calc(var(--doc-block-gap) * 2.5) 0 calc(var(--doc-block-gap) * 1.5);
   font-weight: 600;
 }
 
@@ -96,7 +103,7 @@
 
 /* 条目标题（#### A | B | C / #### 标题:::日期）：带上下间距的加粗行 */
 .tpl-mint .entry-head {
-  margin: 14px 0 6px;
+  margin: calc(var(--doc-block-gap) * 3.5) 0 calc(var(--doc-block-gap) * 1.5);
   font-weight: 600;
 }
 
@@ -115,11 +122,11 @@
 
 /* —— 正文 —— */
 .tpl-mint p {
-  margin: 4px 0;
+  margin: var(--doc-block-gap) 0;
 }
 .tpl-mint ul,
 .tpl-mint ol {
-  margin: 4px 0;
+  margin: var(--doc-block-gap) 0;
   padding-left: 1.6em;
 }
 /* Tailwind preflight 把列表标记重置成 none；模板自己给回标记与嵌套层级。 */
@@ -142,7 +149,7 @@
   list-style: lower-roman;
 }
 .tpl-mint li {
-  margin: 4px 0;
+  margin: var(--doc-block-gap) 0;
 }
 .tpl-mint li > p {
   margin: 0;
@@ -153,7 +160,7 @@
 .tpl-mint hr {
   border: none;
   border-top: 1px solid var(--tpl-rule);
-  margin: 10px 0;
+  margin: calc(var(--doc-block-gap) * 2.5) 0;
 }
 .tpl-mint a {
   color: var(--tpl-accent);
@@ -166,7 +173,7 @@
 
 /* 引用：条目里的一句概述 */
 .tpl-mint blockquote {
-  margin: 6px 0;
+  margin: calc(var(--doc-block-gap) * 1.5) 0;
   padding: 2px 0 2px 14px;
   border-left: 3px solid var(--tpl-soft);
   color: var(--tpl-muted);
@@ -177,7 +184,7 @@
 .tpl-mint table {
   width: 100%;
   border-collapse: collapse;
-  margin: 4px 0;
+  margin: var(--doc-block-gap) 0;
 }
 .tpl-mint th,
 .tpl-mint td {
@@ -199,7 +206,7 @@
   font-size: 0.9em;
 }
 .tpl-mint pre {
-  margin: 6px 0;
+  margin: calc(var(--doc-block-gap) * 1.5) 0;
   padding: 10px 12px;
   border-radius: 4px;
   background: var(--tpl-code-bg);

@@ -241,6 +241,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   面试共用）。对话里的图片缩略图也从这里读
       ui.json               0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度（默认 40/60 比例，
                                   拖拽后为像素宽）/ 页签 / 当前页签
+      resume-pdf.json       0600  简历 PDF 导出排版（字号 / 行高 / 段间距 / 字体 /
+                                  页边距 / 纸张），跟着工作空间走，Agent 导出共用
       activity.json         0600  最近 35 天有真实改动的日期；工作日志只在有改动时生成
       Memory/               0700  记忆目录：主 Agent 与所有子 Agent 共用一份
         Memory.md           0600  长期记忆，每次会话注入 instructions；**只在用户明确
@@ -370,6 +372,11 @@ pnpm build                      # 必须无警告级错误
   main 侧 TS）：断言岗位删除会连带清掉所有主简历里的定制稿 / 话术（含历史快照与定稿 sidecar）、
   绑定它的模拟面试与 `interview:<id>` 会话，其他岗位的产物不受影响，后台任务先停，
   岗位不存在时不产生副作用。
+- 简历 PDF 导出排版（参数归一化 / 纸张与毫米转换 / 工作空间 store / 页数解析 / 压到一页的
+  顺序与回落）改完跑 `node scripts/p23-resume-pdf-layout-smoke.mjs`（纯函数级，jiti 直跑）；
+  导出弹层 / 真实分页预览 / 纸张与字体进 PDF / 压页收敛改完跑
+  `pnpm build && node scripts/p24-resume-pdf-dialog-smoke.mjs`（隔离实例 + CDP，留浅色 /
+  深色截图到 `.tmp/p24-resume-pdf-shots/`）。
 - 关窗留后台（托盘 / 菜单栏）改完跑 `pnpm build && node scripts/p12-tray-smoke.mjs`
   （macOS：用辅助功能按窗口关闭按钮，断言关窗只隐藏、单实例能把窗口叫回来、
   关掉偏好后关窗真的销毁窗口）。

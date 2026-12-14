@@ -37,6 +37,7 @@
     "mammoth": "^1.13.0",
     "marked": "^18.4.0",
     "nodemailer": "^10.6.2",
+    "pdfjs-dist": "^5.7.284",
     "radix-ui": "^1.8.1",
     "react-resizable-panels": "^4.27.0",
     "simple-icons": "16.39.0",

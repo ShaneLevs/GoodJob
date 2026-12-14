@@ -4,7 +4,20 @@ import fs from "node:fs";
 
 import { BrowserWindow, dialog } from "electron";
 
-import type { PdfExportPayload, PdfExportResult } from "@shared/types";
+import {
+  defaultResumePdfSettings,
+  normalizeResumePdfSettings,
+  resumePdfMarginsInches,
+  resumePdfPaperSize,
+  resolvePdfRenderLayout,
+  type PdfExportPayload,
+  type PdfExportResult,
+  type PdfFitResult,
+  type PdfPreviewResult,
+  type ResumePdfSettings,
+} from "@shared/types";
+
+import { countPdfPages, fitResumePdfToOnePage } from "./resume-pdf-layout";
 
 /*
  * 简历 / 定制稿 PDF 导出（P2）：
@@ -31,9 +44,6 @@ import type { PdfExportPayload, PdfExportResult } from "@shared/types";
 
 /** 等导出路由就绪的上限：dev 下首编译可能慢一点。 */
 const ROUTE_READY_TIMEOUT_MS = 15_000;
-/** 页边距（英寸；约 1cm），与模板 CSS 的 @page 尺寸配套。 */
-const PAGE_MARGIN_INCHES = 0.39;
-
 /** 渲染层调用约定的名字（见文件头注释）。 */
 const RENDER_EXPORT_FN = "window.__goodjobRenderExport";
 
@@ -76,8 +86,42 @@ export async function renderPdfBytes(payload: PdfExportPayload): Promise<Buffer>
   return renderPdf(payload);
 }
 
+/** 预览：和导出走同一条管线，返回 PDF 字节与真实页数（弹层用它分页预览）。 */
+export async function previewPdf(payload: PdfExportPayload): Promise<PdfPreviewResult> {
+  const pdf = await renderPdf(payload);
+  return { pages: countPdfPages(pdf), data: new Uint8Array(pdf) };
+}
+
+/**
+ * 「压到一页」：在 main 里按同一管线反复排版数页，
+ * 使用户停留在真正能收敛的那一档参数上。
+ */
+export async function fitPdfToOnePage(payload: PdfExportPayload): Promise<PdfFitResult> {
+  const templateId = payload.templateId ?? undefined;
+  const start =
+    payload.layout === undefined
+      ? defaultResumePdfSettings(templateId)
+      : normalizeResumePdfSettings(payload.layout, templateId);
+  return fitResumePdfToOnePage(start, async (settings) => {
+    const pdf = await renderPdf({ ...payload, layout: settings });
+    return countPdfPages(pdf);
+  });
+}
+
+/** 本次渲染实际使用的版式：payload 带就用，否则跟随当前模板默认。 */
+function resolveLayout(payload: PdfExportPayload): ResumePdfSettings {
+  return payload.layout === undefined
+    ? defaultResumePdfSettings(payload.templateId)
+    : normalizeResumePdfSettings(payload.layout, payload.templateId);
+}
+
 async function renderPdf(payload: PdfExportPayload): Promise<Buffer> {
   if (payload.markdown.trim() === "") throw new Error("内容是空的，没有可导出的东西。");
+
+  const settings = resolveLayout(payload);
+  const renderLayout = resolvePdfRenderLayout(settings, payload.templateId);
+  const paper = resumePdfPaperSize(settings.paper);
+  const margins = resumePdfMarginsInches(settings);
 
   const win = new BrowserWindow({
     show: false,
@@ -93,18 +137,25 @@ async function renderPdf(payload: PdfExportPayload): Promise<Buffer> {
     await loadExportRoute(win);
     await waitForExportRoute(win);
     await win.webContents.executeJavaScript(
-      `${RENDER_EXPORT_FN}(${JSON.stringify(payload.markdown)}, ${JSON.stringify(payload.templateId ?? null)}, ${JSON.stringify(payload.imageUrls ?? null)})`,
+      `${RENDER_EXPORT_FN}(${JSON.stringify(payload.markdown)}, ${JSON.stringify(payload.templateId ?? null)}, ${JSON.stringify(payload.imageUrls ?? null)}, ${JSON.stringify(renderLayout)})`,
       true,
     );
 
+    // A4 / Letter / A5 直接用 Electron 的内置纸型，保证与 0.3.9 的默认 A4 完全一致；
+    // B5 不在内置清单里，用英寸对象（PrintToPDFOptions.pageSize 的长度单位是英寸）。
+    const pageSize: Electron.PrintToPDFOptions["pageSize"] =
+      paper.id === "B5"
+        ? { width: paper.widthMm / 25.4, height: paper.heightMm / 25.4 }
+        : paper.id;
+
     const pdf = await win.webContents.printToPDF({
-      pageSize: "A4",
+      pageSize,
       printBackground: true,
       margins: {
-        top: PAGE_MARGIN_INCHES,
-        bottom: PAGE_MARGIN_INCHES,
-        left: PAGE_MARGIN_INCHES,
-        right: PAGE_MARGIN_INCHES,
+        top: margins.top,
+        bottom: margins.bottom,
+        left: margins.left,
+        right: margins.right,
       },
     });
 

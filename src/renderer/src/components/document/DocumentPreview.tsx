@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
+
+import type { ResumePdfSettings } from "@shared/types";
 
 import { cn } from "@/lib/utils";
 import { useMarkdownPreviewDark, useMarkdownTheme } from "@/components/document/MarkdownTheme";
@@ -16,6 +18,29 @@ interface DocumentPreviewProps {
   imageUrls?: Readonly<Record<string, string>>;
   /** 内容为空时纸面位置的提示文案（各使用处自己给，别在这里塞业务话术）。 */
   emptyText?: string;
+  /**
+   * 简历 PDF 的版式参数。导出弹层 / 导出路由与编辑器预览共用同一套 CSS 变量；
+   * 不传时就是模板默认值（0.3.9 的版式）。
+   */
+  layout?: ResumePdfSettings;
+}
+
+/** 版式参数 → 纸面上的 CSS 变量（模板 CSS 里都有同名默认值）。 */
+export function documentLayoutStyle(
+  layout?: ResumePdfSettings,
+): CSSProperties | undefined {
+  if (layout === undefined) return undefined;
+  const style: CSSProperties & Record<string, string | number> = {
+    "--doc-font-size": `${layout.fontSize}px`,
+    "--doc-line-height": `${layout.lineHeight}`,
+    "--doc-block-gap": `${layout.blockGap}px`,
+  };
+  if (layout.fontFamily !== null) {
+    // 后面接模板自己的字体栈，缺 CJK 字形时按字体栈逐字回退。
+    style["--doc-font-family"] =
+      `"${layout.fontFamily.replace(/["\\]/g, "")}", var(--doc-font-family-default)`;
+  }
+  return style;
 }
 
 /**
@@ -31,6 +56,7 @@ export function DocumentPreview({
   templateId,
   imageUrls,
   emptyText,
+  layout,
 }: DocumentPreviewProps) {
   const themeId = useMarkdownTheme();
   const previewDark = useMarkdownPreviewDark();
@@ -63,6 +89,7 @@ export function DocumentPreview({
           previewDark ? "doc-paper-dark ring-white/10" : "bg-white ring-black/5",
           template.paperClass,
         )}
+        style={documentLayoutStyle(layout)}
       >
         <div className="doc-body" dangerouslySetInnerHTML={{ __html: html }} />
       </div>

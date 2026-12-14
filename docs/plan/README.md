@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | P5 | [P5-orchestrator.md](./P5-orchestrator.md) | 已完成并验收（2026-12-14）；偏差回写文首 |
 | 模型自动切换 | [model-fallback.md](./model-fallback.md) | 已实现并验收（2026-12-10） |
+| 导出排版可调 | [resume-pdf-export.md](./resume-pdf-export.md) | 已实现并自检（2026-12-14）；偏差回写文首 |
 
 > 已完成的分期计划（P1 / P2 / P3 / P4 / P6 / P8）在实现验收后已移除，代码与偏差以
 > `docs/ARCHITECTURE.md`、`docs/BROWSER-AGENT.md` 及各模块源码为准，不再保留过程文档。

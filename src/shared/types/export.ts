@@ -1,3 +1,221 @@
+/** 简历 PDF 的纸张。尺寸见 `RESUME_PDF_PAPERS`。 */
+export type ResumePdfPaper = "A4" | "Letter" | "B5" | "A5";
+
+/** 四边页边距（mm）。 */
+export interface ResumePdfMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * 简历 PDF 的排版设置。跟着工作空间存（`<workspace>/resume-pdf.json`，0600）。
+ *
+ * `customized = false` 表示用户还没动过任何参数：读取时整份用当前模板的默认值，
+ * 换主题自然跟着变；动过任何一项就把整份固定下来（`customized = true`），
+ * 「恢复默认」再清掉标记。
+ */
+export interface ResumePdfSettings {
+  customized: boolean;
+  /** 正文字号（px）。标题用 em，跟随这个基准。 */
+  fontSize: number;
+  /** 正文行高（无单位倍数）。 */
+  lineHeight: number;
+  /** 块级间距基准（px）：段落 / 列表等按主题既有比例用 calc() 缩放。 */
+  blockGap: number;
+  /** 字体族；null = 模板自带字体栈（Lexend + 系统中文字体）。 */
+  fontFamily: string | null;
+  margins: ResumePdfMargins;
+  paper: ResumePdfPaper;
+}
+
+/** 参数范围（渲染层控件与 main 归一化共用）。 */
+export const RESUME_PDF_RANGES = {
+  fontSize: { min: 12, max: 16, step: 0.5 },
+  lineHeight: { min: 1.2, max: 1.8, step: 0.05 },
+  blockGap: { min: 0, max: 12, step: 1 },
+  marginMm: { min: 10, max: 30, step: 1 },
+} as const;
+
+/** 纸张尺寸（mm）。顺序即界面下拉顺序，A4 在最前。 */
+export const RESUME_PDF_PAPERS: readonly {
+  id: ResumePdfPaper;
+  label: string;
+  widthMm: number;
+  heightMm: number;
+}[] = [
+  { id: "A4", label: "A4（210 × 297 mm）", widthMm: 210, heightMm: 297 },
+  { id: "Letter", label: "Letter（216 × 279 mm）", widthMm: 215.9, heightMm: 279.4 },
+  { id: "B5", label: "B5（176 × 250 mm）", widthMm: 176, heightMm: 250 },
+  { id: "A5", label: "A5（148 × 210 mm）", widthMm: 148, heightMm: 210 },
+];
+
+/** 主题默认字号 / 行高 / 段间距；与四套模板 CSS 里的默认值一致。 */
+export const RESUME_PDF_THEME_DEFAULTS: Record<
+  string,
+  { fontSize: number; lineHeight: number; blockGap: number }
+> = {
+  mint: { fontSize: 14, lineHeight: 1.6, blockGap: 4 },
+  graphite: { fontSize: 14, lineHeight: 1.68, blockGap: 5 },
+  navy: { fontSize: 14, lineHeight: 1.64, blockGap: 5 },
+};
+
+/** 默认页边距（mm）：与 0.3.9 的 0.39in 对齐（换算时保留两位小数）。 */
+export const RESUME_PDF_DEFAULT_MARGIN_MM = 10;
+
+export function resumePdfThemeDefaults(templateId?: string): {
+  fontSize: number;
+  lineHeight: number;
+  blockGap: number;
+} {
+  return RESUME_PDF_THEME_DEFAULTS[templateId ?? ""] ?? RESUME_PDF_THEME_DEFAULTS.mint!;
+}
+
+/** 某套模板的默认排版（恢复默认 / 没自定义过时使用）。 */
+export function defaultResumePdfSettings(templateId?: string): ResumePdfSettings {
+  const theme = resumePdfThemeDefaults(templateId);
+  return {
+    customized: false,
+    fontSize: theme.fontSize,
+    lineHeight: theme.lineHeight,
+    blockGap: theme.blockGap,
+    fontFamily: null,
+    margins: {
+      top: RESUME_PDF_DEFAULT_MARGIN_MM,
+      right: RESUME_PDF_DEFAULT_MARGIN_MM,
+      bottom: RESUME_PDF_DEFAULT_MARGIN_MM,
+      left: RESUME_PDF_DEFAULT_MARGIN_MM,
+    },
+    paper: "A4",
+  };
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function normalizeMargin(value: unknown, fallback: number): number {
+  return clampNumber(
+    value,
+    RESUME_PDF_RANGES.marginMm.min,
+    RESUME_PDF_RANGES.marginMm.max,
+    fallback,
+  );
+}
+
+export function isResumePdfPaper(value: unknown): value is ResumePdfPaper {
+  return RESUME_PDF_PAPERS.some((paper) => paper.id === value);
+}
+
+/**
+ * 收敛成一份合法设置（main 读写文件与 IPC 的边界都过这里）。
+ * 缺失 / 非法字段回落到 `templateId` 的主题默认值。
+ */
+export function normalizeResumePdfSettings(
+  raw: unknown,
+  templateId?: string,
+): ResumePdfSettings {
+  const defaults = defaultResumePdfSettings(templateId);
+  const record =
+    typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const marginsRaw =
+    typeof record.margins === "object" && record.margins !== null
+      ? (record.margins as Record<string, unknown>)
+      : {};
+  return {
+    customized: record.customized === true,
+    fontSize: clampNumber(
+      record.fontSize,
+      RESUME_PDF_RANGES.fontSize.min,
+      RESUME_PDF_RANGES.fontSize.max,
+      defaults.fontSize,
+    ),
+    lineHeight: clampNumber(
+      record.lineHeight,
+      RESUME_PDF_RANGES.lineHeight.min,
+      RESUME_PDF_RANGES.lineHeight.max,
+      defaults.lineHeight,
+    ),
+    blockGap: clampNumber(
+      record.blockGap,
+      RESUME_PDF_RANGES.blockGap.min,
+      RESUME_PDF_RANGES.blockGap.max,
+      defaults.blockGap,
+    ),
+    fontFamily:
+      typeof record.fontFamily === "string" && record.fontFamily.trim() !== ""
+        ? record.fontFamily.trim()
+        : null,
+    margins: {
+      top: normalizeMargin(marginsRaw.top, defaults.margins.top),
+      right: normalizeMargin(marginsRaw.right, defaults.margins.right),
+      bottom: normalizeMargin(marginsRaw.bottom, defaults.margins.bottom),
+      left: normalizeMargin(marginsRaw.left, defaults.margins.left),
+    },
+    paper: isResumePdfPaper(record.paper) ? record.paper : defaults.paper,
+  };
+}
+
+/** 纸张尺寸；未知值回落到 A4。 */
+export function resumePdfPaperSize(paper: ResumePdfPaper): {
+  id: ResumePdfPaper;
+  widthMm: number;
+  heightMm: number;
+} {
+  return RESUME_PDF_PAPERS.find((item) => item.id === paper) ?? RESUME_PDF_PAPERS[0]!;
+}
+
+/**
+ * 页边距 → printToPDF 的英寸值。
+ * 保留两位小数：10mm 因此精确落在 0.39in，与 0.3.9 的默认页边距一致。
+ */
+export function resumePdfMarginsInches(settings: ResumePdfSettings): ResumePdfMargins {
+  const toInches = (mm: number): number =>
+    Math.round((mm / 25.4) * 100) / 100;
+  return {
+    top: toInches(settings.margins.top),
+    right: toInches(settings.margins.right),
+    bottom: toInches(settings.margins.bottom),
+    left: toInches(settings.margins.left),
+  };
+}
+
+/** 交给 #export 路由的解析结果：设置 + 纸张物理尺寸（mm）。 */
+export interface PdfRenderLayout {
+  settings: ResumePdfSettings;
+  paperWidthMm: number;
+  paperHeightMm: number;
+}
+
+/** 预览回执：PDF 字节 + 页数（页数 = 成品 PDF 的真实页数）。 */
+export interface PdfPreviewResult {
+  pages: number;
+  data: Uint8Array;
+}
+
+/** 「压到一页」回执：fitted=false 时 settings 是用户原来的设置。 */
+export interface PdfFitResult {
+  settings: ResumePdfSettings;
+  pages: number;
+  fitted: boolean;
+}
+
+/** 把 payload 解析成渲染路由要的版式（main 与测试共用）。 */
+export function resolvePdfRenderLayout(
+  settings: ResumePdfSettings,
+  templateId?: string,
+): PdfRenderLayout {
+  const normalized = normalizeResumePdfSettings(settings, templateId);
+  const paper = resumePdfPaperSize(normalized.paper);
+  return {
+    settings: normalized,
+    paperWidthMm: paper.widthMm,
+    paperHeightMm: paper.heightMm,
+  };
+}
+
 /** pdf:export 的入参。 */
 export interface PdfExportPayload {
   /** 要排版的 Markdown 源文。 */
@@ -11,6 +229,8 @@ export interface PdfExportPayload {
    * 随导出请求一起送进来，导出窗不需要再访问文件系统；图片位置由 Markdown 决定。
    */
   imageUrls?: Record<string, string>;
+  /** 排版设置；不传时 main 用当前工作空间记住的那份。 */
+  layout?: ResumePdfSettings;
 }
 
 /** pdf:export 的回执：用户取消返回 null。 */

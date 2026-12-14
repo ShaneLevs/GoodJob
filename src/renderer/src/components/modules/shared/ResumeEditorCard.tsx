@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CircleAlert, FileDown, Gauge, Save } from "lucide-react";
 
-import type { ResumeDocTarget, ResumeFileEvent } from "@shared/types";
+import type { ResumeDocTarget, ResumeFileEvent, ResumePdfSettings } from "@shared/types";
+import { useMarkdownTheme } from "@/components/document/MarkdownTheme";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -12,6 +13,7 @@ import {
 } from "@/components/document/render";
 
 import { DocumentPreview } from "@/components/document/DocumentPreview";
+import { ResumePdfExportDialog } from "@/components/document/ResumePdfExportDialog";
 
 import { ResumeMarkdownEditor } from "./ResumeMarkdownEditor";
 
@@ -68,7 +70,11 @@ export function ResumeEditorCard({
   const [error, setError] = useState<string | null>(null);
   /** 导出之类的瞬时回执（成功提示），几秒后自己消失。 */
   const [notice, setNotice] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+  /** 导出设置弹层开合（点「PDF」先开弹层，弹层里再走保存对话框）。 */
+  const [exportOpen, setExportOpen] = useState(false);
+  /** 当前工作空间的 PDF 排版；编辑器预览与导出弹层共用。 */
+  const [pdfSettings, setPdfSettings] = useState<ResumePdfSettings | null>(null);
+  const markdownTheme = useMarkdownTheme();
   /** read 回执里的简历名，导出文件名的缺省值。 */
   const [docName, setDocName] = useState<string | null>(null);
   /** 正文引用的 upload/ 图片 → data URL；预览与导出共用。 */
@@ -137,6 +143,15 @@ export function ResumeEditorCard({
     return () => clearTimeout(timeout);
   }, [notice]);
 
+  // 导出排版是工作空间级设置：编辑器预览也跟随，打开导出弹层前先读一次。
+  const loadPdfSettings = useCallback((): void => {
+    void window.goodjob.pdf.getSettings(markdownTheme).then(setPdfSettings);
+  }, [markdownTheme]);
+
+  useEffect(() => {
+    loadPdfSettings();
+  }, [loadPdfSettings]);
+
   const save = useCallback((): void => {
     if (!dirty || content === null) return;
     setError(null);
@@ -152,28 +167,16 @@ export function ResumeEditorCard({
       });
   }, [dirty, content, draft, target]);
 
-  const exportPdf = useCallback((): void => {
-    if (draft.trim() === "" || exporting) return;
+  // 导出不走模型：打开设置弹层，图片按当前 draft 重新取一次再交给预览 / 导出。
+  const openExportDialog = useCallback((): void => {
+    if (draft.trim() === "") return;
     setError(null);
-    setExporting(true);
-    // 导出不走模型：排版复用预览管线（main 起隐藏窗口渲染后 printToPDF）。
-    // 图片按当前 draft 重新取一次，避免改完图片引用立刻导出时拿到旧图。
+    setNotice(null);
+    loadPdfSettings();
     void resolveUploadImages(imageSources)
-      .then((urls) =>
-        window.goodjob.pdf.export({
-          markdown: draft,
-          fileName: exportFileName ?? docName ?? undefined,
-          imageUrls: Object.keys(urls).length > 0 ? urls : undefined,
-        }),
-      )
-      .then((result) => {
-        if (result !== null) setNotice(`已导出：${result.savedTo}`);
-      })
-      .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : String(cause));
-      })
-      .finally(() => setExporting(false));
-  }, [draft, exporting, exportFileName, docName, imageSources]);
+      .then(setImageUrls)
+      .finally(() => setExportOpen(true));
+  }, [draft, imageSources, loadPdfSettings]);
 
   // Cmd/Ctrl + S 保存（两个模式下都要能用）。
   useEffect(() => {
@@ -230,8 +233,8 @@ export function ResumeEditorCard({
             variant="ghost"
             size="sm"
             className="text-muted-foreground"
-            disabled={draft.trim() === "" || exporting}
-            onClick={exportPdf}
+            disabled={draft.trim() === ""}
+            onClick={openExportDialog}
           >
             <FileDown />
             PDF
@@ -272,9 +275,27 @@ export function ResumeEditorCard({
         {mode === "edit" ? (
           <ResumeMarkdownEditor value={draft} onChange={setDraft} />
         ) : (
-          <DocumentPreview markdown={draft} imageUrls={imageUrls} emptyText={emptyText} />
+          <DocumentPreview
+            markdown={draft}
+            imageUrls={imageUrls}
+            emptyText={emptyText}
+            layout={pdfSettings ?? undefined}
+          />
         )}
       </div>
+
+      <ResumePdfExportDialog
+        open={exportOpen}
+        onOpenChange={(next) => {
+          setExportOpen(next);
+          if (!next) loadPdfSettings();
+        }}
+        markdown={draft}
+        templateId={markdownTheme}
+        imageUrls={imageUrls}
+        fileName={exportFileName ?? docName ?? undefined}
+        onExported={(savedTo) => setNotice(`已导出：${savedTo}`)}
+      />
     </div>
   );
 }
