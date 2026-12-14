@@ -54,10 +54,12 @@ const check = (label, fn) => {
 
 // 只回 SSE 头、永不发正文：模拟「中转站连上了但不吐数据」。
 let connectionClosed = false;
+let requestSeen = false;
 const markClosed = () => {
   connectionClosed = true;
 };
 const server = http.createServer((req, res) => {
+  requestSeen = true;
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -91,6 +93,10 @@ try {
         vision: false,
         missingApiKey: false,
       }),
+      // 子 Agent 的模型链：这里返回空，让 requireModelChain 回落到 resolveActive。
+      // （模型装配改成「子 Agent 独立默认」后，这个假 deps 少了它会在发请求前就报错，
+      // 断言「连接被中止」就永远测不到真正的中止路径。）
+      resolveSubagentChain: async () => [],
       get: () => null,
     },
     modelSessions: { chainFor: async () => [], commit() {} },
@@ -138,11 +144,15 @@ try {
     instruction: "查一下",
   });
 
-  // 控制器是在 executeSubagent 里、模型请求真正开始前才登记的；轮询到它出现
-  // 再中止，避免「活动已显示 running 但还来不及挂控制器」的窗口。
+  // 轮询到「控制器已登记 + 请求已经到服务端」再中止：控制器登记早于真正发请求，
+  // 太早中止会让请求根本没建立（连接自然也不会被断），断言就失去意义。
   let aborted = false;
   const abortDeadline = Date.now() + 10_000;
   while (!aborted && Date.now() < abortDeadline) {
+    if (!requestSeen) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      continue;
+    }
     aborted = wf.abortTask(key, taskId, taskId);
     if (!aborted) await new Promise((resolve) => setTimeout(resolve, 50));
   }

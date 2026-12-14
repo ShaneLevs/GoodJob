@@ -29,13 +29,36 @@ import { scenarioOf } from "./skills";
 import { subagentSkillIndex, subagentToolsFor } from "./tools";
 
 /**
- * 子 agent 与工作流都不设总时长 / 步数上限：长任务本来就该一直跑到模型自己收尾，
- * 跑歪了由用户手动停止兜底（`abortTask` / `abort`）。
+ * 时间预算集中在这里，公私两个入口共用；测试可通过 `WorkflowService` 构造参数的
+ * `timeouts` 注入毫秒级预算，不依赖真等 20 分钟。
  *
- * 唯一的时间限制是「单次 AI 接口调用 15 分钟」，在模型中间件
- * （`agent/model-timeout.ts`）里执行；它只管一次请求，不限制工具执行、
- * 子任务等待或整轮对话的时长。
+ * 子 agent 的步数仍然不设上限（长任务本来就该跑到模型自己收尾），但总时长有硬预算：
+ * 到点复用中止路径（abort signal）真的停掉模型请求，不留在后台烧 token。
+ *
+ * 依据：
+ * - resume / job 以本地读写 + 模型写作为主，20 分钟足够；再久基本是卡住而不是慢。
+ * - companies / jobs 要联网调研站点 / 逐条抓 JD，放宽到 25 分钟。
+ * - 一条工作流最多 20 个任务、分多个波次；90 分钟覆盖正常的两三波长任务，
+ *   同时也是单条工作流的总成本上限。
+ * - 单次 AI 接口调用的 15 分钟超时（`agent/model-timeout.ts`）仍然独立生效，
+ *   它只管一次请求，挡的是网关卡死。
  */
+export const SUBAGENT_TASK_TIMEOUT_MS: Readonly<Record<SubagentRole, number>> = {
+  resume: 20 * 60_000,
+  job: 20 * 60_000,
+  companies: 25 * 60_000,
+  jobs: 25 * 60_000,
+};
+export const WORKFLOW_TOTAL_BUDGET_MS = 90 * 60_000;
+
+/** 时间预算的注入入口：只给测试缩短，生产走上面的默认值。 */
+export interface WorkflowTimeouts {
+  /** 按角色的单任务预算（毫秒）；未给的沿用默认值。 */
+  taskTimeoutMs?: Partial<Record<SubagentRole, number>>;
+  /** 整条工作流的总预算（毫秒），默认 90 分钟。 */
+  workflowBudgetMs?: number;
+}
+
 /** 子 agent 输出回灌 GoodJob 时的截断上限。 */
 const SUBAGENT_SUMMARY_LIMIT = 20_000;
 /** 子 agent 循环中途裁剪旧工具结果时保留的消息条数（见 runtime 的同名参数）。 */
@@ -175,6 +198,10 @@ export class WorkflowService {
   private readonly queues = new Map<ConversationKey, QueuedWorkflow[]>();
   /** 正在排空队列的对话（保证一条对话只有一个 drain 循环）。 */
   private readonly draining = new Set<ConversationKey>();
+  /** 所有在跑的预算计时器：任务结束 / 工作流结束 / abortAll / 切工作区时统一收掉。 */
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly taskTimeoutMs: Readonly<Record<SubagentRole, number>>;
+  private readonly workflowBudgetMs: number;
 
   private markActive(state: WorkflowState): void {
     this.active.set(state.key, state);
@@ -182,6 +209,28 @@ export class WorkflowService {
 
   private releaseActive(state: WorkflowState): void {
     if (this.active.get(state.key) === state) this.active.delete(state.key);
+  }
+
+  /**
+   * 登记一只预算计时器：到点执行 `fire`，任务 / 工作流收尾时调返回的函数清掉。
+   * `unref` 让计时器本身不阻止进程退出（即便某条异常路径漏清，也不会吊住进程）。
+   */
+  private scheduleTimer(ms: number, fire: () => void): () => void {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      fire();
+    }, ms);
+    (timer as { unref?: () => void }).unref?.();
+    this.timers.add(timer);
+    return () => {
+      if (this.timers.delete(timer)) clearTimeout(timer);
+    };
+  }
+
+  /** 一次清掉全部预算计时器（abortAll / 切工作区）。 */
+  private clearTimers(): void {
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers.clear();
   }
 
   /**
@@ -254,8 +303,12 @@ export class WorkflowService {
     private readonly hooks: WorkflowHooks = {},
     /** 派发活动面板（对话顶部的活动条）；不传时活动接口全部静默。 */
     private readonly board: DispatchBoard | null = null,
+    /** 时间预算；只给测试注入毫秒级值，生产用默认的 20 / 25 分钟与 90 分钟。 */
+    timeouts: WorkflowTimeouts = {},
   ) {
     this.dir = workspace.workflows;
+    this.taskTimeoutMs = { ...SUBAGENT_TASK_TIMEOUT_MS, ...timeouts.taskTimeoutMs };
+    this.workflowBudgetMs = timeouts.workflowBudgetMs ?? WORKFLOW_TOTAL_BUDGET_MS;
   }
 
   useWorkspace(workspace: WorkspacePaths): void {
@@ -349,8 +402,9 @@ export class WorkflowService {
    * 后台派发单个子 agent：立刻返回，结果经 hooks 回到收件箱。
    *
    * 与 `runSubagent` 的区别只有生命周期：这里不继承主 run 的 abortSignal（用户
-   * 停止主对话不该把已经派出去的活杀掉）。不设总时长 / 步数上限，用户可以在活动条里
-   * 单独终止它（`abortTask`），或用 `abort(key)` 停掉整条对话的后台任务。
+   * 停止主对话不该把已经派出去的活杀掉）。步数不设上限，总时长按角色预算
+   * （`SUBAGENT_TASK_TIMEOUT_MS`）；用户也可以在活动条里单独终止它（`abortTask`），
+   * 或用 `abort(key)` 停掉整条对话的后台任务。
    */
   dispatchSubagent(input: SubagentDispatchInput): { taskId: string } {
     this.validateRole(input.agent, input.targetId ?? null);
@@ -612,6 +666,21 @@ export class WorkflowService {
     parentSignal: AbortSignal | undefined,
   ): Promise<WorkflowRunResult> {
     const link = this.linkSignal(state.key, parentSignal);
+    // 整条工作流的总预算从开始执行计时（排队时间不算）。到点中止工作流级信号，
+    // 在跑的任务走同一条 abort 路径立刻停掉；pending 在收尾里落 blocked。
+    let budgetExceeded = false;
+    const budgetMessage = workflowBudgetMessage(this.workflowBudgetMs);
+    const clearBudgetTimer = this.scheduleTimer(this.workflowBudgetMs, () => {
+      budgetExceeded = true;
+      link.controller.abort(new Error(budgetMessage));
+    });
+    // 收尾 / 中途把 pending 落 blocked 时的原因：预算耗尽优先于普通中止。
+    const interruptedReason = (): string =>
+      budgetExceeded
+        ? `${budgetMessage}，任务未执行。`
+        : link.signal.aborted
+          ? "工作流已中止。"
+          : "前置任务没有完成，已跳过。";
     const byId = new Map(state.tasks.map((task) => [task.id, task]));
     // 活动条与工作流状态同步：进这一步时把当前快照推上去（含被跳过 / 中止的任务）。
     const syncBoard = (): void => {
@@ -668,7 +737,7 @@ export class WorkflowService {
           for (const task of state.tasks) {
             if (task.status !== "pending") continue;
             task.status = "blocked";
-            task.error = link.signal.aborted ? "工作流已中止。" : "前置任务没有完成，已跳过。";
+            task.error = interruptedReason();
             task.finishedAt = new Date().toISOString();
             this.board?.updateTask(state.key, state.id, task.id, {
               status: "blocked",
@@ -703,10 +772,11 @@ export class WorkflowService {
         });
       }
     } finally {
+      clearBudgetTimer();
       for (const task of state.tasks) {
         if (task.status !== "pending") continue;
         task.status = "blocked";
-        task.error = link.signal.aborted ? "工作流已中止。" : "前置任务没有完成，已跳过。";
+        task.error = interruptedReason();
         task.finishedAt = new Date().toISOString();
         this.board?.updateTask(state.key, state.id, task.id, {
           status: "blocked",
@@ -762,6 +832,7 @@ export class WorkflowService {
 
   /** 停掉所有正在跑的任务（应用退出 / 删除工作空间 / 用户停止 GoodJob run）。 */
   abortAll(): void {
+    this.clearTimers();
     for (const controller of this.controllers) controller.abort(new Error("工作流已停止。"));
     this.controllers.clear();
     this.controllersByKey.clear();
@@ -985,9 +1056,9 @@ export class WorkflowService {
       tools: subagentToolsFor(this.deps, role, targetId, browserKey),
       // 子任务不需要长篇输出；给 GoodJob 留足上下文。
       maxOutputTokens: Math.min(target.maxOutputTokens, 32_000),
-      // 不设步数 / 总时长上限：抓一页一个动作，几十步对整站搜岗这类任务是常态。
-      // 必须显式 isLoopFinished()，否则 AI SDK 默认 20 步截断；用户可在活动条里
-      // 单独终止某个子 Agent。单次接口调用的 15 分钟超时在模型中间件里。
+      // 步数不设上限：抓一页一个动作，几十步对整站搜岗这类任务是常态。必须显式
+      // isLoopFinished()，否则 AI SDK 默认 20 步截断。总时长由角色预算兜底
+      // （到点中止本次子 Agent），单次接口调用的 15 分钟超时在模型中间件里。
       stopWhen: isLoopFinished(),
       // 浏览器任务单次快照 18–19K 字符，几十步就能把窗口顶满；接近阈值时裁掉较早的
       // 工具结果，让子 agent 能把任务做完再写总结。
@@ -1008,6 +1079,16 @@ export class WorkflowService {
     });
 
     const link = this.linkSignal(null, parentSignal);
+    // 单任务预算（按角色）：到点直接中止这个子 Agent 的 abort signal。这条信号
+    // 同时是模型请求的 abortSignal，所以模型流会被真正断掉，不是只改状态；
+    // 任务收尾（成功 / 失败 / 中止）时在 finally 里清掉计时器。
+    const taskTimeoutMs = this.taskTimeoutMs[role];
+    const clearTaskTimer =
+      taskTimeoutMs > 0
+        ? this.scheduleTimer(taskTimeoutMs, () =>
+            link.controller.abort(new Error(taskTimeoutMessage(taskTimeoutMs))),
+          )
+        : () => {};
     // 登记到活动 + 任务：用户在活动条 / 实时弹窗里可以单独终止这个子 Agent。
     const abortKey =
       abortMeta === undefined || abortMeta === null ? null : `${abortMeta.activityId}:${abortMeta.taskId}`;
@@ -1081,8 +1162,14 @@ export class WorkflowService {
         ms: Date.now() - startedAt,
         error: errorMessage(error),
       });
+      // 中止（用户手动 / 任务超时）时流的底层错误不一定带着我们写的原因；
+      // 统一换成 signal.reason，任务失败原因才是人话。
+      if (link.signal.aborted) {
+        throw link.signal.reason instanceof Error ? link.signal.reason : new Error("任务被中止。");
+      }
       throw error;
     } finally {
+      clearTaskTimer();
       if (abortKey !== null) this.taskControllers.delete(abortKey);
       live?.dispose();
       link.dispose();
@@ -1093,8 +1180,8 @@ export class WorkflowService {
   }
 
   /**
-   * 一条任务链的中止信号：只做「父级中止向下传播 + 登记 / 注销」，不设任何超时。
-   * 用户停止、删除工作空间、应用退出是仅有的三条中止来源。
+   * 一条任务链的中止信号：只做「父级中止向下传播 + 登记 / 注销」。
+   * 中止来源：用户停止、删除工作空间、应用退出、单任务 / 整条工作流的预算到点。
    */
   private linkSignal(key: ConversationKey | null, parent: AbortSignal | undefined) {
     const controller = new AbortController();
@@ -1306,6 +1393,23 @@ function normalizeTarget(value: string | null | undefined): string | null {
 
 function clip(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}\n…（输出过长已截断）` : text;
+}
+
+/** 预算时长的中文写法：正常是「20 分钟」，测试注入的毫秒级预算也能读懂。 */
+function formatBudget(ms: number): string {
+  if (ms >= 60_000) return `${Math.round(ms / 60_000)} 分钟`;
+  if (ms >= 1_000) return `${Math.round(ms / 1_000)} 秒`;
+  return `${ms} 毫秒`;
+}
+
+/** 单任务超时的失败原因（写进任务 error，界面与回执都读它）。 */
+function taskTimeoutMessage(ms: number): string {
+  return `任务超时（${formatBudget(ms)}）。`;
+}
+
+/** 整条工作流超预算的失败原因（在跑任务的中止原因与 pending 的 blocked 原因共用）。 */
+function workflowBudgetMessage(ms: number): string {
+  return `工作流超出 ${formatBudget(ms)}总预算。`;
 }
 
 function errorMessage(error: unknown): string {

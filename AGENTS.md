@@ -324,7 +324,9 @@ pnpm build                      # 必须无警告级错误
  `node scripts/p11-model-timeout-smoke.mjs`：验证超时后换连接重试、重试用尽报错、用户主动中止不重试；
  子 Agent 手动终止改完跑 `node scripts/p11-subagent-abort-smoke.mjs`：验证只停指定任务、失败原因标明
  用户手动终止、回执钩子照常触发、HTTP 连接确实被中止。工作流图校验 / 波次调度 / 同角色串行 /
- 跳过传播 / 中断收尾改完跑 `node scripts/p22-workflow-core-smoke.mjs`。模型自动切换 / 候选链 / 会话生效模型改完跑
+ 跳过传播 / 中断收尾 / 超时预算改完跑 `node scripts/p22-workflow-core-smoke.mjs`：超时预算一项验证
+ 单任务到点 failed 且依赖 blocked、整条 90 分钟预算耗尽会停掉在跑任务并 blocked pending，毫秒级注入不真等。
+ 模型自动切换 / 候选链 / 会话生效模型改完跑
  `node scripts/p13-model-fallback-smoke.mjs`：验证 401 切下一个、全失败聚合错误、用户中止不切、
  流式出正文前切 / 出正文后不重放、视觉与停用 / 缺 Key 过滤、参数适配、关闭开关只有起点、
  以及会话生效模型按对话隔离（子 Agent 用独立默认，不回写主对话）。
