@@ -48,10 +48,11 @@
 .shot { position: relative; overflow: hidden; border-radius: var(--r-lg); background: var(--surface); }
 .shot > img { display: block; width: 100%; height: auto; }
 
-/* 大截图那一屏：截图占满一屏剩下的部分 */
-#product .shot-fit { flex: 1 1 0; min-height: 0; }
-#product .shot-fit > .shot { height: 100%; }
-#product .shot-fit .shot > img { height: 100%; object-fit: cover; object-position: 50% 0; }
+/* 大截图那一屏：按 1100×687 原比例完整显示，section 跟着长高，往下滚看全貌 */
+#product { height: auto; min-height: 100vh; min-height: 100svh; }
+#product .shot-fit { flex: 0 0 auto; min-height: 0; }
+#product .shot-fit > .shot { height: auto; }
+#product .shot-fit .shot > img { display: block; width: 100%; height: auto; }
 
 /* 截图：等比铺满宽度，不做裁切 */
 #approval figure.shot, #preferences figure.shot, #companies figure.shot { margin: 0; }
@@ -61,10 +62,19 @@
 #download .ic-row { margin: var(--s-3) 0 var(--s-4); }
 #download figure.shot { margin-top: var(--s-6); }
 @media (max-width: 639px) { .nav__actions, .nav__links { display: none; } }
-/* 手机上的首屏窗口：让它抱住截图本身，别留一大块空的暖色底 */
+/* 首屏窗口：按截图完整高度长高，滚动看全貌（不再用底部渐隐把图裁掉） */
+main > section.hero--centred { height: auto; min-height: 100vh; min-height: 100svh; }
+.hero--centred .hero__window {
+  flex: 0 0 auto; min-height: 0; padding: var(--s-6);
+  -webkit-mask-image: none; mask-image: none;
+}
+.hero--centred .hero__window > .ly-piece {
+  position: relative; left: auto; top: auto; z-index: 1;
+  width: min(880px, 100%); margin-inline: auto; transform: none;
+  border-radius: var(--r-md); overflow: hidden;
+}
 @media (max-width: 639px) {
-  .hero--centred .hero__window { flex: 0 0 auto; height: auto; min-height: 0; padding: var(--s-4); }
-  .hero--centred .hero__window > .ly-piece { position: static; width: 100%; transform: none; }
+  .hero--centred .hero__window { padding: var(--s-4); }
 }
 /* 页脚名字：字体行高比字形紧，顶部会切掉一截 */
 .close__word { line-height: 1; padding-top: .12em; }
