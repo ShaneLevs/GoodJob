@@ -563,11 +563,14 @@ function PdfPages({ data, pages }: { data: Uint8Array; pages: number }) {
     let alive = true;
     setPdf(null);
     setRenderError(null);
-    void openPdf(data).then((doc) => {
-      if (alive) setPdf(doc);
-    }).catch((cause: unknown) => {
-      if (alive) setRenderError(cause instanceof Error ? cause.message : String(cause));
-    });
+    void openPdf(data)
+      .then((doc) => {
+        if (alive) setPdf(doc);
+        else void doc.destroy();
+      })
+      .catch((cause: unknown) => {
+        if (alive) setRenderError(cause instanceof Error ? cause.message : String(cause));
+      });
     return () => {
       alive = false;
     };
