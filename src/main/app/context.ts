@@ -174,6 +174,7 @@ export function createAppContext({
     browserSettings,
     notify,
     exportSettings,
+    markdownThemeId: () => preferences.markdown.themeId,
     systemNotify: (input) => notifier.notify(input),
     sendToUi,
     activity,

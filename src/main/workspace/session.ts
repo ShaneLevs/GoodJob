@@ -1,5 +1,4 @@
 import {
-  DEFAULT_MARKDOWN_THEME_ID,
   IPC,
   SUBAGENT_USER_CANCELED_REASON,
   type ConversationKey,
@@ -19,6 +18,7 @@ import type { SystemNotifyInput } from "../app/system-notify";
 import { exportsDir as attachmentExportsDir, resolveAttachmentFile } from "../browser/automation/attachments";
 import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
+import { resolveExportTemplateId } from "../services/export-template";
 import type { NotifyService } from "../services/notify";
 import { exportPdfToFile } from "../services/pdf-export";
 import { TaskManager } from "../services/tasks";
@@ -49,6 +49,8 @@ export interface WorkspaceSessionOptions {
   notify: NotifyService;
   /** 用户授权的导出目录（全局设置，Agent 导出只认这里）。 */
   exportSettings: ExportSettingsStore;
+  /** 当前 Markdown 主题（简历模板）：Agent 导出与手动导出共用同一套版式。 */
+  markdownThemeId: () => string;
   systemNotify: (input: SystemNotifyInput) => void;
   sendToUi: SessionSendToUi;
   /** 当前空间是不是渲染层正在看的那一个；后台空间的事件直接丢弃。 */
@@ -226,7 +228,11 @@ export class WorkspaceSession {
       resolveAttachment: (fileName) => resolveAttachmentFile(paths, fileName),
       writeResumePdf: async (payload, targetPath) => {
         // Agent 导出沿用当前工作空间的手动设置，避免「手动排成一页、Agent 又导出两页」。
-        const templateId = payload.templateId ?? DEFAULT_MARKDOWN_THEME_ID;
+        // 模板解析与手动导出共用 resolveExportTemplateId（当前 Markdown 主题）。
+        const templateId = resolveExportTemplateId(
+          payload.templateId,
+          options.markdownThemeId(),
+        );
         await exportPdfToFile(
           { ...payload, layout: payload.layout ?? this.resumePdf.get(templateId) },
           targetPath,

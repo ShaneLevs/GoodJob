@@ -253,7 +253,17 @@ try {
   console.log("  · 本机字体", fontProbe);
   assert(fontProbe.len > 0, "字体列表来自本机且非空");
 
-  // ① 同一份 Markdown 的直接预览：A4 默认、Letter、最小字号、Arial 字体
+  // ① 主题默认值：切到 navy 后，没带 templateId 的导出设置读 navy 默认（Agent 走同一解析）
+  const themeProbe = await evaluate(`(async () => {
+    await window.goodjob.markdown.save({ themeId: "navy" });
+    const navy = await window.goodjob.pdf.getSettings();
+    await window.goodjob.markdown.save({ themeId: "mint" });
+    return { lineHeight: navy.lineHeight, blockGap: navy.blockGap };
+  })()`);
+  console.log("  · navy 默认", themeProbe);
+  assert(themeProbe.lineHeight === 1.64 && themeProbe.blockGap === 5, "当前主题为 navy 时导出默认值跟随 navy");
+
+  // ② 同一份 Markdown 的直接预览：A4 默认、Letter、最小字号、Arial 字体
   const a4 = await evaluate(pdfProbe(defaultLayout));
   console.log("  · A4 默认页数", a4.pages, "MediaBox", a4.media);
   assert(a4.pages >= 2, "种子简历在 A4 默认排版下溢出到 2 页以上");

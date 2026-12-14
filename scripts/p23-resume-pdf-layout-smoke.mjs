@@ -34,6 +34,9 @@ const jiti = createJiti(here, {
 
 const shared = await jiti.import("../src/shared/types/export.ts");
 const layout = await jiti.import("../src/main/services/resume-pdf-layout.ts");
+const { resolveExportTemplateId } = await jiti.import(
+  "../src/main/services/export-template.ts",
+);
 const { ResumePdfStore } = await jiti.import("../src/main/stores/resume-pdf.ts");
 const { workspacePaths, ensureWorkspaceDirs } = await jiti.import(
   "../src/main/workspace/paths.ts",
@@ -63,6 +66,12 @@ await check("主题默认值（字号 / 行高 / 段间距 / 纸张 / 页边距�
   const navy = shared.defaultResumePdfSettings("navy");
   assert.equal(navy.lineHeight, 1.64);
   assert.equal(navy.blockGap, 5);
+});
+
+await check("导出模板：payload 没给就用当前 Markdown 主题（Agent 与手动同源）", () => {
+  assert.equal(resolveExportTemplateId(undefined, "navy"), "navy");
+  assert.equal(resolveExportTemplateId(undefined, "mint"), "mint");
+  assert.equal(resolveExportTemplateId("graphite", "navy"), "graphite");
 });
 
 await check("参数范围钳制与非法值回落", () => {

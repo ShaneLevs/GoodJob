@@ -24,6 +24,8 @@ export interface WorkspaceManagerDeps {
   notify: NotifyService;
   /** 用户授权的导出目录（全局设置，所有工作空间共用）。 */
   exportSettings: ExportSettingsStore;
+  /** 当前 Markdown 主题（简历模板）：传给每个工作空间会话的 Agent 导出。 */
+  markdownThemeId: () => string;
   systemNotify: (input: SystemNotifyInput) => void;
   sendToUi: SessionSendToUi;
   activity: WorkspaceActivity;
@@ -104,6 +106,7 @@ export class WorkspaceManager {
       browserSettings: this.deps.browserSettings,
       notify: this.deps.notify,
       exportSettings: this.deps.exportSettings,
+      markdownThemeId: this.deps.markdownThemeId,
       systemNotify: this.deps.systemNotify,
       sendToUi: this.deps.sendToUi,
       isActive: () => this.isActive(id),
