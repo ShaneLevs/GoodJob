@@ -30,3 +30,20 @@ declare module "*.css?inline" {
   const css: string;
   export default css;
 }
+
+/** Vite 的 `?url`：文件作为独立资源，返回打包后的 URL。 */
+declare module "*?url" {
+  const url: string;
+  export default url;
+}
+
+/** Vite 的 `?worker` / `?worker&inline`：打包成 Web Worker 构造器。 */
+declare module "*?worker" {
+  const WorkerFactory: new () => Worker;
+  export default WorkerFactory;
+}
+
+declare module "*?worker&inline" {
+  const WorkerFactory: new () => Worker;
+  export default WorkerFactory;
+}

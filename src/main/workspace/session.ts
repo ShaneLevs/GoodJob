@@ -18,6 +18,7 @@ import type { SystemNotifyInput } from "../app/system-notify";
 import { exportsDir as attachmentExportsDir, resolveAttachmentFile } from "../browser/automation/attachments";
 import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
+import { resolveExportTemplateId } from "../services/export-template";
 import type { NotifyService } from "../services/notify";
 import { exportPdfToFile } from "../services/pdf-export";
 import { TaskManager } from "../services/tasks";
@@ -30,6 +31,7 @@ import type { ExportSettingsStore } from "../stores/export-settings";
 import { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
 import { JobSearchStore } from "../stores/job-search";
+import { ResumePdfStore } from "../stores/resume-pdf";
 import { ResumeStore } from "../stores/resumes";
 import { UiStore } from "../stores/ui";
 import { removeJobCascade } from "./job-removal";
@@ -47,6 +49,8 @@ export interface WorkspaceSessionOptions {
   notify: NotifyService;
   /** 用户授权的导出目录（全局设置，Agent 导出只认这里）。 */
   exportSettings: ExportSettingsStore;
+  /** 当前 Markdown 主题（简历模板）：Agent 导出与手动导出共用同一套版式。 */
+  markdownThemeId: () => string;
   systemNotify: (input: SystemNotifyInput) => void;
   sendToUi: SessionSendToUi;
   /** 当前空间是不是渲染层正在看的那一个；后台空间的事件直接丢弃。 */
@@ -70,6 +74,7 @@ export class WorkspaceSession {
   readonly resumes: ResumeStore;
   readonly memory: MemoryStore;
   readonly ui: UiStore;
+  readonly resumePdf: ResumePdfStore;
   readonly pipeline: PipelineStore;
   readonly companies: CompaniesStore;
   readonly jobs: JobsStore;
@@ -114,6 +119,7 @@ export class WorkspaceSession {
     };
     this.memory = new MemoryStore(paths);
     this.ui = new UiStore(paths);
+    this.resumePdf = new ResumePdfStore(paths);
 
     const broadcastDomain = (entity: DomainEntity): void => {
       this.markActivity();
@@ -221,7 +227,16 @@ export class WorkspaceSession {
       exportsDir: () => attachmentExportsDir(paths),
       resolveAttachment: (fileName) => resolveAttachmentFile(paths, fileName),
       writeResumePdf: async (payload, targetPath) => {
-        await exportPdfToFile(payload, targetPath);
+        // Agent 导出沿用当前工作空间的手动设置，避免「手动排成一页、Agent 又导出两页」。
+        // 模板解析与手动导出共用 resolveExportTemplateId（当前 Markdown 主题）。
+        const templateId = resolveExportTemplateId(
+          payload.templateId,
+          options.markdownThemeId(),
+        );
+        await exportPdfToFile(
+          { ...payload, layout: payload.layout ?? this.resumePdf.get(templateId) },
+          targetPath,
+        );
       },
       openPanel: (panel) => emit(IPC.panelOpen, panel),
       closePanel: (panel) => emit(IPC.panelClose, panel),

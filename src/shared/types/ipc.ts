@@ -41,6 +41,9 @@ import type {
   JobExportResult,
   PdfExportPayload,
   PdfExportResult,
+  PdfFitResult,
+  PdfPreviewResult,
+  ResumePdfSettings,
 } from "./export";
 import type {
   GreetingDraft,
@@ -183,6 +186,12 @@ export const IPC = {
   agentGuardGet: "agent:guard-get",
   agentGuardUnlock: "agent:guard-unlock",
   pdfExport: "pdf:export",
+  // 简历 PDF 排版：工作空间级设置的读写 + 本机字体 + 预览 / 压到一页。
+  resumePdfGet: "resume-pdf:get",
+  resumePdfSave: "resume-pdf:save",
+  resumePdfFonts: "resume-pdf:fonts",
+  resumePdfPreview: "resume-pdf:preview",
+  resumePdfFit: "resume-pdf:fit",
   // Agent 导出目录授权（设置 → Agent 设置 → 导出位置）：只能由系统对话框挑。
   exportFoldersGet: "export:folders",
   exportFolderAdd: "export:folder-add",
@@ -474,6 +483,15 @@ export interface GoodjobApi {
   /** 简历 / 定制稿导出 PDF：main 起隐藏窗口走渲染层导出路由排版。取消返回 null。 */
   pdf: {
     export: (payload: PdfExportPayload) => Promise<PdfExportResult | null>;
+    /** 当前工作空间的排版设置；没自定义过时返回该模板的默认值。 */
+    getSettings: (templateId?: string) => Promise<ResumePdfSettings>;
+    saveSettings: (settings: ResumePdfSettings, templateId?: string) => Promise<ResumePdfSettings>;
+    /** 本机字体族（弹层的可搜索下拉）。 */
+    listFonts: () => Promise<string[]>;
+    /** 真实 PDF 预览：和导出同一条管线，返回字节与页数。 */
+    preview: (payload: PdfExportPayload) => Promise<PdfPreviewResult>;
+    /** 压到一页：返回收敛后的设置与页数；失败时 settings 是原设置。 */
+    fitToOnePage: (payload: PdfExportPayload) => Promise<PdfFitResult>;
   };
   /**
    * Agent 导出目录授权：用户用系统对话框挑出来的文件夹才允许 Agent 写入。

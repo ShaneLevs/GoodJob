@@ -19,15 +19,21 @@
   --tpl-inline-bg: #eff6ff;
   --tpl-inline-fg: #1e3a8a;
 
+  /* 版式基准：导出弹层 / 导出路由用内联变量覆盖，未覆盖时就是 0.3.9 的默认值。 */
+  --doc-font-size: 14px;
+  --doc-line-height: 1.64;
+  --doc-block-gap: 5px;
+  --doc-font-family-default:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    sans-serif;
+
   position: relative;
   max-width: 760px;
   padding: 38px 46px 30px;
   color: var(--tpl-fg);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-    sans-serif;
-  font-size: 14px;
-  line-height: 1.64;
+  font-family: var(--doc-font-family, var(--doc-font-family-default));
+  font-size: var(--doc-font-size);
+  line-height: var(--doc-line-height);
 }
 
 /* —— 标题层级：1～4 级标题都带通栏下划线 —— */
@@ -39,7 +45,7 @@
   border-bottom: 1px solid var(--tpl-rule);
 }
 .tpl-navy h1 {
-  margin: 0 0 14px;
+  margin: 0 0 calc(var(--doc-block-gap) * 2.8);
   padding-bottom: 8px;
   border-bottom: 3px solid var(--tpl-accent);
   color: var(--tpl-navy);
@@ -49,7 +55,7 @@
   letter-spacing: 0.01em;
 }
 .tpl-navy h2 {
-  margin: 20px 0 8px;
+  margin: calc(var(--doc-block-gap) * 4) 0 calc(var(--doc-block-gap) * 1.6);
   padding-left: 10px;
   border-left: 4px solid var(--tpl-accent);
   color: var(--tpl-navy);
@@ -58,7 +64,7 @@
   line-height: 1.35;
 }
 .tpl-navy h3 {
-  margin: 16px 0 6px;
+  margin: calc(var(--doc-block-gap) * 3.2) 0 calc(var(--doc-block-gap) * 1.2);
   color: var(--tpl-navy);
   font-size: 1.12em;
   font-weight: 700;
@@ -66,7 +72,7 @@
 .tpl-navy h4,
 .tpl-navy h5,
 .tpl-navy h6 {
-  margin: 12px 0 6px;
+  margin: calc(var(--doc-block-gap) * 2.4) 0 calc(var(--doc-block-gap) * 1.2);
   font-size: 1em;
   font-weight: 600;
 }
@@ -96,7 +102,7 @@
   text-align: right;
 }
 .tpl-navy .entry-head {
-  margin: 15px 0 6px;
+  margin: calc(var(--doc-block-gap) * 3) 0 calc(var(--doc-block-gap) * 1.2);
   font-weight: 600;
 }
 
@@ -115,11 +121,11 @@
 
 /* —— 正文 —— */
 .tpl-navy p {
-  margin: 5px 0;
+  margin: var(--doc-block-gap) 0;
 }
 .tpl-navy ul,
 .tpl-navy ol {
-  margin: 5px 0;
+  margin: var(--doc-block-gap) 0;
   padding-left: 1.5em;
 }
 /* Tailwind preflight 把列表标记重置成 none；模板自己给回标记与嵌套层级。 */
@@ -142,7 +148,7 @@
   list-style: lower-roman;
 }
 .tpl-navy li {
-  margin: 4px 0;
+  margin: calc(var(--doc-block-gap) * 0.8) 0;
 }
 .tpl-navy li > p {
   margin: 0;
@@ -151,7 +157,7 @@
   font-weight: 700;
 }
 .tpl-navy hr {
-  margin: 16px 0;
+  margin: calc(var(--doc-block-gap) * 3.2) 0;
   border: none;
   border-top: 1px solid var(--tpl-rule);
 }
@@ -166,7 +172,7 @@
 
 /* 引用：浅蓝底 + 左侧色条 */
 .tpl-navy blockquote {
-  margin: 8px 0;
+  margin: calc(var(--doc-block-gap) * 1.6) 0;
   padding: 8px 12px;
   border-left: 3px solid #93c5fd;
   border-radius: 0 4px 4px 0;
@@ -181,7 +187,7 @@
 /* 表格：数据表只留表头底线；顶部联系方式表没有 thead，保持无框 */
 .tpl-navy table {
   width: 100%;
-  margin: 8px 0;
+  margin: calc(var(--doc-block-gap) * 1.6) 0;
   border-collapse: collapse;
 }
 .tpl-navy th,
@@ -208,7 +214,7 @@
   font-size: 0.9em;
 }
 .tpl-navy pre {
-  margin: 8px 0;
+  margin: calc(var(--doc-block-gap) * 1.6) 0;
   padding: 10px 12px;
   border-radius: 6px;
   background: var(--tpl-code-bg);

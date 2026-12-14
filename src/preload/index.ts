@@ -59,6 +59,9 @@ import type {
   ExportSettings,
   PdfExportPayload,
   PdfExportResult,
+  PdfFitResult,
+  PdfPreviewResult,
+  ResumePdfSettings,
   PipelineConfig,
   PipelineDraft,
   ResumeDoc,
@@ -272,6 +275,15 @@ const api: GoodjobApi = {
   pdf: {
     export: (payload: PdfExportPayload) =>
       ipcRenderer.invoke(IPC.pdfExport, payload) as Promise<PdfExportResult | null>,
+    getSettings: (templateId?: string) =>
+      ipcRenderer.invoke(IPC.resumePdfGet, templateId) as Promise<ResumePdfSettings>,
+    saveSettings: (settings: ResumePdfSettings, templateId?: string) =>
+      ipcRenderer.invoke(IPC.resumePdfSave, settings, templateId) as Promise<ResumePdfSettings>,
+    listFonts: () => ipcRenderer.invoke(IPC.resumePdfFonts) as Promise<string[]>,
+    preview: (payload: PdfExportPayload) =>
+      ipcRenderer.invoke(IPC.resumePdfPreview, payload) as Promise<PdfPreviewResult>,
+    fitToOnePage: (payload: PdfExportPayload) =>
+      ipcRenderer.invoke(IPC.resumePdfFit, payload) as Promise<PdfFitResult>,
   },
   exports: {
     folders: () => ipcRenderer.invoke(IPC.exportFoldersGet) as Promise<ExportSettings>,

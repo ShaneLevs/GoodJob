@@ -8,6 +8,8 @@ const DEV_CSP = [
   // 链接前的站点图标走 main 的伪协议（见 services/favicon.ts），不直连外网。
   "img-src 'self' data: blob: goodjob-favicon:",
   "font-src 'self' data:",
+  // pdfjs 的 inline worker 是 blob:（PDF 导出弹层的分页预览）。
+  "worker-src 'self' blob:",
   "connect-src 'self' http://127.0.0.1:1420 ws://127.0.0.1:1420",
 ].join("; ");
 
@@ -18,6 +20,8 @@ const PROD_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: goodjob-favicon:",
   "font-src 'self' data:",
+  // pdfjs 的 inline worker 是 blob:（PDF 导出弹层的分页预览）。
+  "worker-src 'self' blob:",
   "connect-src 'self'",
 ].join("; ");
 
