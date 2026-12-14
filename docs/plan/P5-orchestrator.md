@@ -1,9 +1,29 @@
 # P5 — GoodJob 编排层（orchestrator）
 
-> 状态：2026-10-28 定稿（待实施验收）。本文件是 spec，不是实施记录；实施中的偏差回写到本文件头部。
+> 状态：2026-10-28 定稿；2026-12-14 已实施并验收。本文件是 spec，不是实施记录；实施中的偏差回写到本文件头部。
 > 上游：`docs/PRODUCT.md` §4（交互模型）、`docs/ARCHITECTURE.md` §4（AgentRuntime）与 §3（目录布局）。
 > 本文使用的领域词汇：GoodJob（编排 Agent）、子 Agent、工作流（workflow）、工作流任务、
 > 依赖波次、交付摘要、工作区上传（`uploads/`）、设置（基础设置 / Agent 设置）。
+
+## 实施后偏差（2026-12-14 验收）
+
+- **任务上限以 20 为准**：`MAX_WORKFLOW_TASKS = 20`（`src/shared/types/workflow.ts`，User Story 20）。
+  Implementation Decisions 与 Further Notes 里写的 10 是过期数字，已在本文件就地改正。
+- **同一对话再派工作流是排队，不是报错**：第二条在前一条未结束时自动等待、顺序执行
+  （`WorkflowService.runChained`，对应 User Story 21）；Implementation Decisions 里
+  「冲突时提示等它结束」是旧决策。
+- **角色集合实际是四种**：`resume | companies | jobs | job`。`applications` 已并入 `jobs`，
+  旧快照在 `reviveWorkflow` 里按 `jobs` 回放；User Story 38 与 Implementation Decisions
+  里的「五种」是迁移前写法。
+- **同波并行组上限实际是 4 组**：`runWithConcurrency([...groups.values()], 4, ...)`，
+  不是 Implementation Decisions 里写的 3 组。
+- **子任务与整条工作流都没有总时长上限**：唯一的时间限制是「单次 AI 接口调用 15 分钟」
+  （`agent/model-timeout.ts`）；Implementation Decisions 里的按角色 20 / 25 分钟与整体
+  90 分钟预算已被移除。
+- **子 Agent 输出回灌上限实际是 20 000 字符**（`SUBAGENT_SUMMARY_LIMIT`）；User Story 45
+  里的 12K 是过期数字。
+- **核心规则冒烟落在 `scripts/p22-workflow-core-smoke.mjs`**：覆盖图校验、波次调度、
+  同角色串行、跳过传播、中断收尾、落盘复活、切工作区与输出截断等行为。
 
 ## Problem Statement
 
@@ -102,16 +122,16 @@
 
 ### 图与调度语义
 
-- 角色集合封闭：`resume | companies | jobs | applications | job`。`job` 必须带 `targetId` 且该岗位存在；其余角色带 id 直接报错。
+- 角色集合封闭（迁移后四种）：`resume | companies | jobs | job`（`applications` 已并入 `jobs`）。`job` 必须带 `targetId` 且该岗位存在；其余角色带 id 直接报错。
 - 任务 id：1–32 位 `[A-Za-z0-9_-]`。`title`、`instruction` 非空。`dependsOn` 去重。
-- 建流时校验图：id 唯一、依赖必须存在、不能依赖自己、**无环**（Kahn 拓扑排序，报错时给出环上的 id 列表）；任务数 `< 2` 时拒绝（"只有一个任务时不要建工作流"），`> 10` 时拒绝。
-- 同一对话同时只允许一条运行中的工作流（冲突时明确提示等它结束）。
-- 执行循环（每次迭代）：①把"前置失败 / 被跳过"的 pending 任务标 `blocked` 并写原因；②取"所有前置都 done"的 pending 任务作为本波；③本波内按 `role:targetId` 分组，**组内串行、组间最多 3 组并行**；④无障碍则收尾。
+- 建流时校验图：id 唯一、依赖必须存在、不能依赖自己、**无环**（Kahn 拓扑排序，报错时给出环上的 id 列表）；任务数 `< 2` 时拒绝（"只有一个任务时不要建工作流"），`> 20` 时拒绝。
+- 同一对话已有运行中的工作流时，新工作流自动排队，前一条结束后顺序执行。
+- 执行循环（每次迭代）：①把"前置失败 / 被跳过"的 pending 任务标 `blocked` 并写原因；②取"所有前置都 done"的 pending 任务作为本波；③本波内按 `role:targetId:parallelKey` 分组，**组内串行、组间最多 4 组并行**；④无障碍则收尾。
 - 收尾：所有 pending 落 `blocked`；整体状态 = 全部 `done` → `done`，否则 `failed`。
 - 状态机（来自原型 `src/main/agent/workflow.ts`，此处只保留决策密集部分）：
   - 任务：`pending → running → done | failed`，以及任意 pending → `blocked`（前置失败 / 工作流中止）。
   - 工作流：`pending | running | done | failed`。
-- 超时与预算（按角色，2026-12 放宽）：单子任务 resume / job 20 分钟、companies / jobs 25 分钟；整条工作流 90 分钟（所有任务共享）。原来统一 5 分钟 + 30 分钟，实测「12 条岗位打分」「一条定制稿」都会被误杀。子任务流式期间每 20 秒续命一次看门狗；子 Agent 输出截断到 20 000 字符并标注"输出过长已截断"。
+- 超时与预算：没有单子任务 / 整条工作流的总时长上限；唯一限制是单次 AI 接口调用 15 分钟（`agent/model-timeout.ts`）。子 Agent 输出截断到 20 000 字符并标注"输出过长已截断"。
 - 子 Agent 的执行：`ToolLoopAgent` + 该角色的指令 + 该角色的工具 + `stopWhen: isLoopFinished()`（不设步数上限，接近上下文阈值时 `prepareStep` 裁旧工具结果）+ 输出上限取 `min(模型上限, 32K)`；一次性 `generate`，不流式给用户。
 
 ### 持久化与 IPC
@@ -160,7 +180,7 @@
 
 **要覆盖的行为清单**
 
-1. 图校验：重复 id / 依赖不存在 / 自依赖 / 成环（报错里带环上 id）/ 任务数 < 2 / 任务数 > 10 / id 字符非法 / `title`、`instruction` 为空。
+1. 图校验：重复 id / 依赖不存在 / 自依赖 / 成环（报错里带环上 id）/ 任务数 < 2 / 任务数 > 20 / id 字符非法 / `title`、`instruction` 为空。
 2. 角色契约：`job` 缺 `targetId`、`job` 的 `targetId` 不存在、非 `job` 角色带 `targetId` 都要拒绝。
 3. 波次调度：三层依赖的图按 0 → 1 → 2 层推进；同波无依赖任务并行；同波同角色同对象串行（用假模型的可观测调用顺序断言）。
 4. 跳过传播：一条分支前置失败 → 该分支后续任务 `blocked` + 原因；另一条独立分支仍跑到 `done`；整体状态 `failed`。
@@ -196,7 +216,7 @@
 - **为什么右侧面板不是"卡片里的折叠把手"**：按界面结构约定，收起 / 展开只在顶栏，卡片内部只放内容自身的控件；工作流面板是内容块之一，所以它内部只有图与任务详情，不提供"收起整个工作流"的开关。
 - **为什么面板是条件出现而不是常驻**：单 agent 任务占多数，常驻一个空面板会持续暗示"你应该拆任务"。条件出现把"拆了没有"变成可见的信息。
 - **和模块 Agent 的边界**：模块 Agent 仍然是该模块的第一入口（简历页的对话仍然是改简历最快的地方）。GoodJob 是**跨模块**的入口，不是模块 Agent 的替代品；指令里明确它不亲自做业务，避免用户发现"简历页和 GoodJob 说法不一致"。
-- **成本**：一条工作流最多 10 个子 Agent。子 Agent 不再按固定步数截断，而是跑满 `SUBAGENT_TIMEOUT_MS` 为止；循环中途接近模型窗口时用 `pruneMessages` 裁掉较早的工具结果，保证抓 JD / 搜岗这类长任务能写完结论。任务说明要求自带上下文，是为了让子 Agent 不必反复翻附件（省 token 也省时间）。
+- **成本**：一条工作流最多 20 个子 Agent。子 Agent 不设步数 / 总时长上限，唯一限制是单次 AI 接口调用 15 分钟；循环中途接近模型窗口时用 `pruneMessages` 裁掉较早的工具结果，保证抓 JD / 搜岗这类长任务能写完结论。任务说明要求自带上下文，是为了让子 Agent 不必反复翻附件（省 token 也省时间）。
 - **已知的粗糙处**（实施时应记录，不阻塞）：子 Agent 的角色串行按 `role:targetId` 分组，同一角色改不同岗位工作台之间可以并行——如果将来出现"同一份主简历被两个 `resume` 任务改"，分组键要重新考虑。
 - **主进程产物**：技能库以 `?raw` 内联，只有 `pnpm build` 能解析；`jiti` 直跑 `workflow.ts` 会因 `.md` 扩展名失败。写冒烟脚本时必须绕开技能库的实际加载（见 Testing Decisions 的"假 AgentDeps"）。
 - 验收入口沿用仓库既有约定：`pnpm typecheck` + `pnpm build` 必须干净；界面改动浅色 / 深色各看一眼；新增持久化目录同步更新 `AGENTS.md` 的「工作区」一节与 `paths.ts` 的注释。
