@@ -15,6 +15,8 @@
  * 10. 中止：abortAll 后整体不是 done，结束后再调用不抛错；
  * 11. 切工作区：useWorkspace 后旧 key 的 get() 为 null，旧工作流收尾不写进新工作区；
  * 12. 输出截断：子 Agent 超长文本的 summary 带「输出过长已截断」。
+ * 13. 超时预算：单任务到点 → 该任务 failed 带原因、依赖 blocked、独立分支照跑、整体 failed；
+ *     整条工作流预算耗尽 → 在跑任务停下、pending blocked、整体 failed（毫秒级注入，不真等）。
  *
  * 模型替身：`ai/test` 的 MockLanguageModelV4。`WorkflowService` 内部经
  * `./model-provider` 组装模型，这里把该模块 alias 到临时目录里的桩（仅在本进程有效），
@@ -83,6 +85,21 @@ const acheck = async (label, fn) => {
   console.log(`  ✓ ${label}`);
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// 预算计时器带 unref（生产里不该吊住进程），孤立冒烟进程里没有其他 ref 句柄时
+// Node 会直接退出而不是等计时器触发。这里用一只 ref 计时器把事件循环撑住，
+// 用例结束立刻清掉——既验证「到点会触发」，也不会让脚本多等。
+const withKeepAlive = async (promise, ms, label) => {
+  let timer;
+  const keeper = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} 没有在 ${ms}ms 内收尾`)), ms);
+  });
+  try {
+    return await Promise.race([promise, keeper]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 // —— mock 模型：按任务说明里的标记决定行为，并记录可观测的调用顺序 ——
 const events = [];
@@ -241,8 +258,8 @@ function makeDeps(paths) {
 }
 
 let service = null;
-function newService(paths, hooks = {}) {
-  service = new WorkflowService(makeDeps(paths), paths, () => {}, hooks, null);
+function newService(paths, hooks = {}, timeouts = {}) {
+  service = new WorkflowService(makeDeps(paths), paths, () => {}, hooks, null, timeouts);
   return service;
 }
 
@@ -486,6 +503,76 @@ try {
     });
     assert.equal(result.status, "done");
     assert.ok(result.tasks.every((item) => item.status === "done"));
+  });
+
+  // —— 5b. 时间预算 ——————————————————————————————————————————————
+  await acheck("单任务超时 → 任务 failed 带原因、依赖任务 blocked、整体 failed", async () => {
+    events.length = 0;
+    const timeoutService = newService(
+      paths,
+      {},
+      { taskTimeoutMs: { resume: 300 }, workflowBudgetMs: 60_000 },
+    );
+    const result = await withKeepAlive(
+      timeoutService.runWorkflow({
+        key: "agent#p22-task-timeout",
+        title: "单任务超时",
+        tasks: [
+          task("a", "resume", "会超时", "HANG"),
+          task("b", "jobs", "等超时", "ORDER_A", { dependsOn: ["a"] }),
+          task("c", "companies", "独立分支", "SIDE"),
+        ],
+      }),
+      5_000,
+      "单任务超时用例",
+    );
+    assert.equal(result.status, "failed");
+    const byId = runResult(result);
+    assert.equal(byId.a.status, "failed");
+    assert.match(byId.a.error, /任务超时（300 毫秒）/);
+    assert.equal(byId.b.status, "blocked");
+    assert.match(byId.b.error, /前置任务没有完成/);
+    assert.equal(byId.c.status, "done", "独立分支不应被超时任务拖累");
+    assert.equal(timeoutService.hasActive(), false, "超时收尾后不应残留活动");
+    assert.ok(
+      !events.some((event) => event.marker === "ORDER_A" && event.phase === "start"),
+      "依赖超时任务的后续任务不应开始",
+    );
+  });
+
+  await acheck("整条工作流预算耗尽 → 在跑任务停下、pending blocked、整体 failed", async () => {
+    events.length = 0;
+    const budgetService = newService(
+      paths,
+      {},
+      { taskTimeoutMs: { resume: 300_000, companies: 300_000 }, workflowBudgetMs: 500 },
+    );
+    const result = await withKeepAlive(
+      budgetService.runWorkflow({
+        key: "agent#p22-workflow-budget",
+        title: "整条预算",
+        tasks: [
+          task("a", "resume", "在跑一", "HANG"),
+          task("b", "companies", "在跑二", "HANG"),
+          task("c", "jobs", "还没轮到", "ORDER_A", { dependsOn: ["a"] }),
+        ],
+      }),
+      5_000,
+      "整条预算用例",
+    );
+    assert.equal(result.status, "failed");
+    const byId = runResult(result);
+    assert.equal(byId.a.status, "failed");
+    assert.match(byId.a.error, /工作流超出 500 毫秒总预算/);
+    assert.equal(byId.b.status, "failed");
+    assert.match(byId.b.error, /工作流超出 500 毫秒总预算/);
+    assert.equal(byId.c.status, "blocked");
+    assert.match(byId.c.error, /工作流超出 500 毫秒总预算.*任务未执行/);
+    assert.equal(budgetService.hasActive(), false, "预算耗尽收尾后不应残留活动");
+    assert.ok(
+      !events.some((event) => event.marker === "ORDER_A" && event.phase === "start"),
+      "预算耗尽后 pending 任务不应开始",
+    );
   });
 
   // —— 6. 同一对话并发 ——————————————————————————————————————————

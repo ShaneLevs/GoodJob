@@ -17,9 +17,10 @@
   里的「五种」是迁移前写法。
 - **同波并行组上限实际是 4 组**：`runWithConcurrency([...groups.values()], 4, ...)`，
   不是 Implementation Decisions 里写的 3 组。
-- **子任务与整条工作流都没有总时长上限**：唯一的时间限制是「单次 AI 接口调用 15 分钟」
-  （`agent/model-timeout.ts`）；Implementation Decisions 里的按角色 20 / 25 分钟与整体
-  90 分钟预算已被移除。
+- **时间预算已补回**：单个子任务按角色 20 分钟（`resume` / `job`）/ 25 分钟
+  （`companies` / `jobs`）到点中止，整条工作流 90 分钟总预算（所有任务共享、从开跑计时）；
+  预算常量集中在 `src/main/agent/workflow.ts`，`WorkflowService` 构造参数可注入毫秒级值
+  （只给测试）。单次 AI 接口调用 15 分钟超时（`agent/model-timeout.ts`）仍独立生效。
 - **子 Agent 输出回灌上限实际是 20 000 字符**（`SUBAGENT_SUMMARY_LIMIT`）；User Story 45
   里的 12K 是过期数字。
 - **核心规则冒烟落在 `scripts/p22-workflow-core-smoke.mjs`**：覆盖图校验、波次调度、
@@ -131,7 +132,13 @@
 - 状态机（来自原型 `src/main/agent/workflow.ts`，此处只保留决策密集部分）：
   - 任务：`pending → running → done | failed`，以及任意 pending → `blocked`（前置失败 / 工作流中止）。
   - 工作流：`pending | running | done | failed`。
-- 超时与预算：没有单子任务 / 整条工作流的总时长上限；唯一限制是单次 AI 接口调用 15 分钟（`agent/model-timeout.ts`）。子 Agent 输出截断到 20 000 字符并标注"输出过长已截断"。
+- 超时与预算：单个子任务按角色有总时长预算——`resume` / `job` 20 分钟，`companies` / `jobs`
+  25 分钟；整条工作流所有任务共享 90 分钟，从开始执行计时。到点走同一条 abort 路径中止：
+  单任务超时 → 该任务 `failed`（原因如「任务超时（20 分钟）。」），依赖它的后续任务按既有规则
+  `blocked`；整条预算耗尽 → 在跑任务停下、pending `blocked`（原因写明超预算）、整体 `failed`。
+  计时器在任务 / 工作流收尾、`abortAll()`、切工作区时清理。预算可经 `WorkflowService` 构造参数
+  注入毫秒级值（只给测试）。另外还有单次 AI 接口调用 15 分钟超时（`agent/model-timeout.ts`），
+  只管一次请求。子 Agent 输出截断到 20 000 字符并标注"输出过长已截断"。
 - 子 Agent 的执行：`ToolLoopAgent` + 该角色的指令 + 该角色的工具 + `stopWhen: isLoopFinished()`（不设步数上限，接近上下文阈值时 `prepareStep` 裁旧工具结果）+ 输出上限取 `min(模型上限, 32K)`；一次性 `generate`，不流式给用户。
 
 ### 持久化与 IPC
@@ -216,7 +223,10 @@
 - **为什么右侧面板不是"卡片里的折叠把手"**：按界面结构约定，收起 / 展开只在顶栏，卡片内部只放内容自身的控件；工作流面板是内容块之一，所以它内部只有图与任务详情，不提供"收起整个工作流"的开关。
 - **为什么面板是条件出现而不是常驻**：单 agent 任务占多数，常驻一个空面板会持续暗示"你应该拆任务"。条件出现把"拆了没有"变成可见的信息。
 - **和模块 Agent 的边界**：模块 Agent 仍然是该模块的第一入口（简历页的对话仍然是改简历最快的地方）。GoodJob 是**跨模块**的入口，不是模块 Agent 的替代品；指令里明确它不亲自做业务，避免用户发现"简历页和 GoodJob 说法不一致"。
-- **成本**：一条工作流最多 20 个子 Agent。子 Agent 不设步数 / 总时长上限，唯一限制是单次 AI 接口调用 15 分钟；循环中途接近模型窗口时用 `pruneMessages` 裁掉较早的工具结果，保证抓 JD / 搜岗这类长任务能写完结论。任务说明要求自带上下文，是为了让子 Agent 不必反复翻附件（省 token 也省时间）。
+- **成本**：一条工作流最多 20 个子 Agent。子 Agent 不设步数上限，但有总时长预算：
+  单任务按角色 20 / 25 分钟、整条工作流 90 分钟（见「超时与预算」）；单次 AI 接口调用仍有
+  15 分钟超时。循环中途接近模型窗口时用 `pruneMessages` 裁掉较早的工具结果，保证抓 JD /
+  搜岗这类长任务能写完结论。任务说明要求自带上下文，是为了让子 Agent 不必反复翻附件（省 token 也省时间）。
 - **已知的粗糙处**（实施时应记录，不阻塞）：子 Agent 的角色串行按 `role:targetId` 分组，同一角色改不同岗位工作台之间可以并行——如果将来出现"同一份主简历被两个 `resume` 任务改"，分组键要重新考虑。
 - **主进程产物**：技能库以 `?raw` 内联，只有 `pnpm build` 能解析；`jiti` 直跑 `workflow.ts` 会因 `.md` 扩展名失败。写冒烟脚本时必须绕开技能库的实际加载（见 Testing Decisions 的"假 AgentDeps"）。
 - 验收入口沿用仓库既有约定：`pnpm typecheck` + `pnpm build` 必须干净；界面改动浅色 / 深色各看一眼；新增持久化目录同步更新 `AGENTS.md` 的「工作区」一节与 `paths.ts` 的注释。
