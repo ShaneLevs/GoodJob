@@ -425,6 +425,8 @@ const api: GoodjobApi = {
     install: () => ipcRenderer.send(IPC.updateInstall),
     setAutoCheck: (enabled: boolean) =>
       ipcRenderer.invoke(IPC.updateSetAutoCheck, enabled) as Promise<UpdateState>,
+    setPrerelease: (enabled: boolean) =>
+      ipcRenderer.invoke(IPC.updateSetPrerelease, enabled) as Promise<UpdateState>,
     onState: (listener: (state: UpdateState) => void) =>
       subscribe(IPC.updateState, listener),
   },

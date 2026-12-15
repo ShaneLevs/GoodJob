@@ -266,6 +266,7 @@ export const IPC = {
   updateDownload: "update:download",
   updateInstall: "update:install",
   updateSetAutoCheck: "update:set-auto-check",
+  updateSetPrerelease: "update:set-prerelease",
   updateState: "update:state",
 } as const;
 
@@ -671,6 +672,8 @@ export interface GoodjobApi {
     /** 退出应用、安装已下载的更新并重启。只在 phase 为 downloaded 时生效。 */
     install: () => void;
     setAutoCheck: (enabled: boolean) => Promise<UpdateState>;
+    /** 接收 Beta / 预览版更新；打开后立即检查一次，不改变 autoCheck。 */
+    setPrerelease: (enabled: boolean) => Promise<UpdateState>;
     onState: (listener: (state: UpdateState) => void) => () => void;
   };
 }
