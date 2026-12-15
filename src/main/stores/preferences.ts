@@ -15,7 +15,15 @@ import { createRootPaths, writeJsonFile, type RootPaths } from "../workspace/pat
 const VERSION = 1;
 const THEME_MODES: ThemeMode[] = ["system", "light", "dark"];
 /** 主题色白名单：只认这里列出的值，其余一律回落到默认的 neutral。 */
-const THEME_COLORS: ThemeColor[] = ["neutral", "blue", "green"];
+const THEME_COLORS: ThemeColor[] = [
+  "neutral",
+  "blue",
+  "green",
+  "yellow",
+  "mint",
+  "brick",
+  "brown",
+];
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 18;
 
