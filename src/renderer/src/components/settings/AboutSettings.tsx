@@ -213,6 +213,23 @@ export function AboutSettings() {
             aria-label="启动时自动检查更新"
           />
         </div>
+
+        <div className="flex items-center justify-between gap-6 p-4">
+          <div className="min-w-0">
+            <Label className="text-sm font-medium">接收预览版更新</Label>
+            <p className="mt-1 text-xs text-muted-foreground">
+              开启后可以升级到 Beta 预览版，预览版可能不稳定；关闭时只接收正式版。开启后会立即检查一次更新。
+            </p>
+          </div>
+          <Switch
+            checked={update?.prerelease ?? false}
+            disabled={update === null || !update.supported}
+            onCheckedChange={(checked) => {
+              void window.goodjob.update.setPrerelease(checked).then(setUpdate);
+            }}
+            aria-label="接收预览版更新"
+          />
+        </div>
       </div>
 
       <p className="mt-4 flex items-start gap-1.5 text-xs text-muted-foreground">

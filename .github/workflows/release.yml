@@ -32,6 +32,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - name: Resolve version
         id: meta
@@ -44,8 +45,13 @@ jobs:
             echo "版本号不合法：$VERSION" >&2
             exit 1
           fi
+          PRERELEASE=false
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE=true
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
 
   mac:
     needs: prepare
@@ -292,4 +298,8 @@ jobs:
           # 手写说明在前，自动 changelog（compare 链接）附在后面。
           body_path: docs/release-notes/${{ needs.prepare.outputs.version }}.md
           generate_release_notes: true
+          # 版本号带 `-`（如 0.3.11-beta.1）时标成 prerelease 且不占用 latest；
+          # 正式版仍是 latest。make_latest 只接受 true / false / legacy。
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.prepare.outputs.prerelease == 'true' && 'false' || 'true' }}
           files: artifacts/**/*

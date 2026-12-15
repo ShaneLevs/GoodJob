@@ -17,6 +17,9 @@ export function registerUpdateIpc({ updates }: IpcDeps): void {
   ipcMain.handle(IPC.updateSetAutoCheck, (_event, enabled: boolean) =>
     updates.setAutoCheck(enabled === true),
   );
+  ipcMain.handle(IPC.updateSetPrerelease, (_event, enabled: boolean) =>
+    updates.setPrerelease(enabled === true),
+  );
   ipcMain.on(IPC.updateInstall, () => updates.install());
 
   ipcMain.handle(IPC.appOpenExternal, async (_event, url: string) => {

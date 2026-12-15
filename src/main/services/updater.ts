@@ -73,6 +73,7 @@ export class UpdateService {
       error: null,
       checkedAt: null,
       autoCheck: preferences.updates.autoCheck,
+      prerelease: preferences.updates.prerelease,
       supported: app.isPackaged,
     };
 
@@ -82,6 +83,9 @@ export class UpdateService {
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.autoRunAppAfterInstall = true;
+    // 显式按偏好赋值：覆盖 electron-updater 在 Beta 版本号上的自动推断，
+    // 关闭开关后即使当前装的是 Beta 也只会等正式版。
+    autoUpdater.allowPrerelease = preferences.updates.prerelease;
 
     autoUpdater.on("checking-for-update", () => {
       this.patch({ phase: "checking", error: null, progress: null });
@@ -202,6 +206,20 @@ export class UpdateService {
     return this.getState();
   }
 
+  setPrerelease(enabled: boolean): UpdateState {
+    const saved = this.preferences.saveUpdates({ prerelease: enabled });
+    this.patch({ prerelease: saved.prerelease });
+    if (this.state.supported) {
+      autoUpdater.allowPrerelease = saved.prerelease;
+      if (shouldCheckAfterPrereleaseChange(saved.prerelease, this.state)) {
+        // 用户主动打开开关要立刻看到结果，即使 autoCheck 关着也查这一次；
+        // 不碰 autoCheck 本身。check() 自带 checking/downloading/downloaded 并发保护。
+        void this.check();
+      }
+    }
+    return this.getState();
+  }
+
   private scheduleIfEnabled(delay: number): void {
     this.clearTimer();
     if (!this.state.supported || !this.state.autoCheck) return;
@@ -248,6 +266,33 @@ export class UpdateService {
     this.state = { ...this.state, ...patch };
     this.send(this.getState());
   }
+}
+
+/** 版本号带预发布分量（semver 里第一个 `-` 之后是预发布标识）。 */
+export function isPrereleaseVersion(version: string | null): boolean {
+  return version !== null && version.includes("-");
+}
+
+/**
+ * 切换预览版开关后是否需要主动检查一次：
+ * - 正在检查 / 下载 / 已下载时不动状态机（与 check() 的并发保护一致）；
+ * - 打开时总是查一次（用户主动要）；
+ * - 关闭时只有当前展示的版本号是预览版才重查，避免界面停留在 Beta 上。
+ */
+export function shouldCheckAfterPrereleaseChange(
+  enabled: boolean,
+  state: Pick<UpdateState, "supported" | "phase" | "latestVersion">,
+): boolean {
+  if (!state.supported) return false;
+  if (
+    state.phase === "checking" ||
+    state.phase === "downloading" ||
+    state.phase === "downloaded"
+  ) {
+    return false;
+  }
+  if (enabled) return true;
+  return isPrereleaseVersion(state.latestVersion);
 }
 
 /** 给上游 Promise 套一个超时；上游请求可能仍会继续，但 UI 不会卡在 checking。 */

@@ -12,6 +12,8 @@ export const APP_WEBSITE_URL = "https://shanelevs.github.io/GoodJob/";
 export interface UpdatePreferences {
   /** 启动后自动检查 GitHub Releases；默认开。 */
   autoCheck: boolean;
+  /** 接收 Beta / 预览版更新；默认关（只看正式版）。 */
+  prerelease: boolean;
 }
 
 export type UpdatePhase =
@@ -37,6 +39,8 @@ export interface UpdateState {
   error: string | null;
   checkedAt: string | null;
   autoCheck: boolean;
+  /** 是否允许接收 Beta / 预览版（回显 preferences.updates.prerelease）。 */
+  prerelease: boolean;
   /** 只有打包产物支持检查与安装；dev 下为 false。 */
   supported: boolean;
 }

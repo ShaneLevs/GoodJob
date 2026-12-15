@@ -44,7 +44,7 @@ const DEFAULTS: AppearanceSettings = {
   closeToTray: true,
 };
 const MARKDOWN_DEFAULTS: MarkdownSettings = { themeId: DEFAULT_MARKDOWN_THEME_ID };
-const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true };
+const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true, prerelease: false };
 const ONBOARDING_DEFAULTS: OnboardingState = {
   version: VERSION,
   completed: false,
@@ -164,6 +164,7 @@ export class PreferencesStore {
         }),
         updates: normalizeUpdates({
           autoCheck: typeof updates.autoCheck === "boolean" ? updates.autoCheck : undefined,
+          prerelease: typeof updates.prerelease === "boolean" ? updates.prerelease : undefined,
         }),
         onboarding: normalizeOnboarding({
           completed:
@@ -220,6 +221,8 @@ function normalizeUpdates(input: Partial<UpdatePreferences>): UpdatePreferences 
   return {
     autoCheck:
       typeof input.autoCheck === "boolean" ? input.autoCheck : UPDATE_DEFAULTS.autoCheck,
+    prerelease:
+      typeof input.prerelease === "boolean" ? input.prerelease : UPDATE_DEFAULTS.prerelease,
   };
 }
 
