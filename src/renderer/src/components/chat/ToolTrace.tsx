@@ -21,7 +21,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/ai-elements/trace";
-import { formatWorkDuration } from "@/lib/format";
+import { workTraceTitle } from "@/lib/work-summary";
 
 import { AssistantMarkdown } from "./AssistantMarkdown";
 
@@ -268,11 +268,12 @@ function usePinBottomOnCollapse(open: boolean, enabled = true) {
 }
 
 /**
- * 一轮 run 的「工作过程」：思考 + 工具调用 + 中间正文整段折成一行「已工作 X 分 Y 秒」。
- * 跑的时候默认展开（看得见在动），这轮结束后默认收起；点标题随时展开。
+ * 一轮 run 的「工作过程」：思考 + 工具调用 + 中间正文整段折成一行，标题是工作量摘要
+ * （调用了几个工具、思考了几次、用时多久）。跑的时候默认展开（看得见在动），这轮结束后
+ * 默认收起；点标题随时展开。
  *
  * `pending`（有工具在等批准）也算「还在工作」：等待时既不能收起——否则批准按钮
- * 跟着折叠一起消失，用户以为这轮已经跑完了——标题也不能写「已工作」。
+ * 跟着折叠一起消失，用户以为这轮已经跑完了——标题也必须显示「等待批准」，不能写摘要。
  */
 export function WorkBlock({
   groups,
@@ -295,6 +296,7 @@ export function WorkBlock({
   // 两边都改 scrollTop 会在收起那一帧互相拉扯，反而闪一下。
   const scrollable = useMessageScrollerScrollable();
   const pinRef = usePinBottomOnCollapse(openState, scrollable.end);
+  const title = pending ? "等待批准" : workTraceTitle(groups, elapsedMs);
 
   return (
     <div ref={pinRef} className="min-w-0">
@@ -302,13 +304,7 @@ export function WorkBlock({
         <div className="border-b border-border/60 pb-2">
           <TraceCollapsibleTrigger>
             <TraceLine status={streaming ? "running" : undefined}>
-              <TraceTitle>
-                {pending
-                  ? "等待批准"
-                  : elapsedMs === null
-                    ? "工作过程"
-                    : `已工作 ${formatWorkDuration(elapsedMs)}`}
-              </TraceTitle>
+              <TraceTitle title={title}>{title}</TraceTitle>
             </TraceLine>
           </TraceCollapsibleTrigger>
         </div>
