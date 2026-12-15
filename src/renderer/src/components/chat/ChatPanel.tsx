@@ -243,6 +243,29 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const busy = status === "submitted" || status === "streaming";
 
+  // 只有「本次挂载后新加的用户消息」才带 scrollAnchor：
+  // 上游 message-scroller 在同级子节点数量不变的变更（比如等待占位和首条正文在
+  // 同一帧进出）里，会去把「还没被处理过的第一个 scrollAnchor」对齐到顶部；它
+  // 挂载时不会把历史消息里的锚点标记成已处理，所以给每条历史用户消息都挂锚点
+  // 时，Agent 工作中任何一次这种变更都会把对话突然滚回第一条消息，并从此钉在
+  // 那里。历史消息交给默认的滚到底 / autoScroll 就行，新发出的消息仍靠锚点
+  // 滚到「上一条露一点」的位置。
+  const initialMessageIds = useRef<Set<string> | null>(null);
+  if (initialMessageIds.current === null) {
+    initialMessageIds.current = new Set(messages.map((message) => message.id));
+  }
+  const initialIds = initialMessageIds.current;
+  let anchorMessageId: string | null = null;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "user") continue;
+    if (initialIds.has(message.id)) break;
+    if (messageText(message) !== "" || uploadParts(message).length > 0) {
+      anchorMessageId = message.id;
+      break;
+    }
+  }
+
   // 手动压缩成功后，在消息流里留一条界面级系统提示（不进会话、不进模型上下文）。
   // at 记录压缩时的消息条数，后续新消息会排在提示之后。
   const [compactNotices, setCompactNotices] = useState<Array<{ id: string; at: number }>>([]);
@@ -378,7 +401,10 @@ export function ChatPanel({
                           </MessageScrollerItem>
                         ))}
                         {(text !== "" || uploads.length > 0) && (
-                          <MessageScrollerItem messageId={message.id} scrollAnchor>
+                          <MessageScrollerItem
+                            messageId={message.id}
+                            scrollAnchor={message.id === anchorMessageId}
+                          >
                             <Message align="end">
                               <MessageContent>
                                 {/* 用户气泡走主题色（实心 primary）：默认黑白主题下就是黑底白字，
