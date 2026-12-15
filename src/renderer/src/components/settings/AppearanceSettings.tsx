@@ -30,8 +30,9 @@ const THEME_OPTIONS: { value: ThemeMode; label: string; icon: React.ReactNode }[
 ];
 
 /**
- * 主题色选项。色块写的是各主题 light 模式下的 primary 值（shadcn 官方 blue / green），
- * 深色模式下 primary 会更深一档，但色块本身保持"就是一坨那个颜色"，便于辨认。
+ * 主题色选项。色块写的是各主题 light 模式下的 primary 值（blue / green 来自 shadcn
+ * 官方，yellow / mint / brick / brown 为本项目自定义色）；深色模式下 primary 会更深或
+ * 更亮一档，但色块本身保持"就是一坨那个颜色"，便于辨认。
  */
 const COLOR_OPTIONS: { value: ThemeColor; label: string; swatch: string }[] = [
   {
@@ -41,6 +42,10 @@ const COLOR_OPTIONS: { value: ThemeColor; label: string; swatch: string }[] = [
   },
   { value: "blue", label: "蓝色", swatch: "bg-[oklch(0.488_0.243_264.376)]" },
   { value: "green", label: "绿色", swatch: "bg-[oklch(0.527_0.154_150.069)]" },
+  { value: "yellow", label: "明黄", swatch: "bg-[oklch(0.939_0.148_101.751)]" },
+  { value: "mint", label: "薄荷绿", swatch: "bg-[oklch(0.843_0.042_171.368)]" },
+  { value: "brick", label: "砖红", swatch: "bg-[oklch(0.51_0.137_28.408)]" },
+  { value: "brown", label: "棕色", swatch: "bg-[oklch(0.518_0.095_47.774)]" },
 ];
 
 const FONT_SIZE_MIN = 10;
