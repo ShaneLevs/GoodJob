@@ -646,13 +646,17 @@ try {
     })()`);
 
   // 回执行在「工作过程」里：先把工作过程展开，再点回执。
+  // 工作过程标题现在是工作量摘要（调用了 N 个工具 · 思考了 N 次 · 用时 …），
+  // 无工具 / 思考时退回「工作过程」；兼容旧文案「已工作」。
   await evaluate(`(() => {
-    const hit = [...document.querySelectorAll("button")].find((node) => {
+    const titles = [...document.querySelectorAll('[data-slot="trace-collapsible-trigger"] [data-slot="trace-title"]')];
+    const title = titles.find((node) => {
       const text = (node.textContent ?? "").replace(/\\s+/g, "");
-      return text.includes("已工作") || text.includes("工作过程");
+      return /^(调用了\\d+个工具|思考了\\d+次|工作过程|已工作)/.test(text);
     });
-    if (hit !== undefined && hit.getAttribute("aria-expanded") === "false") hit.click();
-    return true;
+    const hit = title?.closest("button") ?? null;
+    if (hit !== null && hit.getAttribute("aria-expanded") === "false") hit.click();
+    return hit !== null;
   })()`);
   await sleep(500);
 
