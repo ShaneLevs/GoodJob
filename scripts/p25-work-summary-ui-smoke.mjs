@@ -3,10 +3,11 @@
  *
  * 用 CDP 驱动隔离实例，配一个本地假模型服务（OpenAI 兼容 SSE，含 reasoning_content +
  * tool_calls），走两轮对话，浅色 / 深色各跑一遍并截图：
- * 1. 运行中：标题显示「调用了 N 个工具 · 思考了 N 次 · 用时 N 秒」，默认展开；
- * 2. 结束后：标题保留摘要与用时，默认收起；点标题能重新展开（不是「点了没反应」）；
- * 3. 等待批准：ego_run 等审批时标题是「等待批准」，不是工作量摘要。
- * 截图落在 `.tmp/p25-work-summary-shots/<theme>-<state>.png`。
+ * 1. 运行中默认收起：标题显示「调用了 N 个工具 · 思考了 N 次 · 用时 N 秒」，折叠内容不可见；
+ * 2. 点标题展开后能看到步骤行，流式期间手动展开状态保持；再点收起；
+ * 3. 结束后仍然收起、标题保留摘要与用时；点标题能重新展开（不是「点了没反应」）；
+ * 4. 等待批准例外：强制展开，标题显示「等待批准」，审批卡片可见。
+ * 截图落在 `.tmp/p25-work-summary-shots/<theme>-<state>.png`，文件名标明默认收起状态。
  *
  * 先 `pnpm build`。脚本自起隔离实例（`.tmp/work-summary-home-<theme>`），跑完清理。
  */
@@ -436,55 +437,90 @@ try {
   await sleep(400);
 
   console.log(`聊天工作过程标题摘要走查（theme=${theme}）`);
+  console.log(`  截图目录：${path.relative(REPO, SHOTS_DIR)}`);
+  // 清掉这个主题的旧截图，避免旧口径（运行中默认展开）的图留在目录里。
+  if (fs.existsSync(SHOTS_DIR)) {
+    for (const file of fs.readdirSync(SHOTS_DIR)) {
+      if (file.startsWith(`${theme}-`)) fs.rmSync(path.join(SHOTS_DIR, file));
+    }
+  }
 
-  // ———————————————— ① 运行中 ————————————————
-  console.log("① 运行中：标题是工作量摘要，默认展开");
+  // ———————————————— ① 运行中默认收起 ————————————————
+  console.log("① 运行中默认收起：标题是工作量摘要，折叠内容不可见");
   await sendPrompt(client, RUN_PROMPT);
+  const SUMMARY_RE = /^调用了 3 个工具 · 思考了 3 次 · 用时 \d+( 分 \d+)? 秒$/;
   const running = await WAIT_TITLE(
     client,
     "运行中标题",
-    (title) =>
-      /^调用了 3 个工具 · 思考了 3 次 · 用时 \d+( 分 \d+)? 秒$/.test(title.text ?? "") &&
-      title.expanded === "true",
+    (title) => SUMMARY_RE.test(title.text ?? "") && title.expanded === "false",
   );
-  assert(/^调用了 3 个工具 · 思考了 3 次 · 用时 \d+( 分 \d+)? 秒$/.test(running.text ?? ""), `运行中标题：${running.text}`);
+  assert(SUMMARY_RE.test(running.text ?? ""), `运行中标题：${running.text}`);
   assertEqual(running.attrTitle, running.text, "标题带完整的 title 属性（截断时仍可看全）");
-  assertEqual(running.expanded, "true", "运行中折叠块默认展开");
-  await shot(client, "running");
-
-  // ———————————————— ② 结束后收起 + 可重新展开 ————————————————
-  console.log("② 结束后：默认收起，保留摘要；点标题可展开");
-  const ended = await WAIT_TITLE(
-    client,
-    "结束收起",
-    (title) =>
-      /^调用了 3 个工具 · 思考了 3 次 · 用时 \d+( 分 \d+)? 秒$/.test(title.text ?? "") &&
-      title.expanded === "false",
+  assertEqual(running.expanded, "false", "运行中折叠块默认收起");
+  const runningText = await evaluate(`document.body.innerText`);
+  assert(
+    !runningText.includes("运行 查看公司") && !runningText.includes("思考完成"),
+    "运行中折叠内容不可见（步骤行未展开）",
   );
-  assertEqual(ended.expanded, "false", "结束后折叠块自动收起");
-  assert(!/已工作/.test(ended.text ?? ""), "标题不再出现「已工作」");
-  await shot(client, "ended-collapsed");
+  await shot(client, "running-default-collapsed");
 
-  const expandedAfterClick = await evaluate(`(() => {
-    const message = [...document.querySelectorAll('[data-slot="message"]')].at(-1);
-    const trigger = message?.querySelector('[data-slot="trace-collapsible-trigger"]');
-    if (!trigger) return null;
-    const title = trigger.querySelector('[data-slot="trace-title"]');
-    return { trigger: true, text: title?.textContent ?? null };
-  })()`);
-  assert(expandedAfterClick?.trigger === true, "结束后的折叠块仍在页面上");
+  // ———————————————— ② 运行中点标题展开 / 收起 ————————————————
+  console.log("② 运行中点标题：展开后能看到步骤行，再点收起");
+  await clickAt(client, running.rect);
+  const runningExpanded = await WAIT_TITLE(client, "运行中点击展开", (title) => title.expanded === "true");
+  assertEqual(runningExpanded.expanded, "true", "运行中点标题能展开");
+  const expandedText = await evaluate(`document.body.innerText`);
+  assert(
+    expandedText.includes("运行 查看公司") && expandedText.includes("运行 查看岗位"),
+    "展开后能看到工具步骤行",
+  );
+  await shot(client, "running-expanded-by-click");
+  await sleep(1200);
+  const stillExpanded = await evaluate(TITLE_EXPR);
+  assertEqual(stillExpanded?.expanded, "true", "流式期间用户手动展开的状态保持，不被重渲染合上");
+
+  await clickAt(client, stillExpanded.rect);
+  const runningCollapsed = await WAIT_TITLE(client, "运行中再点收起", (title) => title.expanded === "false");
+  assertEqual(runningCollapsed.expanded, "false", "运行中再点标题能收起");
+
+  // ———————————————— ③ 结束后仍然收起 + 可重新展开 ————————————————
+  console.log("③ 结束后：仍然收起，保留摘要；点标题可展开");
+  let ended = null;
+  for (let i = 0; i < 120; i += 1) {
+    const candidate = await evaluate(TITLE_EXPR);
+    const bodyText = await evaluate(`document.body.innerText`);
+    if (
+      candidate !== null &&
+      SUMMARY_RE.test(candidate.text ?? "") &&
+      candidate.expanded === "false" &&
+      bodyText.includes(ANSWER_TEXT)
+    ) {
+      ended = candidate;
+      break;
+    }
+    await sleep(200);
+  }
+  if (ended === null) throw new Error("等待结束收起超时");
+  assertEqual(ended.expanded, "false", "结束后折叠块收起");
+  assert(SUMMARY_RE.test(ended.text ?? ""), `结束后标题：${ended.text}`);
+  assert(!/已工作/.test(ended.text ?? ""), "标题不再出现「已工作」");
+  const endedText = await evaluate(`document.body.innerText`);
+  assert(endedText.includes(ANSWER_TEXT), "结束后正文答复可见");
+  assert(!endedText.includes("运行 查看公司"), "结束后折叠内容不可见");
+  await shot(client, "ended-default-collapsed");
+
   await clickAt(client, ended.rect);
   const reopened = await WAIT_TITLE(client, "点击展开", (title) => title.expanded === "true");
-  assertEqual(reopened.expanded, "true", "点标题能重新展开");
+  assertEqual(reopened.expanded, "true", "结束后的折叠块点标题能重新展开");
   const contentVisible = await evaluate(`(() => {
     const message = [...document.querySelectorAll('[data-slot="message"]')].at(-1);
     return (message?.innerText ?? "").includes("运行 查看公司") || (message?.innerText ?? "").includes("运行 查看岗位");
   })()`);
   assert(contentVisible, "展开后能看到思考 / 工具行内容");
-  await shot(client, "ended-expanded");
+  await shot(client, "ended-expanded-by-click");
 
-  // ———————————————— ③ 等待批准 ————————————————
-  console.log("③ 等待批准：标题必须显示「等待批准」");
+  // ———————————————— ④ 等待批准 ————————————————
+  console.log("④ 等待批准例外：强制展开，标题必须显示「等待批准」");
   await sendPrompt(client, PENDING_PROMPT);
   const pending = await WAIT_TITLE(
     client,
@@ -492,13 +528,14 @@ try {
     (title) => title.text === "等待批准" && title.expanded === "true",
   );
   assertEqual(pending.text, "等待批准", "等待批准时标题是「等待批准」");
-  assertEqual(pending.expanded, "true", "等待批准时折叠块保持展开");
+  assertEqual(pending.expanded, "true", "等待批准时折叠块强制展开");
   const approvalCard = await evaluate(`(() => {
     const text = document.body.innerText ?? "";
-    return text.includes("等待批准") && (text.includes("批准") || text.includes("拒绝"));
+    const buttons = [...document.querySelectorAll("button")].map((node) => node.textContent?.trim() ?? "");
+    return text.includes("等待批准") && buttons.some((label) => label.includes("批准") || label.includes("拒绝"));
   })()`);
-  assert(approvalCard, "审批卡片可见");
-  await shot(client, "pending-approval");
+  assert(approvalCard, "审批卡片可见（批准 / 拒绝按钮）");
+  await shot(client, "pending-approval-expanded");
 
   if (client.errors.length > 0) {
     throw new Error(`页面出现运行时错误：${client.errors.join(" | ")}`);

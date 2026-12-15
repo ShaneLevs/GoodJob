@@ -269,11 +269,11 @@ function usePinBottomOnCollapse(open: boolean, enabled = true) {
 
 /**
  * 一轮 run 的「工作过程」：思考 + 工具调用 + 中间正文整段折成一行，标题是工作量摘要
- * （调用了几个工具、思考了几次、用时多久）。跑的时候默认展开（看得见在动），这轮结束后
- * 默认收起；点标题随时展开。
+ * （调用了几个工具、思考了几次、用时多久）。**运行中也默认收起**，不主动展开把正文 /
+ * 下方答复挤走；用户点标题才展开或收起，结束后同样保持收起（不自动展开）。
  *
- * `pending`（有工具在等批准）也算「还在工作」：等待时既不能收起——否则批准按钮
- * 跟着折叠一起消失，用户以为这轮已经跑完了——标题也必须显示「等待批准」，不能写摘要。
+ * `pending`（有工具在等批准）是唯一例外，优先级最高：必须强制展开显示批准按钮，
+ * 否则批准卡跟着折叠一起消失，用户以为这轮已经跑完了；标题也显示「等待批准」，不写摘要。
  */
 export function WorkBlock({
   groups,
@@ -291,7 +291,9 @@ export function WorkBlock({
 }) {
   const [open, setOpen] = useState<boolean>();
   const active = streaming || pending;
-  const openState = open ?? active;
+  // 默认收起（包括 streaming 运行中）；等待批准强制展开；用户手动点开的 open 状态
+  // 在流式期间继续被尊重，不要按 streaming 覆盖回默认收起。
+  const openState = pending || (open ?? false);
   // 读者已经离开实时位置（往上翻着读）才由这里保位置；贴着底时让自动跟随去贴底，
   // 两边都改 scrollTop 会在收起那一帧互相拉扯，反而闪一下。
   const scrollable = useMessageScrollerScrollable();

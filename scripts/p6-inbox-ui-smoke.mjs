@@ -286,9 +286,13 @@ if (process.env.STEERING_CASE === "1") {
     );
     if (visible) return true;
     return evaluate(`(() => {
-      const buttons = [...document.querySelectorAll("button")];
-      const hit = buttons.find((node) => (node.textContent ?? "").includes("工作过程") || (node.textContent ?? "").includes("已工作"));
-      if (!hit) return false;
+      const titles = [...document.querySelectorAll('[data-slot="trace-collapsible-trigger"] [data-slot="trace-title"]')];
+      const title = titles.find((node) => {
+        const text = (node.textContent ?? "").replace(/\\s+/g, "");
+        return /^(调用了\\d+个工具|思考了\\d+次|工作过程|已工作)/.test(text);
+      });
+      const hit = title?.closest("button") ?? null;
+      if (hit === null) return false;
       hit.click();
       return true;
     })()`);
