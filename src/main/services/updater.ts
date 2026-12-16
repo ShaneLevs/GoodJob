@@ -1,4 +1,7 @@
 import { app } from "electron";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
 // electron-updater 是 CommonJS 包，ESM 产物里拿不到具名导出，走 default。
 import electronUpdater, { type ProgressInfo, type UpdateInfo } from "electron-updater";
@@ -11,8 +14,54 @@ import {
 
 import { log } from "../logging/service";
 import type { PreferencesStore } from "../stores/preferences";
+import {
+  cleanupInstalledUpdaterCache,
+  parseUpdaterCacheDirName,
+  recordDownloadedUpdate,
+  sanitizeUpdaterCacheDirName,
+} from "./updater-cache";
 
 const { autoUpdater } = electronUpdater;
+
+/** 与 electron-updater 的 getAppCacheDir 一致：系统缓存根目录。 */
+function updaterCacheBaseDir(): string {
+  if (process.platform === "win32") {
+    return process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  }
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Caches");
+  }
+  return process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache");
+}
+
+async function updaterCacheDir(): Promise<string | null> {
+  let dirName: string | null = null;
+  try {
+    const config = await fs.readFile(path.join(process.resourcesPath, "app-update.yml"), "utf8");
+    dirName = parseUpdaterCacheDirName(config);
+  } catch {
+    // 缺少 app-update.yml 时退回 electron-builder 的默认命名。
+  }
+  dirName ??= sanitizeUpdaterCacheDirName(`${app.getName().toLowerCase()}-updater`);
+  if (dirName === null) return null;
+  return path.join(updaterCacheBaseDir(), dirName);
+}
+
+async function markUpdateDownloaded(version: string): Promise<void> {
+  const cacheDir = await updaterCacheDir();
+  if (cacheDir === null) return;
+  await recordDownloadedUpdate(cacheDir, version);
+}
+
+async function cleanupInstalledUpdateCache(): Promise<void> {
+  const cacheDir = await updaterCacheDir();
+  if (cacheDir === null) return;
+  const cleaned = await cleanupInstalledUpdaterCache({
+    cacheDir,
+    appVersion: app.getVersion(),
+  });
+  if (cleaned) log("app", "update:cache-cleaned", { version: app.getVersion() });
+}
 
 /** 启动后先缓一会儿再查，别和首屏加载、模型探测抢带宽。 */
 const AUTO_CHECK_DELAY_MS = 15_000;
@@ -115,6 +164,13 @@ export class UpdateService {
     autoUpdater.on("update-downloaded", (info: UpdateInfo) => {
       this.applyUpdateInfo(info, "downloaded");
       this.patch({ progress: 100, error: null });
+      // 记下已下载版本：下次启动若是这个版本，说明更新装好了，启动时清理安装包缓存。
+      void markUpdateDownloaded(info.version).catch((cause: unknown) => {
+        log("app", "update:cache-marker-failed", {
+          level: "warn",
+          error: cause instanceof Error ? cause.message : String(cause),
+        });
+      });
     });
     autoUpdater.on("error", (cause: Error) => {
       this.fail(cause);
@@ -125,6 +181,13 @@ export class UpdateService {
   start(): void {
     if (!this.state.supported || this.started) return;
     this.started = true;
+    // 上一次更新若已安装，清掉 electron-updater 留在系统缓存里的安装包。
+    void cleanupInstalledUpdateCache().catch((cause: unknown) => {
+      log("app", "update:cache-cleanup-failed", {
+        level: "warn",
+        error: cause instanceof Error ? cause.message : String(cause),
+      });
+    });
     this.scheduleIfEnabled(AUTO_CHECK_DELAY_MS);
   }
 
