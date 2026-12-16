@@ -31,6 +31,11 @@ import {
   GREETING_DUPLICATE_WINDOW,
   normalizeGreeting,
 } from "./scoring/greeting";
+import {
+  normalizeSelfIntro,
+  selfIntroPrompt,
+  selfIntroSchema,
+} from "./scoring/self-intro";
 
 /**
  * 后台任务管理器（P2）：技能双入口（表格按钮 / 会话内工具）最终都调 `run(type, target)`。
@@ -104,6 +109,14 @@ export class TaskManager {
     if (trimmed === "") throw new Error("任务目标不能为空。");
     this.validateTarget(type, trimmed);
 
+    // 已人工确认的自我介绍：在任务建立、消耗模型额度之前就拒绝（写回前还会再查一次磁盘最新状态）。
+    if (type === "job-self-intro") {
+      const locked = this.deps.jobs.get(trimmed)?.selfIntro ?? null;
+      if (locked !== null && locked.confirmedAt !== null) {
+        throw new Error("这个岗位的自我介绍已经人工确认过，不会被重新生成覆盖；要改请直接编辑。");
+      }
+    }
+
     for (const task of this.registry.values()) {
       if (task.type === type && task.target === trimmed && task.status === "running") {
         throw new Error("这个任务已经在运行中了，请等它完成（进度会显示在顶栏任务角标）。");
@@ -176,7 +189,7 @@ export class TaskManager {
   }
 
   private validateTarget(type: TaskType, target: string): void {
-    if (type === "job-match" || type === "job-greeting") {
+    if (type === "job-match" || type === "job-greeting" || type === "job-self-intro") {
       if (this.deps.jobs.get(target) === null) {
         throw new Error(`岗位不存在：${target}（可用 job_list 或岗位表查 id）`);
       }
@@ -204,7 +217,9 @@ export class TaskManager {
           ? await this.runJobMatch(task, model, resolved, controller.signal, force)
           : task.type === "job-greeting"
             ? await this.runGreeting(task, model, controller.signal)
-            : await this.runIntegrity(task, model, controller.signal);
+            : task.type === "job-self-intro"
+              ? await this.runSelfIntro(task, model, controller.signal)
+              : await this.runIntegrity(task, model, controller.signal);
       this.finish(task, { status: "done", progress: null, result });
     } catch (error) {
       this.finish(task, {
@@ -212,7 +227,7 @@ export class TaskManager {
         progress: null,
         error: controller.signal.aborted
           ? "已停止（应用退出、删除工作空间或移除关联岗位）。"
-          : task.type === "job-greeting"
+          : task.type === "job-greeting" || task.type === "job-self-intro"
             ? describeError(error)
             : describeScoringFailure(error),
       });
@@ -442,7 +457,71 @@ export class TaskManager {
     this.deps.jobs.setGreeting(task.target, greeting);
 
     const notes = greeting.styleNotes.length === 0 ? "" : `；提醒：${greeting.styleNotes.join("；")}`;
-    return `招呼语已生成（${greeting.text.length} 字）${notes}。在岗位详情的「招呼语」里确认后再发送。`;
+    return `招呼语已生成（${greeting.text.length} 字）${notes}。在岗位详情的「投递文案 → 招呼语」里确认后再发送。`;
+  }
+
+  /**
+   * 自我介绍生成（2026-12-17）：独立任务类型 job-self-intro，独立模型调用与去重，只出草稿不发送。
+   *
+   * 与招呼语同一套锁定与写回规则：
+   * - 已人工确认的自我介绍在 run() 开始前已拒绝（这里再查一次以防并发）；
+   * - 生成期间被人工确认、被删除或已出现新草稿时以磁盘最新状态为准，放弃覆盖；
+   * - 模型失败 / 空正文 / 简历为空都不改旧稿、不清空旧稿；
+   * - 与 job-greeting 是不同的 type：同岗位可同时跑，不会互相阻塞。
+   */
+  private async runSelfIntro(
+    task: TaskState,
+    model: LanguageModel,
+    signal: AbortSignal,
+  ): Promise<string> {
+    this.patch(task, { progress: "正在读取岗位与简历…" });
+    const job = this.deps.jobs.get(task.target);
+    if (job === null) throw new Error(`岗位不存在：${task.target}`);
+    if (job.selfIntro !== null && job.selfIntro.confirmedAt !== null) {
+      throw new Error("这个岗位的自我介绍已经人工确认过，不会被重新生成覆盖；要改请直接编辑。");
+    }
+
+    const resumeText = this.deps.resumes.read({ kind: "main" })?.content ?? "";
+    if (resumeText.trim() === "") throw new Error("简历还是空的，先写一份再生成自我介绍。");
+    const companyName = job.companyId === null ? null : this.deps.companies.get(job.companyId)?.name ?? "";
+    const preferences = this.deps.jobSearch.get();
+    // 关键词按城市可能不同（与招呼语相同的来源：按岗位 Base 地解析后的偏好）。
+    const keywords = resolveFilters(preferences, job.baseLocation).job.keywords;
+
+    this.patch(task, { progress: "正在起草自我介绍…" });
+    const { output } = await generateText({
+      model,
+      output: Output.object({ schema: selfIntroSchema }),
+      abortSignal: signal,
+      maxRetries: 2,
+      prompt: selfIntroPrompt({
+        job,
+        companyName: companyName ?? "",
+        resumeText,
+        keywords,
+      }),
+    });
+
+    const text = output.text.trim();
+    if (text === "") throw new Error("模型没有返回自我介绍正文，请重试。");
+
+    // 写回前以磁盘上的最新状态为准：生成期间被人工确认 / 被删除则放弃覆盖。
+    const latest = this.deps.jobs.get(task.target);
+    if (latest === null) throw new Error(`岗位不存在：${task.target}`);
+    if (latest.selfIntro !== null && latest.selfIntro.confirmedAt !== null) {
+      throw new Error("生成期间这条自我介绍被人工确认了，已放弃覆盖。");
+    }
+
+    const selfIntro = normalizeSelfIntro(
+      text,
+      "ai",
+      false,
+      latest.greeting?.text ?? "",
+    );
+    this.deps.jobs.setSelfIntro(task.target, selfIntro);
+
+    const notes = selfIntro.styleNotes.length === 0 ? "" : `；提醒：${selfIntro.styleNotes.join("；")}`;
+    return `自我介绍已生成（${selfIntro.text.length} 字）${notes}。在岗位详情的「投递文案 → 自我介绍」里确认后再发送。`;
   }
 
   /** 主简历完整性评分：报告落 resumes/<id>/reports/<ts>-integrity.json（保留历史）。 */

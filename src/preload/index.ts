@@ -27,6 +27,7 @@ import type {
   IntegrityReport,
   InterviewCreateInput,
   GreetingDraft,
+  SelfIntroDraft,
   Interview,
   Job,
   JobCreateResult,
@@ -239,6 +240,10 @@ const api: GoodjobApi = {
   jobGreeting: {
     save: (jobId: string, draft: GreetingDraft) =>
       ipcRenderer.invoke(IPC.jobGreetingSave, jobId, draft) as Promise<Job>,
+  },
+  jobSelfIntro: {
+    save: (jobId: string, draft: SelfIntroDraft) =>
+      ipcRenderer.invoke(IPC.jobSelfIntroSave, jobId, draft) as Promise<Job>,
   },
   pipeline: {
     get: () => ipcRenderer.invoke(IPC.pipelineGet) as Promise<PipelineConfig>,

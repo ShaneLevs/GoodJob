@@ -10,6 +10,7 @@ import {
   type JobSearchPreferencesDraft,
   type PipelineDraft,
   type PreferenceOperations,
+  type SelfIntroDraft,
 } from "@shared/types";
 
 import { exportJobs } from "../services/job-export";
@@ -17,6 +18,7 @@ import {
   GREETING_DUPLICATE_WINDOW,
   normalizeGreeting,
 } from "../services/scoring/greeting";
+import { normalizeSelfIntro } from "../services/scoring/self-intro";
 import type { JobsStore } from "../stores/domain/jobs";
 import type { IpcDeps } from "./deps";
 
@@ -63,6 +65,11 @@ export function registerDomainIpc(deps: IpcDeps): void {
   // —— 招呼语（P6-E）：编辑 / 确认；生成走 Agent 的 job_greeting_generate 工具 ——
   ipcMain.handle(IPC.jobGreetingSave, (_event, jobId: string, draft: GreetingDraft) =>
     saveGreeting(active().jobs, jobId, draft),
+  );
+
+  // —— 自我介绍（2026-12-17）：独立字段与独立 IPC；生成走 job_self_intro_generate / 后台任务 ——
+  ipcMain.handle(IPC.jobSelfIntroSave, (_event, jobId: string, draft: SelfIntroDraft) =>
+    saveSelfIntro(active().jobs, jobId, draft),
   );
 
   // 流水线：设置区 UI（下一期）从这里读写；读取永远给可用配置（缺省时是默认流水线）。
@@ -125,4 +132,41 @@ function saveGreeting(jobs: JobsStore, jobId: string, draft: GreetingDraft): Job
     greeting.confirmedAt = currentConfirmedAt;
   }
   return jobs.setGreeting(jobId, greeting);
+}
+
+/**
+ * 保存自我介绍的同一套 CAS 规则：
+ * - `expectedText` / `expectedConfirmedAt` 任一不匹配就抛人话错误，提示刷新后再改；
+ * - 已人工确认后的手动编辑保留原 confirmedAt（再次保存正文不是重新确认）；
+ * - 首次确认（confirm=true 且原本未确认）写入 confirmedAt；source 归一为 manual / ai；
+ * - 错误文案与质量提醒都说「自我介绍」，不复用招呼语字段或 IPC。
+ */
+function saveSelfIntro(jobs: JobsStore, jobId: string, draft: SelfIntroDraft): Job {
+  const job = jobs.get(jobId);
+  if (job === null) throw new Error(`岗位不存在：${jobId}`);
+
+  const current = job.selfIntro;
+  const currentText = current?.text ?? "";
+  const currentConfirmedAt = current?.confirmedAt ?? null;
+
+  if (draft.expectedText !== undefined && draft.expectedText !== currentText) {
+    throw new Error("自我介绍已经被改过了（可能是另一处编辑或 Agent 生成），请刷新后再改。");
+  }
+  if (draft.expectedConfirmedAt !== undefined && draft.expectedConfirmedAt !== currentConfirmedAt) {
+    throw new Error("自我介绍的确认状态已经变了，请刷新后再改。");
+  }
+
+  const confirm = draft.confirm === true;
+  const existingGreeting = job.greeting?.text ?? "";
+  const selfIntro = normalizeSelfIntro(
+    draft.text,
+    draft.source === "manual" ? "manual" : "ai",
+    confirm || currentConfirmedAt !== null,
+    existingGreeting,
+  );
+  // 已确认后的手动编辑保留原确认时间（再次保存正文 = 改稿，不算重新确认）。
+  if (currentConfirmedAt !== null) {
+    selfIntro.confirmedAt = currentConfirmedAt;
+  }
+  return jobs.setSelfIntro(jobId, selfIntro);
 }

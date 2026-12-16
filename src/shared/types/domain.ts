@@ -216,6 +216,20 @@ export interface JobGreeting {
   generatedAt: string;
 }
 
+/**
+ * 岗位定制的自我介绍（投递后与招聘方进一步沟通 / 填写平台自我介绍栏）。
+ * 与招呼语是两个独立字段：各自生成、编辑、确认锁定与 CAS，互不覆盖。还没生成过为 null。
+ */
+export interface JobSelfIntro {
+  text: string;
+  source: "ai" | "manual";
+  /** 人工确认时间；非空即锁定，AI 不得覆盖。 */
+  confirmedAt: string | null;
+  /** 质量提醒（偏长 / 空泛词 / 关键词等），只提示不改写、不截断。 */
+  styleNotes: string[];
+  generatedAt: string;
+}
+
 /** 岗位档案（`jobs/<id>.json`）：JD 与投递过程同一条记录。 */
 export interface Job {
   id: string;
@@ -255,6 +269,8 @@ export interface Job {
   prefilterSkip: JobPrefilterSkip | null;
   /** 招呼语（P6-E）；还没生成过为 null。 */
   greeting: JobGreeting | null;
+  /** 岗位定制的自我介绍（2026-12-17）；还没生成过为 null；旧记录缺省时 revive 成 null。 */
+  selfIntro: JobSelfIntro | null;
   /** 投递状态时间线；空数组 = 只建了岗位、还没投。 */
   timeline: JobTimelineEntry[];
   /** Offer 信息；没有 Offer 为 null。 */

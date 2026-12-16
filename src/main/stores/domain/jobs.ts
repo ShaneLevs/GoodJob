@@ -103,6 +103,7 @@ export class JobsStore {
       matchReport: null,
       prefilterSkip: null,
       greeting: null,
+      selfIntro: null,
       timeline: this.normalizeTimeline(patch.timeline ?? [], []),
       offer: normalizeOffer(patch.offer),
       note: patch.note ?? "",
@@ -217,6 +218,14 @@ export class JobsStore {
     return next;
   }
 
+  /** 后台任务 / 保存 IPC 专用：整体替换自我介绍（与招呼语互不覆盖）。 */
+  setSelfIntro(id: string, selfIntro: Job["selfIntro"]): Job {
+    const current = this.mustGet(id);
+    const next: Job = { ...current, selfIntro, updatedAt: nowIso() };
+    this.store.put(next);
+    return next;
+  }
+
   /** 参考链接：已确认招呼语的开头（供生成时避开重复），最近的在前。 */
   recentGreetingOpeners(limit: number): string[] {
     const confirmed = this.store
@@ -316,6 +325,7 @@ function reviveJob(raw: unknown, file: string): Job | null {
     matchReport: report,
     prefilterSkip: isRecord(raw.prefilterSkip) ? revivePrefilterSkip(raw.prefilterSkip) : null,
     greeting: isRecord(raw.greeting) ? reviveGreeting(raw.greeting) : null,
+    selfIntro: isRecord(raw.selfIntro) ? reviveGreeting(raw.selfIntro) : null,
     timeline: reviveTimeline(raw.timeline),
     offer: isRecord(raw.offer) ? normalizeOffer(raw.offer) : null,
     note: str(raw.note),

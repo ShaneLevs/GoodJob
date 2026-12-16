@@ -26,7 +26,8 @@ import { formatJobLocation, jobMapUrl } from "@/lib/job-location";
 import { cn } from "@/lib/utils";
 
 import { AdvanceDialog } from "./AdvanceDialog";
-import { GreetingSection } from "./GreetingSection";
+import { ApplicationCopyDialog } from "./ApplicationCopyDialog";
+import { ApplicationCopySection } from "./ApplicationCopySection";
 import { InterviewStartDialog } from "./InterviewStartDialog";
 import { JobEditDialog } from "./JobEditDialog";
 import { MatchBadge } from "./MatchBadge";
@@ -82,6 +83,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   const [advancing, setAdvancing] = useState<Job | null>(null);
   const [scriptJob, setScriptJob] = useState<Job | null>(null);
   const [interviewJob, setInterviewJob] = useState<Job | null>(null);
+  const [copyOpen, setCopyOpen] = useState(false);
   const [scorecard, setScorecard] = useState<{ kind: "job"; jobId: string } | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
   /** 收藏置顶失败：如实报错，不假装成功。 */
@@ -351,7 +353,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
             </DetailGrid>
           </DetailSection>
 
-          <GreetingSection job={job} onSaved={view.reload} />
+          <ApplicationCopySection job={job} onOpen={() => setCopyOpen(true)} />
 
           {job.note !== "" && (
             <DetailSection title="投递备注">
@@ -441,6 +443,12 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         </div>
       </TabsContent>
 
+      <ApplicationCopyDialog
+        job={job}
+        open={copyOpen}
+        onOpenChange={setCopyOpen}
+        onSaved={view.reload}
+      />
       <JobEditDialog
         target={editing}
         companies={view.companies}

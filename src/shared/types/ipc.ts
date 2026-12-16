@@ -50,6 +50,7 @@ import type {
   JobSearchPreferences,
   JobSearchPreferencesDraft,
   PreferenceOperations,
+  SelfIntroDraft,
 } from "./job-search";
 import type {
   ModelCatalogInfo,
@@ -158,6 +159,7 @@ export const IPC = {
   jobSearchApply: "job-search:apply",
   jobSearchChanged: "job-search:changed",
   jobGreetingSave: "job-greeting:save",
+  jobSelfIntroSave: "job-self-intro:save",
   pipelineGet: "pipeline:get",
   pipelineSave: "pipeline:save",
   tasksList: "tasks:list",
@@ -433,6 +435,11 @@ export interface GoodjobApi {
   jobGreeting: {
     /** 保存草稿；confirm=true 时同时锁定。已确认的正文只能用 expected 匹配才改得动。 */
     save: (jobId: string, draft: GreetingDraft) => Promise<Job>;
+  };
+  /** 自我介绍（2026-12-17）：独立字段与 IPC，CAS / 确认语义同招呼语。 */
+  jobSelfIntro: {
+    /** 保存草稿；confirm=true 时同时锁定。已确认的正文只能用 expected 匹配才改得动。 */
+    save: (jobId: string, draft: SelfIntroDraft) => Promise<Job>;
   };
   /** 投递状态流水线（工作空间级）；设置区 UI 维护，读取方渲染下拉与校验。 */
   pipeline: {

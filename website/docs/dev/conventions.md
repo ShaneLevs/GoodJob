@@ -145,7 +145,7 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
                 stores/（json-collection 底座 + conversations/resumes/models/notify/
                   preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
                   岗位身份键 job-identity）；
-                services/（tasks 后台任务、scoring/ 评分·预筛·薪资·复核·招呼语·失败分级、
+                services/（tasks 后台任务、scoring/ 评分·预筛·薪资·复核·招呼语·自我介绍·失败分级、
                   notify 邮件、pdf-export、job-export 岗位导出、model-probe、
                   voice/ 语音 TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 +
                   官方模型 / 音色清单）；
@@ -194,7 +194,7 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   sidecar / reports 评分报告 / upload 参考文件）
       companies/            0700  一个公司一个 <id>.json（含工商信息 / 外部链接 / 劳动争议摘要 / 调研快照）
       jobs/                 0700  一个岗位一个 <id>.json（JD + 招聘者活跃度原文 + 匹配度 + 预筛跳过 +
-                                  招呼语 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）
+                                  招呼语 + 自我介绍 + 投递时间线 / Offer / 备注，含来源平台与平台内 id）
       pipeline.json         0600  投递状态流水线（工作区级：有序阶段 + 终态）
       job-search.json       0600  求职偏好（工作区级：硬筛条件 / 薪资期望 / 关键词城市 /
                                   最低匹配分 / 二次复核开关），评估前先过它；
@@ -232,8 +232,8 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
 - 旧版独立投递（`applications/<id>.json`、`applications/pipeline.json`）在启动时合并进
   `jobs/<id>.json` 与 `pipeline.json`；旧目录改名 `applications.migrated` 留档。
 - 后台任务注册表只在内存：同 type 同 target 去重，退出 / 切工作区即停，不做断点续跑。
-  三个类型：`job-match`（匹配度，含预筛与二次复核）/ `resume-integrity`（完整性）/
-  `job-greeting`（招呼语草稿，不发送）。
+  四个类型：`job-match`（匹配度，含预筛与二次复核）/ `resume-integrity`（完整性）/
+  `job-greeting`（招呼语草稿，不发送）/ `job-self-intro`（自我介绍草稿，独立去重，不发送）。
 - **子 agent 派发是后台的**：`subagent_dispatch` / `workflow_dispatch` 立刻返回，
   结果经 `WorkflowHooks` 写进收件箱（`agent/inbox.ts`），主对话那一轮还在跑就经
   steering `queue()` 插进下一步，已结束则由渲染层 `take()` 认领后自动续跑一轮——

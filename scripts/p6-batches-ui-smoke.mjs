@@ -6,7 +6,7 @@
  * 3. 预筛跳过：走真实 job-match 硬筛写回，列表行「已跳过」+ hover tooltip 里的跳过原因与调整入口，
  *    岗位详情只出现「强制重跑」与「只对本次忽略硬筛」说明；
  * 4. 漏斗：按阶段位置计数；
- * 5. 招呼语：保存确认后锁定、CAS 冲突被拒；
+ * 5. 投递文案弹窗：紧凑入口、双字段页签、未保存确认、生成同步、锁定与 CAS；
  * 6. 导出：工具条导出按钮（固定 Excel，只导出当前列表看到的岗位）。
  *
  * P8 之后：简历 / 岗位 / 公司都在右栏数据面板里（页签条 + 「+」下拉），
@@ -18,6 +18,7 @@
  *   node scripts/p6-batches-ui-smoke.mjs light|dark
  */
 import { writeFileSync } from "node:fs";
+import http from "node:http";
 import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
@@ -268,6 +269,66 @@ await send("Runtime.enable");
 // 先关掉首次启动的新手引导弹窗，否则遮罩挡住左栏与右栏的点击。
 await dismissOnboarding(evaluate, sleep);
 
+// Isolated test instance: always point the mock model at this local server so p6 never calls a real model.
+const mockModel = { introVersion: 0 };
+const mockModelServer = http.createServer((req, res) => {
+  if (req.method !== "POST" || !req.url?.includes("/chat/completions")) {
+    res.writeHead(404).end();
+    return;
+  }
+  let raw = "";
+  req.on("data", (chunk) => {
+    raw += chunk;
+  });
+  req.on("end", () => {
+    let body = {};
+    try {
+      body = JSON.parse(raw);
+    } catch {}
+    const promptText = JSON.stringify(body);
+    if (!promptText.includes("岗位定制的自我介绍")) {
+      res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ error: { message: "p6 mock 只处理 dialog 的自我介绍生成" } }));
+      return;
+    }
+    mockModel.introVersion += 1;
+    const content = JSON.stringify({
+      text: `我是有五年经验的前端工程师，负责支付与检索项目。这是第 ${mockModel.introVersion} 版 AI 自我介绍。`,
+    });
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(
+      JSON.stringify({
+        id: `chatcmpl-p6-${Date.now()}`,
+        object: "chat.completion",
+        created: Math.floor(Date.now() / 1000),
+        model: body.model ?? "p6-model",
+        choices: [
+          { index: 0, message: { role: "assistant", content }, finish_reason: "stop" },
+        ],
+        usage: { prompt_tokens: 100, completion_tokens: 100, total_tokens: 200 },
+      }),
+    );
+  });
+});
+await new Promise((resolve) => mockModelServer.listen(0, "127.0.0.1", resolve));
+const mockModelPort = mockModelServer.address().port;
+const modelsBefore = await evaluate(`window.goodjob.models.get()`);
+await evaluate(`window.goodjob.models.save({
+  providers: [{
+    id: "mock-p6", name: "P6 Mock", protocol: "openai-chat",
+    baseURL: "http://127.0.0.1:${mockModelPort}/v1", enabled: true, apiKey: "test-key",
+    models: [{
+      id: "p6-model", name: "P6 Model", enabled: true,
+      contextWindow: 128000, maxOutputTokens: 8192,
+      toolCall: false, structuredOutput: false
+    }]
+  }],
+  defaultModel: { providerId: "mock-p6", modelId: "p6-model" },
+  autoFallback: false
+})`);
+await sleep(250);
+
+
 await evaluate(`(() => {
   document.documentElement.classList.toggle("dark", ${mode === "dark"});
   return true;
@@ -344,33 +405,6 @@ console.log(`    判重依据：${seeded.dup}`);
 
 console.log("③ 预筛跳过");
 await sleep(1200); // 等岗位列表刷新（domain:changed 有 150ms 防抖）
-
-// 预筛跳过由 main 的 job-match 任务写回（命中硬筛时不调模型）。这里给隔离实例临时配一个
-// 本地模型占位，再走真实 tasks.run，让 store 自己写回并广播刷新；不再直接改磁盘再
-// switchTo(同一工作区) 指望 store 重读：多工作空间之后会话常驻内存，切回同一工作区不会重读文件。
-const modelsBefore = await evaluate(`window.goodjob.models.get()`);
-const hasUsableModel = (modelsBefore.providers ?? []).some(
-  (provider) =>
-    provider.enabled === true && (provider.models ?? []).some((model) => model.enabled === true),
-);
-let mockModelInjected = false;
-if (!hasUsableModel) {
-  await evaluate(`window.goodjob.models.save({
-    providers: [{
-      id: "mock-p6", name: "P6 Mock", protocol: "openai-chat",
-      baseURL: "http://127.0.0.1:9/v1", enabled: true, apiKey: "test-key",
-      models: [{
-        id: "p6-model", name: "P6 Model", enabled: true,
-        contextWindow: 128000, maxOutputTokens: 8192,
-        toolCall: true, structuredOutput: false
-      }]
-    }],
-    defaultModel: { providerId: "mock-p6", modelId: "p6-model" },
-    autoFallback: false
-  })`);
-  mockModelInjected = true;
-  await sleep(250);
-}
 
 const skipKeyword = `外包测试${runTag}`;
 await evaluate(`window.goodjob.jobSearch.save({ filters: { job: { excludeTitleWords: [${JSON.stringify(skipKeyword)}] } } })`);
@@ -464,16 +498,241 @@ const funnel = await evaluate(`(() => {
 })()`);
 assert(typeof funnel === "number" && funnel >= 1, `漏斗显示「有回复 ${funnel}」（≥1）`);
 
-// ———————————————— 4. 招呼语 ————————————————
+// ———————————————— 4. 投递文案弹窗 ————————————————
 
-console.log("④ 招呼语");
+async function waitForCopy(expression, label, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await evaluate(expression)) return;
+    await sleep(150);
+  }
+  throw new Error(`等待超时：${label}`);
+}
+
+console.log("④ 投递文案弹窗");
 await openJobRow(title);
 await shot("detail");
-assert(await evaluate(`window.__panel.root().innerText.includes("招呼语")`), "详情面板里有「招呼语」区块");
+const compactInfo = await evaluate(`(() => {
+  const root = window.__panel.root();
+  if (root === null) return null;
+  const visible = (el) => el.getClientRects().length > 0;
+  const text = root.innerText;
+  const buttons = [...root.querySelectorAll("button")].filter(visible);
+  return {
+    text,
+    visibleTextareas: [...root.querySelectorAll("textarea")].filter(visible).length,
+    inlineActions: buttons.filter((b) =>
+      ["生成草稿", "重新生成", "确认这版", "保存修改", "保存草稿"].includes((b.textContent ?? "").trim()),
+    ).length,
+    openButton: buttons.some((b) => (b.textContent ?? "").trim() === "打开投递文案"),
+  };
+})()`);
+assert(compactInfo !== null, "详情面板可读");
+assert(compactInfo.text.includes("投递文案"), "详情面板有「投递文案」摘要区");
+assert(
+  compactInfo.text.includes("招呼语") && compactInfo.text.includes("自我介绍"),
+  "摘要区同时显示招呼语与自我介绍",
+);
+assert(compactInfo.text.includes("未生成"), "未生成字段显示「未生成」");
+assert(compactInfo.openButton, "摘要区提供「打开投递文案」入口");
+assert(compactInfo.visibleTextareas === 0, "详情页不再内联大编辑框（没有可见 textarea）");
+assert(compactInfo.inlineActions === 0, "详情页不再内联生成 / 确认等操作按钮");
+const openCopyDialog = async () => {
+  const opened = await evaluate(`(() => {
+    const root = window.__panel.root();
+    const button = [...root.querySelectorAll("button")].find((b) =>
+      (b.textContent ?? "").trim() === "打开投递文案");
+    if (button === undefined) return false;
+    window.__tap(button);
+    return true;
+  })()`);
+  assert(opened, "点击「打开投递文案」");
+  await waitForCopy(
+    `(() => {
+      const dlg = document.querySelector('[data-slot="dialog-content"]');
+      return dlg !== null && dlg.getClientRects().length > 0 && dlg.innerText.includes("· 投递文案");
+    })()`,
+    "投递文案弹窗打开",
+  );
+};
+const clickDialogButton = (text) =>
+  evaluate(`(() => {
+    const dlg = document.querySelector('[data-slot="dialog-content"]');
+    if (dlg === null) return false;
+    const button = [...dlg.querySelectorAll("button")].find((b) =>
+      b.getClientRects().length > 0 && (b.textContent ?? "").trim() === ${JSON.stringify(text)});
+    if (button === undefined) return false;
+    window.__tap(button);
+    return true;
+  })()`);
+const clickCopyTab = async (label) => {
+  const field = label === "招呼语" ? "greeting" : "selfIntro";
+  const ok = await evaluate(`(() => {
+    const dlg = document.querySelector('[data-slot="dialog-content"]');
+    if (dlg === null) return false;
+    const tab = [...dlg.querySelectorAll('[role="tab"]')].find((b) =>
+      (b.textContent ?? "").trim() === ${JSON.stringify(label)});
+    if (tab === undefined) return false;
+    window.__tap(tab);
+    return true;
+  })()`);
+  assert(ok, `切到投递文案「${label}」页签`);
+  await waitForCopy(
+    `(() => {
+      const dlg = document.querySelector('[data-slot="dialog-content"]');
+      if (dlg === null) return false;
+      const fields = [...dlg.querySelectorAll("[data-copy-field]")];
+      return fields.some((f) =>
+        f.getAttribute("data-copy-field") === ${JSON.stringify(field)} && f.getClientRects().length > 0);
+    })()`,
+    `「${label}」页签显示`,
+  );
+};
+const visibleCopyTextarea = () =>
+  evaluate(`(() => {
+    const dlg = document.querySelector('[data-slot="dialog-content"]');
+    if (dlg === null) return null;
+    const ta = [...dlg.querySelectorAll("textarea")].find((el) => el.getClientRects().length > 0);
+    if (ta === undefined) return null;
+    return { label: ta.getAttribute("aria-label") ?? "", value: ta.value, placeholder: ta.getAttribute("placeholder") ?? "" };
+  })()`);
+const setCopyTextarea = async (value) => {
+  const ok = await evaluate(`(() => {
+    const dlg = document.querySelector('[data-slot="dialog-content"]');
+    if (dlg === null) return false;
+    const ta = [...dlg.querySelectorAll("textarea")].find((el) => el.getClientRects().length > 0);
+    if (ta === undefined) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+    setter.call(ta, ${JSON.stringify(value)});
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  assert(ok, "能编辑当前页签的投递文案输入框");
+};
+const currentCopyJobId = `(await window.goodjob.jobs.list()).find((job) => job.title === ${JSON.stringify(title)})?.id`;
+await openCopyDialog();
+const dialogBasics = await evaluate(`(() => {
+  const dlg = document.querySelector('[data-slot="dialog-content"]');
+  if (dlg === null) return null;
+  const visible = (el) => el.getClientRects().length > 0;
+  return {
+    text: dlg.innerText,
+    tabs: [...dlg.querySelectorAll('[role="tab"]')].filter(visible).map((el) => (el.textContent ?? "").trim()),
+    textareas: [...dlg.querySelectorAll("textarea")].filter(visible).map((el) => ({
+      label: el.getAttribute("aria-label") ?? "",
+      value: el.value,
+      placeholder: el.getAttribute("placeholder") ?? "",
+    })),
+  };
+})()`);
+assert(dialogBasics !== null, "投递文案弹窗可读");
+assert(dialogBasics.text.includes(`${title} · 投递文案`), "弹窗标题包含岗位名与「投递文案」");
+assert(
+  dialogBasics.tabs.includes("招呼语") && dialogBasics.tabs.includes("自我介绍"),
+  "弹窗有招呼语 / 自我介绍两个页签",
+);
+assert(dialogBasics.textareas.length === 1, "同一时间只显示当前页签的输入框");
+assert(
+  dialogBasics.textareas[0].label === "招呼语正文" && dialogBasics.text.includes("还没有生成"),
+  "默认招呼语页签显示未生成状态与正文输入框",
+);
 
+await setCopyTextarea("临时未保存的招呼语草稿");
+await clickCopyTab("自我介绍");
+const selfIntroInitial = await visibleCopyTextarea();
+assert(
+  selfIntroInitial !== null && selfIntroInitial.label === "自我介绍正文",
+  "自我介绍页签显示自己的正文输入框",
+);
+assert(
+  selfIntroInitial.placeholder.includes("自我介绍") &&
+    (await evaluate(`document.querySelector('[data-copy-field="selfIntro"]').innerText.includes("还没有生成")`)),
+  "未生成的自我介绍页签显示输入框占位与「还没有生成」状态",
+);
+await setCopyTextarea("临时未保存的自我介绍草稿");
+await clickCopyTab("招呼语");
+let draftAfterSwitch = await visibleCopyTextarea();
+assert(
+  draftAfterSwitch !== null && draftAfterSwitch.value === "临时未保存的招呼语草稿",
+  "切到自我介绍再切回，招呼语未保存草稿仍在",
+);
+await clickCopyTab("自我介绍");
+draftAfterSwitch = await visibleCopyTextarea();
+assert(
+  draftAfterSwitch !== null && draftAfterSwitch.value === "临时未保存的自我介绍草稿",
+  "切换页签后自我介绍未保存草稿仍在",
+);
+await shot("copy-dialog-draft");
+assert(await clickDialogButton("关闭"), "有未保存草稿时点「关闭」");
+await waitForCopy(
+  `(() => {
+    const alert = document.querySelector('[data-slot="alert-dialog-content"]');
+    return alert !== null && alert.getClientRects().length > 0 && alert.innerText.includes("有未保存的修改");
+  })()`,
+  "先弹未保存确认",
+);
+assert(
+  await evaluate(`(() => {
+    const alert = document.querySelector('[data-slot="alert-dialog-content"]');
+    const text = alert?.innerText ?? "";
+    return text.includes("继续编辑") && text.includes("放弃并关闭");
+  })()`),
+  "未保存确认提供「继续编辑」与「放弃并关闭」",
+);
+let tapped = await evaluate(`(() => {
+  const alert = document.querySelector('[data-slot="alert-dialog-content"]');
+  const button = [...alert.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "继续编辑");
+  if (button === undefined) return false;
+  window.__tap(button);
+  return true;
+})()`);
+assert(tapped, "点「继续编辑」");
+await waitForCopy(
+  `document.querySelector('[data-slot="alert-dialog-content"]') === null`,
+  "未保存确认收起",
+);
+draftAfterSwitch = await visibleCopyTextarea();
+assert(
+  draftAfterSwitch !== null && draftAfterSwitch.value === "临时未保存的自我介绍草稿",
+  "继续编辑后未保存草稿仍在",
+);
+assert(await clickDialogButton("关闭"), "再次点「关闭」");
+await waitForCopy(
+  `(() => {
+    const alert = document.querySelector('[data-slot="alert-dialog-content"]');
+    return alert !== null && alert.getClientRects().length > 0;
+  })()`,
+  "再次出现未保存确认",
+);
+tapped = await evaluate(`(() => {
+  const alert = document.querySelector('[data-slot="alert-dialog-content"]');
+  const button = [...alert.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "放弃并关闭");
+  if (button === undefined) return false;
+  window.__tap(button);
+  return true;
+})()`);
+assert(tapped, "点「放弃并关闭」");
+await waitForCopy(
+  `document.querySelector('[data-slot="dialog-content"]') === null`,
+  "弹窗关闭",
+);
+const afterDiscard = await evaluate(`(() => {
+  const root = window.__panel.root();
+  return root === null ? "" : root.innerText;
+})()`);
+assert(!afterDiscard.includes("临时未保存"), "放弃并关闭后没有保存临时草稿");
+assert(
+  await evaluate(`(() => {
+    const root = window.__panel.root();
+    return [...root.querySelectorAll("textarea")].every((el) => el.getClientRects().length === 0);
+  })()`),
+  "关闭弹窗后回到紧凑摘要（没有可见编辑框）",
+);
+// 招呼语保持原保存 / 确认 / CAS；弹窗同步并锁定。
+await openCopyDialog();
 const greeting = await evaluate(`(async () => {
-  const jobId = (await window.goodjob.jobs.list()).find((job) => job.title === ${JSON.stringify(title)})?.id;
-  if (!jobId) return "no job";
+  const jobId = ${currentCopyJobId};
+  if (!jobId) return null;
   await window.goodjob.jobGreeting.save(jobId, {
     text: "您好，我有五年 B 端系统经验，做过招聘平台的检索与投递链路。",
     source: "manual",
@@ -481,25 +740,295 @@ const greeting = await evaluate(`(async () => {
   });
   return (await window.goodjob.jobs.list()).find((item) => item.id === jobId).greeting;
 })()`);
-assert(greeting !== "no job" && greeting.confirmedAt !== null, "招呼语保存并确认（confirmedAt 非空）");
+assert(greeting !== null && greeting.confirmedAt !== null, "招呼语保存并确认（confirmedAt 非空）");
 console.log(`    质量提醒：${JSON.stringify(greeting.styleNotes)}`);
-
-// 面板跟着 domain:changed 刷新：招呼语区块显示确认状态。
-await sleep(1200);
-const greetingShown = await evaluate(`window.__panel.root().innerText.includes("已确认")`);
-assert(greetingShown, "详情面板显示招呼语「已确认」");
-await shot("greeting-confirmed");
+await waitForCopy(
+  `(() => {
+    const dlg = document.querySelector('[data-slot="dialog-content"]');
+    if (dlg === null) return false;
+    const field = dlg.querySelector('[data-copy-field="greeting"]');
+    const ta = field?.querySelector("textarea");
+    return field !== null && field.getClientRects().length > 0
+      && field.innerText.includes("已确认 ·")
+      && ta?.value === ${JSON.stringify(greeting.text)};
+  })()`,
+  "后台保存招呼语后弹窗同步确认状态与正文",
+);
+const greetingLocked = await evaluate(`(() => {
+  const field = document.querySelector('[data-copy-field="greeting"]');
+  if (field === null) return null;
+  const buttons = [...field.querySelectorAll("button")];
+  const regen = buttons.find((b) => ["重新生成", "生成草稿"].includes((b.textContent ?? "").trim()));
+  const saveEdit = buttons.find((b) => (b.textContent ?? "").trim() === "保存修改");
+  return {
+    regenDisabled: regen?.disabled === true,
+    regenTitle: regen?.getAttribute("title") ?? "",
+    hasSaveEdit: saveEdit !== undefined,
+    noSaveDraft: !buttons.some((b) => (b.textContent ?? "").trim() === "保存草稿"),
+  };
+})()`);
+assert(
+  greetingLocked !== null && greetingLocked.regenDisabled && greetingLocked.regenTitle.includes("已人工确认"),
+  "招呼语已确认：重新生成按钮禁用并说明已锁定",
+);
+assert(
+  greetingLocked.hasSaveEdit && greetingLocked.noSaveDraft,
+  "招呼语已确认：保存修改按钮可用且不再显示保存草稿",
+);
+await shot("copy-dialog-greeting-confirmed");
+assert(await clickDialogButton("关闭"), "关闭已确认的招呼语弹窗（无未保存修改）");
+await waitForCopy(
+  `document.querySelector('[data-slot="dialog-content"]') === null`,
+  "已确认招呼语弹窗关闭",
+);
 
 const casRejected = await evaluate(`(async () => {
-  const jobId = (await window.goodjob.jobs.list()).find((job) => job.title === ${JSON.stringify(title)})?.id;
+  const jobId = ${currentCopyJobId};
   try {
     await window.goodjob.jobGreeting.save(jobId, { text: "覆盖尝试", source: "ai", expectedText: "旧文本" });
-    return false;
+    return "accepted";
   } catch (error) {
-    return String(error.message ?? error).includes("改过");
+    return String(error.message ?? error);
   }
 })()`);
-assert(casRejected, "CAS 冲突被拒绝（不静默覆盖）");
+assert(casRejected.includes("改过了"), "招呼语 CAS 冲突被拒绝（不静默覆盖）");
+// 自我介绍：独立 AI 生成、编辑时新版到达提示、重新载入、复制、确认锁定、CAS。
+await openCopyDialog();
+await clickCopyTab("自我介绍");
+const selfIntroBefore = await evaluate(`(() => {
+  const field = document.querySelector('[data-copy-field="selfIntro"]');
+  return field === null ? null : {
+    visible: field.getClientRects().length > 0,
+    text: field.innerText,
+    generate: [...field.querySelectorAll("button")].some((b) => (b.textContent ?? "").trim() === "生成草稿"),
+  };
+})()`);
+assert(
+  selfIntroBefore !== null && selfIntroBefore.visible &&
+    selfIntroBefore.text.includes("还没有生成") && selfIntroBefore.generate,
+  "自我介绍未生成：显示「生成草稿」且可操作",
+);
+const clickedGenerate = await evaluate(`(() => {
+  const field = document.querySelector('[data-copy-field="selfIntro"]');
+  if (field === null) return false;
+  const button = [...field.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "生成草稿");
+  if (button === undefined) return false;
+  window.__tap(button);
+  return true;
+})()`);
+assert(clickedGenerate, "点击自我介绍「生成草稿」提交 job-self-intro 任务");
+const aiIntro1 = "我是有五年经验的前端工程师，负责支付与检索项目。这是第 1 版 AI 自我介绍。";
+await waitForCopy(
+  `(() => {
+    const field = document.querySelector('[data-copy-field="selfIntro"]');
+    const ta = field?.querySelector("textarea");
+    return field !== null && ta?.value === ${JSON.stringify(aiIntro1)}
+      && field.innerText.includes("草稿（待确认）") && field.innerText.includes("AI 生成");
+  })()`,
+  "后台生成完成：自我介绍弹窗自动同步 AI 草稿、待确认与 AI 生成徽标",
+  12000,
+);
+const afterAi = await evaluate(`(async () => {
+  const jobId = ${currentCopyJobId};
+  const job = (await window.goodjob.jobs.list()).find((item) => item.id === jobId);
+  return { selfIntro: job.selfIntro, greeting: job.greeting };
+})()`);
+assert(
+  afterAi.selfIntro !== null && afterAi.selfIntro.text === aiIntro1 && afterAi.selfIntro.confirmedAt === null,
+  "AI 草稿落库且未确认",
+);
+assert(
+  afterAi.greeting.text === greeting.text && afterAi.greeting.confirmedAt === greeting.confirmedAt,
+  "生成自我介绍没有改动已确认的招呼语",
+);
+await shot("copy-dialog-ai-draft");
+await setCopyTextarea("我在编辑中的本地自我介绍草稿");
+const clickedRegen = await evaluate(`(() => {
+  const field = document.querySelector('[data-copy-field="selfIntro"]');
+  if (field === null) return false;
+  const button = [...field.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "重新生成");
+  if (button === undefined) return false;
+  window.__tap(button);
+  return true;
+})()`);
+assert(clickedRegen, "本地有未保存编辑时点击「重新生成」");
+const aiIntro2 = "我是有五年经验的前端工程师，负责支付与检索项目。这是第 2 版 AI 自我介绍。";
+await waitForCopy(
+  `(() => {
+    const field = document.querySelector('[data-copy-field="selfIntro"]');
+    const ta = field?.querySelector("textarea");
+    const status = field?.querySelector('[role="status"]');
+    return field !== null && ta?.value === "我在编辑中的本地自我介绍草稿"
+      && status !== null && status !== undefined && status.innerText.includes("有新版到了")
+      && field.innerText.includes("重新载入新版");
+  })()`,
+  "新版到达且本地有编辑：不覆盖草稿，提示新版已到并可重新载入",
+  12000,
+);
+const incomingJob = await evaluate(`(async () => {
+  const jobId = ${currentCopyJobId};
+  const job = (await window.goodjob.jobs.list()).find((item) => item.id === jobId);
+  return job.selfIntro;
+})()`);
+assert(
+  incomingJob !== null && incomingJob.text === aiIntro2 && incomingJob.confirmedAt === null,
+  "新版已落库但未覆盖界面里正在编辑的本地草稿",
+);
+await shot("copy-dialog-incoming");
+const clickedReload = await evaluate(`(() => {
+  const field = document.querySelector('[data-copy-field="selfIntro"]');
+  if (field === null) return false;
+  const button = [...field.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "重新载入新版");
+  if (button === undefined) return false;
+  window.__tap(button);
+  return true;
+})()`);
+assert(clickedReload, "点「重新载入新版」");
+await waitForCopy(
+  `(() => {
+    const field = document.querySelector('[data-copy-field="selfIntro"]');
+    const ta = field?.querySelector("textarea");
+    const status = field?.querySelector('[role="status"]');
+    return field !== null && ta?.value === ${JSON.stringify(aiIntro2)}
+      && (status === null || status === undefined);
+  })()`,
+  "重新载入新版后输入框显示最新 AI 草稿且提示收起",
+);
+const introConfirmed = await evaluate(`(async () => {
+  const jobId = ${currentCopyJobId};
+  const before = (await window.goodjob.jobs.list()).find((item) => item.id === jobId);
+  await window.goodjob.jobSelfIntro.save(jobId, {
+    text: ${JSON.stringify(aiIntro2)},
+    source: "manual",
+    confirm: true,
+    expectedText: ${JSON.stringify(aiIntro2)},
+    expectedConfirmedAt: null,
+  });
+  const after = (await window.goodjob.jobs.list()).find((item) => item.id === jobId);
+  return { selfIntro: after.selfIntro, greeting: after.greeting, beforeGreeting: before.greeting };
+})()`);
+assert(
+  introConfirmed.selfIntro.confirmedAt !== null && introConfirmed.selfIntro.text === aiIntro2,
+  "自我介绍独立保存并确认（confirmedAt 非空）",
+);
+assert(
+  introConfirmed.greeting.text === greeting.text &&
+    introConfirmed.greeting.confirmedAt === greeting.confirmedAt,
+  "确认自我介绍不改已确认的招呼语",
+);
+await waitForCopy(
+  `(() => {
+    const field = document.querySelector('[data-copy-field="selfIntro"]');
+    if (field === null) return false;
+    return field.innerText.includes("已确认 ·")
+      && [...field.querySelectorAll("button")].some((b) => (b.textContent ?? "").trim() === "保存修改");
+  })()`,
+  "确认后弹窗自我介绍页签显示已确认与保存修改",
+);
+const copied = await evaluate(`(async () => {
+  const clipboard = navigator.clipboard;
+  const original = clipboard.writeText.bind(clipboard);
+  window.__p6Copied = null;
+  clipboard.writeText = (text) => {
+    window.__p6Copied = text;
+    return original(text).catch(() => undefined);
+  };
+  const field = document.querySelector('[data-copy-field="selfIntro"]');
+  const button = [...field.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "复制");
+  if (button === undefined) return null;
+  window.__tap(button);
+  for (let i = 0; i < 30 && window.__p6Copied === null; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  let label = "";
+  for (let i = 0; i < 30; i += 1) {
+    const fresh = [...field.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "已复制");
+    if (fresh !== undefined) {
+      label = "已复制";
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return { text: window.__p6Copied, label };
+})()`);
+assert(copied !== null && copied.text === aiIntro2, "自我介绍「复制」交出当前看到的最新正文");
+assert(copied.label === "已复制", "复制后按钮显示「已复制」反馈");
+await shot("copy-dialog-selfintro-confirmed");
+const introCasRejected = await evaluate(`(async () => {
+  const jobId = ${currentCopyJobId};
+  try {
+    await window.goodjob.jobSelfIntro.save(jobId, {
+      text: "覆盖尝试",
+      source: "ai",
+      expectedText: "不是当前正文",
+    });
+    return "accepted";
+  } catch (error) {
+    return String(error.message ?? error);
+  }
+})()`);
+assert(
+  introCasRejected.includes("自我介绍") && introCasRejected.includes("改过了"),
+  "自我介绍 CAS 冲突被拒绝，错误文案指明自我介绍且不静默覆盖",
+);
+const afterCas = await evaluate(`(async () => {
+  const jobId = ${currentCopyJobId};
+  return (await window.goodjob.jobs.list()).find((item) => item.id === jobId);
+})()`);
+assert(
+  afterCas.selfIntro.text === aiIntro2 && afterCas.greeting.text === greeting.text,
+  "CAS 冲突后自我介绍与招呼语正文都未被覆盖",
+);
+
+const editedConfirmed = await evaluate(`(async () => {
+  const jobId = ${currentCopyJobId};
+  await window.goodjob.jobSelfIntro.save(jobId, {
+    text: ${JSON.stringify(aiIntro2 + " 补充一句。")},
+    source: "manual",
+    confirm: true,
+    expectedText: ${JSON.stringify(aiIntro2)},
+    expectedConfirmedAt: ${JSON.stringify(introConfirmed.selfIntro.confirmedAt)},
+  });
+  const after = (await window.goodjob.jobs.list()).find((item) => item.id === jobId);
+  return { selfIntro: after.selfIntro, greeting: after.greeting };
+})()`);
+assert(
+  editedConfirmed.selfIntro.text === aiIntro2 + " 补充一句。",
+  "已确认的自我介绍仍可手动改稿",
+);
+assert(
+  editedConfirmed.selfIntro.confirmedAt === introConfirmed.selfIntro.confirmedAt,
+  "已确认后的手动编辑保留原 confirmedAt",
+);
+assert(
+  editedConfirmed.greeting.text === greeting.text &&
+    editedConfirmed.greeting.confirmedAt === greeting.confirmedAt,
+  "手动改自我介绍不改招呼语",
+);
+await waitForCopy(
+  `(() => {
+    const field = document.querySelector('[data-copy-field="selfIntro"]');
+    const ta = field?.querySelector("textarea");
+    return field !== null && ta?.value === ${JSON.stringify(aiIntro2 + " 补充一句。")} && field.innerText.includes("已确认 ·");
+  })()`,
+  "手动改稿后弹窗同步最新正文并保持已确认",
+);
+assert(await clickDialogButton("关闭"), "关闭自我介绍弹窗（无未保存修改）");
+await waitForCopy(
+  `document.querySelector('[data-slot="dialog-content"]') === null`,
+  "自我介绍弹窗关闭",
+);
+const summaryAfter = await evaluate(`(() => {
+  const root = window.__panel.root();
+  return root === null ? null : { text: root.innerText, visibleTextareas: [...root.querySelectorAll("textarea")].filter((el) => el.getClientRects().length > 0).length };
+})()`);
+assert(
+  summaryAfter !== null &&
+    (summaryAfter.text.match(/已确认 ·/g) ?? []).length >= 2 &&
+    summaryAfter.visibleTextareas === 0,
+  "确认后紧凑摘要同时显示两个字段「已确认 · 时间」且没有展开编辑框",
+);
+await shot("copy-summary-confirmed");
 
 // ———————————————— 5. 跳过详情 ————————————————
 
@@ -517,11 +1046,13 @@ assert(
 await evaluate(
   `window.goodjob.jobSearch.save({ scoring: { minMatchScore: null }, filters: { job: { excludeTitleWords: [] } } })`,
 );
-if (mockModelInjected) {
-  await evaluate(
-    `window.goodjob.models.save({ providers: [], defaultModel: null, subagentModel: null, autoFallback: ${modelsBefore.autoFallback === true} })`,
-  );
-}
+await evaluate(
+  `window.goodjob.models.save({ providers: [], defaultModel: null, subagentModel: null, autoFallback: ${modelsBefore.autoFallback === true} })`,
+);
+await new Promise((resolve) => {
+  mockModelServer.closeAllConnections?.();
+  mockModelServer.close(() => resolve());
+});
 
 // ———————————————— 6. 导出 ————————————————
 

@@ -66,7 +66,7 @@ workspaces/<id>/
   companies/<id>.json                    公司档案（工商信息 registration / 外部链接 links /
                                          劳动争议 legal / 调研快照 research + researchedAt）
   jobs/<id>.json                         岗位（JD 原文 + 来源平台 / 平台内 id + 招聘者活跃度原文 +
-                                         匹配度报告 + 预筛跳过标记 + 招呼语 + 投递时间线 +
+                                         匹配度报告 + 预筛跳过标记 + 招呼语 + 自我介绍 + 投递时间线 +
                                          Offer + 备注）
   pipeline.json                          工作区级状态流水线：有序阶段 + 终态标记（可增删改名）
   job-search.json                        工作区级求职偏好：硬筛条件 / 薪资期望 / 关键词城市 /
@@ -107,7 +107,7 @@ workspaces/<id>/
   GoodJob 是左栏第一个菜单（品牌位：`🐝 GoodJob` 那一行，点它回到 Agent 首页），也是
   唯一从渲染层可达的对话入口。它既做**简历共编**（主简历 / 定制稿 / 话术直接读写，
   因为 `ResumeEditorCard` 是为人机共编设计的），也做**岗位与公司本地数据**（建档 / 改档 /
-  推进状态 / 流水线 / 招呼语 / 评分任务）——这些写入不经过审批门，一步能做完就不绕子 Agent。
+  推进状态 / 流水线 / 投递文案（招呼语 / 自我介绍） / 评分任务）——这些写入不经过审批门，一步能做完就不绕子 Agent。
   `subagent_dispatch` / `workflow_dispatch` 只用于确实需要后台长时间跑的调研、批量处理或
   多角色依赖任务；两者**立刻返回**，不阻塞当前这一轮。`subagent_run` / `workflow_run` 是
   同步变体，只留给「必须现在拿到结果才能继续」的场景。
@@ -357,6 +357,15 @@ NotifyService + 调度 + 确认门。
   来源 / 确认时间 / 质量提醒；已确认的正文不会被重生成覆盖，编辑走 CAS
   （`expectedText` + `expectedConfirmedAt`）。最近 8 条已确认招呼语的首个分句注入提示词，
   避免一批投递同一腔调。
+- **投递文案（2026-12-17）**：岗位详情的招呼语从常驻大块改成「投递文案」弹窗，新增独立字段
+  `Job.selfIntro`（与 `Job.greeting` 同形，老记录 revive 成 null）和独立任务类型
+  `job-self-intro`（与 `job-greeting` 独立去重、可并行；提示词读岗位标题 / JD、公司名、主简历、
+  按 `baseLocation` 解析后的关键词；150–300 字为宜、超过 500 字只提醒不截断、只引用简历真实事实、
+  禁空泛词；确认后拒绝 AI 生成并在写回前复检磁盘最新状态，失败 / 空正文 / 缺主简历保留旧稿）。
+  `jobSelfIntro.save` + `SelfIntroDraft` 走与招呼语相同的 `expectedText` + `expectedConfirmedAt`
+  CAS、确认锁定与「已确认后手动保存保留原 confirmedAt」；主 Agent 新增同类工具
+  `job_self_intro_generate`；`job_greeting_generate` 继续只生成招呼语。删除岗位通过
+  `cancelForTarget` 同时取消两类任务。
 - **顺带项（§9）**：岗位表漏斗由 timeline + 流水线纯函数派生（不加字段）；JSON / CSV 导出
   带 `csvSafe`（`= + - @` 前缀单引号，防 Excel 公式注入）；模型预检改为结构化逐项结论
   `{ id, title, status, message, detail, action }`。

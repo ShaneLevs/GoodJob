@@ -24,8 +24,8 @@ export interface JobRemovalDeps {
 /**
  * 删除岗位：岗位与投递记录之外，连带清理只属于它的定制稿 / 话术
  * （`ResumeStore.removeJobArtifacts`，含历史快照）与绑定它的模拟面试
- * （含 `interview:<id>` 的全部对话）。后台评分 / 招呼语任务先停掉，
- * 避免任务尾写落到已删的岗位上。公司引用仍不级联。
+ * （含 `interview:<id>` 的全部对话）。后台评分 / 投递文案生成任务（招呼语 / 自我介绍）
+ * 先停掉，避免任务尾写落到已删的岗位上。公司引用仍不级联。
  */
 export function removeJobCascade(deps: JobRemovalDeps, id: string): void {
   if (deps.jobs.get(id) === null) throw new Error(`岗位不存在：${id}`);

@@ -879,7 +879,7 @@ export function JobSearchPage() {
           <section className="flex flex-col gap-4 rounded-xl border p-4">
             <SectionHeader
               title="搜索关键词"
-              description="不会触发自动搜索。关键词会在生成招呼语时作为关注点带给模型。"
+              description="不会触发自动搜索。关键词会在生成招呼语与自我介绍时作为关注点带给模型。"
               count={countOf(["keywords"])}
               onReset={() => resetSection(["keywords"])}
             />

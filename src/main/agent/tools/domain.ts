@@ -225,7 +225,7 @@ export function jobTools(deps: AgentDeps): ToolSet {
     }),
     job_greeting_generate: tool({
       description:
-        "为某个岗位生成招呼语草稿（不发送）。生成后要如实把正文念给用户看，并提醒他在岗位详情的「招呼语」里确认；" +
+        "为某个岗位生成招呼语草稿（不发送）。生成后要如实把正文念给用户看，并提醒他在岗位详情的「投递文案 → 招呼语」里确认；" +
         "已人工确认过的招呼语不会被覆盖（会直接报错，说明已经锁定）。",
       inputSchema: z.object({ jobId: z.string() }),
       execute: async ({ jobId }) => {
@@ -233,7 +233,22 @@ export function jobTools(deps: AgentDeps): ToolSet {
         const task = await tasks.run("job-greeting", jobId);
         return {
           taskId: task.id,
-          message: "招呼语生成任务已发起，不用等它；完成后岗位详情里的「招呼语」会出现草稿。",
+          message: "招呼语生成任务已发起，不用等它；完成后岗位详情「投递文案 → 招呼语」里会出现草稿。",
+        };
+      },
+    }),
+    job_self_intro_generate: tool({
+      description:
+        "为某个岗位生成岗位定制的自我介绍草稿（用于投递后进一步沟通或填写平台自我介绍栏，不是求职信，不发送）。" +
+        "生成后要如实把正文展示给用户看，并提醒他到岗位详情的「投递文案 → 自我介绍」里确认；" +
+        "已人工确认过的自我介绍不会被覆盖（会直接报错，说明已经锁定）。",
+      inputSchema: z.object({ jobId: z.string() }),
+      execute: async ({ jobId }) => {
+        if (jobs.get(jobId) === null) throw new Error(`岗位不存在：${jobId}`);
+        const task = await tasks.run("job-self-intro", jobId);
+        return {
+          taskId: task.id,
+          message: "自我介绍生成任务已发起，不用等它；完成后岗位详情「投递文案 → 自我介绍」里会出现草稿。",
         };
       },
     }),

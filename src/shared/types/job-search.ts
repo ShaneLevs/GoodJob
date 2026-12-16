@@ -234,6 +234,25 @@ export interface GreetingDraft {
   confirm?: boolean;
 }
 
+/**
+ * 自我介绍的保存载荷：与 GreetingDraft 同一套 CAS 与确认语义，
+ * 走独立的 `job-self-intro:save` IPC 与 `Job.selfIntro` 字段，不复用招呼语。
+ */
+export interface SelfIntroDraft {
+  /** 要保存的正文（150–300 字为宜，超过 500 字只提醒偏长、不截断）。 */
+  text: string;
+  source: "ai" | "manual";
+  /** CAS：只有当前正文等于它时才写（省略 = 不校验）。 */
+  expectedText?: string;
+  /**
+   * CAS：只有当前 confirmedAt 等于它时才写（省略 = 不校验）。
+   * 传 null 表示「只允许改尚未确认的草稿」。
+   */
+  expectedConfirmedAt?: string | null;
+  /** true = 这次保存同时标记为人工确认。 */
+  confirm?: boolean;
+}
+
 /** 招呼语视图：岗位本体 + 最近 N 条已确认招呼语的开头签名（供模型避开重复）。 */
 export interface GreetingContext {
   jobTitle: string;

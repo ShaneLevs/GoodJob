@@ -102,7 +102,9 @@ export function useJobsView(): JobsView {
       setTasks((prev) => [event.task, ...prev.filter((task) => task.id !== event.task.id)]);
       if (
         event.type === "finish" &&
-        (event.task.type === "job-match" || event.task.type === "job-greeting")
+        (event.task.type === "job-match" ||
+          event.task.type === "job-greeting" ||
+          event.task.type === "job-self-intro")
       ) {
         void window.goodjob.jobs.list().then(setJobs);
       }
