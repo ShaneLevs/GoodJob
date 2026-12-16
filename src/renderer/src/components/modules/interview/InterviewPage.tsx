@@ -10,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 
-import type { Interview, Job } from "@shared/types";
+import type { Interview, InterviewFormat, Job } from "@shared/types";
 
 import { useConversationInitial, useModuleChat } from "@/components/chat/use-module-chat";
 import { ChatPanel } from "@/components/chat/ChatPanel";
@@ -47,9 +47,33 @@ const LIST_MIN_WIDTH = 264;
 const CHAT_MIN_WIDTH = 380;
 const REVIEW_MIN_WIDTH = 300;
 
-/** 进入一场还没开始对话的面试时，自动发给面试官的开场指令（机制同二级页的 autoPrompt）。 */
-const INTERVIEW_OPENING_PROMPT =
-  "（面试开始）请先用工具读取这个岗位的 JD 与定制简历，然后直接开始第 1 轮提问。";
+function formatOf(interview: Interview): InterviewFormat {
+  return interview.config.format === "free" ? "free" : "followup";
+}
+
+function focusOf(interview: Interview): string {
+  return typeof interview.config.focus === "string" ? interview.config.focus : "";
+}
+
+/** 头部摘要：多行侧重点压成单行展示，完整原文放在 title 里悬停可见。 */
+function focusSummary(focus: string): string {
+  return focus.trim().replace(/\s+/g, " ");
+}
+
+/** 进入一场还没开始对话的面试时，自动发给面试官的开场指令（按形式与侧重点生成）。 */
+function openingPrompt(interview: Interview): string {
+  const rawFocus = focusOf(interview);
+  const focus = rawFocus.trim();
+  const focusSuffix =
+    focus === ""
+      ? ""
+      : `\n\n本次面试侧重点（用户设定，必须在提问与取舍里体现，但不得编造候选人经历）：\n${focus}`;
+  if (formatOf(interview) === "free") {
+    return `（面试开始）请先用工具读取这个岗位的 JD、公司档案与调研快照（company_info）以及简历资料（有定制稿用定制稿，没有就用主简历），然后按本次面试形式开始自由提问：不设固定题数，一次一题。${focusSuffix}`;
+  }
+  return `（面试开始）请先用工具读取这个岗位的 JD 与基准简历（有定制稿用定制稿，没有就用主简历），然后直接开始第 1 轮提问。${focusSuffix}`;
+}
+
 /** 「结束并出总评」按钮发给面试官的指令。 */
 const INTERVIEW_FINISH_PROMPT =
   "（我选择提前结束）请立即收束这场面试：调用 interview_submit_review 生成本场总评并保存，然后在回复里给出完整总评。";
@@ -249,6 +273,11 @@ function modeLabel(mode: Interview["config"]["mode"]): string {
 }
 
 function roundsLabel(interview: Interview): string {
+  if (formatOf(interview) === "free") {
+    return interview.status === "finished"
+      ? `共 ${interview.rounds.length} 题`
+      : `已记录 ${interview.rounds.length} 题`;
+  }
   return interview.status === "finished"
     ? `共 ${interview.rounds.length} 轮`
     : `已记录 ${interview.rounds.length}/${interview.config.rounds} 轮`;
@@ -269,6 +298,7 @@ function InterviewRow({
   onDelete: () => void;
 }) {
   const dangling = job === undefined;
+  const freeFormat = formatOf(interview) === "free";
   return (
     <div
       className={cn(
@@ -300,6 +330,14 @@ function InterviewRow({
           <span>{formatTime(interview.createdAt)}</span>
           <span>·</span>
           <span>{roundsLabel(interview)}</span>
+          {freeFormat && (
+            <>
+              <span>·</span>
+              <Badge variant="outline" className="h-4 px-1 text-[10px] font-normal">
+                自由提问
+              </Badge>
+            </>
+          )}
           <span>·</span>
           <span>{modeLabel(interview.config.mode)}</span>
         </span>
@@ -392,6 +430,9 @@ function InterviewChatLoaded({
   const chat = useModuleChat(`interview:${interview.id}` as const, initialMessages);
   const busy = chat.status === "submitted" || chat.status === "streaming";
   const running = interview.status === "running";
+  const freeFormat = formatOf(interview) === "free";
+  const focus = focusOf(interview);
+  const hasFocus = focus.trim() !== "";
   const voiceEnabled = interview.config.mode === "voice";
   const pageActive = useModuleActive();
   const voice = useVoiceInterview({
@@ -414,7 +455,7 @@ function InterviewChatLoaded({
   // 直接发的话开场指令必定被中止；清理函数同时消掉重放带来的第二次发送。
   useEffect(() => {
     if (!running || initialMessages.length > 0 || !modelReady) return;
-    const timer = window.setTimeout(() => chat.send(INTERVIEW_OPENING_PROMPT, []), 0);
+    const timer = window.setTimeout(() => chat.send(openingPrompt(interview), []), 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在空会话进入时发一次。
   }, [running, initialMessages, modelReady]);
@@ -428,38 +469,57 @@ function InterviewChatLoaded({
     chat.send(INTERVIEW_FINISH_PROMPT, []);
   };
 
-  const configured = interview.config.rounds;
-  const done = Math.min(interview.rounds.length, configured);
-  const progressPct = Math.round((done / configured) * 100);
+  const configured = freeFormat ? 0 : interview.config.rounds;
+  const done = configured > 0 ? Math.min(interview.rounds.length, configured) : 0;
+  const progressPct = configured > 0 ? Math.round((done / configured) * 100) : 0;
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
-        <span className="min-w-0 truncate text-sm font-medium">
-          {job === undefined ? "岗位已删除" : job.title}
-        </span>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {modeLabel(interview.config.mode)}
-        </span>
-        {running ? (
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <span className="text-xs text-muted-foreground tabular-nums">
-              第 {Math.min(interview.rounds.length + 1, configured)} / {configured} 轮
-            </span>
-            <div className="h-1 w-20 overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary transition-[width]"
-                style={{ width: `${progressPct}%` }}
-              />
+      <div className="shrink-0 border-b border-border/60">
+        <div className="flex min-h-11 items-center gap-2 px-3">
+          <span className="min-w-0 truncate text-sm font-medium">
+            {job === undefined ? "岗位已删除" : job.title}
+          </span>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {modeLabel(interview.config.mode)}
+          </span>
+          {freeFormat && (
+            <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
+              自由提问
+            </Badge>
+          )}
+          {running ? (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {!freeFormat && (
+                <>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    第 {Math.min(interview.rounds.length + 1, configured)} / {configured} 轮
+                  </span>
+                  <div className="h-1 w-20 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary transition-[width]"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </>
+              )}
+              <Button size="sm" variant="outline" disabled={busy} onClick={finish}>
+                结束并出总评
+              </Button>
             </div>
-            <Button size="sm" variant="outline" disabled={busy} onClick={finish}>
-              结束并出总评
-            </Button>
-          </div>
-        ) : (
-          <Badge variant="secondary" className="ml-auto shrink-0">
-            已结束{interview.review !== null ? ` · ${interview.review.score} 分` : ""}
-          </Badge>
+          ) : (
+            <Badge variant="secondary" className="ml-auto shrink-0">
+              已结束{interview.review !== null ? ` · ${interview.review.score} 分` : ""}
+            </Badge>
+          )}
+        </div>
+        {hasFocus && (
+          <p
+            className="truncate px-3 pb-2 text-xs text-muted-foreground"
+            title={focus}
+          >
+            侧重点：{focusSummary(focus)}
+          </p>
         )}
       </div>
       <ChatPanel
@@ -471,7 +531,9 @@ function InterviewChatLoaded({
         emptyDescription={
           modelReady
             ? running
-              ? "面试官马上开始第 1 轮提问。"
+              ? freeFormat
+                ? "面试官马上开始自由提问。"
+                : "面试官马上开始第 1 轮提问。"
               : "总评在右边；对话区可以继续追问改进建议。"
             : "还没有可用的模型：在下方选择或去设置配置一个，面试官会自动开始提问。"
         }
@@ -498,6 +560,7 @@ function InterviewChatLoaded({
 function ReviewCard({ interview }: { interview: Interview }) {
   const review = interview.review;
   if (review === null) return null;
+  const freeFormat = formatOf(interview) === "free";
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
@@ -524,12 +587,14 @@ function ReviewCard({ interview }: { interview: Interview }) {
 
         {interview.rounds.length > 0 && (
           <section>
-            <h3 className="mb-2 text-xs font-medium text-muted-foreground">逐轮记录</h3>
+            <h3 className="mb-2 text-xs font-medium text-muted-foreground">
+              {freeFormat ? "问答记录" : "逐轮记录"}
+            </h3>
             <ol className="space-y-3">
               {interview.rounds.map((round) => (
                 <li key={round.no} className="border-l-2 border-border/60 pl-3">
                   <p className="text-[11px] font-medium tracking-wide text-muted-foreground">
-                    第 {round.no} 轮
+                    第 {round.no} {freeFormat ? "题" : "轮"}
                   </p>
                   <p className="mt-0.5 text-sm font-medium">{round.question}</p>
                   {round.followUps?.map((followUp, index) => (

@@ -54,13 +54,27 @@ console.log("语音面试记录冒烟");
 const job = jobs.create({ title: "AI 产品经理（TO B）" });
 assert.throws(() => interviews.create({ jobId: job.id, rounds: 5, mode: "voice" }), /JD/);
 jobs.update(job.id, { jd: "# JD\n\n- B 端产品\n- 大模型" });
-assert.throws(() => interviews.create({ jobId: job.id, rounds: 5, mode: "voice" }), /定制简历/);
+const mainVoice = interviews.create({ jobId: job.id, rounds: 5, mode: "voice" });
+check("无定制稿：语音追问式仍可发起，以主简历为基准", () => {
+  assert.equal(mainVoice.config.mode, "voice");
+  assert.equal(mainVoice.config.format, "followup");
+  assert.equal(mainVoice.config.focus, "");
+  assert.equal(mainVoice.resumeRef, "main/resume.md");
+  assert.equal(mainVoice.status, "running");
+});
 resumes.writeTailored(job.id, "# 定制简历\n\n- 企业知识库");
 
-const interview = interviews.create({ jobId: job.id, rounds: 3, mode: "voice" });
-check("发起：mode=voice 落盘，绑定 JD + 定制稿", () => {
+const interview = interviews.create({
+  jobId: job.id,
+  rounds: 3,
+  mode: "voice",
+  focus: "重点考察 B 端产品指标拆解",
+});
+check("发起：mode=voice 落盘，绑定 JD + 定制稿 + 侧重点", () => {
   assert.equal(interview.config.mode, "voice");
+  assert.equal(interview.config.format, "followup");
   assert.equal(interview.config.rounds, 3);
+  assert.equal(interview.config.focus, "重点考察 B 端产品指标拆解");
   assert.equal(interview.resumeRef, `tailored/${job.id}.md`);
   assert.equal(interview.status, "running");
   assert.equal(interview.rounds.length, 0);
@@ -125,13 +139,63 @@ check("总评幂等：二次 finish 被拒绝，已存总评不变", () => {
   assert.equal(stored.review.overall.includes("第二次不应覆盖"), false);
 });
 
+// 语音自由提问：不要求轮次，逐题记录与总评同样可用（侧重点多行原样保存）。
+const freeFocus = "多考察项目深挖\n\n少问八股题";
+const freeVoice = interviews.create({
+  jobId: job.id,
+  format: "free",
+  mode: "voice",
+  focus: freeFocus,
+});
+check("发起：语音自由提问不要求轮次、侧重点原样保存", () => {
+  assert.equal(freeVoice.config.mode, "voice");
+  assert.equal(freeVoice.config.format, "free");
+  assert.equal(freeVoice.config.rounds, 0);
+  assert.equal(freeVoice.config.focus, freeFocus);
+  assert.equal(freeVoice.resumeRef, `tailored/${job.id}.md`);
+});
+interviews.logRound(freeVoice.id, {
+  question: "请介绍一个你负责的 AI 项目。",
+  followUps: ["追问一", "追问二", "追问三"],
+  answer: "负责企业知识库检索链路。",
+});
+const freeFinished = interviews.finish(
+  freeVoice.id,
+  {
+    score: 81,
+    overall: "## 总评\n\n语音自由提问总评",
+    strengths: ["表达流畅"],
+    weaknesses: ["深度不足"],
+    suggestions: ["补指标"],
+  },
+  ["第 1 题表现不错"],
+);
+check("语音自由提问：逐题落账 + 总评收束", () => {
+  assert.equal(freeFinished.status, "finished");
+  assert.equal(freeFinished.rounds.length, 1);
+  assert.equal(freeFinished.rounds[0].followUps.length, 3);
+  assert.equal(freeFinished.rounds[0].note, "第 1 题表现不错");
+  assert.equal(freeFinished.review.score, 81);
+});
+
 const reopened = new InterviewsStore(paths, jobs, resumes);
 const readBack = reopened.get(interview.id);
 check("重启语义：新 store 实例读回 voice 模式、轮次与总评", () => {
   assert.equal(readBack.config.mode, "voice");
+  assert.equal(readBack.config.format, "followup");
+  assert.equal(readBack.config.focus, "重点考察 B 端产品指标拆解");
   assert.equal(readBack.rounds.length, 2);
   assert.equal(readBack.review.score, 88);
   assert.equal(readBack.status, "finished");
+});
+const readBackFree = reopened.get(freeVoice.id);
+check("重启语义：语音自由提问的 format / focus / 逐题记录读回", () => {
+  assert.equal(readBackFree.config.mode, "voice");
+  assert.equal(readBackFree.config.format, "free");
+  assert.equal(readBackFree.config.rounds, 0);
+  assert.equal(readBackFree.config.focus, freeFocus);
+  assert.equal(readBackFree.rounds.length, 1);
+  assert.equal(readBackFree.review.score, 81);
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });
