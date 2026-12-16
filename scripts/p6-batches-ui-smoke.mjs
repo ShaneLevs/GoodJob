@@ -3,10 +3,11 @@
  * 通过 CDP 驱动隔离实例，验证：
  * 1. 求职偏好（左栏独立页）：填屏蔽公司 → 落盘 → 切模块后仍在；
  * 2. 岗位判重：同链接带追踪参数建两次 → 命中原记录；
- * 3. 预筛跳过：列表行「已跳过」+ 跳过原因与调整入口；
+ * 3. 预筛跳过：走真实 job-match 硬筛写回，列表行「已跳过」+ hover tooltip 里的跳过原因与调整入口，
+ *    岗位详情只出现「强制重跑」与「只对本次忽略硬筛」说明；
  * 4. 漏斗：按阶段位置计数；
  * 5. 招呼语：保存确认后锁定、CAS 冲突被拒；
- * 6. 导出：工具条下拉出现两种格式。
+ * 6. 导出：工具条导出按钮（固定 Excel，只导出当前列表看到的岗位）。
  *
  * P8 之后：简历 / 岗位 / 公司都在右栏数据面板里（页签条 + 「+」下拉），
  * 左栏只剩 GoodJob / 求职偏好 / 模拟面试。岗位列表是 li>button 窄行，行内没有菜单。
@@ -16,8 +17,7 @@
  *     ./node_modules/.bin/electron . --remote-debugging-port=9223
  *   node scripts/p6-batches-ui-smoke.mjs light|dark
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { writeFileSync } from "node:fs";
 import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
@@ -198,6 +198,36 @@ async function ensurePanelTab(tabLabel, menuText) {
 /** 岗位列表里存在这一行（li 的文本含标题），返回该行。 */
 const jobRowExpr = (title) => `window.__panel.rowByTitle("li", ${JSON.stringify(title)})`;
 
+/**
+ * hover 列表行里的「已跳过」，读 Radix Tooltip 的真实内容。
+ * P8 之后原因与「求职偏好」入口在 TooltipContent 里，不再写在 span 的 title 属性上。
+ */
+async function readSkipTooltip(title) {
+  const pos = await evaluate(`(() => {
+    const row = ${jobRowExpr(title)};
+    if (row === null) return null;
+    const mark = [...row.querySelectorAll("span")].find((node) =>
+      (node.textContent ?? "").trim() === "已跳过");
+    if (mark === undefined) return null;
+    const rect = mark.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  if (pos === null) throw new Error(`找不到「${title}」的已跳过标记`);
+  // 先在远处停一下，确保 React 收到一次新的 pointermove，再移到标记中心。
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 10, y: 300, buttons: 0 });
+  await sleep(250);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: pos.x, y: pos.y, buttons: 0 });
+  for (let i = 0; i < 12; i += 1) {
+    await sleep(250);
+    const tip = await evaluate(`(() => {
+      const node = document.querySelector('[data-slot="tooltip-content"]');
+      return node === null ? "" : node.innerText;
+    })()`);
+    if (tip !== "") return tip;
+  }
+  throw new Error(`hover「${title}」的已跳过标记后没有出现 tooltip`);
+}
+
 /** 轮询到条件成立（页签标题是异步取的数据，短暂显示兜底名）。 */
 async function waitFor(expression, timeoutMs = 5000, label = expression) {
   const deadline = Date.now() + timeoutMs;
@@ -315,24 +345,58 @@ console.log(`    判重依据：${seeded.dup}`);
 console.log("③ 预筛跳过");
 await sleep(1200); // 等岗位列表刷新（domain:changed 有 150ms 防抖）
 
-const { workspaceDir } = await evaluate(`window.goodjob.app.info()`);
-// 预筛标记只有后台任务会写（会调模型），这里直接改磁盘再切一次工作区让 store 重读，
-// 验证的是渲染层读取这个字段的行为。
-const skippedTitle = `P6 跳过渲染 ${runTag}`;
-const skippedId = await evaluate(`(async () => {
+// 预筛跳过由 main 的 job-match 任务写回（命中硬筛时不调模型）。这里给隔离实例临时配一个
+// 本地模型占位，再走真实 tasks.run，让 store 自己写回并广播刷新；不再直接改磁盘再
+// switchTo(同一工作区) 指望 store 重读：多工作空间之后会话常驻内存，切回同一工作区不会重读文件。
+const modelsBefore = await evaluate(`window.goodjob.models.get()`);
+const hasUsableModel = (modelsBefore.providers ?? []).some(
+  (provider) =>
+    provider.enabled === true && (provider.models ?? []).some((model) => model.enabled === true),
+);
+let mockModelInjected = false;
+if (!hasUsableModel) {
+  await evaluate(`window.goodjob.models.save({
+    providers: [{
+      id: "mock-p6", name: "P6 Mock", protocol: "openai-chat",
+      baseURL: "http://127.0.0.1:9/v1", enabled: true, apiKey: "test-key",
+      models: [{
+        id: "p6-model", name: "P6 Model", enabled: true,
+        contextWindow: 128000, maxOutputTokens: 8192,
+        toolCall: true, structuredOutput: false
+      }]
+    }],
+    defaultModel: { providerId: "mock-p6", modelId: "p6-model" },
+    autoFallback: false
+  })`);
+  mockModelInjected = true;
+  await sleep(250);
+}
+
+const skipKeyword = `外包测试${runTag}`;
+await evaluate(`window.goodjob.jobSearch.save({ filters: { job: { excludeTitleWords: [${JSON.stringify(skipKeyword)}] } } })`);
+const skippedTitle = `P6 跳过渲染 ${runTag} ${skipKeyword}`;
+const skipReason = `触发标题排除词：${skipKeyword}`;
+const skipTask = await evaluate(`(async () => {
   const job = await window.goodjob.jobs.create({
     title: ${JSON.stringify(skippedTitle)},
     url: "https://example.com/job/skip-render-${runTag}",
     jd: "JD",
   });
-  return job.job.id;
+  const task = await window.goodjob.tasks.run("job-match", job.job.id);
+  for (let i = 0; i < 100; i += 1) {
+    const current = (await window.goodjob.tasks.list()).find((item) => item.id === task.id);
+    if (current && current.status !== "running") {
+      return { id: job.job.id, status: current.status, result: current.result, error: current.error };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return { id: job.job.id, status: "timeout", result: null, error: null };
 })()`);
-const skipReason = "触发公司屏蔽：某某外包";
-const jobFile = path.join(workspaceDir, "jobs", `${skippedId}.json`);
-const raw = JSON.parse(readFileSync(jobFile, "utf8"));
-raw.prefilterSkip = { reason: skipReason, at: new Date().toISOString() };
-raw.matchReport = null;
-writeFileSync(jobFile, JSON.stringify(raw, null, 2));
+assert(
+  skipTask.status === "done",
+  `预筛任务跑完（status=${skipTask.status}${skipTask.error ? `，${skipTask.error}` : ""}）`,
+);
+assert((skipTask.result ?? "").startsWith("已跳过："), `任务回执标明已跳过（${skipTask.result}）`);
 
 // 漏斗：推进两个阶段（已投递 → 简历通过）。
 const funnelTitle = `P6 漏斗 ${runTag}`;
@@ -348,9 +412,7 @@ await evaluate(`(async () => {
 // 最低匹配分：写进偏好（用于验证分数徽标警示色，不改数据）。
 await evaluate(`window.goodjob.jobSearch.save({ scoring: { minMatchScore: 75 } })`);
 
-const currentId = (await evaluate(`window.goodjob.workspace.get()`)).currentId;
-await evaluate(`window.goodjob.workspace.switchTo(${JSON.stringify(currentId)})`);
-await sleep(1200);
+await sleep(800);
 await ensurePanelTab("岗位", "岗位列表");
 await sleep(1500);
 await shot("jobs-states");
@@ -358,15 +420,15 @@ await shot("jobs-states");
 const skippedRow = await evaluate(`(() => {
   const row = ${jobRowExpr(skippedTitle)};
   if (row === null) return null;
-  // P8：跳过原因与「求职偏好」调整入口写在「已跳过」这枚文本的 title 里。
-  // 取带 title 的那个 span：父级包裹 span 的文本同样是「已跳过」，但它是容器。
-  const mark = [...row.querySelectorAll("span[title]")].find((node) =>
+  const mark = [...row.querySelectorAll("span")].find((node) =>
     (node.textContent ?? "").trim() === "已跳过");
-  return mark === null || mark === undefined ? null : { title: mark.getAttribute("title") ?? "" };
+  return mark === null || mark === undefined ? null : { found: true };
 })()`);
 assert(skippedRow !== null, "岗位列表行里显示「已跳过」");
-assert(skippedRow.title.includes(skipReason), "跳过原因在行上可读（title 属性）");
-assert(skippedRow.title.includes("求职偏好"), "行上给出「求职偏好」调整入口");
+const skipTip = await readSkipTooltip(skippedTitle);
+assert(skipTip.includes(skipReason), "跳过原因在行 tooltip 里可读");
+assert(skipTip.includes("求职偏好"), "行 tooltip 给出「求职偏好」调整入口");
+assert(skipTip.includes("强制重跑"), "行 tooltip 说明可在岗位详情点「强制重跑」");
 
 // 详情面板里看到这条岗位（未评估 + 没有分数徽标）
 await openJobRow(skippedTitle);
@@ -381,6 +443,13 @@ assert(skipDetail.text.includes("未评估"), "详情面板标出「未评估」
 assert(skipDetail.badges === 0, "详情面板没有匹配度徽标（跳过不写分数）");
 await shot("skip-detail");
 
+assert(skipDetail.text.includes("上次评估已跳过"), "详情面板显示上次跳过原因");
+assert(skipDetail.text.includes("强制重跑"), "详情面板提供唯一的「强制重跑」入口");
+assert(
+  skipDetail.text.includes("点「强制重跑」只在本次忽略这条硬筛"),
+  "详情面板说明只对本次忽略硬筛、不改求职偏好",
+);
+assert(!skipDetail.text.includes("简历评估"), "跳过态不再同时出现普通评估按钮");
 // 同一实例重复跑会累积岗位：只要求「有回复」计数 ≥ 1 且格式正确。
 await ensurePanelTab("岗位", "岗位列表");
 const funnel = await evaluate(`(() => {
@@ -435,52 +504,50 @@ assert(casRejected, "CAS 冲突被拒绝（不静默覆盖）");
 // ———————————————— 5. 跳过详情 ————————————————
 
 console.log("⑤ 跳过详情");
-// 预筛跳过的原因与调整入口挂在岗位列表行的「已跳过」title 上（详情面板本身不重复渲染）。
+// 预筛跳过的原因与调整入口挂在岗位列表行「已跳过」的 Tooltip 里（详情面板本身不重复渲染原因入口）。
 // 必须在列表页签激活时读：详情页签会顶替列表内容。
 await ensurePanelTab("岗位", "岗位列表");
+const skipTipAgain = await readSkipTooltip(skippedTitle);
 assert(
-  await evaluate(`(() => {
-    const row = ${jobRowExpr(skippedTitle)};
-    const mark = row === null ? null : [...row.querySelectorAll("span[title]")]
-      .find((node) => (node.textContent ?? "").trim() === "已跳过");
-    const title = mark === null || mark === undefined ? "" : (mark.getAttribute("title") ?? "");
-    return title.includes(${JSON.stringify(skipReason)}) && title.includes("求职偏好");
-  })()`),
-  "跳过行同时给出原因与「求职偏好」入口",
+  skipTipAgain.includes(skipReason) && skipTipAgain.includes("求职偏好"),
+  "跳过行 tooltip 同时给出原因与「求职偏好」入口",
 );
 
-// 恢复偏好，避免影响后续人工使用。
-await evaluate(`window.goodjob.jobSearch.save({ scoring: { minMatchScore: null } })`);
+// 恢复偏好与临时模型，避免影响后续人工使用。
+await evaluate(
+  `window.goodjob.jobSearch.save({ scoring: { minMatchScore: null }, filters: { job: { excludeTitleWords: [] } } })`,
+);
+if (mockModelInjected) {
+  await evaluate(
+    `window.goodjob.models.save({ providers: [], defaultModel: null, subagentModel: null, autoFallback: ${modelsBefore.autoFallback === true} })`,
+  );
+}
 
 // ———————————————— 6. 导出 ————————————————
 
 console.log("⑥ 导出");
 await ensurePanelTab("岗位", "岗位列表");
-// Radix 的菜单靠 pointerdown 打开，.click() 不够。
-const dispatched = await evaluate(`(() => {
+// 导出已简化为固定 Excel，不再有下拉格式菜单；点按钮会弹系统保存对话框，脚本不能关，
+// 所以这里只核对按钮存在、可用且说明仍为「导出当前看到的岗位到 Excel」，不实际点击。
+const exportButton = await evaluate(`(() => {
   const root = window.__panel.root();
-  const button = [...root.querySelectorAll("button")].find((item) => (item.textContent ?? "").trim() === "导出");
-  if (!button) return "no button";
-  const rect = button.getBoundingClientRect();
-  const opts = {
-    bubbles: true, cancelable: true, button: 0, buttons: 1,
-    clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2,
-    pointerId: 1, pointerType: "mouse", isPrimary: true,
+  const button = [...root.querySelectorAll("button")].find((item) =>
+    (item.textContent ?? "").trim() === "导出");
+  if (!button) return null;
+  return {
+    title: button.getAttribute("title") ?? "",
+    disabled: button.disabled === true,
+    haspopup: button.getAttribute("aria-haspopup"),
   };
-  button.dispatchEvent(new PointerEvent("pointerdown", opts));
-  button.dispatchEvent(new PointerEvent("pointerup", opts));
-  button.dispatchEvent(new MouseEvent("click", opts));
-  return "ok";
 })()`);
-assert(dispatched === "ok", "找到「导出」按钮");
-await sleep(700);
-const menu = await evaluate(`(() => {
-  const node = document.querySelector("[role=menu]");
-  return node === null ? "" : node.innerText;
-})()`);
-assert(menu.includes("JSON") && menu.includes("CSV"), "下拉给出 JSON / CSV 两种格式");
-await shot("export-menu");
-// 不点具体项：那会切起系统保存对话框，脚本没法关。
+assert(exportButton !== null, "找到「导出」按钮");
+assert(
+  exportButton.title.includes("Excel") && exportButton.title.includes("当前看到的岗位"),
+  "导出按钮说明为只导出当前列表看到的岗位到 Excel",
+);
+assert(!exportButton.disabled, "有岗位时导出按钮可用");
+assert(exportButton.haspopup === null, "导出不再有下拉格式菜单（固定 Excel）");
+await shot("export-button");
 
 await send("Page.reload");
 await sleep(1500);
