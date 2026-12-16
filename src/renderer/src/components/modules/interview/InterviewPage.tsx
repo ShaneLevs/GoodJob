@@ -11,6 +11,7 @@ import {
 import type { Interview, InterviewFormat, Job } from "@shared/types";
 
 import { useConversationInitial, useModuleChat } from "@/components/chat/use-module-chat";
+import { useTaskLaunch } from "@/components/shell/use-task-launch";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ import { ModuleLoadingCard, useModuleActive, type ModulePageProps } from "../sha
 import { useDomainChange } from "../shared/use-domain-change";
 import { formatTime } from "@/lib/format";
 
+import { latestTaskFor, useTaskFeed } from "../corpus/use-corpus-tasks";
 import { ReviewPanel, ReviewScoreBadge } from "./InterviewReviewPanels";
 import { useVoiceInterview } from "./use-voice-interview";
 
@@ -472,6 +474,46 @@ function InterviewChatLoaded({
     canAutoListen: () => !voiceDraftRef.current,
   });
 
+  // 整理到面试语料库：后台任务走 tasks.run，按钮状态来自任务注册表与语料库整理记录。
+  const tasks = useTaskFeed();
+  const importRunning = tasks.some(
+    (task) =>
+      task.type === "corpus-import-interview" &&
+      task.target === interview.id &&
+      task.status === "running",
+  );
+  const importTask = useTaskLaunch(importRunning, "面试整理");
+  const latestImport = latestTaskFor(tasks, "corpus-import-interview", interview.id);
+  const importError =
+    importTask.error ??
+    (latestImport?.status === "failed"
+      ? (latestImport.error ?? "整理失败，请重试。")
+      : null);
+  const [importedCount, setImportedCount] = useState<number | null>(null);
+  const loadImported = useCallback((): void => {
+    if (interview.status !== "finished") {
+      setImportedCount(null);
+      return;
+    }
+    void window.goodjob.corpus
+      .list()
+      .then((snapshot) => {
+        const record = snapshot.importedInterviews[interview.id];
+        setImportedCount(record === undefined ? null : record.count);
+      })
+      .catch(() => undefined);
+  }, [interview.id, interview.status]);
+  useEffect(() => loadImported(), [loadImported]);
+  useDomainChange(["corpus"], loadImported);
+  useEffect(() => {
+    if (latestImport?.status === "done") loadImported();
+  }, [latestImport?.status, latestImport?.updatedAt, loadImported]);
+
+  const startImport = (): void => {
+    importTask.clearError();
+    importTask.launch(() => window.goodjob.tasks.run("corpus-import-interview", interview.id));
+  };
+
   // run 结束（含出错）后刷新面试记录：轮次落账与总评都发生在 run 里。
   useEffect(() => {
     if (chat.status !== "ready" && chat.status !== "error") return;
@@ -572,11 +614,39 @@ function InterviewChatLoaded({
               </Button>
             </div>
           ) : (
-            <Badge variant="secondary" className="ml-auto shrink-0">
-              {finishedBadge}
-            </Badge>
+            <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
+              <Button
+                ref={importTask.buttonRef}
+                size="xs"
+                variant="outline"
+                disabled={importTask.busy || importedCount !== null}
+                title={
+                  importedCount !== null ? "这场面试的问答已经整理到面试语料库" : undefined
+                }
+                onClick={startImport}
+              >
+                {importedCount !== null ? (
+                  `已整理 ${importedCount} 题`
+                ) : importTask.busy ? (
+                  <>
+                    <LoaderCircle className="animate-spin" />
+                    正在整理…
+                  </>
+                ) : (
+                  "整理到面试语料库"
+                )}
+              </Button>
+              <Badge variant="secondary" className="shrink-0">
+                {finishedBadge}
+              </Badge>
+            </div>
           )}
         </div>
+        {!running && importError !== null && (
+          <p className="px-3 pb-2 text-xs leading-relaxed break-words text-destructive" role="alert">
+            {importError}
+          </p>
+        )}
         {hasFocus && (
           <p
             className="truncate px-3 pb-2 text-xs text-muted-foreground"

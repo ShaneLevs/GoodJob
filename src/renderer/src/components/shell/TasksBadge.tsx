@@ -22,6 +22,8 @@ const TYPE_LABELS: Record<TaskState["type"], string> = {
   "resume-integrity": "简历完整性",
   "job-greeting": "招呼语",
   "job-self-intro": "自我介绍",
+  "corpus-import-interview": "面试整理",
+  "corpus-optimize-answer": "回答优化",
 };
 
 /**

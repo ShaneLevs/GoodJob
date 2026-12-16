@@ -130,9 +130,10 @@ assert.equal(interviews.list().filter((item) => item.jobId === doomed.id).length
 assert.deepEqual(events, [
   `cancel:${doomed.id}`,
   `review-cancel:${interview.id}`,
+  `cancel:${interview.id}`,
   `abort:interview:${interview.id}`,
   `scope:interview:${interview.id}`,
-], "先停任务、再取消复盘生成、中止面试、最后清会话");
+], "先停岗位任务、取消复盘生成与该场语料整理任务、中止面试、最后清会话");
 
 for (const resumeId of [firstResumeId, secondResumeId]) {
   assert.equal(exists(tailoredFile(resumeId, doomed.id)), false, `${resumeId}: 定制稿删除`);

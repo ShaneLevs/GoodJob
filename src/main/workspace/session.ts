@@ -24,6 +24,7 @@ import { exportPdfToFile } from "../services/pdf-export";
 import { InterviewReviewService } from "../services/interview-review";
 import { TaskManager } from "../services/tasks";
 import { ConversationsStore } from "../stores/conversations";
+import { CorpusStore } from "../stores/corpus";
 import { CompaniesStore } from "../stores/domain/companies";
 import { InterviewsStore } from "../stores/domain/interviews";
 import { JobsStore } from "../stores/domain/jobs";
@@ -81,6 +82,8 @@ export class WorkspaceSession {
   readonly jobs: JobsStore;
   readonly jobSearch: JobSearchStore;
   readonly interviews: InterviewsStore;
+  /** 面试语料库（corpus.json）：工作空间级持久化，切空间随会话切换重载。 */
+  readonly corpus: CorpusStore;
   readonly inbox: InboxStore;
   readonly modelSessions: ModelSessionStore;
   readonly interviewReview: InterviewReviewService;
@@ -146,6 +149,8 @@ export class WorkspaceSession {
       () => broadcastDomain("interviews"),
     );
 
+    this.corpus = new CorpusStore(paths, () => broadcastDomain("corpus"));
+
     this.tasks = new TaskManager({
       workspaceId: paths.id,
       models,
@@ -153,6 +158,9 @@ export class WorkspaceSession {
       companies: this.companies,
       jobSearch: this.jobSearch,
       resumes: this.resumes,
+      interviews: this.interviews,
+      conversations: this.conversations,
+      corpus: this.corpus,
       emit: (event) => {
         this.markActivity();
         emit(IPC.taskEvent, event);

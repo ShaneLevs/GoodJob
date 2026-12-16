@@ -3,11 +3,14 @@ import { randomUUID } from "node:crypto";
 import { generateText, NoObjectGeneratedError, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 
-import type { Job, TaskEvent, TaskRunOptions, TaskState, TaskType } from "@shared/types";
+import type { ConversationKey, Job, TaskEvent, TaskRunOptions, TaskState, TaskType } from "@shared/types";
 
 import { createLanguageModel, requireActiveModel } from "../agent/model-provider";
 import { RESUME_REVIEW_RUBRIC } from "../agent/skills/resume-review";
+import type { ConversationsStore } from "../stores/conversations";
+import type { CorpusStore } from "../stores/corpus";
 import type { CompaniesStore } from "../stores/domain/companies";
+import type { InterviewsStore } from "../stores/domain/interviews";
 import type { JobsStore } from "../stores/domain/jobs";
 import { resolveFilters, type JobSearchStore } from "../stores/job-search";
 import type { ModelsStore, ResolvedModel } from "../stores/models";
@@ -36,6 +39,17 @@ import {
   selfIntroPrompt,
   selfIntroSchema,
 } from "./scoring/self-intro";
+import {
+  buildCorpusImportPrompt,
+  buildCorpusOptimizePrompt,
+  buildRoundsFallback,
+  corpusImportSchema,
+  corpusOptimizeSchema,
+  describeCorpusFailure,
+  extractCorpusTranscript,
+  normalizeImportItems,
+  selectOptimizeContext,
+} from "./corpus";
 
 /**
  * 后台任务管理器（P2）：技能双入口（表格按钮 / 会话内工具）最终都调 `run(type, target)`。
@@ -56,6 +70,12 @@ export interface TaskDeps {
   /** 求职偏好（P6-C）：预筛条件与二次复核开关。 */
   jobSearch: JobSearchStore;
   resumes: ResumeStore;
+  /** 模拟面试记录：整理任务读取面试状态与结构化轮次。 */
+  interviews: InterviewsStore;
+  /** 滚动会话：整理任务以 interview:<id> 的对话原文为回答最高权威。 */
+  conversations: ConversationsStore;
+  /** 面试语料库：整理写入与回答优化建议落点。 */
+  corpus: CorpusStore;
   /** 状态变化的广播出口（IPC 层接 task:event）。 */
   emit: (event: TaskEvent) => void;
 }
@@ -195,6 +215,25 @@ export class TaskManager {
       }
       return;
     }
+    if (type === "corpus-import-interview") {
+      const interview = this.deps.interviews.get(target);
+      if (interview === null) throw new Error("面试不存在或已被删除，无法整理到面试语料库。");
+      if (interview.status !== "finished") {
+        throw new Error("这场面试还没结束，结束后再整理到面试语料库。");
+      }
+      if (this.deps.corpus.isInterviewImported(target)) {
+        throw new Error("这场面试已经整理过了，不能重复整理到语料库。");
+      }
+      return;
+    }
+    if (type === "corpus-optimize-answer") {
+      const item = this.deps.corpus.get(target);
+      if (item === null) throw new Error("语料卡片不存在或已被删除，无法优化回答。");
+      if (item.suggestion !== null) {
+        throw new Error("这张卡片已有一条待确认的优化建议，先查看并处理后再重新优化。");
+      }
+      return;
+    }
     if (!this.deps.resumes.list().items.some((item) => item.id === target)) {
       throw new Error(`简历不存在：${target}`);
     }
@@ -219,17 +258,28 @@ export class TaskManager {
             ? await this.runGreeting(task, model, controller.signal)
             : task.type === "job-self-intro"
               ? await this.runSelfIntro(task, model, controller.signal)
-              : await this.runIntegrity(task, model, controller.signal);
+              : task.type === "corpus-import-interview"
+                ? await this.runCorpusImport(task, model, controller.signal)
+                : task.type === "corpus-optimize-answer"
+                  ? await this.runCorpusOptimize(task, model, resolved, controller.signal)
+                  : await this.runIntegrity(task, model, controller.signal);
       this.finish(task, { status: "done", progress: null, result });
     } catch (error) {
+      const isCorpus = task.type === "corpus-import-interview" || task.type === "corpus-optimize-answer";
       this.finish(task, {
         status: "failed",
         progress: null,
         error: controller.signal.aborted
-          ? "已停止（应用退出、删除工作空间或移除关联岗位）。"
-          : task.type === "job-greeting" || task.type === "job-self-intro"
-            ? describeError(error)
-            : describeScoringFailure(error),
+          ? isCorpus
+            ? "已取消：关联的面试或语料卡片已被删除，或任务被停止，没有写入任何内容。"
+            : "已停止（应用退出、删除工作空间或移除关联岗位）。"
+          : task.type === "corpus-import-interview"
+            ? describeCorpusFailure(error, "整理")
+            : task.type === "corpus-optimize-answer"
+              ? describeCorpusFailure(error, "优化回答")
+              : task.type === "job-greeting" || task.type === "job-self-intro"
+                ? describeError(error)
+                : describeScoringFailure(error),
       });
     } finally {
       this.controllers.delete(task.id);
@@ -522,6 +572,115 @@ export class TaskManager {
 
     const notes = selfIntro.styleNotes.length === 0 ? "" : `；提醒：${selfIntro.styleNotes.join("；")}`;
     return `自我介绍已生成（${selfIntro.text.length} 字）${notes}。在岗位详情的「投递文案 → 自我介绍」里确认后再发送。`;
+  }
+
+  /**
+   * 整理面试到语料库（corpus-import-interview，target=面试 id）：
+   * 只读本场对话原文与结构化轮次，一次性写入全部卡片并记 importedInterviews。
+   * 模型失败 / 空结果 / 零有效问答 / 取消 / 面试被删都不写任何卡片、不改语料。
+   */
+  private async runCorpusImport(
+    task: TaskState,
+    model: LanguageModel,
+    signal: AbortSignal,
+  ): Promise<string> {
+    this.patch(task, { progress: "正在读取本场面试…" });
+    const interview = this.deps.interviews.get(task.target);
+    if (interview === null) throw new Error("面试不存在或已被删除，没有写入语料库。");
+    if (interview.status !== "finished") {
+      throw new Error("这场面试还没结束，结束后再整理到面试语料库。");
+    }
+    if (this.deps.corpus.isInterviewImported(interview.id)) {
+      throw new Error("这场面试已经整理过了，不能重复整理到语料库。");
+    }
+    const job = this.deps.jobs.get(interview.jobId);
+    const messages = this.deps.conversations.get(`interview:${interview.id}` as ConversationKey).messages;
+    const transcript = extractCorpusTranscript(messages);
+    const fallback = buildRoundsFallback(interview);
+    if (transcript.length === 0 && fallback.trim() === "") {
+      throw new Error("本场面试没有可整理的问答内容，没有写入语料库。");
+    }
+
+    this.patch(task, { progress: "正在整理问题与回答…" });
+    const { output } = await generateText({
+      model,
+      output: Output.object({ schema: corpusImportSchema }),
+      abortSignal: signal,
+      maxRetries: 0,
+      prompt: buildCorpusImportPrompt({ interview, job, transcript, fallbackFromRounds: fallback }),
+    });
+    if (signal.aborted) throw new Error("已取消");
+    const items = normalizeImportItems(output.items);
+    if (items.length === 0) {
+      throw new Error("这场面试没有整理出有效的问答，没有写入语料库。");
+    }
+
+    this.patch(task, { progress: "正在写入面试语料库…" });
+    if (signal.aborted) throw new Error("已取消");
+    const latest = this.deps.interviews.get(interview.id);
+    if (latest === null) throw new Error("面试已删除，没有写入语料库。");
+    const saved = this.deps.corpus.importInterview(interview.id, items, latest.jobId);
+    return `已整理 ${saved.length} 题到面试语料库。到左栏「面试语料库」查看。`;
+  }
+
+  /**
+   * 优化单条回答（corpus-optimize-answer，target=语料卡片 id）：
+   * 一次性 generateText + Output.object 只输出最终回答正文；成功仅写待确认 suggestion，
+   * 绝不自动覆盖 answer。卡片删除 / 中止 / 空返回 / 模型失败都不写回、不复活。
+   */
+  private async runCorpusOptimize(
+    task: TaskState,
+    model: LanguageModel,
+    resolved: ResolvedModel,
+    signal: AbortSignal,
+  ): Promise<string> {
+    this.patch(task, { progress: "正在读取语料与简历…" });
+    const item = this.deps.corpus.get(task.target);
+    if (item === null) throw new Error("语料卡片不存在或已被删除，无法优化回答。");
+    if (item.suggestion !== null) {
+      throw new Error("这张卡片已有一条待确认的优化建议，先查看并处理后再重新优化。");
+    }
+    const resumeText = this.deps.resumes.read({ kind: "main" })?.content ?? "";
+    if (resumeText.trim() === "") {
+      throw new Error("简历还是空的，先写一份再优化回答。");
+    }
+    const context = selectOptimizeContext({
+      item,
+      jobs: this.deps.jobs.list(),
+      items: this.deps.corpus.list(),
+      resumeText,
+    });
+
+    this.patch(task, { progress: "正在参考岗位 JD 优化回答…" });
+    const { output } = await generateText({
+      model,
+      output: Output.object({ schema: corpusOptimizeSchema }),
+      abortSignal: signal,
+      maxRetries: 0,
+      maxOutputTokens: resolved.maxOutputTokens,
+      prompt: buildCorpusOptimizePrompt({
+        item,
+        resumeText: context.resumeText,
+        jobContexts: context.jobContexts,
+        otherContexts: context.otherContexts,
+      }),
+    });
+    if (signal.aborted) throw new Error("已取消");
+    const text = typeof output.answer === "string" ? output.answer.trim() : "";
+    if (text === "") throw new Error("模型没有返回优化后的回答，请重试。");
+
+    this.patch(task, { progress: "正在保存优化建议…" });
+    if (signal.aborted) throw new Error("已取消");
+    const latest = this.deps.corpus.get(item.id);
+    if (latest === null) throw new Error("语料卡片已被删除，优化结果未保存。");
+    const suggestion = this.deps.corpus.newSuggestion({
+      text,
+      generatedAt: new Date().toISOString(),
+      taskId: task.id,
+      source: context.summary,
+    });
+    this.deps.corpus.setSuggestion(item.id, suggestion);
+    return `优化建议已生成（${text.length} 字）。打开卡片查看并确认后才会覆盖当前回答。`;
   }
 
   /** 主简历完整性评分：报告落 resumes/<id>/reports/<ts>-integrity.json（保留历史）。 */

@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
 
-import { BookOpen, SlidersHorizontal, Users } from "lucide-react";
+import { BookOpen, LibraryBig, SlidersHorizontal, Users } from "lucide-react";
 
 import beeUrl from "@/assets/bee.svg";
 
 /**
  * 左栏模块菜单的 key：`agent` 是唯一对话入口（简历 / 岗位 / 公司都在右栏面板里），
- * `jobSearch` 是工作空间级求职偏好，`interview` 是模拟面试，`memory` 是工作空间级
- * 记忆与每日工作日志（和求职偏好同级，不占右栏页签）。
+ * `jobSearch` 是工作空间级求职偏好，`interview` 是模拟面试，`corpus` 是工作空间级
+ * 面试语料库，`memory` 是工作空间级记忆与每日工作日志（和求职偏好同级，不占右栏页签）。
  */
-export type ModuleKey = "agent" | "jobSearch" | "interview" | "memory";
+export type ModuleKey = "agent" | "jobSearch" | "interview" | "corpus" | "memory";
 
 export interface ModuleMeta {
   key: ModuleKey;
@@ -30,6 +30,7 @@ export const MODULES: ModuleMeta[] = [
   },
   { key: "jobSearch", label: "求职偏好", icon: <SlidersHorizontal /> },
   { key: "interview", label: "模拟面试", icon: <Users /> },
+  { key: "corpus", label: "面试语料库", icon: <LibraryBig /> },
   { key: "memory", label: "记忆", icon: <BookOpen /> },
 ];
 

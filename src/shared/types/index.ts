@@ -5,6 +5,7 @@
 
 export * from "./browser";
 export * from "./chat";
+export * from "./corpus";
 export * from "./document";
 export * from "./domain";
 export * from "./export";

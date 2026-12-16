@@ -25,6 +25,12 @@ import type {
 import type { MarkdownSettings } from "./document";
 import type { PanelFilterUpdate, PanelRef, WorkspaceUiState } from "./panel";
 import type {
+  CorpusDraft,
+  CorpusItem,
+  CorpusOverwriteDraft,
+  CorpusSnapshot,
+} from "./corpus";
+import type {
   Company,
   CompanyPatch,
   DomainChangedEvent,
@@ -160,6 +166,12 @@ export const IPC = {
   jobSearchChanged: "job-search:changed",
   jobGreetingSave: "job-greeting:save",
   jobSelfIntroSave: "job-self-intro:save",
+  corpusList: "corpus:list",
+  corpusCreate: "corpus:create",
+  corpusUpdate: "corpus:update",
+  corpusDelete: "corpus:delete",
+  corpusDiscardSuggestion: "corpus:discard-suggestion",
+  corpusOverwriteAnswer: "corpus:overwrite-answer",
   pipelineGet: "pipeline:get",
   pipelineSave: "pipeline:save",
   tasksList: "tasks:list",
@@ -440,6 +452,15 @@ export interface GoodjobApi {
   jobSelfIntro: {
     /** 保存草稿；confirm=true 时同时锁定。已确认的正文只能用 expected 匹配才改得动。 */
     save: (jobId: string, draft: SelfIntroDraft) => Promise<Job>;
+  };
+  /** 面试语料库（工作空间级 corpus.json）：问答卡片手动维护与待确认优化建议。 */
+  corpus: {
+    list: () => Promise<CorpusSnapshot>;
+    create: (draft: CorpusDraft) => Promise<CorpusItem>;
+    update: (id: string, draft: CorpusDraft) => Promise<CorpusItem>;
+    remove: (id: string) => Promise<void>;
+    discardSuggestion: (id: string) => Promise<CorpusItem>;
+    overwriteAnswer: (id: string, draft: CorpusOverwriteDraft) => Promise<CorpusItem>;
   };
   /** 投递状态流水线（工作空间级）；设置区 UI 维护，读取方渲染下拉与校验。 */
   pipeline: {

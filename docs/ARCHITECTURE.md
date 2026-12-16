@@ -72,6 +72,9 @@ workspaces/<id>/
   interviews/<id>.json                   模拟面试（P3 M1）：config { rounds, mode } + 结构化
                                          逐轮记录 + 总评；问答消息本体在 conversations/ 的
                                          interview:<id> 会话里
+  corpus.json                            工作空间级面试语料库（corpus.json）：问答卡片
+                                         items[]（问题 / 回答 / 来源 / 待确认优化建议）+
+                                         importedInterviews（整理过的面试 id → 时间与题数）
   workflows/<key>.json                   GoodJob 工作流快照：任务 / 依赖 / 逐任务状态 / 交付摘要；
                                          单 agent 任务不落盘（key 做 encodeURIComponent）
   Memory/  cache/  logs/          Memory/Memory.md（长期记忆）+ Memory/worklog/（每日日志）
@@ -128,7 +131,7 @@ workspaces/<id>/
   当前工作空间就丢弃；如果这一轮已被 main 接管（切到别的空间继续跑），旧页面的迟到快照
   也会被忽略，不能把已经落盘的最终结果盖回旧状态。
 - 多工作空间：每个空间一个 `WorkspaceSession`（conversations / resumes / memory / ui /
-  companies / jobs / jobSearch / pipeline / interviews / inbox / workflow / runtime / tasks
+  companies / jobs / jobSearch / pipeline / interviews / corpus / inbox / workflow / runtime / tasks
   各一份），切换只改活动指针。切走时正在跑的 run 被标记为 main-owned：主进程用
   `readUIMessageStream` 累积助手消息并节流落盘，`chat:live` / `chat:progress` 让切回来的
   页面续上进度；`workspace:busy` 给列表提供「工作中」。后台空间的 UI 事件按活动指针丢弃。
@@ -154,6 +157,8 @@ workspaces/<id>/
   （收束并写总评），轮次进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
   skill（评分）走后台任务：模块页按钮与会话内工具触发的是同一个 `TaskManager.run`，
   状态经 `task:event` 推渲染层，结果落库（匹配度报告写回岗位、完整性报告进 `reports/`）。
+  面试语料库的 `corpus-import-interview` / `corpus-optimize-answer` 走同一条任务通道，
+  前者一次写入全部卡片与 `importedInterviews`、后者只写待确认 `suggestion`；详见 2026-12-17 段。
 - 内置技能库（`agent/skills/`）：一个技能一个目录（`SKILL.md` + `references/*.md`），
   构建时以 `?raw` 内联进主进程产物；系统提示只注入当前会话适用的技能索引，
   正文由 `skill_read` 按需读取。技能只提供方法论，不授予新工具；场景过滤在
@@ -266,16 +271,16 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 会话指令 / persona | `src/main/agent/instructions.ts`、`src/main/agent/prompts/` |
 | 工具注册表 | `src/main/agent/tools/index.ts` + `tools/`（conversation / shared / resume / domain / job / interview / skills） |
 | 内置技能库 | `src/main/agent/skills/`（resume-writing / resume-review / interview-prep / ego-browser；SKILL.md + references，`?raw` 内联） |
-| 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / …） |
+| 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / corpus 等；`corpus.ts` 读写工作空间级 `corpus.json`） |
 | 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
-| 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts` |
+| 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts`；语料纯逻辑在 `services/corpus.ts` |
 | IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `workspace.ts` |
 | 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |
 | 工作空间路径 / 上传 | `src/main/workspace/paths.ts`、`workspace/uploads.ts` |
 | 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
 | 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
 | 文档渲染 | `components/document/`（DocumentPreview / render / icons / templates） |
-| 模块页 | `components/modules/{orchestrator,interview,job-search}/` + `modules/shared/` |
+| 模块页 | `components/modules/{orchestrator,interview,corpus,job-search}/` + `modules/shared/` |
 | 右栏数据面板 | `components/shell/PanelDock.tsx` + `modules/resume/ResumePanel`、`modules/jobs/{JobsPanel,JobPanel}`、`modules/companies/{CompaniesPanel,CompanyPanel}` |
 
 ## 8. 分期任务
@@ -388,6 +393,36 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
 - **顺带项（§9）**：岗位表漏斗由 timeline + 流水线纯函数派生（不加字段）；JSON / CSV 导出
   带 `csvSafe`（`= + - @` 前缀单引号，防 Excel 公式注入）；模型预检改为结构化逐项结论
   `{ id, title, status, message, detail, action }`。
+
+**面试语料库（2026-12-17）**：左栏独立模块「面试语料库」与模拟面试同级，占满主区、不占右栏页签。
+- 存储：`src/main/stores/corpus.ts` 的 `CorpusStore` 读写工作空间级 `corpus.json`（旧工作空间
+  无文件按空处理；切工作空间随 `WorkspaceSession` 重载；删除工作空间随目录移除）。卡片 CRUD
+  与待确认建议分开：`overwriteSuggestion` 必须核对正在查看的 `suggestionId`（CAS），冲突 / 卡片
+  已删拒绝并给人话提示，只改 `answer`、清建议、更新 `updatedAt`，问题 / 来源 / `createdAt` 不变；
+  `discardSuggestion` 只清建议不动回答。`importInterview` 一次性落盘全部卡片并写
+  `importedInterviews`，同一场面试不能重复整理（删卡片后也不能复活）；零有效问答拒绝。
+  删除岗位 / 面试不连带删语料卡片；删除面试取消该场整理任务，删除卡片取消其优化任务。
+- IPC / preload：`corpus:list / create / update / delete / discard-suggestion / overwrite-answer`，
+  写后经 `domain:changed` 的 `corpus` 集合广播刷新；`corpus:list` 返回 `CorpusSnapshot`（含
+  `importedInterviews`），供面试页按钮与语料库页共用。
+- 后台任务：`src/main/services/tasks.ts` 复用 `TaskManager.run` 与 `task:event`，新增
+  `corpus-import-interview`（target=面试 id，校验面试存在 / 已结束 / 未整理）与
+  `corpus-optimize-answer`（target=卡片 id，校验卡片存在且无待确认建议；同卡运行中拒绝、不同卡
+  并行）。纯逻辑在 `src/main/services/corpus.ts`：整理以 `interview:<id>` 对话原文为回答最高权威，
+  structured rounds 只对齐题号题目、原文缺失才兜底；排除系统控制 / 工具 / 语音状态 / 点评总结 /
+  寒暄 / 候选人反问，主问题与每条追问各自成卡，保留真实第一人称回答；优化一次性
+  `generateText + Output.object({ answer })`，确定性选材主简历全文 + 最多 5 个有 JD 的岗位
+  （优先来源岗位，其余按最近更新，带字符上限与省略标记）+ 最多 30 条其它语料（排除当前卡，
+  按 `updatedAt` 新到旧），成功后只写待确认 `suggestion`，不写 `answer`。整理 / 优化失败、
+  取消、删除面试或卡片都不写回；建议采用只走用户确认弹窗。顶栏 `TasksBadge` 标签「面试整理」/
+  「回答优化」，`job-removal.ts` 删除岗位时按被删面试逐个 `cancelForTarget(interviewId)`。
+- 渲染层：`config/modules.tsx` 增加 `ModuleKey` `corpus`，`App.tsx` 常驻挂载 `CorpusPage`
+  （按 workspaceId remount，切走不丢数据）。页面用 CSS 多列实现瀑布流（等宽、随内容自然高度、
+  不拆列、窄 1 / 中 2–3 / 宽 3–4 列），按 `createdAt` 新到旧排序（编辑不改位），底部哨兵每批
+  20 张分批加载、加载占位与「没有更多了」；新增 / 编辑 Radix Dialog、删除 AlertDialog 二次确认、
+  「优化后的回答」待确认弹窗（只读原回答 + 可编辑建议正文 + 参考来源摘要 + 丢弃 / 取消 / 覆盖）。
+  模拟面试已结束详情头部状态徽标旁提供「整理到面试语料库」，运行中 spinner「正在整理…」、
+  已整理禁用「已整理 N 题」、失败人话错误并恢复可点。
 
 **P5 增强**：语音面试（transcribe + generateSpeech）。（简历 PDF 导出已自 P5-B 提前并入 P2。）
 

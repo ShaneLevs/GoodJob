@@ -19,6 +19,10 @@ import type {
   ConversationKey,
   ConversationScope,
   ConversationState,
+  CorpusDraft,
+  CorpusItem,
+  CorpusOverwriteDraft,
+  CorpusSnapshot,
   ConversationThreadStatus,
   ConversationThreadSummary,
   GoodjobApi,
@@ -244,6 +248,18 @@ const api: GoodjobApi = {
   jobSelfIntro: {
     save: (jobId: string, draft: SelfIntroDraft) =>
       ipcRenderer.invoke(IPC.jobSelfIntroSave, jobId, draft) as Promise<Job>,
+  },
+  corpus: {
+    list: () => ipcRenderer.invoke(IPC.corpusList) as Promise<CorpusSnapshot>,
+    create: (draft: CorpusDraft) =>
+      ipcRenderer.invoke(IPC.corpusCreate, draft) as Promise<CorpusItem>,
+    update: (id: string, draft: CorpusDraft) =>
+      ipcRenderer.invoke(IPC.corpusUpdate, id, draft) as Promise<CorpusItem>,
+    remove: (id: string) => ipcRenderer.invoke(IPC.corpusDelete, id) as Promise<void>,
+    discardSuggestion: (id: string) =>
+      ipcRenderer.invoke(IPC.corpusDiscardSuggestion, id) as Promise<CorpusItem>,
+    overwriteAnswer: (id: string, draft: CorpusOverwriteDraft) =>
+      ipcRenderer.invoke(IPC.corpusOverwriteAnswer, id, draft) as Promise<CorpusItem>,
   },
   pipeline: {
     get: () => ipcRenderer.invoke(IPC.pipelineGet) as Promise<PipelineConfig>,

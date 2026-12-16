@@ -3,6 +3,8 @@ import { ipcMain } from "electron";
 import {
   IPC,
   type CompanyPatch,
+  type CorpusDraft,
+  type CorpusOverwriteDraft,
   type GreetingDraft,
   type InterviewCreateInput,
   type Job,
@@ -72,6 +74,25 @@ export function registerDomainIpc(deps: IpcDeps): void {
     saveSelfIntro(active().jobs, jobId, draft),
   );
 
+  // —— 面试语料库（工作空间级 corpus.json）：问答卡片手动维护与待确认建议 ——
+  ipcMain.handle(IPC.corpusList, () => active().corpus.snapshot());
+  ipcMain.handle(IPC.corpusCreate, (_event, draft: CorpusDraft) => active().corpus.create(draft));
+  ipcMain.handle(IPC.corpusUpdate, (_event, id: string, draft: CorpusDraft) =>
+    active().corpus.update(id, draft),
+  );
+  ipcMain.handle(IPC.corpusDelete, (_event, id: string) => {
+    const session = active();
+    // 删除卡片时先停掉它正在跑的优化任务：晚到结果不写回、不复活卡片。
+    session.tasks.cancelForTarget(id);
+    session.corpus.remove(id);
+  });
+  ipcMain.handle(IPC.corpusDiscardSuggestion, (_event, id: string) =>
+    active().corpus.discardSuggestion(id),
+  );
+  ipcMain.handle(IPC.corpusOverwriteAnswer, (_event, id: string, draft: CorpusOverwriteDraft) =>
+    active().corpus.overwriteSuggestion(id, draft),
+  );
+
   // 流水线：设置区 UI（下一期）从这里读写；读取永远给可用配置（缺省时是默认流水线）。
   ipcMain.handle(IPC.pipelineGet, () => active().pipeline.get());
   ipcMain.handle(IPC.pipelineSave, (_event, draft: PipelineDraft) => active().pipeline.save(draft));
@@ -89,6 +110,8 @@ export function registerDomainIpc(deps: IpcDeps): void {
     // 会话里的 run / 独立复盘生成可能还在跑：先取消再删，连 interview:<id> 的所有对话一起清。
     const session = active();
     session.interviewReview.cancel(id);
+    // 正在跑的语料整理任务也取消：晚到结果不写回；已入库的语料卡片保留。
+    session.tasks.cancelForTarget(id);
     session.runtime.abort(`interview:${id}`);
     session.interviews.remove(id);
     session.conversations.removeScope(`interview:${id}`);

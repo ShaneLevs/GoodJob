@@ -39,6 +39,7 @@ import { ThemeApplier } from "@/components/shell/ThemeApplier";
 import { UpdateReadyDialog } from "@/components/shell/UpdateReadyDialog";
 import { WindowControls } from "@/components/shell/WindowControls";
 import { ModuleActiveContext } from "@/components/modules/shared/module-page";
+import { CorpusPage } from "@/components/modules/corpus/CorpusPage";
 import { InterviewPage } from "@/components/modules/interview/InterviewPage";
 import { JobSearchPage } from "@/components/modules/job-search/JobSearchPage";
 import { MemoryPage } from "@/components/modules/memory/MemoryPage";
@@ -130,7 +131,7 @@ export function App() {
   const uiRef = useRef(ui);
   uiRef.current = ui;
 
-  /** 当前模块：`agent`（唯一对话入口）/ `interview` / `jobSearch` / `memory`。 */
+  /** 当前模块：`agent`（唯一对话入口）/ `interview` / `jobSearch` / `corpus` / `memory`。 */
   const [activeModule, setActiveModule] = useState<ModuleKey>("agent");
   /*
    * 模块页常驻（懒挂载一次，之后只切可见性）：会话状态住在页面里的 useChat 实例上，
@@ -605,6 +606,8 @@ export function App() {
         );
       case "jobSearch":
         return <JobSearchPage key={workspaceVersion} />;
+      case "corpus":
+        return <CorpusPage key={workspaceVersion} />;
       case "memory":
         return <MemoryPage key={workspaceVersion} />;
       case "interview":

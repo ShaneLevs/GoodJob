@@ -5,7 +5,13 @@
  * 注册表只在内存里：应用退出即停、不做断点续跑（结果已落库，重启可重跑）。
  */
 
-export type TaskType = "job-match" | "resume-integrity" | "job-greeting" | "job-self-intro";
+export type TaskType =
+  | "job-match"
+  | "resume-integrity"
+  | "job-greeting"
+  | "job-self-intro"
+  | "corpus-import-interview"
+  | "corpus-optimize-answer";
 
 export type TaskStatus = "running" | "done" | "failed";
 
@@ -23,7 +29,9 @@ export interface TaskRunOptions {
  * - job-match → 岗位 id；
  * - resume-integrity → 简历 id；
  * - job-greeting → 岗位 id；
- * - job-self-intro → 岗位 id。
+ * - job-self-intro → 岗位 id；
+ * - corpus-import-interview → 面试 id；
+ * - corpus-optimize-answer → 语料卡片 id。
  */
 export interface TaskState {
   id: string;

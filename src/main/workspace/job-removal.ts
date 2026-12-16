@@ -37,6 +37,8 @@ export function removeJobCascade(deps: JobRemovalDeps, id: string): void {
     .map((interview) => interview.id);
   for (const interviewId of interviewIds) {
     deps.interviewReview?.cancel(interviewId);
+    // 这场面试的语料整理任务也要停掉：晚到结果不能写回，已入库的语料卡片不连带删除。
+    deps.tasks.cancelForTarget(interviewId);
     deps.runtime.abort(`interview:${interviewId}`);
   }
 

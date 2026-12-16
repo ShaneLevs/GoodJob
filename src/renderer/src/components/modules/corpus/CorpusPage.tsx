@@ -1,0 +1,860 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  CircleAlert,
+  LibraryBig,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+
+import type {
+  CorpusItem,
+  CorpusSnapshot,
+  CorpusSuggestionSource,
+  Interview,
+  Job,
+} from "@shared/types";
+
+import { useTaskLaunch } from "@/components/shell/use-task-launch";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Textarea } from "@/components/ui/textarea";
+import { formatTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+import { useDomainChange } from "../shared/use-domain-change";
+import { latestTaskFor, useTaskFeed } from "./use-corpus-tasks";
+
+const PAGE_SIZE = 20;
+const LOAD_MORE_DELAY_MS = 280;
+
+type EditorState = { mode: "create" } | { mode: "edit"; item: CorpusItem } | null;
+
+interface ReviewingState {
+  itemId: string;
+  question: string;
+  originalAnswer: string;
+  suggestionId: string;
+  suggestionText: string;
+  source: CorpusSuggestionSource;
+}
+
+/** IPC 拒绝信息去掉 Electron 的前缀，给用户看人话。 */
+function humanError(cause: unknown): string {
+  const raw = cause instanceof Error ? cause.message : String(cause);
+  const stripped = raw
+    .replace(/^Error invoking remote method '[^']+':\s*/i, "")
+    .replace(/^Error:\s*/i, "")
+    .trim();
+  return stripped === "" ? "操作失败，请重试。" : stripped;
+}
+
+function sourceLabelOf(item: CorpusItem, jobs: Job[], interviews: Interview[]): string {
+  if (item.source !== "interview") return "手动添加";
+  if (item.sourceInterviewId === null) return "来自模拟面试";
+  const interviewExists = interviews.some((entry) => entry.id === item.sourceInterviewId);
+  if (!interviewExists) return "来自模拟面试";
+  const job = item.sourceJobId === null ? undefined : jobs.find((entry) => entry.id === item.sourceJobId);
+  if (job === undefined) return "来自模拟面试";
+  return `来自模拟面试 · ${job.title} / ${formatTime(item.createdAt)}`;
+}
+
+/**
+ * 「面试语料库」模块页：占满主区，不占右栏页签。
+ *
+ * 瀑布流用 CSS 多列实现：卡片等宽、高度随内容自然变化、不按行对齐、不拆列；
+ * 窄窗 1 列、中等 2–3 列、宽屏 3–4 列。页面纵向滚动，底部哨兵触发每批 20 张的分批加载。
+ */
+export function CorpusPage() {
+  const [snapshot, setSnapshot] = useState<CorpusSnapshot | null>(null);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [interviews, setInterviews] = useState<Interview[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadTimerRef = useRef<number | null>(null);
+  const totalRef = useRef(0);
+
+  const [editor, setEditor] = useState<EditorState>(null);
+  const [deleting, setDeleting] = useState<CorpusItem | null>(null);
+  const [reviewing, setReviewing] = useState<ReviewingState | null>(null);
+  const [reviewDraft, setReviewDraft] = useState("");
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewBusy, setReviewBusy] = useState<"discard" | "overwrite" | null>(null);
+
+  const tasks = useTaskFeed();
+
+  const reload = useCallback((): void => {
+    setLoadError(null);
+    void window.goodjob.corpus
+      .list()
+      .then((next) => {
+        setSnapshot(next);
+      })
+      .catch((cause: unknown) => {
+        setLoadError(humanError(cause));
+      });
+  }, []);
+
+  const reloadMeta = useCallback((): void => {
+    void window.goodjob.jobs
+      .list()
+      .then(setJobs)
+      .catch(() => undefined);
+    void window.goodjob.interviews
+      .list()
+      .then(setInterviews)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    reload();
+    reloadMeta();
+  }, [reload, reloadMeta]);
+
+  // 手动改动、后台优化成功 / 导入面试都经 corpus 广播刷新；岗位 / 面试删除后来源徽标退化。
+  useDomainChange(["corpus"], reload);
+  useDomainChange(["jobs", "interviews"], reloadMeta);
+
+  const items = useMemo(() => {
+    if (snapshot === null) return [];
+    return [...snapshot.items].sort(
+      (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
+    );
+  }, [snapshot]);
+
+  const total = items.length;
+  totalRef.current = total;
+
+  // 新增 / 导入 / 删除后总数会变：可见窗口至少覆盖前 PAGE_SIZE 张；清单变短时自然截断。
+  const hasMore = visibleCount < total;
+  const visibleItems = useMemo(() => items.slice(0, visibleCount), [items, visibleCount]);
+
+  useEffect(
+    () => () => {
+      if (loadTimerRef.current !== null) window.clearTimeout(loadTimerRef.current);
+    },
+    [],
+  );
+
+  const triggerLoadMore = useCallback((): void => {
+    if (loadTimerRef.current !== null) return;
+    setLoadingMore(true);
+    loadTimerRef.current = window.setTimeout(() => {
+      loadTimerRef.current = null;
+      setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, totalRef.current));
+      setLoadingMore(false);
+    }, LOAD_MORE_DELAY_MS);
+  }, []);
+
+  // 底部哨兵：进入滚动视口（含提前 200px）就加载下一批 20 张。
+  useEffect(() => {
+    if (!hasMore || loadingMore) return;
+    const node = sentinelRef.current;
+    const root = scrollRef.current;
+    if (node === null || root === null) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) triggerLoadMore();
+      },
+      { root, rootMargin: "200px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, visibleCount, total, triggerLoadMore]);
+
+  const optimizeTasksFor = useCallback(
+    (itemId: string): { running: boolean; error: string | null } => {
+      const latest = latestTaskFor(tasks, "corpus-optimize-answer", itemId);
+      return {
+        running: latest?.status === "running",
+        error: latest?.status === "failed" ? (latest.error ?? "优化回答失败，请重试。") : null,
+      };
+    },
+    [tasks],
+  );
+
+  const openReview = (item: CorpusItem): void => {
+    if (item.suggestion === null) return;
+    setReviewError(null);
+    setReviewBusy(null);
+    setReviewDraft(item.suggestion.text);
+    setReviewing({
+      itemId: item.id,
+      question: item.question,
+      originalAnswer: item.answer,
+      suggestionId: item.suggestion.id,
+      suggestionText: item.suggestion.text,
+      source: item.suggestion.source,
+    });
+  };
+
+  const closeReview = (): void => {
+    if (reviewBusy !== null) return;
+    setReviewing(null);
+    setReviewDraft("");
+    setReviewError(null);
+  };
+
+  const discardSuggestion = (): void => {
+    if (reviewing === null || reviewBusy !== null) return;
+    setReviewBusy("discard");
+    setReviewError(null);
+    void window.goodjob.corpus
+      .discardSuggestion(reviewing.itemId)
+      .then(() => {
+        setReviewBusy(null);
+        setReviewing(null);
+        setReviewDraft("");
+        reload();
+      })
+      .catch((cause: unknown) => {
+        setReviewBusy(null);
+        setReviewError(humanError(cause));
+        reload();
+      });
+  };
+
+  const overwriteAnswer = (): void => {
+    if (reviewing === null || reviewBusy !== null) return;
+    if (reviewDraft.trim() === "") {
+      setReviewError("优化后的回答不能为空。");
+      return;
+    }
+    setReviewBusy("overwrite");
+    setReviewError(null);
+    void window.goodjob.corpus
+      .overwriteAnswer(reviewing.itemId, {
+        suggestionId: reviewing.suggestionId,
+        text: reviewDraft,
+      })
+      .then(() => {
+        setReviewBusy(null);
+        setReviewing(null);
+        setReviewDraft("");
+        reload();
+      })
+      .catch((cause: unknown) => {
+        setReviewBusy(null);
+        setReviewError(humanError(cause));
+        reload();
+      });
+  };
+
+  const ignoreSuggestion = (item: CorpusItem): void => {
+    setNotice(null);
+    void window.goodjob.corpus
+      .discardSuggestion(item.id)
+      .then(() => reload())
+      .catch((cause: unknown) => setNotice(humanError(cause)));
+  };
+
+  const removeCard = (): void => {
+    if (deleting === null) return;
+    const id = deleting.id;
+    setNotice(null);
+    void window.goodjob.corpus
+      .remove(id)
+      .then(() => {
+        setDeleting(null);
+        reload();
+      })
+      .catch((cause: unknown) => {
+        setDeleting(null);
+        setNotice(humanError(cause));
+      });
+  };
+
+  const header = (
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-4">
+      <h1 className="text-sm font-medium">面试语料库</h1>
+      {snapshot !== null && (
+        <span
+          className="text-xs text-muted-foreground tabular-nums"
+          data-testid="corpus-count"
+          aria-label={`共 ${total} 题`}
+        >
+          {total}
+        </span>
+      )}
+      <Button size="sm" className="ml-auto" onClick={() => setEditor({ mode: "create" })}>
+        <Plus />
+        新增问题
+      </Button>
+    </div>
+  );
+
+  const body = (() => {
+    if (snapshot === null) {
+      if (loadError !== null) {
+        return (
+          <div className="grid min-h-0 flex-1 place-items-center p-6">
+            <Empty className="max-w-md">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <CircleAlert className="text-destructive" />
+                </EmptyMedia>
+                <EmptyTitle>面试语料库加载失败</EmptyTitle>
+                <EmptyDescription>{loadError}</EmptyDescription>
+              </EmptyHeader>
+              <Button size="sm" variant="outline" onClick={reload}>
+                重试
+              </Button>
+            </Empty>
+          </div>
+        );
+      }
+      return (
+        <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <LoaderCircle className="size-4 animate-spin" />
+          正在加载面试语料库…
+        </div>
+      );
+    }
+
+    if (total === 0) {
+      return (
+        <div className="grid min-h-0 flex-1 place-items-center overflow-y-auto p-6">
+          <Empty className="max-w-md">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <LibraryBig />
+              </EmptyMedia>
+              <EmptyTitle>还没有面试问答</EmptyTitle>
+              <EmptyDescription>
+                把面试里被问到的问题和回答收集在这里，下一次面试前可以反复优化、查漏补缺。也可以从已结束的模拟面试一键整理进来。
+              </EmptyDescription>
+            </EmptyHeader>
+            <Button size="sm" onClick={() => setEditor({ mode: "create" })}>
+              <Plus />
+              新增问题
+            </Button>
+          </Empty>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        ref={scrollRef}
+        className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4"
+        data-testid="corpus-scroll"
+      >
+        {loadError !== null && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+          >
+            <CircleAlert className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 break-words">{loadError}</span>
+            <Button size="xs" variant="ghost" onClick={reload}>
+              重试
+            </Button>
+          </div>
+        )}
+        {notice !== null && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+          >
+            <CircleAlert className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 break-words">{notice}</span>
+            <Button size="xs" variant="ghost" onClick={() => setNotice(null)}>
+              知道了
+            </Button>
+          </div>
+        )}
+
+        {/* CSS 多列瀑布流：等宽列、卡片高度自适应、不拆列、不按行对齐。 */}
+        <div
+          className="columns-1 gap-4 md:columns-2 xl:columns-3 2xl:columns-4"
+          data-testid="corpus-masonry"
+        >
+          {visibleItems.map((item) => (
+            <div key={item.id} className="mb-4 break-inside-avoid">
+              <CorpusCard
+                item={item}
+                sourceLabel={sourceLabelOf(item, jobs, interviews)}
+                running={optimizeTasksFor(item.id).running}
+                taskError={optimizeTasksFor(item.id).error}
+                onEdit={() => setEditor({ mode: "edit", item })}
+                onDelete={() => setDeleting(item)}
+                onReview={() => openReview(item)}
+                onIgnore={() => ignoreSuggestion(item)}
+              />
+            </div>
+          ))}
+        </div>
+
+        {loadingMore && (
+          <div className="flex flex-col items-center gap-2 py-3" data-testid="corpus-loading-more">
+            <div className="flex w-full max-w-md items-center gap-2" aria-hidden>
+              <div className="h-2 flex-1 animate-pulse rounded-full bg-muted" />
+              <div className="h-2 w-12 animate-pulse rounded-full bg-muted" />
+            </div>
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <LoaderCircle className="size-3 animate-spin" />
+              正在加载更多…
+            </span>
+          </div>
+        )}
+        {hasMore && !loadingMore && (
+          <div ref={sentinelRef} data-testid="corpus-sentinel" className="h-1" aria-hidden />
+        )}
+        {!hasMore && !loadingMore && (
+          <p
+            className="py-4 text-center text-xs text-muted-foreground"
+            data-testid="corpus-end"
+          >
+            没有更多了
+          </p>
+        )}
+      </div>
+    );
+  })();
+
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+      {header}
+      {body}
+
+      <CardEditorDialog
+        key={editor === null ? "closed" : editor.mode === "edit" ? `edit-${editor.item.id}` : "create"}
+        editor={editor}
+        onClose={() => setEditor(null)}
+        onSaved={() => {
+          setEditor(null);
+          reload();
+        }}
+      />
+
+      <AlertDialog
+        open={deleting !== null}
+        onOpenChange={(next) => {
+          if (!next) setDeleting(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除这张语料卡片？</AlertDialogTitle>
+            <AlertDialogDescription>
+              问题和回答会一并删除，不可恢复；正在进行的回答优化也会取消。其它语料卡片和原模拟面试不受影响。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive/10 text-destructive hover:bg-destructive/20"
+              onClick={(event) => {
+                event.preventDefault();
+                removeCard();
+              }}
+            >
+              删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <ReviewSuggestionDialog
+        reviewing={reviewing}
+        draft={reviewDraft}
+        error={reviewError}
+        busy={reviewBusy}
+        onDraftChange={setReviewDraft}
+        onCancel={closeReview}
+        onDiscard={discardSuggestion}
+        onOverwrite={overwriteAnswer}
+      />
+    </div>
+  );
+}
+
+/** 单张语料卡片：问题 / 回答 / 来源徽标 / 更新时间 / 待确认建议 / 底部操作。 */
+function CorpusCard({
+  item,
+  sourceLabel,
+  running,
+  taskError,
+  onEdit,
+  onDelete,
+  onReview,
+  onIgnore,
+}: {
+  item: CorpusItem;
+  sourceLabel: string;
+  running: boolean;
+  taskError: string | null;
+  onEdit: () => void;
+  onDelete: () => void;
+  onReview: () => void;
+  onIgnore: () => void;
+}) {
+  const launch = useTaskLaunch(running, "回答优化");
+  const busy = launch.busy;
+  const hasSuggestion = item.suggestion !== null;
+  const error = launch.error ?? taskError;
+  const emptyAnswer = item.answer.trim() === "";
+
+  return (
+    <article
+      data-testid={`corpus-card-${item.id}`}
+      className="min-w-0 rounded-2xl border border-border/60 bg-background p-3.5 shadow-xs"
+    >
+      <Badge
+        variant="outline"
+        className="max-w-full font-normal text-muted-foreground"
+        title={sourceLabel}
+      >
+        <span className="truncate">{sourceLabel}</span>
+      </Badge>
+
+      <h2 className="mt-2.5 text-sm font-semibold leading-relaxed break-words whitespace-pre-wrap">
+        {item.question}
+      </h2>
+
+      <div className="mt-2">
+        {emptyAnswer ? (
+          <p className="text-sm text-muted-foreground">还没有回答</p>
+        ) : (
+          <p className="text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90">
+            {item.answer}
+          </p>
+        )}
+      </div>
+
+      {hasSuggestion && (
+        <div
+          className="mt-3 rounded-xl border border-primary/20 bg-primary/5 p-2.5"
+          data-testid="corpus-suggestion-banner"
+        >
+          <p className="flex items-center gap-1.5 text-xs font-medium">
+            <Sparkles className="size-3.5 shrink-0" />
+            优化建议已生成
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            原回答还没有改动，查看并确认后才会覆盖。
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Button size="xs" variant="outline" onClick={onReview}>
+              查看并编辑
+            </Button>
+            <Button size="xs" variant="ghost" onClick={onIgnore}>
+              忽略
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {error !== null && (
+        <p className="mt-2 text-xs leading-relaxed break-words text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+
+      <p className="mt-3 text-[11px] text-muted-foreground tabular-nums">
+        更新于 {formatTime(item.updatedAt)}
+      </p>
+
+      <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-border/40 pt-2">
+        <Button
+          ref={launch.buttonRef}
+          size="xs"
+          variant="ghost"
+          className="px-1.5"
+          disabled={busy || hasSuggestion}
+          title={hasSuggestion ? "先处理待确认的优化建议，再重新发起优化" : undefined}
+          onClick={() => {
+            launch.clearError();
+            launch.launch(() => window.goodjob.tasks.run("corpus-optimize-answer", item.id));
+          }}
+        >
+          {busy ? (
+            <>
+              <LoaderCircle className="animate-spin" />
+              优化中…
+            </>
+          ) : (
+            <>
+              <Sparkles />
+              优化回答
+            </>
+          )}
+        </Button>
+        <Button size="xs" variant="ghost" className="px-1.5" onClick={onEdit}>
+          <Pencil />
+          编辑
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          className="ml-auto px-1.5 text-muted-foreground hover:text-destructive"
+          onClick={onDelete}
+        >
+          <Trash2 />
+          删除
+        </Button>
+      </div>
+    </article>
+  );
+}
+
+/** 新增 / 编辑问答的 Radix Dialog：问题 trim 必填、回答可为空；取消 / Esc / 关闭都不保存。 */
+function CardEditorDialog({
+  editor,
+  onClose,
+  onSaved,
+}: {
+  editor: EditorState;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const editing = editor?.mode === "edit" ? editor.item : null;
+  const [question, setQuestion] = useState(editing?.question ?? "");
+  const [answer, setAnswer] = useState(editing?.answer ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = (): void => {
+    if (saving) return;
+    const trimmedQuestion = question.trim();
+    if (trimmedQuestion === "") {
+      setError("问题不能为空。");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const request =
+      editing === null
+        ? window.goodjob.corpus.create({ question: trimmedQuestion, answer })
+        : window.goodjob.corpus.update(editing.id, { question: trimmedQuestion, answer });
+    void request
+      .then(() => {
+        onSaved();
+      })
+      .catch((cause: unknown) => {
+        setSaving(false);
+        setError(humanError(cause));
+      });
+  };
+
+  return (
+    <Dialog
+      open={editor !== null}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-lg" showCloseButton={true}>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{editing === null ? "新增问题" : "编辑问答"}</DialogTitle>
+            <DialogDescription>
+              问题必填；回答可以留空，之后再补充。保存后会把更新时间记为现在。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <label htmlFor="corpus-editor-question" className="text-xs font-medium">
+              问题
+            </label>
+            <Textarea
+              id="corpus-editor-question"
+              data-testid="corpus-editor-question"
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder="例如：请介绍一个你主导的性能优化项目"
+              className="min-h-20 resize-none"
+              aria-invalid={error === "问题不能为空。"}
+              autoFocus
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="corpus-editor-answer" className="text-xs font-medium">
+              回答
+            </label>
+            <Textarea
+              id="corpus-editor-answer"
+              data-testid="corpus-editor-answer"
+              value={answer}
+              onChange={(event) => setAnswer(event.target.value)}
+              placeholder="可以留空；也可以按真实经历分点写。"
+              className="min-h-36 resize-none"
+            />
+          </div>
+          {error !== null && (
+            <p className="text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? <LoaderCircle className="animate-spin" /> : null}
+              {saving ? "保存中…" : "保存"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 「优化后的回答」弹窗：原回答只读、建议正文可编辑、展示参考来源并确认覆盖。 */
+function ReviewSuggestionDialog({
+  reviewing,
+  draft,
+  error,
+  busy,
+  onDraftChange,
+  onCancel,
+  onDiscard,
+  onOverwrite,
+}: {
+  reviewing: ReviewingState | null;
+  draft: string;
+  error: string | null;
+  busy: "discard" | "overwrite" | null;
+  onDraftChange: (value: string) => void;
+  onCancel: () => void;
+  onDiscard: () => void;
+  onOverwrite: () => void;
+}) {
+  const source = reviewing?.source ?? null;
+  const jobCount = source?.jobIds.length ?? 0;
+
+  return (
+    <Dialog
+      open={reviewing !== null}
+      onOpenChange={(next) => {
+        if (!next) onCancel();
+      }}
+    >
+      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>优化后的回答</DialogTitle>
+          <DialogDescription>
+            确认前不会改动原回答；可以在这里直接再改一版，再决定是否覆盖。
+          </DialogDescription>
+        </DialogHeader>
+
+        {reviewing !== null && (
+          <div className="grid gap-4">
+            <div className="grid gap-1">
+              <p className="text-xs font-medium text-muted-foreground">当前问题</p>
+              <p className="text-sm font-medium leading-relaxed break-words whitespace-pre-wrap">
+                {reviewing.question}
+              </p>
+            </div>
+
+            <div className="grid gap-1">
+              <p className="text-xs font-medium text-muted-foreground">原回答（只读）</p>
+              <div
+                data-testid="corpus-original-answer"
+                className="max-h-36 overflow-y-auto rounded-2xl bg-muted/50 p-3 text-sm leading-relaxed break-words whitespace-pre-wrap"
+              >
+                {reviewing.originalAnswer.trim() === "" ? (
+                  <span className="text-muted-foreground">还没有回答</span>
+                ) : (
+                  reviewing.originalAnswer
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-1.5">
+              <label htmlFor="corpus-review-answer" className="text-xs font-medium text-muted-foreground">
+                优化后的回答（可编辑）
+              </label>
+              <Textarea
+                id="corpus-review-answer"
+                data-testid="corpus-review-answer"
+                value={draft}
+                onChange={(event) => onDraftChange(event.target.value)}
+                className="min-h-48 resize-y"
+                aria-invalid={error === "优化后的回答不能为空。"}
+              />
+            </div>
+
+            <div className="rounded-2xl border border-border/60 bg-muted/30 p-3 text-xs leading-relaxed">
+              <p className="font-medium text-foreground">参考来源</p>
+              {source !== null && (
+                <ul className="mt-1.5 grid list-disc gap-1 pl-4 text-muted-foreground">
+                  <li>
+                    主简历：{source.resumeUsed ? "已参考主简历全文" : "未参考主简历"}
+                  </li>
+                  <li>
+                    岗位 JD（{jobCount} 个）：
+                    {jobCount === 0
+                      ? "当前没有带 JD 的岗位，未参考岗位 JD"
+                      : source.jobTitles.join("、")}
+                  </li>
+                  <li>其它语料问答：参考了 {source.otherCount} 条</li>
+                </ul>
+              )}
+            </div>
+
+            {error !== null && (
+              <p className="text-xs leading-relaxed break-words text-destructive" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+        )}
+
+        <DialogFooter className={cn("flex-wrap gap-2 sm:justify-end")}>
+          <Button
+            type="button"
+            variant="ghost"
+            className="mr-auto text-destructive hover:text-destructive"
+            disabled={busy !== null}
+            onClick={onDiscard}
+          >
+            {busy === "discard" ? <LoaderCircle className="animate-spin" /> : null}
+            丢弃这条建议
+          </Button>
+          <Button type="button" variant="outline" disabled={busy !== null} onClick={onCancel}>
+            取消
+          </Button>
+          <Button type="button" disabled={busy !== null} onClick={onOverwrite}>
+            {busy === "overwrite" ? <LoaderCircle className="animate-spin" /> : null}
+            {busy === "overwrite" ? "正在覆盖…" : "覆盖当前回答"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
