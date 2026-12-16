@@ -264,6 +264,21 @@ export function Composer({
     });
   };
 
+  /**
+   * 中文输入法在聆听中直接开始组合输入：不能 preventDefault，也不能让只读属性挡住
+   * 首个拼音。先同步放开 DOM 只读并把光标放到末尾，再接管并让浏览器默认的
+   * composition 继续往输入框里写字（否则第一个字会被吞掉）。
+   */
+  const takeOverVoiceForIme = (): void => {
+    const input = inputRef.current;
+    if (input !== null) {
+      input.readOnly = false;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+    takeOverVoice();
+  };
+
   const submit = (): void => {
     if (!canSend || captureRef.current) return;
     const imageOnly =
@@ -453,10 +468,16 @@ export function Composer({
           )}
           onChange={(event) => {
             if (captureRef.current) {
-              takeOverVoice(event.target.value);
+              const interim = voice?.state.interim ?? "";
+              const next = event.target.value;
+              const appended = next.startsWith(interim) ? next.slice(interim.length) : next;
+              takeOverVoice(appended);
               return;
             }
             setDraft(event.target.value);
+          }}
+          onCompositionStart={() => {
+            if (captureRef.current) takeOverVoiceForIme();
           }}
           onPointerDown={() => {
             if (captureRef.current) takeOverVoice();
@@ -474,7 +495,14 @@ export function Composer({
           }}
           onKeyDown={(event) => {
             if (captureRef.current) {
-              if (event.nativeEvent.isComposing) return;
+              if (
+                event.nativeEvent.isComposing ||
+                event.key === "Process" ||
+                event.nativeEvent.keyCode === 229
+              ) {
+                takeOverVoiceForIme();
+                return;
+              }
               if (event.key === "Tab") return;
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();

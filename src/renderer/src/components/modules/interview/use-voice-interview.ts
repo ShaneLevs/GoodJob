@@ -264,7 +264,7 @@ function isConfigMessage(message: string): boolean {
  * 与 ChatPanel 把最后一段正文当答案的规则一致（前面那些「我先读一下材料」
  * 不该被念出来）。
  */
-function assistantText(message: UIMessage): string {
+export function assistantText(message: UIMessage): string {
   let answer: string[] = [];
   let current: string[] = [];
   for (const part of message.parts) {

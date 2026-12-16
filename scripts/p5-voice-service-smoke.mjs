@@ -26,7 +26,7 @@ const jiti = createJiti(here, {
 });
 
 const { VoiceSettingsStore } = await jiti.import("../src/main/stores/voice.ts");
-const { VoiceService } = await jiti.import("../src/main/services/voice/index.ts");
+const { VoiceService, playbackGuardMs } = await jiti.import("../src/main/services/voice/index.ts");
 const { rootPaths } = await jiti.import("../src/main/workspace/paths.ts");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-voice-service-"));
@@ -449,6 +449,78 @@ clearInterval(tailTimer);
 await check("TTS：播放帧持续回流静音帧时，音频放完就结束（不等 20 秒兜底）", () => {
   assert.ok(tailElapsed < 5000, `实际 ${tailElapsed}ms`);
   assert.equal(tailService.getState().phase, "idle");
+});
+
+await check("播放排空预算：按实际音频时长放宽，固定上限只做防挂死", () => {
+  assert.equal(playbackGuardMs(0), 20_000);
+  assert.equal(playbackGuardMs(10_000), 20_000);
+  assert.equal(playbackGuardMs(25_000), 30_000);
+  assert.equal(playbackGuardMs(95_000), 100_000);
+  assert.equal(playbackGuardMs(10_000_000), 600_000);
+});
+
+// —— 2c. 长音频回归：朗读超过 20 秒的回复，必须等真实播放结束才收尾 ——
+
+const longAudioFake = createFakeEngine();
+const longAudioService = new VoiceService({
+  settings,
+  workDir: () => path.join(tmp, "cache", "voice"),
+  emit: () => {},
+  sdk: () => fakeSdk(longAudioFake),
+});
+const LONG_AUDIO_MS = 21600;
+const FRAME_MS = 50;
+const TOTAL_REAL_FRAMES = LONG_AUDIO_MS / FRAME_MS;
+let realFrames = 0;
+let realTimer = null;
+let muteTimer = null;
+longAudioFake.setSendHandler((event) => {
+  if (event.header.action === "run-task") {
+    longAudioFake.emit(
+      "onDataMsg",
+      Buffer.from(JSON.stringify({ header: { task_id: event.header.task_id, event: "task-started" } })),
+    );
+  }
+  if (event.header.action === "finish-task") {
+    longAudioFake.emit(
+      "onDataMsg",
+      Buffer.from(JSON.stringify({ header: { task_id: event.header.task_id, event: "task-finished" } })),
+    );
+    realTimer = setInterval(() => {
+      realFrames += 1;
+      longAudioFake.emit("onPlaybackAudioFrame", {
+        numOfSamples: 1200,
+        samplesPerSec: 24000,
+        autoGenMute: false,
+      });
+      if (realFrames >= TOTAL_REAL_FRAMES) {
+        clearInterval(realTimer);
+        realTimer = null;
+        muteTimer = setInterval(() => {
+          longAudioFake.emit("onPlaybackAudioFrame", {
+            numOfSamples: 240,
+            samplesPerSec: 24000,
+            autoGenMute: true,
+          });
+        }, 20);
+      }
+    }, FRAME_MS);
+  }
+});
+const longTextForAudio = "这是一段较长的面试官回复，用来确认超过二十秒的语音会完整朗读完毕，不会被固定上限截断。".repeat(2);
+const longAudioStart = Date.now();
+let longAudioElapsed = 0;
+try {
+  await longAudioService.speak(longTextForAudio);
+  longAudioElapsed = Date.now() - longAudioStart;
+} finally {
+  if (realTimer !== null) clearInterval(realTimer);
+  if (muteTimer !== null) clearInterval(muteTimer);
+}
+await check("TTS 长音频回归：超过 20 秒的回复等到真实播放结束才收尾", () => {
+  assert.equal(realFrames, TOTAL_REAL_FRAMES, "全部真实音频帧都应播放");
+  assert.ok(longAudioElapsed >= LONG_AUDIO_MS - 500, `实际等待 ${longAudioElapsed}ms，应不早于 ${LONG_AUDIO_MS - 500}ms`);
+  assert.equal(longAudioService.getState().phase, "idle");
 });
 
 // —— 3. 并发保护与 stopAll ——

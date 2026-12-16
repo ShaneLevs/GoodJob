@@ -46,6 +46,10 @@ const LIST_MIN_WIDTH = 264;
 const CHAT_MIN_WIDTH = 380;
 const REVIEW_MIN_WIDTH = 300;
 
+/** 不可见但保留拖拽：透明 8px 热区，不画竖线，也没有 hover / 拖动变色（同主界面 ResizeGrip）。 */
+const INTERVIEW_RESIZE_HANDLE_CLASS =
+  "w-2 shrink-0 cursor-col-resize bg-transparent after:hidden focus-visible:ring-0";
+
 function formatOf(interview: Interview): InterviewFormat {
   return interview.config.format === "free" ? "free" : "followup";
 }
@@ -245,8 +249,8 @@ export function InterviewPage({
           </div>
         </div>
       </ResizablePanel>
-      {/* 8px 间隙里的一条可拖拽细线：既是分隔提示，也是拖拽热区。 */}
-      <ResizableHandle className="mx-1 w-1 justify-self-center rounded-full bg-border/60 transition-colors after:hidden hover:bg-border data-[separator]:bg-border/60" />
+      {/* 不可见的 8px 拖拽热区：只保留左右拖动，不画竖线。 */}
+      <ResizableHandle className={INTERVIEW_RESIZE_HANDLE_CLASS} />
       <ResizablePanel id="interview-chat" minSize={CHAT_MIN_WIDTH} defaultSize="46%">
         {selected === null ? (
           <div className="grid h-full place-items-center rounded-2xl bg-card text-sm text-muted-foreground shadow-sm">
@@ -270,7 +274,7 @@ export function InterviewPage({
       </ResizablePanel>
       {showReviewPanel && selected !== null && (
         <>
-          <ResizableHandle className="mx-1 w-1 justify-self-center rounded-full bg-border/60 transition-colors after:hidden hover:bg-border data-[separator]:bg-border/60" />
+          <ResizableHandle className={INTERVIEW_RESIZE_HANDLE_CLASS} />
           <ResizablePanel id="interview-review" minSize={REVIEW_MIN_WIDTH} defaultSize="30%">
             <ReviewPanel
               interview={selected}

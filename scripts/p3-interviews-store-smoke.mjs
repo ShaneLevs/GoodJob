@@ -600,6 +600,14 @@ assert.match(runningInstructions, /不自写总评/, "面试官指令要求不�
 assert.match(runningInstructions, /只负责提问、追问与收束/, "面试官只负责提问 / 追问 / 收束");
 assert.match(runningInstructions, /调用 interview_finish 后只回一句简短结束语/, "结束后只回一句简短结束语");
 assert.match(runningInstructions, /不要输出评分、亮点 \/ 风险 \/ 建议或逐题小结/);
+// 2026-12-17 输出规则：界面与语音只认本轮最后一个正文块，先做工具调用，再统一完整输出。
+assert.match(runningInstructions, /对候选人输出规则（硬性，两种面试形式通用）/);
+assert.match(runningInstructions, /界面只会把本轮最后一个正文块展示为你的正式答复，语音也只朗读这一段/);
+assert.match(runningInstructions, /先把本轮要做的工具调用（读资料、interview_round_log、interview_finish）全部做完/);
+assert.match(runningInstructions, /再在最后一个正文块里完整输出开场语（如有）和第一题/);
+assert.match(runningInstructions, /先调用 interview_round_log，再在最后一个正文块里完整输出下一题、追问或本轮过渡/);
+assert.match(runningInstructions, /先调用 interview_finish，再在最后一个正文块里只写一句简短结束语/);
+assert.match(runningInstructions, /最后一个正文块要能独立成立/);
 assert.equal(tools.interview_submit_review, undefined, "面试官工具面不再有写总评入口");
 assert.match(
   String(tools.interview_finish.description ?? ""),
@@ -676,6 +684,8 @@ assert.match(freeInstructions, /答不上来也算覆盖/);
 assert.match(freeInstructions, /覆盖进度只靠当前对话与已落账的 interview_round_log 自行盘点，不新增字段/);
 assert.match(freeInstructions, /不同主问题不要重复；想再回到同一话题，必须是更深的追问/);
 assert.match(freeInstructions, /主动收束并调用 interview_finish 结束面试/);
+assert.match(freeInstructions, /对候选人输出规则（硬性，两种面试形式通用）/);
+assert.match(freeInstructions, /最后一个正文块要能独立成立/);
 assert.doesNotMatch(freeInstructions, /interview_submit_review/);
 assert.match(freeInstructions, /不自写总评/);
 assert.match(

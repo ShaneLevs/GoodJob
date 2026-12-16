@@ -51,11 +51,27 @@ const TIMEOUTS = {
   credential: 15000,
 } as const;
 
-/** 播放排空的兜底：没有帧回调时按字数估算（中文约 190ms/字）。 */
-const PLAYBACK_FALLBACK_MS_PER_CHAR = 190;
-const PLAYBACK_MAX_WAIT_MS = 20000;
+/** 没有帧回调时按字数估算播放时长（中文口语约 300ms/字，留宽裕些）。 */
+const PLAYBACK_FALLBACK_MS_PER_CHAR = 300;
+const PLAYBACK_FALLBACK_MARGIN_MS = 1000;
+/** 百炼按字数估算排空上限用的宽松系数（实际结束仍以播放帧为准）。 */
+const PLAYBACK_GUARD_PER_CHAR_MS = 500;
+const PLAYBACK_GUARD_MIN_MS = 20000;
+const PLAYBACK_GUARD_MARGIN_MS = 5000;
+/** 只防挂死的最终兜底，不作为正常朗读上限。 */
+const PLAYBACK_GUARD_MAX_MS = 10 * 60_000;
 /** 真实音频转成自动静音后再等一小段，确认不是缓冲抖动造成的空隙。 */
 const PLAYBACK_TAIL_MS = 250;
+
+/**
+ * 播放排空的兜底上限：按实际音频时长（毫秒）留出余量。
+ * 短音频最小 20 秒；最长 10 分钟只为防挂死，不作为正常朗读上限。
+ */
+export function playbackGuardMs(audioMs: number): number {
+  const actual = Number.isFinite(audioMs) ? Math.max(0, audioMs) : 0;
+  const guard = Math.max(PLAYBACK_GUARD_MIN_MS, actual + PLAYBACK_GUARD_MARGIN_MS);
+  return Math.min(PLAYBACK_GUARD_MAX_MS, guard);
+}
 
 interface VoiceServiceDeps {
   settings: VoiceSettingsStore;
@@ -114,7 +130,7 @@ export class VoiceService {
    * `samples` 只算真实音频；引擎在没有音频时仍会持续回调 `autoGenMute` 静音帧，
    * 所以不能用「播放时长 ≥ 音频时长」判断排空，要看真实音频是否已经转静音。
    */
-  private playout = { samples: 0, startedAt: 0, endedAt: 0, sawAudible: false };
+  private playout = { samples: 0, startedAt: 0, endedAt: 0, lastAudibleAt: 0, sawAudible: false };
   /** 帧回调是否真的开启成功：开启后一帧都没有 = 网关没给音频，不能假装成功。 */
   private frameObserverReady = false;
   /** 当前帧观察者观察的是播放还是采集（两条链路复用同一个回调开关）。 */
@@ -412,7 +428,7 @@ export class VoiceService {
     if (player !== 0) {
       throw new VoiceError("voice_task_failed", `音频播放器启动失败（错误码 ${player}）。`);
     }
-    this.playout = { samples: 0, startedAt: 0, endedAt: 0, sawAudible: false };
+    this.playout = { samples: 0, startedAt: 0, endedAt: 0, lastAudibleAt: 0, sawAudible: false };
 
     this.currentKind = "tts";
     this.accumulator.reset();
@@ -546,7 +562,7 @@ export class VoiceService {
     const { engine, sdk } = this.ensureEngine();
     this.enableObserver("playback");
     const streamId = `volc-tts-${randomUUID()}`;
-    this.playout = { samples: 0, startedAt: 0, endedAt: 0, sawAudible: false };
+    this.playout = { samples: 0, startedAt: 0, endedAt: 0, lastAudibleAt: 0, sawAudible: false };
     this.volcAudio = {
       streamId,
       receivedBytes: 0,
@@ -850,14 +866,20 @@ export class VoiceService {
 
   private async drainVolcPlayback(token: number): Promise<void> {
     // 先把外部流队列推完（缓冲区满时 pump 会每 30ms 重试），再按总时长等播放排空。
+    // 外部缓冲区上限 120 秒，超长音频的剩余 PCM 只能随播放腾出空间再推，按收到的总时长给足等待预算。
+    const totalAudioMs = (this.volcAudio.receivedBytes / 2 / VOLC_AUDIO.ttsSampleRate) * 1000;
+    const queueGuard = playbackGuardMs(totalAudioMs);
     const queueStart = Date.now();
-    while (this.volcAudio.queue.length > 0 && Date.now() - queueStart < 15_000) {
+    while (this.volcAudio.queue.length > 0) {
       this.check(token);
+      if (Date.now() - queueStart >= queueGuard) {
+        throw new VoiceError("voice_timeout", "语音播放等待超时：音频还没推送到播放器，请重试。");
+      }
       await sleep(30);
     }
     const audioMs = (this.volcAudio.pushedBytes / 2 / VOLC_AUDIO.ttsSampleRate) * 1000;
-    // 音频可能比 20 秒长：有真实总时长时按它放宽上限（最长 90 秒，和合成超时一致）。
-    const maxWait = Math.min(90_000, Math.max(PLAYBACK_MAX_WAIT_MS, audioMs + 2000));
+    // 按实际音频总时长留足余量，不再用固定 20 秒或 90 秒上限截断正常朗读。
+    const maxWait = playbackGuardMs(audioMs);
     const fallback = Math.min(maxWait, audioMs + 1200);
     const startedAt = Date.now();
     while (true) {
@@ -868,13 +890,18 @@ export class VoiceService {
           this.playout.startedAt === 0 ? 0 : Date.now() - this.playout.startedAt;
         if (this.playout.endedAt > 0) {
           if (Date.now() - this.playout.endedAt >= PLAYBACK_TAIL_MS) return;
-        } else if (playedMs >= (this.playout.samples / VOLC_AUDIO.ttsSampleRate) * 1000 + 300) {
+        } else if (
+          playedMs >= (this.playout.samples / VOLC_AUDIO.ttsSampleRate) * 1000 + 300 &&
+          Date.now() - this.playout.lastAudibleAt >= PLAYBACK_TAIL_MS
+        ) {
           return;
         }
       } else if (elapsed >= fallback) {
         return;
       }
-      if (elapsed >= maxWait) return;
+      if (elapsed >= maxWait) {
+        throw new VoiceError("voice_timeout", "语音播放等待超时：音频还没放完，请重试。");
+      }
       await sleep(80);
     }
   }
@@ -924,7 +951,8 @@ export class VoiceService {
         // 真实音频（或测试桩帧）：有声音就说明还没排空，清掉转静音的时间点。
         this.playout.sawAudible = true;
         this.playout.endedAt = 0;
-        if (this.playout.startedAt === 0) this.playout.startedAt = Date.now();
+        this.playout.lastAudibleAt = Date.now();
+        if (this.playout.startedAt === 0) this.playout.startedAt = this.playout.lastAudibleAt;
         this.playout.samples += Math.max(0, Number(frame.numOfSamples) || 0);
       });
       this.listenerEngine = engine;
@@ -1180,9 +1208,12 @@ export class VoiceService {
   }
 
   private async drainPlayback(charCount: number, token: number): Promise<void> {
+    // 正常结束看播放帧：真实音频转静音（endedAt）或播放时长覆盖实际音频。
+    // 下面两个预算只在帧回调不可用 / 异常时兜底，按字数放宽，不再固定 20 秒截断。
+    const guard = playbackGuardMs(charCount * PLAYBACK_GUARD_PER_CHAR_MS);
     const fallback = Math.min(
-      PLAYBACK_MAX_WAIT_MS,
-      charCount * PLAYBACK_FALLBACK_MS_PER_CHAR + 500,
+      guard,
+      charCount * PLAYBACK_FALLBACK_MS_PER_CHAR + PLAYBACK_FALLBACK_MARGIN_MS,
     );
     const startedAt = Date.now();
     while (true) {
@@ -1195,13 +1226,18 @@ export class VoiceService {
         // 「播放时长 ≥ 音频时长」永远不成立。优先看真实音频是否已经转静音。
         if (this.playout.endedAt > 0) {
           if (Date.now() - this.playout.endedAt >= PLAYBACK_TAIL_MS) return;
-        } else if (playedMs >= audioMs + 300) {
+        } else if (
+          playedMs >= audioMs + 300 &&
+          Date.now() - this.playout.lastAudibleAt >= PLAYBACK_TAIL_MS
+        ) {
           return;
         }
       } else if (elapsed >= fallback) {
         return;
       }
-      if (elapsed >= PLAYBACK_MAX_WAIT_MS) return;
+      if (elapsed >= guard) {
+        throw new VoiceError("voice_timeout", "语音播放等待超时：音频还没放完，请重试。");
+      }
       await sleep(80);
     }
   }
@@ -1243,7 +1279,7 @@ export class VoiceService {
     if (!destroy) await this.waitDisconnected(400);
     this.currentKind = null;
     this.captureStarted = false;
-    this.playout = { samples: 0, startedAt: 0, endedAt: 0, sawAudible: false };
+    this.playout = { samples: 0, startedAt: 0, endedAt: 0, lastAudibleAt: 0, sawAudible: false };
     if (destroy && !stuckCapture) {
       try {
         engine.destroy();
