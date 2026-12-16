@@ -69,14 +69,19 @@ export function registerDomainIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.pipelineGet, () => active().pipeline.get());
   ipcMain.handle(IPC.pipelineSave, (_event, draft: PipelineDraft) => active().pipeline.save(draft));
 
-  // —— 模拟面试（P3 M1）：记录增删在这里；轮次与总评由面试官 Agent 经工具写回 ——
+  // —— 模拟面试（P3 / 复盘升级）：记录增删、重试复盘；结束与轮次由面试官 Agent 经工具写回 ——
   ipcMain.handle(IPC.interviewsList, () => active().interviews.list());
   ipcMain.handle(IPC.interviewsCreate, (_event, input: InterviewCreateInput) =>
     active().interviews.create(input),
   );
-  ipcMain.handle(IPC.interviewsRemove, (_event, id: string) => {
-    // 会话里的 run 可能还在跑：先停再删，连 interview:<id> 的所有对话一起清。
+  ipcMain.handle(IPC.interviewsRetryReview, (_event, id: string) => {
     const session = active();
+    return session.interviewReview.retry(id);
+  });
+  ipcMain.handle(IPC.interviewsRemove, (_event, id: string) => {
+    // 会话里的 run / 独立复盘生成可能还在跑：先取消再删，连 interview:<id> 的所有对话一起清。
+    const session = active();
+    session.interviewReview.cancel(id);
     session.runtime.abort(`interview:${id}`);
     session.interviews.remove(id);
     session.conversations.removeScope(`interview:${id}`);

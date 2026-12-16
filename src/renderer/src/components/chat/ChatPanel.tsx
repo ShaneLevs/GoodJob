@@ -44,6 +44,8 @@ interface ChatPanelProps {
   status: ChatStatus;
   errorText: string | null;
   models: ModelsConfig | null;
+  /** 输入锁定（复盘生成中 / 失败等）：禁用输入、上传与发送。 */
+  disabled?: boolean;
   onSend: (text: string, uploads: UploadedFileMeta[], effort: ReasoningEffort) => void;
   onStop: () => void;
   onSelectModel: (selection: ModelSelection) => void;
@@ -224,6 +226,7 @@ export function ChatPanel({
   status,
   errorText,
   models,
+  disabled = false,
   onSend,
   onStop,
   onSelectModel,
@@ -577,6 +580,7 @@ export function ChatPanel({
             models={models}
             busy={busy}
             allowUpload={allowUpload}
+            disabled={disabled}
             conversationKey={conversationKey}
             placeholder={placeholder}
             initialDraft={initialDraft}

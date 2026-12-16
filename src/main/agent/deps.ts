@@ -14,6 +14,7 @@ import type { ExecuteInput } from "../browser/automation/actions";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { NotifyService } from "../services/notify";
 import type { TaskManager } from "../services/tasks";
+import type { InterviewReviewService } from "../services/interview-review";
 import type { ConversationsStore } from "../stores/conversations";
 import type { CompaniesStore } from "../stores/domain/companies";
 import type { InterviewsStore } from "../stores/domain/interviews";
@@ -72,6 +73,8 @@ export interface AgentDeps {
   jobSearch: JobSearchStore;
   pipeline: PipelineStore;
   interviews: InterviewsStore;
+  /** 独立复盘评估器：面试结束（interview_finish）后自动启动一次，不经过面试官工具面。 */
+  interviewReview: InterviewReviewService;
   tasks: TaskManager;
   /** 通知服务（P3 M3）：notify / request_confirmation 两个工具的后端。 */
   notify: NotifyService;

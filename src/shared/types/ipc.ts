@@ -200,6 +200,7 @@ export const IPC = {
   interviewsList: "interviews:list",
   interviewsCreate: "interviews:create",
   interviewsRemove: "interviews:remove",
+  interviewsRetryReview: "interviews:retry-review",
   notifyGet: "notify:get",
   notifySave: "notify:save",
   notifyTest: "notify:test",
@@ -505,13 +506,15 @@ export interface GoodjobApi {
     setDefaultFolder: (key: string | null) => Promise<ExportSettings>;
   };
   /**
-   * 模拟面试（P3）：记录的增删与列表。轮次与总评由面试官 Agent 在
-   * `interview:<id>` 会话里经工具写回，不走 IPC。
+   * 模拟面试（P3 / 复盘评价升级）：记录增删、列表与复盘失败重试。
+   * 面试结束由 main 自动启动独立复盘评估器，成功后写回复盘；不走聊天工具。
    */
   interviews: {
     list: () => Promise<Interview[]>;
     create: (input: InterviewCreateInput) => Promise<Interview>;
     remove: (id: string) => Promise<void>;
+    /** 仅失败态可重试；生成中重复点击不重复启动；成功 / 进行中拒绝。 */
+    retryReview: (id: string) => Promise<Interview>;
   };
   /**
    * 通知（P3 M3）：配置读写 + 逐项连通性测试。

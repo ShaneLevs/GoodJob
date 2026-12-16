@@ -65,6 +65,8 @@ interface ComposerProps {
   models: ModelsConfig | null;
   busy: boolean;
   allowUpload: boolean;
+  /** 输入锁定（复盘生成中 / 失败时禁用输入与发送）。 */
+  disabled?: boolean;
   conversationKey?: ConversationKey;
   placeholder: string;
   /** 预填进输入框的内容（不自动发送）。 */
@@ -128,6 +130,7 @@ export function Composer({
   models,
   busy,
   allowUpload,
+  disabled = false,
   conversationKey,
   placeholder,
   initialDraft = null,
@@ -215,7 +218,11 @@ export function Composer({
   const thresholdPercent =
     usage.limit > 0 ? Math.round((usage.threshold / usage.limit) * 100) : 0;
   const canSend =
-    (draft.trim() !== "" || pendingUploads.length > 0) && !busy && !compacting && !pasting;
+    (draft.trim() !== "" || pendingUploads.length > 0) &&
+    !busy &&
+    !disabled &&
+    !compacting &&
+    !pasting;
 
   const submit = (): void => {
     if (!canSend) return;
@@ -240,7 +247,7 @@ export function Composer({
   // 「+」上传：文件选择与落盘都在 main 侧完成（落工作空间的 uploads/，唯一落点），
   // 这里只把回执挂成待发附件；超出额度的那几个 main 不落盘，只回报个数。
   const uploadFiles = (): void => {
-    if (!allowUpload || busy) return;
+    if (!allowUpload || busy || disabled) return;
     if (remainingSlots === 0) {
       setUploadError(`${UPLOAD_FILE_LIMIT_HINT}，先移除几个再选。`);
       return;
@@ -316,7 +323,7 @@ export function Composer({
    * 复制文件时剪贴板通常同时带文件名文本，这里 preventDefault 掉，免得文件名混进正文。
    */
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
-    if (!allowUpload) return;
+    if (!allowUpload || disabled) return;
     const data = event.clipboardData;
     if (data === null) return;
     const files = Array.from(data.items)
@@ -386,7 +393,8 @@ export function Composer({
           ref={inputRef}
           value={draft}
           placeholder={placeholder}
-          className="max-h-48 min-h-16 p-3"
+          disabled={disabled}
+          className="max-h-48 min-h-16 p-3 disabled:cursor-not-allowed disabled:opacity-60"
           onChange={(event) => setDraft(event.target.value)}
           onPaste={handlePaste}
           onKeyDown={(event) => {
@@ -404,7 +412,7 @@ export function Composer({
               className="text-muted-foreground"
               aria-label={`上传参考文件（${UPLOAD_FORMAT_HINT}，${UPLOAD_FILE_LIMIT_HINT}），也可以直接在输入框里粘贴文件`}
               title={`上传或粘贴文件（${UPLOAD_FORMAT_HINT}，${UPLOAD_FILE_LIMIT_HINT}）`}
-              disabled={busy || pasting}
+              disabled={busy || pasting || disabled}
               onClick={uploadFiles}
             >
               <Plus />
@@ -478,6 +486,7 @@ export function Composer({
                   variant="ghost"
                   className="max-w-56 text-xs text-muted-foreground"
                   aria-label={`模型：${modelLabel}`}
+                  disabled={disabled}
                 >
                   <span className="truncate">{modelLabel}</span>
                   <ChevronDown className="size-3.5 shrink-0 opacity-60" />

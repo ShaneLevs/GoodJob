@@ -102,41 +102,52 @@ check("轮次：同主问题覆盖、不同主问题追加、序号由 store 分
   assert.equal(logged.rounds[1].no, 2);
 });
 
-const finished = interviews.finish(
-  interview.id,
-  {
-    score: 88,
-    overall: "## 总评\n\n表达清楚，能落到指标。",
-    strengths: ["有具体数字"],
-    weaknesses: ["缺少失败复盘"],
-    suggestions: ["补一个失败案例"],
-  },
-  ["第 1 轮不错", "第 2 轮略泛"],
-);
-check("总评：状态 finished、分数与逐轮小结落账", () => {
+const finished = interviews.finish(interview.id);
+check("结束：finish 只置 finished / review=null / 复盘生成中", () => {
   assert.equal(finished.status, "finished");
-  assert.equal(finished.review.score, 88);
-  assert.equal(finished.review.overall.includes("总评"), true);
-  assert.equal(finished.rounds[0].note, "第 1 轮不错");
-  assert.equal(finished.rounds[1].note, "第 2 轮略泛");
+  assert.equal(finished.review, null);
+  assert.equal(finished.reviewStatus, "generating");
+  assert.equal(finished.reviewError, null);
   assert.equal(typeof finished.finishedAt, "string");
+});
+const reviewed = interviews.completeReview(interview.id, {
+  score: 88,
+  overall: "## 复盘\n\n表达清楚，能落到指标。",
+  strengths: ["有具体数字"],
+  weaknesses: ["缺少失败复盘"],
+  suggestions: ["补一个失败案例"],
+  roundAssessments: [
+    { roundNo: 1, verdict: "strong", summary: "第 1 轮不错", gaps: [] },
+    { roundNo: 2, verdict: "mixed", summary: "第 2 轮略泛", gaps: ["缺少失败复盘"] },
+  ],
+});
+check("独立复盘落库：状态 ready、分数与逐题 summary 回写 note", () => {
+  assert.equal(reviewed.reviewStatus, "ready");
+  assert.equal(reviewed.review.score, 88);
+  assert.equal(reviewed.review.overall.includes("复盘"), true);
+  assert.equal(reviewed.rounds[0].note, "第 1 轮不错");
+  assert.equal(reviewed.rounds[1].note, "第 2 轮略泛");
+  assert.equal(typeof reviewed.finishedAt, "string");
 });
 
 assert.throws(
   () =>
-    interviews.finish(interview.id, {
+    interviews.completeReview(interview.id, {
       score: 10,
       overall: "第二次不应覆盖",
       strengths: [],
       weaknesses: [],
       suggestions: [],
     }),
-  /已经有总评/,
+  /不能覆盖/,
 );
-check("总评幂等：二次 finish 被拒绝，已存总评不变", () => {
+assert.throws(() => interviews.finish(interview.id), /不能重复结束|已经结束/);
+assert.throws(() => interviews.retryReview(interview.id), /不能重复生成|已经生成/);
+check("复盘幂等：重复 finish / 覆盖 / 重试被拒绝，已存复盘不变", () => {
   const stored = interviews.get(interview.id);
   assert.equal(stored.review.score, 88);
   assert.equal(stored.review.overall.includes("第二次不应覆盖"), false);
+  assert.equal(stored.reviewStatus, "ready");
 });
 
 // 语音自由提问：不要求轮次，逐题记录与总评同样可用（侧重点多行原样保存）。
@@ -159,19 +170,22 @@ interviews.logRound(freeVoice.id, {
   followUps: ["追问一", "追问二", "追问三"],
   answer: "负责企业知识库检索链路。",
 });
-const freeFinished = interviews.finish(
-  freeVoice.id,
-  {
-    score: 81,
-    overall: "## 总评\n\n语音自由提问总评",
-    strengths: ["表达流畅"],
-    weaknesses: ["深度不足"],
-    suggestions: ["补指标"],
-  },
-  ["第 1 题表现不错"],
-);
-check("语音自由提问：逐题落账 + 总评收束", () => {
-  assert.equal(freeFinished.status, "finished");
+const freeEnded = interviews.finish(freeVoice.id);
+const freeFinished = interviews.completeReview(freeVoice.id, {
+  score: 81,
+  overall: "## 复盘\n\n语音自由提问复盘",
+  strengths: ["表达流畅"],
+  weaknesses: ["深度不足"],
+  suggestions: ["补指标"],
+  roundAssessments: [
+    { roundNo: 1, verdict: "mixed", summary: "第 1 题表现不错", gaps: ["深度不足"] },
+  ],
+});
+check("语音自由提问：逐题落账 + 同一复盘流程", () => {
+  assert.equal(freeEnded.status, "finished");
+  assert.equal(freeEnded.review, null);
+  assert.equal(freeEnded.reviewStatus, "generating");
+  assert.equal(freeFinished.reviewStatus, "ready");
   assert.equal(freeFinished.rounds.length, 1);
   assert.equal(freeFinished.rounds[0].followUps.length, 3);
   assert.equal(freeFinished.rounds[0].note, "第 1 题表现不错");

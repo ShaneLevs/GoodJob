@@ -299,6 +299,8 @@ const api: GoodjobApi = {
     create: (input: InterviewCreateInput) =>
       ipcRenderer.invoke(IPC.interviewsCreate, input) as Promise<Interview>,
     remove: (id: string) => ipcRenderer.invoke(IPC.interviewsRemove, id) as Promise<void>,
+    retryReview: (id: string) =>
+      ipcRenderer.invoke(IPC.interviewsRetryReview, id) as Promise<Interview>,
   },
   notify: {
     get: () => ipcRenderer.invoke(IPC.notifyGet) as Promise<NotificationSettings>,

@@ -3,8 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { UIMessage } from "ai";
 import {
   CircleAlert,
-  CircleCheck,
-  Lightbulb,
   LoaderCircle,
   Trash2,
   Users,
@@ -14,7 +12,6 @@ import type { Interview, InterviewFormat, Job } from "@shared/types";
 
 import { useConversationInitial, useModuleChat } from "@/components/chat/use-module-chat";
 import { ChatPanel } from "@/components/chat/ChatPanel";
-import { DocumentPreview } from "@/components/document/DocumentPreview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +37,7 @@ import { ModuleLoadingCard, useModuleActive, type ModulePageProps } from "../sha
 import { useDomainChange } from "../shared/use-domain-change";
 import { formatTime } from "@/lib/format";
 
+import { ReviewPanel, ReviewScoreBadge } from "./InterviewReviewPanels";
 import { useVoiceInterview } from "./use-voice-interview";
 import { VoiceInterviewBar } from "./VoiceInterviewBar";
 
@@ -74,9 +72,9 @@ function openingPrompt(interview: Interview): string {
   return `（面试开始）请先用工具读取这个岗位的 JD 与基准简历（有定制稿用定制稿，没有就用主简历），然后直接开始第 1 轮提问。${focusSuffix}`;
 }
 
-/** 「结束并出总评」按钮发给面试官的指令。 */
+/** 「结束并出总评」按钮发给面试官的指令：只调用 interview_finish，不自写总评。 */
 const INTERVIEW_FINISH_PROMPT =
-  "（我选择提前结束）请立即收束这场面试：调用 interview_submit_review 生成本场总评并保存，然后在回复里给出完整总评。";
+  "（我选择提前结束）请立即收束这场面试：调用 interview_finish 结束面试，由独立复盘评估器在后台生成复盘；回复只给一句简短结束语，不要输出评分、亮点 / 风险 / 建议或逐题小结。";
 
 export interface InterviewPageProps extends ModulePageProps {
   /** 从岗位页发起后的一次性定位：进入时选中这场面试（用完即清）。 */
@@ -104,6 +102,7 @@ export function InterviewPage({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Interview | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
 
   const reload = useCallback((): void => {
@@ -172,6 +171,29 @@ export function InterviewPage({
       })
       .catch(() => setDeleting(null));
   };
+
+  const retryReview = (interview: Interview): void => {
+    if (retryingId === interview.id) return;
+    setRetryingId(interview.id);
+    void window.goodjob.interviews
+      .retryReview(interview.id)
+      .then(() => {
+        setRetryingId(null);
+        reload();
+      })
+      .catch((cause: unknown) => {
+        setRetryingId(null);
+        setError(cause instanceof Error ? cause.message : String(cause));
+        reload();
+      });
+  };
+
+  const showReviewPanel =
+    selected !== null &&
+    selected.status === "finished" &&
+    (selected.review !== null ||
+      selected.reviewStatus === "generating" ||
+      selected.reviewStatus === "failed");
 
   return (
     <ResizablePanelGroup orientation="horizontal">
@@ -245,11 +267,15 @@ export function InterviewPage({
           />
         )}
       </ResizablePanel>
-      {selected !== null && selected.review !== null && (
+      {showReviewPanel && selected !== null && (
         <>
           <ResizableHandle className="mx-1 w-1 justify-self-center rounded-full bg-border/60 transition-colors after:hidden hover:bg-border data-[separator]:bg-border/60" />
           <ResizablePanel id="interview-review" minSize={REVIEW_MIN_WIDTH} defaultSize="30%">
-            <ReviewCard interview={selected} />
+            <ReviewPanel
+              interview={selected}
+              retrying={retryingId === selected.id}
+              onRetry={() => retryReview(selected)}
+            />
           </ResizablePanel>
         </>
       )}
@@ -324,6 +350,16 @@ function InterviewRow({
             </Badge>
           ) : interview.review !== null ? (
             <ReviewScoreBadge score={interview.review.score} />
+          ) : interview.reviewStatus === "generating" ? (
+            <Badge variant="secondary" className="gap-1">
+              <LoaderCircle className="animate-spin" />
+              复盘中
+            </Badge>
+          ) : interview.reviewStatus === "failed" ? (
+            <Badge variant="destructive" className="gap-1">
+              <CircleAlert />
+              复盘失败
+            </Badge>
           ) : null}
         </span>
         <span className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
@@ -352,16 +388,6 @@ function InterviewRow({
         <Trash2 />
       </Button>
     </div>
-  );
-}
-
-/** 总评分徽标（与匹配度徽标同一套分档语义）。 */
-function ReviewScoreBadge({ score }: { score: number }) {
-  const tone = score >= 75 ? "default" : score >= 50 ? "secondary" : "outline";
-  return (
-    <Badge variant={tone} className="tabular-nums">
-      {score}
-    </Badge>
   );
 }
 
@@ -472,6 +498,42 @@ function InterviewChatLoaded({
   const configured = freeFormat ? 0 : interview.config.rounds;
   const done = configured > 0 ? Math.min(interview.rounds.length, configured) : 0;
   const progressPct = configured > 0 ? Math.round((done / configured) * 100) : 0;
+  const reviewGenerating =
+    interview.status === "finished" &&
+    interview.review === null &&
+    interview.reviewStatus === "generating";
+  const reviewFailed =
+    interview.status === "finished" &&
+    interview.review === null &&
+    interview.reviewStatus === "failed";
+  const inputDisabled = reviewGenerating || reviewFailed;
+  const placeholder =
+    interview.status === "running"
+      ? "回答面试官的问题；想提前结束就点右上角「结束并出总评」"
+      : reviewGenerating
+        ? "复盘生成中，稍后可继续追问改进建议"
+        : reviewFailed
+          ? "复盘未生成，重试成功后可继续追问改进建议"
+          : interview.review !== null
+            ? "复盘已生成，可继续追问改进建议"
+            : "这场面试已结束，可继续基于本场记录交流";
+  const finishedBadge =
+    interview.review !== null
+      ? `已结束 · ${interview.review.score === null ? "未评分" : `${interview.review.score} 分`}`
+      : "已结束";
+  const emptyDescription = modelReady
+    ? running
+      ? freeFormat
+        ? "面试官马上开始自由提问。"
+        : "面试官马上开始第 1 轮提问。"
+      : reviewGenerating
+        ? "复盘正在生成中，完成后可在右侧查看。"
+        : reviewFailed
+          ? "复盘生成失败，请在右侧点「重试」。"
+          : interview.review !== null
+            ? "复盘在右边；对话区可以继续追问改进建议。"
+            : "对话区可以继续回顾本场内容。"
+    : "还没有可用的模型：在下方选择或去设置配置一个，面试官会自动开始提问。";
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
@@ -509,7 +571,7 @@ function InterviewChatLoaded({
             </div>
           ) : (
             <Badge variant="secondary" className="ml-auto shrink-0">
-              已结束{interview.review !== null ? ` · ${interview.review.score} 分` : ""}
+              {finishedBadge}
             </Badge>
           )}
         </div>
@@ -528,16 +590,9 @@ function InterviewChatLoaded({
         errorText={chat.errorText}
         models={models}
         emptyTitle={running ? "这场面试还没有开始" : "这场面试没有留下对话"}
-        emptyDescription={
-          modelReady
-            ? running
-              ? freeFormat
-                ? "面试官马上开始自由提问。"
-                : "面试官马上开始第 1 轮提问。"
-              : "总评在右边；对话区可以继续追问改进建议。"
-            : "还没有可用的模型：在下方选择或去设置配置一个，面试官会自动开始提问。"
-        }
-        placeholder="回答面试官的问题；想提前结束就点右上角「结束并出总评」"
+        disabled={inputDisabled}
+        emptyDescription={emptyDescription}
+        placeholder={placeholder}
         onSelectModel={onSelectModel}
         onOpenModelSettings={onOpenModelSettings}
         onSetCompactionThreshold={onSetCompactionThreshold}
@@ -553,97 +608,6 @@ function InterviewChatLoaded({
         }
       />
     </div>
-  );
-}
-
-/** 点评卡（面试页第三栏）：总评 Markdown（文档纸面）+ 亮点 / 风险 / 建议 + 逐轮时间线。 */
-function ReviewCard({ interview }: { interview: Interview }) {
-  const review = interview.review;
-  if (review === null) return null;
-  const freeFormat = formatOf(interview) === "free";
-  return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
-        <span className="text-sm font-medium">总评</span>
-        <ReviewScoreBadge score={review.score} />
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-          {formatTime(interview.finishedAt)}
-        </span>
-      </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto p-3">
-        <section className="overflow-hidden rounded-xl border border-border/60">
-          <DocumentPreview markdown={review.overall} emptyText="总评正文为空。" />
-        </section>
-
-        {review.strengths.length > 0 && (
-          <ReviewList title="亮点" icon={<CircleCheck className="text-emerald-600 dark:text-emerald-400" />} items={review.strengths} />
-        )}
-        {review.weaknesses.length > 0 && (
-          <ReviewList title="风险与不足" icon={<CircleAlert className="text-amber-600 dark:text-amber-400" />} items={review.weaknesses} />
-        )}
-        {review.suggestions.length > 0 && (
-          <ReviewList title="改进建议" icon={<Lightbulb className="text-sky-600 dark:text-sky-400" />} items={review.suggestions} />
-        )}
-
-        {interview.rounds.length > 0 && (
-          <section>
-            <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-              {freeFormat ? "问答记录" : "逐轮记录"}
-            </h3>
-            <ol className="space-y-3">
-              {interview.rounds.map((round) => (
-                <li key={round.no} className="border-l-2 border-border/60 pl-3">
-                  <p className="text-[11px] font-medium tracking-wide text-muted-foreground">
-                    第 {round.no} {freeFormat ? "题" : "轮"}
-                  </p>
-                  <p className="mt-0.5 text-sm font-medium">{round.question}</p>
-                  {round.followUps?.map((followUp, index) => (
-                    <p key={index} className="mt-1 text-xs text-muted-foreground">
-                      追问：{followUp}
-                    </p>
-                  ))}
-                  <p className="mt-1 text-xs leading-relaxed">
-                    {round.answer === "" ? "（未记录回答）" : round.answer}
-                  </p>
-                  {round.note !== undefined && (
-                    <p className="mt-1 rounded-md bg-muted/50 px-2 py-1 text-xs text-muted-foreground">
-                      小结：{round.note}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ReviewList({
-  title,
-  icon,
-  items,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  items: string[];
-}) {
-  return (
-    <section>
-      <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        {icon}
-        {title}
-      </h3>
-      <ul className="space-y-1">
-        {items.map((item, index) => (
-          <li key={index} className="flex gap-1.5 text-sm leading-relaxed">
-            <span className="mt-[7px] size-1 shrink-0 rounded-full bg-muted-foreground/50" />
-            <span className="min-w-0">{item}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

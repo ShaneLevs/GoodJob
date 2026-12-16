@@ -5,7 +5,7 @@
  * 1. 发起弹窗：无定制稿中性提示 + 「去生成」保留且「开始面试」可用；JD 缺失禁用开始；
  *    模型门控不回归；追问式 / 自由提问切换与轮次下拉显隐；侧重点多行大段输入；
  *    语音入口仍在。
- * 2. 自由提问：发起记录 format=free / rounds=0 / focus 原样落盘 / 无定制稿 resumeRef=main/resume.md；
+ * 2. 自由提问（独立复盘 + 结构化总评）：发起记录 format=free / rounds=0 / focus 原样落盘 / 无定制稿 resumeRef=main/resume.md；
  *    开场指令包含形式与侧重点；面试页头部「自由提问」标签、无轮次进度、侧重点摘要与全文 title；
  *    列表行「已记录 n 题」；逐题落账后「结束并出总评」保存总评；总评卡显示「问答记录 / 第 n 题」。
  * 3. 追问式：轮次下拉、头部轮次进度与进度条、列表行轮次进度、侧重点摘要；
@@ -66,7 +66,78 @@ function countToolCalls(body, name) {
   return count;
 }
 
-/** 本地 OpenAI 兼容假模型：按会话进度返回面试落账 / 总评工具调用，或普通文本。 */
+/** 根据评估器提示词里的轮次记录生成一份结构化复盘 JSON（供 UI 冒烟验证新复盘卡）。 */
+function buildMockReview(promptText) {
+  const uniqueRoundNos = [...new Set([...promptText.matchAll(/roundNo=(\d+)/g)].map((match) => Number(match[1])))];
+  if (uniqueRoundNos.length === 0) {
+    return {
+      score: null,
+      overall: "本场没有可复盘的问答。",
+      strengths: [],
+      weaknesses: [],
+      suggestions: [],
+      dimensions: [
+        { id: "expression", name: "表达", score: null, comment: "本场未考察到：没有有效回答。", evidence: [] },
+        { id: "depth", name: "深度", score: null, comment: "本场未考察到：没有有效回答。", evidence: [] },
+        { id: "structure", name: "结构", score: null, comment: "本场未考察到：没有有效回答。", evidence: [] },
+        { id: "match", name: "岗位匹配", score: null, comment: "本场未考察到：没有有效回答。", evidence: [] },
+      ],
+      roundAssessments: [],
+    };
+  }
+  const firstNo = uniqueRoundNos[0];
+  return {
+    score: 86,
+    overall: "整体表达清楚、有项目数据；最值得改进的是补充量化结果与方案取舍说明。",
+    strengths: ["表达清楚", "有项目数据"],
+    weaknesses: ["反驳追问时略慢", "第 2 题缺少量化结果"],
+    suggestions: ["准备一个失败复盘案例", "用 STAR 重写第 2 题，补充个人行动与结果数字"],
+    dimensions: [
+      {
+        id: "expression",
+        name: "表达",
+        score: 84,
+        comment: "表达清楚，能先给结论。",
+        evidence: [{ roundNo: firstNo, quote: "负责编辑器核心模块。" }],
+      },
+      {
+        id: "depth",
+        name: "深度",
+        score: 82,
+        comment: "项目细节较充分，取舍说明还可再展开。",
+        evidence: [{ roundNo: firstNo, quote: "负责编辑器核心模块。", note: "有明确职责" }],
+      },
+      {
+        id: "structure",
+        name: "结构",
+        score: 86,
+        comment: "回答结构稳定，顺序清楚。",
+        evidence: [{ roundNo: uniqueRoundNos.at(-1), quote: "做过企业知识库项目。" }],
+      },
+      {
+        id: "match",
+        name: "岗位匹配",
+        score: null,
+        comment: "本场未考察到：没有针对 JD 核心要求的具体回答证据。",
+        evidence: [],
+      },
+    ],
+    roundAssessments: uniqueRoundNos.map((roundNo, index) => ({
+      roundNo,
+      verdict: index === 0 ? "strong" : "mixed",
+      summary: `第 ${roundNo} 题/轮复盘：表达清楚，下一次补充量化结果与取舍。`,
+      gaps: index === 0 ? [] : ["缺少量化结果", "缺少方案权衡"],
+      ...(index === 1
+        ? {
+            referenceAnswer:
+              "参考回答思路（不是标准答案）：基于真实项目用 STAR 重排，补上个人行动与结果数字。",
+          }
+        : {}),
+    })),
+  };
+}
+
+/** 本地 OpenAI 兼容假模型：聊天走 SSE + 工具调用；评估器请求（非流式）返回结构化复盘 JSON。 */
 function startModelServer() {
   const server = http.createServer((req, res) => {
     if (req.method !== "POST" || !req.url?.includes("/chat/completions")) {
@@ -79,9 +150,37 @@ function startModelServer() {
     });
     req.on("end", () => {
       const body = parseBody(raw);
+
+      // 独立复盘评估器走 generateText（非流式，带 response_format: json_object）。
+      if (body.stream !== true) {
+        const messages = Array.isArray(body.messages) ? body.messages : [];
+        const promptText = messages
+          .map((message) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? "")))
+          .join("\n");
+        const review = buildMockReview(promptText);
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+        res.end(
+          JSON.stringify({
+            id: `chatcmpl-p3ui-eval-${Date.now()}`,
+            object: "chat.completion",
+            created: Math.floor(Date.now() / 1000),
+            model: "p3-ui-model",
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: JSON.stringify(review) },
+                finish_reason: "stop",
+              },
+            ],
+            usage: { prompt_tokens: 200, completion_tokens: 300, total_tokens: 500 },
+          }),
+        );
+        return;
+      }
+
       const lastUser = lastUserText(body);
       const roundLogs = countToolCalls(body, "interview_round_log");
-      const reviews = countToolCalls(body, "interview_submit_review");
+      const finishes = countToolCalls(body, "interview_finish");
 
       res.writeHead(200, {
         "content-type": "text/event-stream; charset=utf-8",
@@ -130,24 +229,12 @@ function startModelServer() {
         }, delay);
       };
 
-      if (reviews > 0) {
-        text("总评已生成，面试结束。");
+      if (finishes > 0) {
+        text("面试结束，复盘正在生成。");
         return;
       }
       if (lastUser.includes("我选择提前结束")) {
-        toolCall(
-          "interview_submit_review",
-          {
-            score: 86,
-            overall:
-              "## 总评\n\n### 表达\n表达清楚，结论先行。\n\n### 深度\n项目细节充分。\n\n### 结构\n回答结构稳定。\n\n### 岗位匹配\n与岗位要求匹配。",
-            strengths: ["表达清楚", "有项目数据"],
-            weaknesses: ["反驳追问时略慢"],
-            suggestions: ["准备一个失败复盘案例"],
-            roundNotes: ["第 1 题表现不错", "第 2 题表现不错"],
-          },
-          60,
-        );
+        toolCall("interview_finish", {}, 60);
         return;
       }
       if (lastUser.includes("第 1 轮提问")) {
@@ -775,7 +862,7 @@ try {
     !(await waitFor(
       `window.goodjob.interviews.list().then((list) => {
         const item = list.find((entry) => entry.id === ${JSON.stringify(freeRecord.id)});
-        return item && item.status === "finished" && item.review !== null;
+        return item && item.status === "finished" && item.reviewStatus === "ready" && item.review !== null;
       })`,
       15000,
       200,
@@ -791,21 +878,31 @@ try {
   await sleep(500);
   const freeFinishedUi = await evaluate(`(() => {
     const text = window.__activeText();
+    const textarea = [...document.querySelectorAll("textarea")].find((node) => window.__visible(node));
     return {
       text,
       finishedBadge: text.includes("已结束 · 86 分"),
       listTotal: text.includes("共 2 题"),
-      reviewTitle: text.includes("问答记录"),
-      hasRoundOneTitle: text.includes("第 1 轮"),
-      hasRoundTimelineTitle: text.includes("逐轮记录"),
-      questionTitle: text.includes("第 1 题") && text.includes("第 2 题"),
+      reviewTitle: text.includes("复盘总评"),
+      overviewTitle: text.includes("四维总览"),
+      roundTitle: text.includes("逐题复盘"),
+      hasRoundAssessment: text.includes("第 1 题/轮复盘") && text.includes("第 2 题/轮复盘"),
+      hasUnassessed: text.includes("未考察到"),
+      hasReferenceLabel: text.includes("参考回答思路（不是标准答案）"),
+      hasAiHint: text.includes("复盘由 AI 根据本场问答生成，仅供参考"),
+      placeholder: textarea?.getAttribute("placeholder") ?? "",
+      inputDisabled: textarea?.disabled === true,
     };
   })()`);
   assert(freeFinishedUi.finishedBadge, "结束后头部显示「已结束 · 86 分」");
   assert(freeFinishedUi.listTotal, "结束后列表行显示「共 2 题」");
-  assert(freeFinishedUi.reviewTitle, "自由提问总评卡时间线标题为「问答记录」");
-  assert(freeFinishedUi.questionTitle, "自由提问总评卡条目为「第 n 题」");
-  assert(!freeFinishedUi.hasRoundTimelineTitle && !freeFinishedUi.hasRoundOneTitle, "自由提问不显示逐轮记录 / 第 n 轮");
+  assert(freeFinishedUi.reviewTitle && freeFinishedUi.overviewTitle, "自由提问复盘卡显示「复盘总评」与「四维总览」");
+  assert(freeFinishedUi.roundTitle && freeFinishedUi.hasRoundAssessment, "自由提问复盘卡显示逐题复盘与逐题 summary");
+  assert(freeFinishedUi.hasUnassessed, "四维证据不足显示「未考察到」");
+  assert(freeFinishedUi.hasReferenceLabel, "关键失分题显示「参考回答思路（不是标准答案）」折叠块标注");
+  assert(freeFinishedUi.hasAiHint, "显示 AI 参考提示");
+  assert(!freeFinishedUi.inputDisabled && freeFinishedUi.placeholder === "复盘已生成，可继续追问改进建议", "完成后输入恢复可用并显示对应占位提示");
+  assert(!freeFinishedUi.text.includes("重新评估"), "新复盘卡不出现重新评估入口");
   await shot("page-free-finished-light.png");
 
   // ———————————————— 3. 追问式：轮次下拉 + 进度 + 总评卡「逐轮记录」 ————————————————
@@ -879,7 +976,7 @@ try {
     !(await waitFor(
       `window.goodjob.interviews.list().then((list) => {
         const item = list.find((entry) => entry.id === ${JSON.stringify(followupRecord.id)});
-        return item && item.status === "finished" && item.review !== null;
+        return item && item.status === "finished" && item.reviewStatus === "ready" && item.review !== null;
       })`,
       15000,
       200,
@@ -892,15 +989,18 @@ try {
     const text = window.__activeText();
     return {
       text,
-      reviewTitle: text.includes("逐轮记录"),
+      reviewTitle: text.includes("复盘总评"),
       roundLabel: text.includes("第 1 轮"),
       question: text.includes("请介绍一下你最熟悉的一个前端项目。"),
-      noAnswerTimelineTitle: !text.includes("问答记录"),
+      hasVerdict: text.includes("表现突出"),
+      hasSummary: text.includes("第 1 题/轮复盘"),
+      noOldTimeline: !text.includes("逐轮记录") && !text.includes("问答记录"),
     };
   })()`);
-  assert(followupFinished.reviewTitle && followupFinished.roundLabel, "追问式总评卡显示「逐轮记录 / 第 1 轮」");
-  assert(followupFinished.question, "追问式总评卡展示已记录主问题");
-  assert(followupFinished.noAnswerTimelineTitle, "追问式总评卡不显示「问答记录」");
+  assert(followupFinished.reviewTitle && followupFinished.roundLabel, "追问式复盘卡显示「复盘总评 / 第 1 轮」");
+  assert(followupFinished.question && followupFinished.hasSummary, "追问式复盘卡展示主问题与逐题复盘");
+  assert(followupFinished.hasVerdict, "逐题复盘显示判定徽标（表现突出 / 表现一般 / 待提升）");
+  assert(followupFinished.noOldTimeline, "新结构化复盘卡不再以旧时间线为主展示");
   await shot("page-followup-finished-light.png");
 
   // ———————————————— 4. 深色：面试页总评 + 发起弹窗各看一眼 ————————————————

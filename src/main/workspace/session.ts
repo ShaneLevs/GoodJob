@@ -21,6 +21,7 @@ import type { BrowserAgentSettingsStore } from "../browser/automation/settings-s
 import { resolveExportTemplateId } from "../services/export-template";
 import type { NotifyService } from "../services/notify";
 import { exportPdfToFile } from "../services/pdf-export";
+import { InterviewReviewService } from "../services/interview-review";
 import { TaskManager } from "../services/tasks";
 import { ConversationsStore } from "../stores/conversations";
 import { CompaniesStore } from "../stores/domain/companies";
@@ -82,6 +83,7 @@ export class WorkspaceSession {
   readonly interviews: InterviewsStore;
   readonly inbox: InboxStore;
   readonly modelSessions: ModelSessionStore;
+  readonly interviewReview: InterviewReviewService;
   readonly tasks: TaskManager;
   readonly workflow: WorkflowService;
   readonly runtime: AgentRuntime;
@@ -160,6 +162,16 @@ export class WorkspaceSession {
 
     this.inbox = new InboxStore(paths);
     this.modelSessions = new ModelSessionStore(models);
+    this.interviewReview = new InterviewReviewService({
+      workspaceId: paths.id,
+      models,
+      modelSessions: this.modelSessions,
+      interviews: this.interviews,
+      jobs: this.jobs,
+      companies: this.companies,
+      resumes: this.resumes,
+      conversations: this.conversations,
+    });
 
     let workflow: WorkflowService;
     let runtime: AgentRuntime;
@@ -216,6 +228,7 @@ export class WorkspaceSession {
       jobSearch: this.jobSearch,
       pipeline,
       interviews: this.interviews,
+      interviewReview: this.interviewReview,
       tasks: this.tasks,
       notify,
       exportSettings: options.exportSettings,
@@ -355,6 +368,7 @@ export class WorkspaceSession {
 
   /** 停掉这个空间正在跑的 Agent / 子任务 / 后台任务（删除空间、退出应用用）。 */
   abort(): void {
+    this.interviewReview.cancelAll();
     this.runtime.abortAll();
     this.tasks.stopAll();
     this.options.onBusyChange();
@@ -363,7 +377,11 @@ export class WorkspaceSession {
   /** 删除空间 / 退出前的收尾：等 run 与后台任务真的停下来再动磁盘。 */
   async abortAndWait(): Promise<void> {
     this.abort();
-    await Promise.all([this.runtime.whenIdle(), this.tasks.whenIdle()]);
+    await Promise.all([
+      this.runtime.whenIdle(),
+      this.tasks.whenIdle(),
+      this.interviewReview.whenIdle(),
+    ]);
     // 子 agent / 工作流的收尾提交是异步的，给一点时间让最后一份写盘落完。
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
@@ -371,6 +389,7 @@ export class WorkspaceSession {
   /** 标记退役：之后这个会话的异步收尾不再发事件。 */
   dispose(): void {
     this.disposed = true;
+    this.interviewReview.cancelAll();
     this.resumes.dispose();
   }
 }
