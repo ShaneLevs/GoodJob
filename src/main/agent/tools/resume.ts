@@ -152,12 +152,18 @@ export function scoringTools(deps: AgentDeps): ToolSet {
     }),
     resume_job_evaluate: tool({
       description:
-        "发起简历评估后台任务（JD 匹配度评分）：结果写进该岗位的匹配度报告，完成后岗位表的分数会刷新（点分数看评分卡）。",
-      inputSchema: z.object({ jobId: z.string() }),
-      execute: async ({ jobId }) => {
+        "发起简历评估后台任务（JD 匹配度评分）：结果写进该岗位的匹配度报告，完成后岗位表的分数会刷新（点分数看评分卡）。被求职偏好硬筛跳过时，用户要求强制评估则传 force=true。",
+      inputSchema: z.object({
+        jobId: z.string(),
+        force: z
+          .boolean()
+          .optional()
+          .describe("忽略求职偏好里的硬筛条件，强制调用模型评估（用于被预筛跳过的岗位）"),
+      }),
+      execute: async ({ jobId, force }) => {
         if (jobs.get(jobId) === null) throw new Error(`岗位不存在：${jobId}（可用 job_list 查 id）`);
         const previous = tasks.latest("job-match", jobId);
-        const task = await tasks.run("job-match", jobId);
+        const task = await tasks.run("job-match", jobId, { force: force === true });
         const lastLine =
           previous !== null && previous.status === "done" && previous.result !== null
             ? `上次结果：${previous.result}\n`

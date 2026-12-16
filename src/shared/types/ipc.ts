@@ -79,7 +79,7 @@ import type {
   TailoredDoc,
 } from "./resume";
 import type { SkillInfo } from "./skill";
-import type { TaskEvent, TaskState, TaskType } from "./tasks";
+import type { TaskEvent, TaskRunOptions, TaskState, TaskType } from "./tasks";
 import type { UpdateState } from "./update";
 import type {
   VoiceKind,
@@ -443,9 +443,9 @@ export interface GoodjobApi {
   tasks: {
     list: () => Promise<TaskState[]>;
     /** 同 type 同 target 去重：运行中再发起会以错误回执（提示稍候）。 */
-    run: (type: TaskType, target: string) => Promise<TaskState>;
+    run: (type: TaskType, target: string, options?: TaskRunOptions) => Promise<TaskState>;
     /** 重跑一个已结束的任务（新 id，同 type + target）。 */
-    rerun: (taskId: string) => Promise<TaskState>;
+    rerun: (taskId: string, options?: TaskRunOptions) => Promise<TaskState>;
     onEvent: (listener: (event: TaskEvent) => void) => () => void;
   };
   /**

@@ -13,6 +13,7 @@ import {
   type OnboardingState,
   type PdfExportPayload,
   type ResumePdfSettings,
+  type TaskRunOptions,
   type TaskType,
 } from "@shared/types";
 
@@ -39,10 +40,15 @@ export function registerSettingsIpc(deps: IpcDeps): void {
 
   // —— 后台任务：状态事件主动推，重跑 / 发起用 invoke 拿即时回执 ——
   ipcMain.handle(IPC.tasksList, () => tasks().list());
-  ipcMain.handle(IPC.tasksRun, (_event, type: TaskType, target: string) =>
-    tasks().run(type, target),
+  ipcMain.handle(
+    IPC.tasksRun,
+    (_event, type: TaskType, target: string, options?: TaskRunOptions) =>
+      tasks().run(type, target, options),
   );
-  ipcMain.handle(IPC.tasksRerun, (_event, taskId: string) => tasks().rerun(taskId));
+  ipcMain.handle(
+    IPC.tasksRerun,
+    (_event, taskId: string, options?: TaskRunOptions) => tasks().rerun(taskId, options),
+  );
 
   // —— PDF 导出：隐藏窗口走渲染层 #export 路由（约定见 pdf-export.ts 文件头）——
   // 调用方没指定模板时跟随设置里的 Markdown 主题：预览与成品用同一套排版。

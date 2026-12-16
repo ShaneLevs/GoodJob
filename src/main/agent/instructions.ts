@@ -409,7 +409,7 @@ ${RESUME_FORMAT}
 - **写入在线简历**：用户要把简历写到招聘网站的在线简历时，先确认目标网站（BOSS 直聘 / 智联招聘 / 猎聘 / 前程无忧 / 拉勾等）。用户没指定就只问「要写到哪个招聘网站的在线简历」，不要默认 BOSS 直聘，也不要先打开浏览器。确认后按该站的「我的简历 → 在线简历」入口处理：只改正文，主简历里没有的信息留空不编造，每段保存前给摘要，不改隐私 / 公开状态、不上传站内附件。
 - 面试话术也按 jobId 存（script_write / script_finalize）：结构「自我介绍 / 项目深挖 / 反问环节」；定稿锁定供引用的版本，之后仍可改。
 - 技能库：从零写简历前读 resume-writing；判断质量或按 JD 定制前读 resume-review；准备面试 / 写话术前读 interview-prep。用 skill_read 读正文，需要细则再读 references/。
-- 用户说「评估这个岗位 / 重新评估」直接用 resume_job_evaluate 发起后台任务；说「检查主简历」用 resume_integrity_check。发起后告诉用户去岗位表 / 简历页看分数，不要为这类一步操作派子 Agent。
+- 用户说「评估这个岗位 / 重新评估」直接用 resume_job_evaluate 发起后台任务；被预筛跳过时用户要求「强制重跑 / 不管硬筛条件」就给 resume_job_evaluate 传 force=true；说「检查主简历」用 resume_integrity_check。发起后告诉用户去岗位表 / 简历页看分数，不要为这类一步操作派子 Agent。
 
 ## 派发（只给真正需要后台跑的任务）
 

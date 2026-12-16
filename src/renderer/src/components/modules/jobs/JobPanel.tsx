@@ -6,6 +6,7 @@ import {
   MessageSquareText,
   Pencil,
   Plus,
+  RotateCw,
   Send,
   Sparkles,
   Star,
@@ -134,6 +135,13 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
     requireModel(() => evaluateTask.launch(() => window.goodjob.tasks.run("job-match", job.id)));
   };
 
+  /** 忽略求职偏好里的硬筛条件，强制调用模型评估（用于被预筛跳过的岗位）。 */
+  const forceEvaluate = (): void => {
+    requireModel(() =>
+      evaluateTask.launch(() => window.goodjob.tasks.run("job-match", job.id, { force: true })),
+    );
+  };
+
   /** 收藏星标：和列表共用同一个字段，切换后由 domain 变更事件刷新。 */
   const toggleStar = (): void => {
     setStarError(null);
@@ -199,6 +207,18 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
             {evaluateBusy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
             {evaluateBusy ? "评估中…" : job.matchReport === null ? "简历评估" : "重新评估"}
           </Button>
+          {job.prefilterSkip !== null && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={evaluateBusy}
+              title="忽略求职偏好里的硬筛条件，强制调用模型评估"
+              onClick={forceEvaluate}
+            >
+              {evaluateBusy ? <LoaderCircle className="animate-spin" /> : <RotateCw />}
+              强制重跑
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => setInterviewJob(job)}>
             <Users />
             模拟面试
@@ -225,6 +245,11 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
             删除
           </Button>
         </div>
+        {job.prefilterSkip !== null && (
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            上次评估已跳过：{job.prefilterSkip.reason}。可点「强制重跑」忽略硬筛本次评估。
+          </p>
+        )}
         {evaluateTask.error !== null && (
           <p className="mt-1 text-[11px] leading-relaxed text-destructive" role="alert">
             {evaluateTask.error}

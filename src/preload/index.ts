@@ -72,6 +72,7 @@ import type {
   SkillInfo,
   TailoredDoc,
   TaskEvent,
+  TaskRunOptions,
   TaskState,
   TaskType,
   UpdateState,
@@ -246,9 +247,10 @@ const api: GoodjobApi = {
   },
   tasks: {
     list: () => ipcRenderer.invoke(IPC.tasksList) as Promise<TaskState[]>,
-    run: (type: TaskType, target: string) =>
-      ipcRenderer.invoke(IPC.tasksRun, type, target) as Promise<TaskState>,
-    rerun: (taskId: string) => ipcRenderer.invoke(IPC.tasksRerun, taskId) as Promise<TaskState>,
+    run: (type: TaskType, target: string, options?: TaskRunOptions) =>
+      ipcRenderer.invoke(IPC.tasksRun, type, target, options) as Promise<TaskState>,
+    rerun: (taskId: string, options?: TaskRunOptions) =>
+      ipcRenderer.invoke(IPC.tasksRerun, taskId, options) as Promise<TaskState>,
     onEvent: (listener: (event: TaskEvent) => void) => subscribe(IPC.taskEvent, listener),
   },
   workflow: {

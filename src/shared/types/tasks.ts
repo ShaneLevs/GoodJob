@@ -9,6 +9,15 @@ export type TaskType = "job-match" | "resume-integrity" | "job-greeting";
 
 export type TaskStatus = "running" | "done" | "failed";
 
+/** 发起 / 重跑任务的可选开关。 */
+export interface TaskRunOptions {
+  /**
+   * 仅 job-match 生效：忽略求职偏好里的硬筛条件，强制调用模型评估
+   * （用于被预筛跳过的岗位想再评一次的场景）。
+   */
+  force?: boolean;
+}
+
 /**
  * task.target：
  * - job-match → 岗位 id；

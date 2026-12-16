@@ -475,7 +475,7 @@ export function JobsPanel({
                           <TooltipContent side="left" className="max-w-64 text-xs leading-relaxed">
                             {job.prefilterSkip.reason}
                             <span className="mt-1 block text-muted-foreground">
-                              可在左栏「求职偏好」页调整
+                              可在左栏「求职偏好」页调整，或在岗位详情点「强制重跑」忽略硬筛
                             </span>
                           </TooltipContent>
                         </Tooltip>

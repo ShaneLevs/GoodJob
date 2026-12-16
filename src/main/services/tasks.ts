@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { generateText, NoObjectGeneratedError, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 
-import type { Job, TaskEvent, TaskState, TaskType } from "@shared/types";
+import type { Job, TaskEvent, TaskRunOptions, TaskState, TaskType } from "@shared/types";
 
 import { createLanguageModel, requireActiveModel } from "../agent/model-provider";
 import { RESUME_REVIEW_RUBRIC } from "../agent/skills/resume-review";
@@ -99,7 +99,7 @@ export class TaskManager {
    * 解析模型（未配置 → 抛 llm_not_configured 引导去设置，不伪造），然后立刻返回，
    * 执行在后台继续。
    */
-  async run(type: TaskType, target: string): Promise<TaskState> {
+  async run(type: TaskType, target: string, options: TaskRunOptions = {}): Promise<TaskState> {
     const trimmed = target.trim();
     if (trimmed === "") throw new Error("任务目标不能为空。");
     this.validateTarget(type, trimmed);
@@ -127,23 +127,29 @@ export class TaskManager {
     };
     this.registry.set(task.id, task);
     this.deps.emit({ type: "start", task });
-    log("task", "task:start", { trace: task.id, type: task.type, target: task.target });
+    const force = options.force === true && type === "job-match";
+    log("task", "task:start", {
+      trace: task.id,
+      type: task.type,
+      target: task.target,
+      force: force || undefined,
+    });
 
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
     void withLogWorkspace(this.deps.workspaceId, () =>
-      this.execute(task, resolved, controller),
+      this.execute(task, resolved, controller, force),
     );
 
     return task;
   }
 
   /** 重跑一个已结束的任务：新建一条（新 id），旧记录留在注册表里。 */
-  async rerun(taskId: string): Promise<TaskState> {
+  async rerun(taskId: string, options: TaskRunOptions = {}): Promise<TaskState> {
     const previous = this.registry.get(taskId);
     if (previous === undefined) throw new Error(`任务不存在：${taskId}`);
     if (previous.status === "running") throw new Error("这个任务还在运行中，等它完成后再重跑。");
-    return this.run(previous.type, previous.target);
+    return this.run(previous.type, previous.target, options);
   }
 
   /** 删除工作空间前等任务收尾（最多等 timeoutMs），避免尾写重建目录。 */
@@ -181,7 +187,12 @@ export class TaskManager {
     }
   }
 
-  private async execute(task: TaskState, resolved: ResolvedModel, controller: AbortController): Promise<void> {
+  private async execute(
+    task: TaskState,
+    resolved: ResolvedModel,
+    controller: AbortController,
+    force: boolean,
+  ): Promise<void> {
     try {
       const model = createLanguageModel(resolved, {
         source: "task",
@@ -190,7 +201,7 @@ export class TaskManager {
       });
       const result =
         task.type === "job-match"
-          ? await this.runJobMatch(task, model, resolved, controller.signal)
+          ? await this.runJobMatch(task, model, resolved, controller.signal, force)
           : task.type === "job-greeting"
             ? await this.runGreeting(task, model, controller.signal)
             : await this.runIntegrity(task, model, controller.signal);
@@ -215,7 +226,7 @@ export class TaskManager {
    *
    * 顺序（P6-C / P6-D）：
    * 1. 读偏好 → 硬筛。不通过就写 `prefilterSkip` 并**不调模型**，任务算完成
-   *    （这不是失败：用户设的规则生效了）；
+   *    （这不是失败：用户设的规则生效了）；`force=true` 时跳过这一步直接调模型；
    * 2. 薪资由程序算好注入提示词，`practicalFit` 不再靠模型做区间算术；
    * 3. 首次评分落 68–79 且开了二次复核时，再评一次并合并（总和守恒）。
    */
@@ -224,32 +235,35 @@ export class TaskManager {
     model: LanguageModel,
     resolved: ResolvedModel,
     signal: AbortSignal,
+    force: boolean,
   ): Promise<string> {
-    this.patch(task, { progress: "正在读取岗位与简历…" });
+    this.patch(task, { progress: force ? "正在强制评估（忽略硬筛条件）…" : "正在读取岗位与简历…" });
     const job = this.deps.jobs.get(task.target);
     if (job === null) throw new Error(`岗位不存在：${task.target}`);
 
     const preferences = this.deps.jobSearch.get();
     // 按岗位 Base 地解析出实际生效的偏好（城市方案覆盖默认方案）。
     const filters = resolveFilters(preferences, job.baseLocation);
-    // 企业侧的条件要看公司档案：名称（屏蔽公司）、规模、劳动争议记录。
-    const company = job.companyId === null ? null : this.deps.companies.get(job.companyId);
-    const companyFacts =
-      company === null
-        ? null
-        : {
-            name: company.name,
-            scale: company.scale,
-            laborDisputeCount: company.legal.laborDisputeCount,
-          };
-    const decision = prefilter(prefilterInput(job, companyFacts), filters);
-    if (!decision.pass) {
-      const reason = decision.reason ?? "预筛未通过";
-      this.patch(task, { progress: "预筛未通过，已跳过模型评估…" });
-      this.deps.jobs.setPrefilterSkip(job.id, prefilterSkip(decision));
-      return `已跳过：${reason}（求职偏好里的硬筛条件，可在左栏「求职偏好」页里调整）`;
+    if (!force) {
+      // 企业侧的条件要看公司档案：名称（屏蔽公司）、规模、劳动争议记录。
+      const company = job.companyId === null ? null : this.deps.companies.get(job.companyId);
+      const companyFacts =
+        company === null
+          ? null
+          : {
+              name: company.name,
+              scale: company.scale,
+              laborDisputeCount: company.legal.laborDisputeCount,
+            };
+      const decision = prefilter(prefilterInput(job, companyFacts), filters);
+      if (!decision.pass) {
+        const reason = decision.reason ?? "预筛未通过";
+        this.patch(task, { progress: "预筛未通过，已跳过模型评估…" });
+        this.deps.jobs.setPrefilterSkip(job.id, prefilterSkip(decision));
+        return `已跳过：${reason}（求职偏好里的硬筛条件，可在左栏「求职偏好」页里调整）`;
+      }
     }
-    // 通过预筛：清掉上一次的跳过标记（用户可能刚放宽了条件）。
+    // 通过预筛或强制评估：清掉上一次的跳过标记（用户可能刚放宽了条件）。
     if (job.prefilterSkip !== null) this.deps.jobs.setPrefilterSkip(job.id, null);
 
     const tailored = this.deps.resumes.readTailored(job.id);

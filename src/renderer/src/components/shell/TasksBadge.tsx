@@ -39,12 +39,17 @@ export function TasksBadge({ tasks }: { tasks: TaskState[] }) {
   const running = tasks.filter((task) => task.status === "running").length;
   const shown = tasks.slice(0, 8);
 
+  const isSkipped = (task: TaskState): boolean =>
+    task.type === "job-match" &&
+    task.status === "done" &&
+    (task.result ?? "").startsWith("已跳过");
+
   const rerun = (task: TaskState, source: EventTarget | null): void => {
     // 菜单项在 onSelect 之后会立刻卸载：先量好起点再发请求，起飞用这份坐标。
     const rect = source instanceof HTMLElement ? source.getBoundingClientRect() : null;
     setError(null);
     void window.goodjob.tasks
-      .rerun(task.id)
+      .rerun(task.id, { force: isSkipped(task) })
       .then(() => {
         if (rect !== null) flyToTasks(rect, TYPE_LABELS[task.type]);
       })
@@ -98,7 +103,13 @@ export function TasksBadge({ tasks }: { tasks: TaskState[] }) {
                 )}
                 {TYPE_LABELS[task.type]}
                 <span className="ml-auto pl-2 font-normal text-muted-foreground">
-                  {runningTask ? "进行中" : task.status === "done" ? "点击重跑" : "失败，点击重试"}
+                  {runningTask
+                    ? "进行中"
+                    : task.status === "done"
+                      ? isSkipped(task)
+                        ? "强制重跑（忽略硬筛）"
+                        : "点击重跑"
+                      : "失败，点击重试"}
                 </span>
               </span>
               <span className="w-full text-[11px] leading-relaxed break-words whitespace-normal text-muted-foreground">
