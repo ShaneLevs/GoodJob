@@ -158,6 +158,7 @@ src/main/       index.ts 入口；app/（window / security / context 装配）�
                   preferences/workspaces/memory/job-search + domain/ 一个实体一个文件、
                   岗位身份键 job-identity）；
                 services/（tasks 后台任务、scoring/ 评分·预筛·薪资·复核·招呼语·失败分级、
+                  interview-review 面试独立复盘评估器、
                   notify 邮件、pdf-export、job-export 岗位导出、export/（PDF·Word·Excel·CSV
                   生成与授权目录安全校验）、model-probe、
                   voice/ 语音 TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 +
@@ -233,8 +234,11 @@ scripts/        图标管线（make-icons / render-svg）、dist-mac.sh、p*-smo
                                   默认；另有最低匹配分与二次复核开关。旧配置读取时自动迁移）。
                                   评估前先过它；**Agent 可直接编辑的独立配置文件**（工具
                                   job_search_preferences / _update）
-      interviews/           0700  一场 <id>.json（config + 逐轮记录 + 总评；问答本体在
-                                  conversations/ 的 interview:<id> 会话）
+      interviews/           0700  一场 <id>.json（config + 逐轮记录 + 复盘状态 reviewStatus
+                                  （idle / generating / ready / failed）与 reviewError + 结构化总评
+                                  dimensions / roundAssessments；问答本体在 conversations/ 的
+                                  interview:<id> 会话；结束后由 interview_finish 触发 main 侧
+                                  services/interview-review 独立复盘评估器）
       workflows/            0700  GoodJob 工作流快照：一个对话一个 <key>.json
                                   （单 agent 任务不落这里）
       uploads/              0700  唯一上传落点（工作空间级，平铺，不分子目录；主 / 子 agent 与
@@ -381,6 +385,14 @@ pnpm build                      # 必须无警告级错误
   导出弹层 / 真实分页预览 / 纸张与字体进 PDF / 压页收敛改完跑
   `pnpm build && node scripts/p24-resume-pdf-dialog-smoke.mjs`（隔离实例 + CDP，留浅色 /
   深色截图到 `.tmp/p24-resume-pdf-shots/`）。
+- 模拟面试复盘评价升级（`interview_finish` 只收束 / main 侧独立复盘评估器 / 四态复盘状态 /
+  结构化总评）改完跑 `node scripts/p28-interview-review-smoke.mjs`（纯函数级 + mock 模型：
+  输出解析 / 归一化校验 / 失败重试一次 / 并发幂等 / 取消晚到不写回 / 重启中断 / 旧记录读取）
+  与 `pnpm build && node scripts/p28-interview-review-ui-smoke.mjs`（隔离实例 + CDP：生成中 /
+  失败重试 / 结构化复盘卡 / 旧记录 / 未评分 / 追问 / 拖拽不溢出，留浅色 / 深色截图到
+  `.tmp/p28-review-ui-shots/`）；同时跑更新后的 `node scripts/p3-interviews-store-smoke.mjs`、
+  `node scripts/p5-voice-interview-path-smoke.mjs`、`node scripts/p21-job-cascade-smoke.mjs` 与
+  `pnpm build && node scripts/p3-ui-smoke.mjs`（自由提问 / 追问式 UI 回归）。
 - 关窗留后台（托盘 / 菜单栏）改完跑 `pnpm build && node scripts/p12-tray-smoke.mjs`
   （macOS：用辅助功能按窗口关闭按钮，断言关窗只隐藏、单实例能把窗口叫回来、
   关掉偏好后关窗真的销毁窗口）。

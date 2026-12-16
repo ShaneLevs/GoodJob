@@ -94,41 +94,27 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
         if (next.config.format === "free") {
           const limit =
             total >= MAX_ROUNDS
-              ? ` 已达 ${MAX_ROUNDS} 题硬上限：立即收束面试并调用 interview_submit_review 出总评。`
+              ? ` 已达 ${MAX_ROUNDS} 题硬上限：立即收束面试并调用 interview_finish 结束面试（独立复盘评估器会在后台生成总评）。`
               : "";
           return `已记录第 ${total} 题（自由提问，不设目标题数）。${limit}`;
         }
         return `已记录第 ${total} 轮（设定 ${next.config.rounds} 轮）。`;
       },
     }),
-    interview_submit_review: tool({
+    interview_finish: tool({
       description:
-        "收束面试并保存总评（必须基于本场回答，不编造、不凭空给高分）：score=总评分(0-100，须有本场回答依据)；" +
-        "overall=Markdown 总评正文，表达 / 深度 / 结构 / 岗位匹配四个维度各给 0-100 分与两三句评语，再按轮或按题给一句话小结，评语尽量对应具体轮次 / 题号并引用或概述候选人原话，证据不足的维度 / 方面如实写「本场未考察到」并说明缺哪类问题或回答；" +
-        "strengths=亮点、weaknesses=风险与不足（尽量对应具体轮次 / 题号并引用或概述原话）；" +
-        "suggestions=逐条可执行建议，且至少针对关键失分题（或最值得重答的一题）给一条「参考回答思路 / 改写示范」（如 STAR 组织：情境、任务、个人行动、结果数字，不要求逐字）；" +
-        "roundNotes=按已记录轮次 / 题目顺序对齐，每条写清这轮 / 这题好在哪或差在哪 + 下次怎么改。保存后在回复里给用户完整总评。",
-      inputSchema: z.object({
-        score: z.number().min(0).max(100),
-        overall: z.string(),
-        strengths: z.array(z.string()).optional(),
-        weaknesses: z.array(z.string()).optional(),
-        suggestions: z.array(z.string()).optional(),
-        roundNotes: z.array(z.string()).optional(),
-      }),
-      execute: ({ score, overall, strengths, weaknesses, suggestions, roundNotes }) => {
-        interviews.finish(
-          interviewId,
-          {
-            score,
-            overall,
-            strengths: strengths ?? [],
-            weaknesses: weaknesses ?? [],
-            suggestions: suggestions ?? [],
-          },
-          roundNotes,
-        );
-        return "总评已保存，面试已结束。请在回复里把总评完整讲给用户。";
+        "结束本场面试（一旦调用不可撤销；本工具没有参数，不接收任何总评内容）。" +
+        "调用后面试记录置为已结束、review 保持为空，main 侧会立即自动启动一次独立复盘评估器在后台生成结构化复盘（四维、逐题复盘、亮点 / 风险 / 建议）。" +
+        "不要自己写评分、亮点 / 风险 / 建议或逐题小结；调用成功后只回复一句简短结束语（例如「面试结束，复盘正在生成。」）。",
+      inputSchema: z.object({}),
+      execute: () => {
+        const interview = mustInterview();
+        if (interview.status === "finished" || interview.review !== null) {
+          throw new Error("这场面试已经结束了，不能重复结束。");
+        }
+        interviews.finish(interviewId);
+        void deps.interviewReview.start(interviewId);
+        return "面试已结束，独立复盘评估器正在生成复盘。请只回复一句简短结束语（例如「面试结束，复盘正在生成。」），不要输出评分、亮点 / 风险 / 建议或逐题小结。";
       },
     }),
   };

@@ -14,6 +14,8 @@ export interface JobRemovalDeps {
     list(): Array<{ id: string; jobId: string }>;
     removeByJob(jobId: string): string[];
   };
+  /** 删除岗位时取消对应面试的复盘生成（可选：纯函数级测试可省略）。 */
+  interviewReview?: { cancel(interviewId: string): void };
   tasks: { cancelForTarget(target: string): void };
   runtime: { abort(key: ConversationKey): void };
   conversations: { removeScope(scope: ConversationScope): void };
@@ -34,6 +36,7 @@ export function removeJobCascade(deps: JobRemovalDeps, id: string): void {
     .filter((interview) => interview.jobId === id)
     .map((interview) => interview.id);
   for (const interviewId of interviewIds) {
+    deps.interviewReview?.cancel(interviewId);
     deps.runtime.abort(`interview:${interviewId}`);
   }
 

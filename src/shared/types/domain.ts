@@ -376,11 +376,61 @@ export interface InterviewRound {
   audioMark?: string;
 }
 
-/** 面试总评：四维评价在 overall（Markdown）里，亮点 / 风险 / 建议分列。 */
+/** 面试复盘四维：固定顺序为表达 / 深度 / 结构 / 岗位匹配。 */
+export type InterviewReviewDimensionId = "expression" | "depth" | "structure" | "match";
+
+/** 逐题复盘三档判定：表现突出 / 表现一般 / 待提升。 */
+export type InterviewReviewVerdict = "strong" | "mixed" | "weak";
+
+/** 复盘状态：进行中（未结束）/ 生成中 / 已完成 / 失败。 */
+export type InterviewReviewStatus = "idle" | "generating" | "ready" | "failed";
+
+/** 四维评语的原话证据：题号 + 候选人原话摘录（可截断用省略号，不改写）。 */
+export interface InterviewReviewEvidence {
+  /** 本场已记录的题号 / 轮次号。 */
+  roundNo: number;
+  /** 候选人原话摘录（可截断，用省略号，不得改写或编造）。 */
+  quote: string;
+  /** 必要的简短说明（可选）。 */
+  note?: string;
+}
+
+/** 四维之一：表达 / 深度 / 结构 / 岗位匹配。 */
+export interface InterviewReviewDimension {
+  id: InterviewReviewDimensionId;
+  /** 固定中文名：表达 / 深度 / 结构 / 岗位匹配。 */
+  name: string;
+  /** 维度分（0–100 整数）；证据不足 / 未考察到时为 null。 */
+  score: number | null;
+  /** 2–3 句评语；null 时如实写明未考察到 / 证据不足。 */
+  comment: string;
+  /** 原话证据；有分数的维度至少 1 条，未考察到可为空。 */
+  evidence: InterviewReviewEvidence[];
+}
+
+/** 与 rounds 一一对应的逐题复盘。 */
+export interface InterviewRoundAssessment {
+  /** 对应 rounds[].no。 */
+  roundNo: number;
+  /** 三档判定。 */
+  verdict: InterviewReviewVerdict;
+  /** 一句话说清这题答得好 / 差在哪 + 下次怎么改；同步回写 rounds[].note。 */
+  summary: string;
+  /** 这题缺什么（可为空）。 */
+  gaps: string[];
+  /** 可选，只给关键失分题；必须标注「参考回答思路（不是标准答案）」。 */
+  referenceAnswer?: string;
+}
+
+/**
+ * 面试总评（向后兼容扩展）：
+ * - 旧记录只有 score / overall / strengths / weaknesses / suggestions，按旧 Markdown 格式展示；
+ * - 新流程 score 允许 null（没有任何可评价回答时），并带结构化 dimensions / roundAssessments。
+ */
 export interface InterviewReview {
-  /** 总评分（0–100），面试列表的「总评分」列用。 */
-  score: number;
-  /** 总评正文（Markdown）：表达 / 深度 / 结构 / 岗位匹配四维 + 逐轮小结。 */
+  /** 综合参考分（0–100 整数）；没有任何可评价回答的新复盘为 null（界面显示「未评分」）。 */
+  score: number | null;
+  /** 总体结论（2–4 句或一小段 Markdown）；新流程不再放入四维分数表。 */
   overall: string;
   /** 亮点。 */
   strengths: string[];
@@ -388,6 +438,10 @@ export interface InterviewReview {
   weaknesses: string[];
   /** 逐条可执行的改进建议。 */
   suggestions: string[];
+  /** 结构化四维（固定四项；旧记录缺失按旧格式展示）。 */
+  dimensions?: InterviewReviewDimension[];
+  /** 逐题复盘（与 rounds 一一对应；旧记录缺失按旧格式展示）。 */
+  roundAssessments?: InterviewRoundAssessment[];
 }
 
 /**
@@ -404,8 +458,12 @@ export interface Interview {
   resumeRef: string;
   config: InterviewConfig;
   rounds: InterviewRound[];
-  /** 总评；未结束（或结束流程没走完）为 null。 */
+  /** 总评；未结束（或复盘还没生成）为 null。 */
   review: InterviewReview | null;
+  /** 复盘状态：进行中 idle / 生成中 generating / 已完成 ready / 失败 failed。 */
+  reviewStatus: InterviewReviewStatus;
+  /** 复盘失败原因（人话）；非失败态为 null。 */
+  reviewError: string | null;
   status: "running" | "finished";
   createdAt: string;
   finishedAt: string | null;

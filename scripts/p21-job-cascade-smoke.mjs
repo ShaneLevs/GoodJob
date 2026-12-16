@@ -61,6 +61,9 @@ const deps = {
   jobs,
   resumes,
   interviews,
+  interviewReview: {
+    cancel: (id) => events.push(`review-cancel:${id}`),
+  },
   tasks: {
     cancelForTarget: (target) => events.push(`cancel:${target}`),
   },
@@ -126,9 +129,10 @@ assert.ok(jobs.get(kept.id) !== null, "其他岗位不受影响");
 assert.equal(interviews.list().filter((item) => item.jobId === doomed.id).length, 0, "面试删除");
 assert.deepEqual(events, [
   `cancel:${doomed.id}`,
+  `review-cancel:${interview.id}`,
   `abort:interview:${interview.id}`,
   `scope:interview:${interview.id}`,
-], "先停任务、再中止面试、最后清会话");
+], "先停任务、再取消复盘生成、中止面试、最后清会话");
 
 for (const resumeId of [firstResumeId, secondResumeId]) {
   assert.equal(exists(tailoredFile(resumeId, doomed.id)), false, `${resumeId}: 定制稿删除`);
