@@ -26,6 +26,9 @@ export interface ConversationControl {
   /** 归档对话（可恢复，永久删除只在设置 → 归档记录里做）。 */
   onArchive: (key: ConversationKey) => void;
   onRefresh: () => void;
+  /** 历史对话浮层开合（提到 ConversationPane 里，归档当前对话导致重挂时也不收起）。 */
+  historyOpen: boolean;
+  onHistoryOpenChange: (open: boolean) => void;
 }
 
 interface ConversationPaneProps {
@@ -51,6 +54,7 @@ export function ConversationPane({ scope, getFocus, onActiveKeyChange, children 
   const [activeKey, setActiveKey] = useState<ConversationKey | null>(null);
   const [creating, setCreating] = useState(false);
   const [archivingKey, setArchivingKey] = useState<ConversationKey | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [statuses, setStatuses] = useState<Map<ConversationKey, ConversationThreadStatus>>(
     new Map(),
   );
@@ -193,6 +197,14 @@ export function ConversationPane({ scope, getFocus, onActiveKeyChange, children 
     onRefresh: () => {
       refresh();
       refreshStatuses();
+    },
+    historyOpen,
+    onHistoryOpenChange: (open) => {
+      setHistoryOpen(open);
+      if (open) {
+        refresh();
+        refreshStatuses();
+      }
     },
   };
 
