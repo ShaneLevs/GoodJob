@@ -4,6 +4,7 @@ import { Check, CircleAlert, Copy, LoaderCircle, Sparkles } from "lucide-react";
 
 import type { Job } from "@shared/types";
 
+import { useRunningTask, useTaskLaunch } from "@/components/shell/use-task-launch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -38,7 +39,8 @@ export function GreetingSection({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [generating, setGenerating] = useState(false);
+  const generatingTask = useRunningTask("job-greeting", job.id);
+  const generateTask = useTaskLaunch(generatingTask, "招呼语");
 
   // Agent 生成后岗位会被重新拉下来：正文变了就把编辑框同步过去（除非用户正在打字）。
   const baselineRef = useRef(greeting?.text ?? "");
@@ -80,18 +82,12 @@ export function GreetingSection({
     [draft, greeting, job.id, onSaved],
   );
 
-  const generate = useCallback(async (): Promise<void> => {
-    setGenerating(true);
+  const generate = useCallback((): void => {
     setError(null);
-    try {
-      await window.goodjob.tasks.run("job-greeting", job.id);
-      // 后台跑：完成时 tasks 事件会让页面重拉岗位，草稿自动出现。
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setGenerating(false);
-    }
-  }, [job.id]);
+    // 起飞放在启动成功之后：重复启动 / 已确认锁定这类失败不飞，红字回显。
+    generateTask.launch(() => window.goodjob.tasks.run("job-greeting", job.id));
+    // 后台跑：完成时 tasks 事件会让页面重拉岗位，草稿自动出现。
+  }, [generateTask]);
 
   const copy = useCallback(async (): Promise<void> => {
     try {
@@ -158,17 +154,24 @@ export function GreetingSection({
         )}
 
         {error !== null && <p className="text-xs text-destructive">{error}</p>}
+        {generateTask.error !== null && (
+          <p className="text-xs text-destructive" role="alert">
+            {generateTask.error}
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
+            ref={generateTask.buttonRef}
             variant="outline"
             size="sm"
-            disabled={generating || locked}
+            disabled={generateTask.busy || locked}
+            aria-busy={generateTask.busy}
             title={locked ? "已人工确认，AI 不会覆盖；要改请直接编辑" : undefined}
-            onClick={() => void generate()}
+            onClick={generate}
           >
-            {generating ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
-            {greeting === null ? "生成草稿" : "重新生成"}
+            {generateTask.busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
+            {generateTask.busy ? "生成中…" : greeting === null ? "生成草稿" : "重新生成"}
           </Button>
           {!locked && (
             <Button

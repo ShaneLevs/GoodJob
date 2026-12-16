@@ -12,6 +12,7 @@ import {
 
 import type { ResumeListState, ScorecardTarget } from "@shared/types";
 
+import { useRunningTask, useTaskLaunch } from "@/components/shell/use-task-launch";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -81,7 +82,6 @@ export function ResumePanel({
   const [gateOpen, setGateOpen] = useState(false);
   const [naming, setNaming] = useState<"new" | "rename" | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [evaluating, setEvaluating] = useState(false);
 
   const apply = useCallback((next: ResumeListState): void => setState(next), []);
 
@@ -95,6 +95,8 @@ export function ResumePanel({
 
   const current = state?.items.find((item) => item.id === state.currentId) ?? null;
   const resumeId = state?.currentId ?? null;
+  const evaluatingTask = useRunningTask("resume-integrity", resumeId);
+  const evaluateTask = useTaskLaunch(evaluatingTask, "简历完整性");
 
   const evaluate = (): void => {
     if (resumeId === null) return;
@@ -102,10 +104,7 @@ export function ResumePanel({
       setGateOpen(true);
       return;
     }
-    setEvaluating(true);
-    void window.goodjob.tasks
-      .run("resume-integrity", resumeId)
-      .finally(() => setEvaluating(false));
+    evaluateTask.launch(() => window.goodjob.tasks.run("resume-integrity", resumeId));
   };
 
   return (
@@ -182,9 +181,16 @@ export function ResumePanel({
             <Globe />
             写入在线简历
           </Button>
-          <Button variant="ghost" size="sm" disabled={resumeId === null} onClick={evaluate}>
-            {evaluating ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
-            评测
+          <Button
+            ref={evaluateTask.buttonRef}
+            variant="ghost"
+            size="sm"
+            disabled={resumeId === null || evaluateTask.busy}
+            aria-busy={evaluateTask.busy}
+            onClick={evaluate}
+          >
+            {evaluateTask.busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
+            {evaluateTask.busy ? "评测中…" : "评测"}
           </Button>
           {resumeId !== null && (
             <Button
@@ -198,6 +204,11 @@ export function ResumePanel({
           )}
         </div>
       </div>
+      {evaluateTask.error !== null && (
+        <p className="shrink-0 px-3 pt-2 text-[11px] leading-relaxed text-destructive" role="alert">
+          {evaluateTask.error}
+        </p>
+      )}
 
       <div className="min-h-0 flex-1 p-2">
         <ResumeEditorCard

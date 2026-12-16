@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   CircleAlert,
@@ -16,7 +16,7 @@ import {
 import type { Job } from "@shared/types";
 
 import { DocumentPreview } from "@/components/document/DocumentPreview";
-import { flyToTasks } from "@/components/shell/task-flight";
+import { useTaskLaunch } from "@/components/shell/use-task-launch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -83,27 +83,11 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   const [interviewJob, setInterviewJob] = useState<Job | null>(null);
   const [scorecard, setScorecard] = useState<{ kind: "job"; jobId: string } | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
-  /** 本地「已点过」标记：任务事件回到渲染层之前先把按钮按住，避免连点。 */
-  const [starting, setStarting] = useState(false);
-  const [evaluateError, setEvaluateError] = useState<string | null>(null);
   /** 收藏置顶失败：如实报错，不假装成功。 */
   const [starError, setStarError] = useState<string | null>(null);
-  const evaluateButtonRef = useRef<HTMLButtonElement | null>(null);
-  const startFallbackRef = useRef<number | null>(null);
-  /** 后台任务注册表里这条岗位真的在跑。用 jobId 取，才能写在下面的提前 return 之前。 */
+  /** 后台任务注册表里这条岗位真的在跑；起飞反馈与运行中禁用由统一的 launch hook 管。 */
   const evaluating = view.evaluating(jobId) !== null;
-
-  // 任务事件一到就交还给注册表判断；本地「已点」标记只顶住事件回来之前的空白期。
-  useEffect(() => {
-    if (evaluating) setStarting(false);
-  }, [evaluating]);
-
-  // 卸载时清掉兜底计时器，避免对着已经不在的面板 setState。
-  useEffect(() => {
-    return () => {
-      if (startFallbackRef.current !== null) window.clearTimeout(startFallbackRef.current);
-    };
-  }, []);
+  const evaluateTask = useTaskLaunch(evaluating, "简历评估");
 
   const job = useMemo(
     () => (view.jobs === null ? null : (view.jobs.find((item) => item.id === jobId) ?? null)),
@@ -141,34 +125,13 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   const stage = view.stageOf(job);
   const script = view.scriptOf(job.id);
   const hasTailored = view.tailoredKeys.has(job.id);
-  /** 任务事件回到渲染层之前也算忙碌：点下去按钮立刻按住，不给连点的窗口。 */
-  const evaluateBusy = evaluating || starting;
+  const evaluateBusy = evaluateTask.busy;
   const stages = view.pipeline?.stages ?? [];
   const location = formatJobLocation(job);
   const mapHref = jobMapUrl(job);
 
   const evaluate = (): void => {
-    requireModel(() => {
-      if (evaluateBusy) return;
-      setEvaluateError(null);
-      setStarting(true);
-      void window.goodjob.tasks
-        .run("job-match", job.id)
-        // 起飞放在启动成功之后：重复启动 / 岗位已删这类失败不该也飞一次。
-        .then(() => {
-          if (evaluateButtonRef.current !== null) {
-            flyToTasks(evaluateButtonRef.current, "简历评估");
-          }
-        })
-        // 以前这里是裸 `void`：错误只进控制台，界面上毫无反应。
-        .catch((cause: unknown) => {
-          setStarting(false);
-          setEvaluateError(cause instanceof Error ? cause.message : String(cause));
-        });
-      // 兜底：任务事件万一没回来，3 秒后自己松开，别把按钮锁死。
-      if (startFallbackRef.current !== null) window.clearTimeout(startFallbackRef.current);
-      startFallbackRef.current = window.setTimeout(() => setStarting(false), 3000);
-    });
+    requireModel(() => evaluateTask.launch(() => window.goodjob.tasks.run("job-match", job.id)));
   };
 
   /** 收藏星标：和列表共用同一个字段，切换后由 domain 变更事件刷新。 */
@@ -226,7 +189,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <Button
-            ref={evaluateButtonRef}
+            ref={evaluateTask.buttonRef}
             variant="outline"
             size="sm"
             disabled={evaluateBusy}
@@ -262,9 +225,9 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
             删除
           </Button>
         </div>
-        {evaluateError !== null && (
+        {evaluateTask.error !== null && (
           <p className="mt-1 text-[11px] leading-relaxed text-destructive" role="alert">
-            {evaluateError}
+            {evaluateTask.error}
           </p>
         )}
         {starError !== null && (

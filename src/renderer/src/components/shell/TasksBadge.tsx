@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-import { registerTaskBadge } from "./task-flight";
+import { flyToTasks, registerTaskBadge } from "./task-flight";
 
 const TYPE_LABELS: Record<TaskState["type"], string> = {
   "job-match": "简历评估",
@@ -39,10 +39,15 @@ export function TasksBadge({ tasks }: { tasks: TaskState[] }) {
   const running = tasks.filter((task) => task.status === "running").length;
   const shown = tasks.slice(0, 8);
 
-  const rerun = (task: TaskState): void => {
+  const rerun = (task: TaskState, source: EventTarget | null): void => {
+    // 菜单项在 onSelect 之后会立刻卸载：先量好起点再发请求，起飞用这份坐标。
+    const rect = source instanceof HTMLElement ? source.getBoundingClientRect() : null;
     setError(null);
     void window.goodjob.tasks
       .rerun(task.id)
+      .then(() => {
+        if (rect !== null) flyToTasks(rect, TYPE_LABELS[task.type]);
+      })
       .catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : String(cause));
       });
@@ -81,7 +86,7 @@ export function TasksBadge({ tasks }: { tasks: TaskState[] }) {
               key={task.id}
               disabled={runningTask}
               className="flex-col items-start gap-0.5"
-              onSelect={() => rerun(task)}
+              onSelect={(event) => rerun(task, event.currentTarget)}
             >
               <span className="flex w-full items-center gap-1.5 text-xs font-medium">
                 {runningTask ? (

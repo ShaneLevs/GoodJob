@@ -53,7 +53,7 @@ function pulseBadge(): void {
  *
  * 角标还没挂载、或用户要求减少动效时只脉冲不飞：反馈仍在，但不做长距离位移。
  */
-export function flyToTasks(source: HTMLElement, label: string): void {
+export function flyToTasks(source: HTMLElement | Box, label: string): void {
   const target = badge;
   if (target === null) return;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -65,9 +65,10 @@ export function flyToTasks(source: HTMLElement, label: string): void {
     return;
   }
   sequence += 1;
+  const from = source instanceof HTMLElement ? source.getBoundingClientRect() : source;
   const flight: Flight = {
     id: sequence,
-    from: source.getBoundingClientRect(),
+    from: { left: from.left, top: from.top, width: from.width, height: from.height },
     to: target.getBoundingClientRect(),
     label,
   };
