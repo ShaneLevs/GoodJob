@@ -131,14 +131,13 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   const location = formatJobLocation(job);
   const mapHref = jobMapUrl(job);
 
+  /** 跳过态优先：有预筛跳过标记时（即使有旧报告）只走强制重跑，否则走普通评估。 */
+  const forced = job.prefilterSkip !== null;
   const evaluate = (): void => {
-    requireModel(() => evaluateTask.launch(() => window.goodjob.tasks.run("job-match", job.id)));
-  };
-
-  /** 忽略求职偏好里的硬筛条件，强制调用模型评估（用于被预筛跳过的岗位）。 */
-  const forceEvaluate = (): void => {
     requireModel(() =>
-      evaluateTask.launch(() => window.goodjob.tasks.run("job-match", job.id, { force: true })),
+      evaluateTask.launch(() =>
+        window.goodjob.tasks.run("job-match", job.id, forced ? { force: true } : undefined),
+      ),
     );
   };
 
@@ -196,29 +195,33 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {/* 只保留一个评估按钮：跳过态优先，点击按当前状态决定是否带 force。 */}
           <Button
             ref={evaluateTask.buttonRef}
             variant="outline"
             size="sm"
             disabled={evaluateBusy}
             aria-busy={evaluateBusy}
+            title={
+              forced ? "忽略求职偏好里的硬筛条件，本次强制调用模型评估" : undefined
+            }
             onClick={evaluate}
           >
-            {evaluateBusy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
-            {evaluateBusy ? "评估中…" : job.matchReport === null ? "简历评估" : "重新评估"}
+            {evaluateBusy ? (
+              <LoaderCircle className="animate-spin" />
+            ) : forced ? (
+              <RotateCw />
+            ) : (
+              <Sparkles />
+            )}
+            {evaluateBusy
+              ? "评估中…"
+              : forced
+                ? "强制重跑"
+                : job.matchReport === null
+                  ? "简历评估"
+                  : "重新评估"}
           </Button>
-          {job.prefilterSkip !== null && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={evaluateBusy}
-              title="忽略求职偏好里的硬筛条件，强制调用模型评估"
-              onClick={forceEvaluate}
-            >
-              {evaluateBusy ? <LoaderCircle className="animate-spin" /> : <RotateCw />}
-              强制重跑
-            </Button>
-          )}
           <Button variant="outline" size="sm" onClick={() => setInterviewJob(job)}>
             <Users />
             模拟面试
@@ -247,7 +250,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         </div>
         {job.prefilterSkip !== null && (
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            上次评估已跳过：{job.prefilterSkip.reason}。可点「强制重跑」忽略硬筛本次评估。
+            上次评估已跳过：{job.prefilterSkip.reason}。点「强制重跑」只在本次忽略这条硬筛，直接调用模型评估，不会修改求职偏好。
           </p>
         )}
         {evaluateTask.error !== null && (

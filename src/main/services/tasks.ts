@@ -229,6 +229,9 @@ export class TaskManager {
    *    （这不是失败：用户设的规则生效了）；`force=true` 时跳过这一步直接调模型；
    * 2. 薪资由程序算好注入提示词，`practicalFit` 不再靠模型做区间算术；
    * 3. 首次评分落 68–79 且开了二次复核时，再评一次并合并（总和守恒）。
+   *
+   * `prefilterSkip` 只在成功写回匹配度报告时随 `setMatchReport` 一起清空；评估失败、中止或缺
+   * 简历 / JD 时原样保留，强制重跑失败后仍能一键重试，普通评估失败也不会抹掉上次的跳过原因。
    */
   private async runJobMatch(
     task: TaskState,
@@ -263,8 +266,10 @@ export class TaskManager {
         return `已跳过：${reason}（求职偏好里的硬筛条件，可在左栏「求职偏好」页里调整）`;
       }
     }
-    // 通过预筛或强制评估：清掉上一次的跳过标记（用户可能刚放宽了条件）。
-    if (job.prefilterSkip !== null) this.deps.jobs.setPrefilterSkip(job.id, null);
+    // 跳过标记不在这里提前清：只有真正生成并写回匹配度报告才算评估成功，
+    // jobs.setMatchReport 会在同一次落盘里清掉旧标记。普通评估过了硬筛但随后缺简历 / JD、
+    // 模型失败、超时或中止，以及强制评估失败时，都保留原来的跳过标记与原因，按钮仍是
+    // 「强制重跑」，用户可以直接一键重试。
 
     const tailored = this.deps.resumes.readTailored(job.id);
     const resumeText = tailored ?? this.deps.resumes.read({ kind: "main" })?.content ?? "";
@@ -322,6 +327,7 @@ export class TaskManager {
       reviewed,
     );
     this.patch(task, { progress: "正在写回匹配度报告…" });
+    // setMatchReport 同步清空 prefilterSkip：报告成功写回才离开跳过态；失败不会走到这里。
     this.deps.jobs.setMatchReport(job.id, {
       score: report.trace.finalScore,
       dimensions: report.dimensions,

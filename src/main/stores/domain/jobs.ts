@@ -192,7 +192,8 @@ export class JobsStore {
     const next: Job = {
       ...current,
       matchReport: report,
-      // 评估真的跑过了：清掉上一次的预筛跳过标记，免得表上同时出现「已跳过」和分数。
+      // 只有成功写回匹配度报告才清掉上一次的预筛跳过标记，免得表上同时出现「已跳过」和分数；
+      // 失败时不动标记，岗位详情仍保持「强制重跑」入口，可以直接重试。
       prefilterSkip: null,
       updatedAt: nowIso(),
     };
