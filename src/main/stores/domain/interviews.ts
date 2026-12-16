@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type {
   Interview,
   InterviewCreateInput,
+  InterviewFormat,
   InterviewMode,
   InterviewReview,
   InterviewRound,
@@ -24,8 +25,16 @@ import type { WorkspacePaths } from "../../workspace/paths";
  * 轮次序号由这里分配，模型不能指定；结束只允许一次。
  */
 
-/** 轮次硬上限：指令要求模型按设定轮次走，这里挡住失控的重复记录。 */
-const MAX_ROUNDS = 24;
+/** 轮次 / 题号硬上限：挡住失控的重复记录（两种形式共用 24 题）。 */
+export const MAX_ROUNDS = 24;
+
+/** 主简历基准的 resumeRef（没有定制稿时）。 */
+export const MAIN_RESUME_REF = "main/resume.md";
+
+/** 定制稿基准的 resumeRef。 */
+export function tailoredResumeRef(jobId: string): string {
+  return `tailored/${jobId}.md`;
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -76,26 +85,32 @@ export class InterviewsStore {
     return this.store.get(id);
   }
 
-  /** 发起面试：岗位必须存在且已有定制稿（面试绑定 JD 与定制简历，见 P3 拍板 5）。 */
+  /**
+   * 发起面试：岗位必须存在且已有 JD（模型 / 语音配置由调用方门控）。
+   * 有定制稿时以该岗位定制简历为基准，没有时以主简历为基准，不再阻断发起。
+   */
   create(input: InterviewCreateInput): Interview {
     const jobId = input.jobId.trim();
     const job = this.jobs.get(jobId);
     if (job === null) throw new Error(`岗位不存在：${jobId}（先用 job_list 或岗位表查 id）`);
     if (job.jd.trim() === "") throw new Error("这个岗位还没有 JD，先在岗位表里补上再发起面试。");
-    if (this.resumes.readTailored(jobId) === null) {
-      throw new Error("这个岗位还没有定制简历，先生成一份再发起面试。");
-    }
-    const rounds = Math.round(input.rounds);
-    if (!Number.isFinite(rounds) || rounds < 1 || rounds > 12) {
-      throw new Error("轮次必须是 1–12 的整数。");
+    const format: InterviewFormat = input.format === "free" ? "free" : "followup";
+    let rounds = 0;
+    if (format === "followup") {
+      rounds = Math.round(Number(input.rounds));
+      if (!Number.isFinite(rounds) || rounds < 1 || rounds > 12) {
+        throw new Error("轮次必须是 1–12 的整数。");
+      }
     }
     const mode: InterviewMode = input.mode === "voice" ? "voice" : "text";
+    const focus = typeof input.focus === "string" ? input.focus : "";
+    const tailored = this.resumes.readTailored(jobId) !== null;
     const now = nowIso();
     const interview: Interview = {
       id: `iv_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       jobId,
-      resumeRef: `tailored/${jobId}.md`,
-      config: { rounds, mode },
+      resumeRef: tailored ? tailoredResumeRef(jobId) : MAIN_RESUME_REF,
+      config: { format, rounds, mode, focus },
       rounds: [],
       review: null,
       status: "running",
@@ -119,9 +134,11 @@ export class InterviewsStore {
     if (interview.status === "finished") {
       throw new Error("这场面试已经结束了，不能再记录轮次。");
     }
-    if (interview.rounds.length >= Math.max(MAX_ROUNDS, interview.config.rounds)) {
+    if (interview.rounds.length >= MAX_ROUNDS) {
       throw new Error(
-        `轮次记录已达上限（设定 ${interview.config.rounds} 轮）。该收束面试并出总评了（interview_submit_review）。`,
+        interview.config.format === "free"
+          ? `问答记录已达上限（${MAX_ROUNDS} 题）。该收束面试并出总评了（interview_submit_review）。`
+          : `轮次记录已达上限（设定 ${interview.config.rounds} 轮）。该收束面试并出总评了（interview_submit_review）。`,
       );
     }
     const question = entry.question.trim();
@@ -208,7 +225,13 @@ function reviveInterview(raw: unknown, file: string): Interview | null {
   const id = file.slice(0, -".json".length);
   const now = nowIso();
   const config = isRecord(raw.config) ? raw.config : {};
+  const format: InterviewFormat =
+    (config.format ?? raw.format) === "free" ? "free" : "followup";
   const roundsInput = Math.round(Number(config.rounds));
+  const roundsValue = Number.isFinite(roundsInput) && roundsInput >= 1 ? roundsInput : 5;
+  const configRounds = format === "free" ? 0 : roundsValue;
+  const focusRaw = config.focus ?? raw.focus;
+  const focus = typeof focusRaw === "string" ? focusRaw : "";
   const rounds: InterviewRound[] = Array.isArray(raw.rounds)
     ? raw.rounds.flatMap((item, index): InterviewRound[] => {
         if (!isRecord(item) || str(item.question).trim() === "") return [];
@@ -240,8 +263,10 @@ function reviveInterview(raw: unknown, file: string): Interview | null {
     jobId: str(raw.jobId),
     resumeRef: str(raw.resumeRef),
     config: {
-      rounds: Number.isFinite(roundsInput) && roundsInput >= 1 ? roundsInput : 5,
+      format,
+      rounds: configRounds,
       mode: config.mode === "voice" ? "voice" : "text",
+      focus,
     },
     rounds,
     review,
