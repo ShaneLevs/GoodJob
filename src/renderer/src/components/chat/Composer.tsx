@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type RefObject } from "react";
 
 import {
   ArrowUp,
   Check,
   ChevronDown,
+  LoaderCircle,
   Package,
   Plus,
   Settings2,
@@ -46,6 +47,9 @@ import { Slider } from "@/components/ui/slider";
 import { formatContext, formatTokens } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import type { useVoiceInterview } from "@/components/modules/interview/use-voice-interview";
+import { VoiceInterviewBar } from "@/components/modules/interview/VoiceInterviewBar";
+
 import { UploadAttachment } from "./UploadAttachment";
 import { useContextUsage } from "./use-context-usage";
 
@@ -80,6 +84,11 @@ interface ComposerProps {
   onSetCompactionThreshold?: (value: number) => void;
   /** 一次手动压缩成功落盘后通知外层，好在消息流里插入系统提示。 */
   onCompacted: () => void;
+  /** 运行中的语音面试：状态 / 实时转写都住在这个输入卡片里。 */
+  voice?: ReturnType<typeof useVoiceInterview>;
+  /** 朗读结束后由 hook 读取：输入框是否已有手打草稿（草稿优先，不自动开麦）。 */
+  voiceDraftRef?: RefObject<boolean>;
+  onOpenVoiceSettings?: () => void;
 }
 
 const EFFORT_OPTIONS: Array<{ value: ReasoningEffort; label: string }> = [
@@ -141,8 +150,20 @@ export function Composer({
   onOpenModelSettings,
   onSetCompactionThreshold,
   onCompacted,
+  voice,
+  voiceDraftRef,
+  onOpenVoiceSettings,
 }: ComposerProps) {
   const [draft, setDraft] = useState("");
+  /** 语音聆听 / 识别中：输入框主区域由实时转写接管，不再使用手打草稿。 */
+  const voicePhase = voice?.state.phase;
+  const capturing = voice !== undefined && (voicePhase === "listening" || voicePhase === "recognizing");
+  const captureRef = useRef(capturing);
+  captureRef.current = capturing;
+  const hasDraft = draft.trim() !== "";
+  useEffect(() => {
+    if (voiceDraftRef !== undefined) voiceDraftRef.current = hasDraft;
+  }, [hasDraft, voiceDraftRef]);
   const [effort, setEffort] = useState<ReasoningEffort>(DEFAULT_REASONING_EFFORT);
   // 模型弹层右上角的「自动压缩」：和设置页共用同一个全局阈值。
   const [compactionOpen, setCompactionOpen] = useState(false);
@@ -222,10 +243,29 @@ export function Composer({
     !busy &&
     !disabled &&
     !compacting &&
-    !pasting;
+    !pasting &&
+    !capturing;
+
+  /**
+   * 语音转写接管为可编辑草稿：点输入框 / 打字 / 粘贴都立刻停麦并回到普通输入，
+   * 已识别的实时文本原样保留，不因在途事件清空；只追加这一次动作带进来的字符。
+   */
+  const takeOverVoice = (append = ""): void => {
+    if (!captureRef.current || voice === undefined) return;
+    captureRef.current = false;
+    const recognized = voice.state.interim;
+    voice.takeOver();
+    setDraft((prev) => (prev.trim() === "" ? recognized : prev) + append);
+    window.requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (input === null) return;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+  };
 
   const submit = (): void => {
-    if (!canSend) return;
+    if (!canSend || captureRef.current) return;
     const imageOnly =
       pendingUploads.length > 0 &&
       pendingUploads.every((file) => isImageUploadName(file.fileName));
@@ -373,7 +413,15 @@ export function Composer({
           模型里勾选。
         </p>
       )}
-      <InputGroup>
+      <InputGroup className={cn(capturing && "bg-primary/[0.03] ring-1 ring-primary/25")}>
+        {voice !== undefined && (
+          <VoiceInterviewBar
+            voice={voice}
+            busy={busy}
+            hasDraft={hasDraft}
+            onOpenSettings={onOpenVoiceSettings ?? (() => {})}
+          />
+        )}
         {pendingUploads.length > 0 && (
           <InputGroupAddon align="block-start" className="flex-wrap">
             {pendingUploads.map((file) => (
@@ -391,13 +439,66 @@ export function Composer({
         )}
         <InputGroupTextarea
           ref={inputRef}
-          value={draft}
-          placeholder={placeholder}
+          value={capturing && voice !== undefined ? voice.state.interim : draft}
+          readOnly={capturing}
+          placeholder={
+            capturing
+              ? "直接说你的回答，说完点「完成回答」"
+              : placeholder
+          }
           disabled={disabled}
-          className="max-h-48 min-h-16 p-3 disabled:cursor-not-allowed disabled:opacity-60"
-          onChange={(event) => setDraft(event.target.value)}
-          onPaste={handlePaste}
+          className={cn(
+            "max-h-48 min-h-16 p-3 disabled:cursor-not-allowed disabled:opacity-60",
+            capturing && "cursor-text overflow-y-auto",
+          )}
+          onChange={(event) => {
+            if (captureRef.current) {
+              takeOverVoice(event.target.value);
+              return;
+            }
+            setDraft(event.target.value);
+          }}
+          onPointerDown={() => {
+            if (captureRef.current) takeOverVoice();
+          }}
+          onFocus={() => {
+            if (captureRef.current) takeOverVoice();
+          }}
+          onPaste={(event) => {
+            if (captureRef.current) {
+              event.preventDefault();
+              takeOverVoice(event.clipboardData.getData("text/plain"));
+              return;
+            }
+            handlePaste(event);
+          }}
           onKeyDown={(event) => {
+            if (captureRef.current) {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Tab") return;
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                takeOverVoice();
+                return;
+              }
+              if (event.key === "Enter" && event.shiftKey) {
+                event.preventDefault();
+                takeOverVoice("\n");
+                return;
+              }
+              if (
+                event.key.length === 1 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.altKey
+              ) {
+                event.preventDefault();
+                takeOverVoice(event.key);
+                return;
+              }
+              takeOverVoice();
+              return;
+            }
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               submit();
@@ -666,6 +767,27 @@ export function Composer({
               onClick={onStop}
             >
               <Square className="size-3.5 fill-current" />
+            </InputGroupButton>
+          ) : voicePhase === "listening" && voice !== undefined ? (
+            <InputGroupButton
+              type="button"
+              size="sm"
+              variant="default"
+              className="h-8 rounded-full px-3"
+              onClick={voice.finishAnswer}
+            >
+              完成回答
+            </InputGroupButton>
+          ) : voicePhase === "recognizing" ? (
+            <InputGroupButton
+              type="button"
+              size="sm"
+              variant="default"
+              className="h-8 rounded-full px-3"
+              disabled
+            >
+              <LoaderCircle className="animate-spin" />
+              收尾中
             </InputGroupButton>
           ) : (
             <InputGroupButton

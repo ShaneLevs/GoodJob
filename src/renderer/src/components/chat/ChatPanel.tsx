@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import { ArrowLeftRight, BellRing, CircleAlert, MessageCircleDashed } from "lucide-react";
 
@@ -11,6 +11,7 @@ import type {
   ReasoningEffort,
   UploadedFileMeta,
 } from "@shared/types";
+import type { useVoiceInterview } from "@/components/modules/interview/use-voice-interview";
 import { messageMetaOf } from "@shared/types";
 
 import { Bubble, BubbleContent } from "@/components/ui/ai-elements/bubble";
@@ -83,8 +84,12 @@ interface ChatPanelProps {
    */
   initialDraft?: string | null;
   onInitialDraftConsumed?: () => void;
-  /** 输入框上方的附加条（语音面试的状态 / 麦克风控制）。 */
+  /** 输入框上方的附加条（通用插槽；语音面试已内嵌进 Composer，不再走这里）。 */
   aboveComposer?: React.ReactNode;
+  /** 运行中的语音面试控制器（只传状态给 Composer，渲染仍由同一个输入卡片负责）。 */
+  voice?: ReturnType<typeof useVoiceInterview>;
+  voiceDraftRef?: RefObject<boolean>;
+  onOpenVoiceSettings?: () => void;
 }
 
 /** `data-upload` part 的宽松视图（UploadedFileMeta 的线上形态）。 */
@@ -232,6 +237,10 @@ export function ChatPanel({
   onSelectModel,
   onOpenModelSettings,
   onSetCompactionThreshold,
+  aboveComposer,
+  voice,
+  voiceDraftRef,
+  onOpenVoiceSettings,
   emptyTitle = "今天想找什么样的工作？",
   emptyDescription = "说说你的目标岗位、城市和年限，我来帮你梳理。",
   placeholder = "说说你想找什么岗位，或者直接问我",
@@ -242,7 +251,6 @@ export function ChatPanel({
   conversation,
   initialDraft = null,
   onInitialDraftConsumed,
-  aboveComposer,
 }: ChatPanelProps) {
   const busy = status === "submitted" || status === "streaming";
 
@@ -591,6 +599,9 @@ export function ChatPanel({
             onOpenModelSettings={onOpenModelSettings}
             onSetCompactionThreshold={onSetCompactionThreshold}
             onCompacted={handleCompacted}
+            voice={voice}
+            voiceDraftRef={voiceDraftRef}
+            onOpenVoiceSettings={onOpenVoiceSettings}
           />
         </div>
       </div>

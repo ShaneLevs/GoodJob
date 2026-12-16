@@ -26,6 +26,7 @@ export function useVoiceInterview({
   messages,
   status,
   send,
+  canAutoListen,
 }: {
   enabled: boolean;
   interviewRunning: boolean;
@@ -34,6 +35,8 @@ export function useVoiceInterview({
   messages: UIMessage[];
   status: ChatStatus;
   send: (text: string, uploads: UploadedFileMeta[], effort?: ReasoningEffort) => void;
+  /** 朗读结束后是否能自动开麦：输入框里已有手打草稿时返回 false，草稿优先。 */
+  canAutoListen?: () => boolean;
 }): {
   state: VoiceState;
   notice: string | null;
@@ -43,6 +46,8 @@ export function useVoiceInterview({
   finishAnswer: () => void;
   stopSpeaking: () => void;
   stopAll: () => void;
+  /** 用户点进输入框或直接打字：立刻停麦，把实时转写原样留给输入框当草稿。 */
+  takeOver: () => void;
 } {
   const [state, setState] = useState<VoiceState>(createIdleVoiceState);
   const [notice, setNotice] = useState<string | null>(null);
@@ -67,11 +72,24 @@ export function useVoiceInterview({
   const generationRef = useRef(0);
   const sendRef = useRef(send);
   sendRef.current = send;
+  const canAutoListenRef = useRef(canAutoListen);
+  canAutoListenRef.current = canAutoListen;
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  /** 收尾请求在途：挡住重复点「完成回答」导致同一段话发两次。 */
+  const finishingRef = useRef(false);
+  /** 接管打字后忽略在途的聆听 / 收尾转写事件，直到主进程推回 idle。 */
+  const ignoreCaptureEventsRef = useRef(false);
 
   useEffect(() => {
     aliveRef.current = true;
     const unsubscribe = window.goodjob.voice.onState((next) => {
-      if (aliveRef.current) setState(next);
+      if (!aliveRef.current) return;
+      if (ignoreCaptureEventsRef.current) {
+        if (next.phase === "listening" || next.phase === "recognizing") return;
+        ignoreCaptureEventsRef.current = false;
+      }
+      setState(next);
     });
     void window.goodjob.voice.getState().then((snapshot) => {
       if (aliveRef.current) setState(snapshot);
@@ -84,6 +102,8 @@ export function useVoiceInterview({
 
   const stopAll = useCallback((): void => {
     generationRef.current += 1;
+    finishingRef.current = false;
+    ignoreCaptureEventsRef.current = false;
     void window.goodjob.voice.stop();
   }, []);
 
@@ -107,8 +127,9 @@ export function useVoiceInterview({
   useEffect(() => {
     if (!enabled) return;
     if (status !== "submitted" && status !== "streaming") return;
-    if (state.phase === "listening" || state.phase === "recognizing") {
+    if (state.phase === "listening" || state.phase === "recognizing" || state.phase === "speaking") {
       generationRef.current += 1;
+      finishingRef.current = false;
       void window.goodjob.voice.stop();
     }
   }, [enabled, status, state.phase]);
@@ -141,7 +162,11 @@ export function useVoiceInterview({
       if (!alive() || !enabledRef.current || !runningRef.current || !pageActiveRef.current) {
         return;
       }
+      // 草稿优先 / 等回复中：不自动开麦，绝不把手打内容或下一轮等待覆盖成语音转写。
+      if (statusRef.current !== "ready") return;
+      if (canAutoListenRef.current?.() === false) return;
       try {
+        finishingRef.current = false;
         await window.goodjob.voice.startListening();
       } catch (cause) {
         if (!alive()) return;
@@ -156,6 +181,8 @@ export function useVoiceInterview({
 
   const startListening = useCallback((): void => {
     generationRef.current += 1;
+    finishingRef.current = false;
+    ignoreCaptureEventsRef.current = false;
     setNotice(null);
     setNeedsSettings(false);
     void window.goodjob.voice.startListening().catch((cause: unknown) => {
@@ -167,21 +194,33 @@ export function useVoiceInterview({
   }, []);
 
   const finishAnswer = useCallback((): void => {
+    if (finishingRef.current || phaseRef.current === "recognizing") return;
+    finishingRef.current = true;
+    const generation = generationRef.current;
     setNotice(null);
     void window.goodjob.voice
       .stopListening()
       .then((result) => {
-        // 识别期间切走了页面 / 面试已结束：这一轮作废，不要把文本发进会话。
-        if (!aliveRef.current || !pageActiveRef.current || !runningRef.current) return;
+        // 识别期间切走了页面 / 面试已结束 / 用户已接管打字：这一轮作废，不要把文本发进会话。
+        if (
+          !aliveRef.current ||
+          !pageActiveRef.current ||
+          !runningRef.current ||
+          generation !== generationRef.current
+        ) {
+          return;
+        }
+        finishingRef.current = false;
         const text = result.text.trim();
         if (text === "") {
-          setNotice("这次没有听清：再点「开始回答」说一次，或直接在下面打字。");
+          setNotice("这次没有听清：再点「开始回答」说一次，或直接在输入框里打字。");
           return;
         }
         sendRef.current(text, []);
       })
       .catch((cause: unknown) => {
-        if (!aliveRef.current) return;
+        if (!aliveRef.current || generation !== generationRef.current) return;
+        finishingRef.current = false;
         setNotice(ipcErrorMessage(cause));
       });
   }, []);
@@ -189,10 +228,30 @@ export function useVoiceInterview({
   const stopSpeaking = useCallback((): void => {
     generationRef.current += 1;
     window.goodjob.voice.stopSpeaking();
-    setNotice("已跳过朗读，点「开始回答」继续。");
+    setNotice("已跳过朗读，点「开始回答」继续，或直接在输入框里打字。");
   }, []);
 
-  return { state, notice, needsSettings, startListening, finishAnswer, stopSpeaking, stopAll };
+  const takeOver = useCallback((): void => {
+    // 立刻作废在途的识别 / 完成回答结果，乐观回到 idle，并让主进程释放麦克风。
+    generationRef.current += 1;
+    finishingRef.current = false;
+    ignoreCaptureEventsRef.current = true;
+    setNotice(null);
+    setNeedsSettings(false);
+    setState(createIdleVoiceState());
+    void window.goodjob.voice.stop();
+  }, []);
+
+  return {
+    state,
+    notice,
+    needsSettings,
+    startListening,
+    finishAnswer,
+    stopSpeaking,
+    stopAll,
+    takeOver,
+  };
 }
 
 /** 「还没有配置 / 去设置」这类错误才配「去设置」按钮；网络 / 超时错误给「重试」。 */

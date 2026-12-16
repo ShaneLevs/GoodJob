@@ -12,93 +12,104 @@ const CONFIG_ERRORS = new Set([
 ]);
 
 /**
- * 语音面试的状态条（贴在输入框上方）：连接中 / 朗读中 / 聆听中 / 识别中 / 出错，
- * 并把实时识别文本显示出来。任何一步失败都能退回打字——输入框一直在。
+ * 语音面试的内嵌状态行：住在 Composer 同一个输入卡片里，不再单独占一张卡。
+ * 聆听 / 识别中的实时转写由 Composer 直接画在输入框主区域；这里只留状态、操作与 notice。
  */
 export function VoiceInterviewBar({
   voice,
+  busy,
+  hasDraft,
   onOpenSettings,
 }: {
   voice: ReturnType<typeof useVoiceInterview>;
+  /** 聊天正在等面试官回复 / 生成：不提供可点的「开始回答」。 */
+  busy: boolean;
+  /** 输入框已有手打草稿：不自动开麦，也禁用「开始回答」防止覆盖。 */
+  hasDraft: boolean;
   onOpenSettings: () => void;
 }) {
   const { state, notice } = voice;
   const phase = state.phase;
+  const capturing = phase === "listening" || phase === "recognizing";
 
   const tone =
     phase === "error"
-      ? "border-destructive/30 bg-destructive/5"
-      : phase === "listening"
-        ? "border-primary/30 bg-primary/5"
-        : "border-border/60 bg-muted/30";
+      ? "border-destructive/25 bg-destructive/5"
+      : capturing
+        ? "border-primary/25 bg-primary/[0.07]"
+        : "border-border/50 bg-muted/25";
 
   return (
-    <div className={cn("mb-2 rounded-xl border px-3 py-2", tone)}>
+    <div className={cn("w-full rounded-t-2xl border-b px-3 py-2 text-xs", tone)}>
       <div className="flex items-center gap-2">
         <StatusIcon phase={phase} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium">{statusTitle(phase)}</p>
-          {phase === "speaking" && state.speech !== null && (
-            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{state.speech}</p>
+        <p
+          className={cn(
+            "min-w-0 flex-1 truncate font-medium",
+            phase === "error"
+              ? "text-destructive"
+              : capturing
+                ? "text-primary"
+                : "text-foreground/80",
           )}
-          {phase === "listening" && state.interim !== "" && (
-            <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
-              {state.interim}
-            </p>
-          )}
-          {phase === "listening" && state.interim === "" && (
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              直接说你的回答，说完点右边的「完成回答」。
-            </p>
-          )}
-          {phase === "error" && state.error !== null && (
-            <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-destructive">
-              {state.error}
-            </p>
-          )}
-          {phase !== "error" && phase !== "speaking" && phase !== "listening" && (
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              语音面试 · 面试官的提问会自动朗读；也可以随时在下面打字。
-            </p>
-          )}
-        </div>
+        >
+          {phase === "idle" && busy ? "等待面试官回复…" : statusTitle(phase)}
+        </p>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {phase === "idle" && (
-            <>
-              <Button type="button" size="sm" variant="outline" onClick={voice.startListening}>
-                <Mic />
-                开始回答
-              </Button>
-              {voice.needsSettings && (
-                <Button type="button" size="sm" variant="ghost" onClick={onOpenSettings}>
-                  去设置
-                </Button>
-              )}
-            </>
+          {phase === "idle" && !busy && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5"
+              onClick={voice.startListening}
+              disabled={hasDraft}
+              title={
+                hasDraft
+                  ? "输入框里已有手打内容：先发送或清空，再点「开始回答」"
+                  : "打开麦克风，用语音回答这一轮"
+              }
+            >
+              <Mic />
+              开始回答
+            </Button>
           )}
           {phase === "speaking" && (
-            <Button type="button" size="sm" variant="ghost" onClick={voice.stopSpeaking}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2.5"
+              onClick={voice.stopSpeaking}
+            >
               跳过朗读
             </Button>
           )}
-          {phase === "listening" && (
-            <Button type="button" size="sm" onClick={voice.finishAnswer}>
-              完成回答
-            </Button>
-          )}
-          {(phase === "connecting" || phase === "recognizing") && (
-            <span className="text-[11px] text-muted-foreground">
-              {phase === "connecting" ? "约 1–3 秒" : "收尾中"}
-            </span>
+          {phase === "connecting" && (
+            <span className="text-[11px] text-muted-foreground">约 1–3 秒</span>
           )}
           {phase === "error" && (
             <>
-              <Button type="button" size="sm" variant="outline" onClick={voice.startListening}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5"
+                onClick={voice.startListening}
+                disabled={hasDraft}
+                title={hasDraft ? "输入框里已有手打内容：先发送或清空，再点「重试」" : undefined}
+              >
                 重试
               </Button>
               {(state.errorCode === null || CONFIG_ERRORS.has(state.errorCode)) && (
-                <Button type="button" size="sm" variant="ghost" onClick={onOpenSettings}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2.5"
+                  onClick={onOpenSettings}
+                >
                   去设置
                 </Button>
               )}
@@ -107,8 +118,18 @@ export function VoiceInterviewBar({
         </div>
       </div>
 
+      {phase === "idle" && !busy && (
+        <p className="mt-0.5 pl-6 text-[11px] leading-relaxed text-muted-foreground">
+          面试官的提问会自动朗读；也可以直接在输入框里打字。
+        </p>
+      )}
+      {phase === "error" && state.error !== null && (
+        <p className="mt-1 pl-6 text-[11px] leading-relaxed break-words text-destructive">
+          {state.error}
+        </p>
+      )}
       {notice !== null && phase !== "error" && (
-        <p className="mt-2 border-t border-border/50 pt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="mt-1 border-t border-border/50 pt-1.5 text-[11px] leading-relaxed text-muted-foreground">
           {notice}
         </p>
       )}

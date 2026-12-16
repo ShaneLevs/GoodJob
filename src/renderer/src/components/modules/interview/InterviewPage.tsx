@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { UIMessage } from "ai";
 import {
@@ -39,7 +39,6 @@ import { formatTime } from "@/lib/format";
 
 import { ReviewPanel, ReviewScoreBadge } from "./InterviewReviewPanels";
 import { useVoiceInterview } from "./use-voice-interview";
-import { VoiceInterviewBar } from "./VoiceInterviewBar";
 
 const LIST_MIN_WIDTH = 264;
 const CHAT_MIN_WIDTH = 380;
@@ -461,6 +460,8 @@ function InterviewChatLoaded({
   const hasFocus = focus.trim() !== "";
   const voiceEnabled = interview.config.mode === "voice";
   const pageActive = useModuleActive();
+  /** 输入框里是否已有手打草稿：朗读结束后不自动开麦，草稿优先。 */
+  const voiceDraftRef = useRef(false);
   const voice = useVoiceInterview({
     enabled: voiceEnabled,
     interviewRunning: running,
@@ -468,6 +469,7 @@ function InterviewChatLoaded({
     messages: chat.messages,
     status: chat.status,
     send: chat.send,
+    canAutoListen: () => !voiceDraftRef.current,
   });
 
   // run 结束（含出错）后刷新面试记录：轮次落账与总评都发生在 run 里。
@@ -601,11 +603,9 @@ function InterviewChatLoaded({
         onApprovalResponse={chat.respondApproval}
         onApprovalAlwaysAllow={chat.allowBrowserPermanently}
         conversationKey={`interview:${interview.id}`}
-        aboveComposer={
-          voiceEnabled && running ? (
-            <VoiceInterviewBar voice={voice} onOpenSettings={onOpenVoiceSettings} />
-          ) : undefined
-        }
+        voice={voiceEnabled && running ? voice : undefined}
+        voiceDraftRef={voiceDraftRef}
+        onOpenVoiceSettings={onOpenVoiceSettings}
       />
     </div>
   );
