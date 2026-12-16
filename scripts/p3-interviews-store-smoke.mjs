@@ -400,6 +400,32 @@ assert.match(runningInstructions, /未填写侧重点/);
 assert.match(runningInstructions, /面试进度：已完整记录 1 \/ 设定 5 轮/);
 assert.match(runningInstructions, /1\. Q1/);
 assert.doesNotMatch(runningInstructions, /长期记忆/, "面试会话不注入长期记忆节（也没有 memory 工具）");
+// v2 增补：开场一次性读核心资料 + 内部提纲 + 不每轮重复读；追问检查清单；总评证据与改写示范。
+assert.match(runningInstructions, /开场先用只读工具一次性读完本场核心资料/);
+assert.match(runningInstructions, /提纲只存在于你的内部推理/);
+assert.match(runningInstructions, /不输出给候选人、不写文件、不新增工具/);
+assert.match(runningInstructions, /后续轮次不要每轮重复读同一份资料/);
+assert.match(runningInstructions, /检查清单/);
+assert.match(runningInstructions, /回答太短 \/ 只讲结论没过程/);
+assert.match(runningInstructions, /只说团队「我们」不说个人「我」/);
+assert.match(runningInstructions, /要具体例子、要个人贡献、要数字与结果、要为什么这么做 \/ 换一种方案怎么办/);
+assert.match(runningInstructions, /本场未考察到/);
+assert.match(runningInstructions, /参考回答思路 \/ 改写示范/);
+assert.match(
+  String(tools.interview_submit_review.description ?? ""),
+  /本场未考察到/,
+  "总评工具描述要求证据不足写「本场未考察到」",
+);
+assert.match(
+  String(tools.interview_submit_review.description ?? ""),
+  /参考回答思路 \/ 改写示范/,
+  "总评工具描述要求关键失分题给改写示范",
+);
+assert.match(
+  String(tools.interview_round_log.description ?? ""),
+  /按检查清单缺口选择追问方向/,
+  "追问式落账工具描述提醒按检查清单选择追问方向",
+);
 
 const reviewResult = await tools.interview_submit_review.execute(
   { score: 66, overall: "# 总评", strengths: ["稳"], weaknesses: [], suggestions: [] },
@@ -433,6 +459,21 @@ assert.match(freeInstructions, /自由提问进度：已记录 0 题/);
 assert.match(freeInstructions, /硬上限 24 题/);
 assert.doesNotMatch(freeInstructions, /设定 0 轮/);
 assert.doesNotMatch(freeInstructions, /长期记忆/);
+// v2 增补：自由提问核心覆盖方面 / 侧重点不能跳过基本盘 / 盘点方式 / 不重复主问题。
+assert.match(freeInstructions, /核心覆盖方面/);
+assert.match(freeInstructions, /自我介绍、项目深挖、岗位能力、行为面/);
+assert.match(freeInstructions, /动机（为什么这个岗位 \/ 公司）、反问收尾/);
+assert.match(freeInstructions, /不能跳过这些核心基本盘/);
+assert.match(freeInstructions, /每个核心方面至少问到一次/);
+assert.match(freeInstructions, /答不上来也算覆盖/);
+assert.match(freeInstructions, /覆盖进度只靠当前对话与已落账的 interview_round_log 自行盘点，不新增字段/);
+assert.match(freeInstructions, /不同主问题不要重复；想再回到同一话题，必须是更深的追问/);
+assert.match(freeInstructions, /最近一题已经收束后，主动收束面试并调用 interview_submit_review/);
+assert.match(
+  String(freeTools.interview_round_log.description ?? ""),
+  /覆盖进度靠对话与已落账记录自行盘点、不新增字段/,
+  "自由提问落账工具描述说明覆盖进度盘点方式",
+);
 
 const freeLogResult = await freeTools.interview_round_log.execute(
   { question: "请先做个自我介绍", followUps: ["第一层", "第二层", "第三层", "第四层"], answer: "回答" },
