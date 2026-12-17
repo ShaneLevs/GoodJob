@@ -148,8 +148,8 @@ workspaces/<id>/
   `agent/tools/index.ts` 的 `toolsFor(key)`，各域工厂在 `agent/tools/` 下按会话类型组装：领域会话拿类型化 CRUD（写操作的枚举 / 引用校验在 store，错误以 tool-error 带回
   模型）；`job:<jobId>` 会话的工具全部锁定该岗位（定制稿 / 话术无 id 参数）；
   `interview:<id>` 会话材料全只读（主简历 / 定制稿 / 话术 / JD），唯一写入口是面试记录
-  本身——`interview_round_log`（逐轮落账，序号由 store 分配）与 `interview_submit_review`
-  （收束并写总评），轮次进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
+  本身——`interview_round_log`（逐题落账，题号由 store 分配）与 `interview_finish`
+  （收束结束，独立复盘评估器在 main 侧生成总评），已记录题数进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
   skill（评分）走后台任务：模块页按钮与会话内工具触发的是同一个 `TaskManager.run`，
   状态经 `task:event` 推渲染层，结果落库（匹配度报告写回岗位、完整性报告进 `reports/`）。
 - 内置技能库（`agent/skills/`）：一个技能一个目录（`SKILL.md` + `references/*.md`），
@@ -317,7 +317,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 NotifyService + 调度 + 确认门。
 > 进展（2026-10-25）：**M1 文本面试已实现**——`src/main/stores/domain/interviews.ts`
 > （`interviews/<id>.json`，复用 `stores/json-collection.ts` 的底座）、`interview:<id>` 复合会话
-> （材料只读 + 逐轮落账 / 总评收束两个记录工具）、岗位页发起弹窗（轮次 / 模式，语音置灰）、InterviewPage（列表 /
+> （材料只读 + 逐题落账 / 收束两个记录工具）、岗位页发起弹窗（语音优先 / 文本兜底与侧重点，无形式与轮次选择）、InterviewPage（列表 /
 > 会话 / 点评卡三栏）。**M3 通知同日实现**——`src/main/stores/notify.ts` / `src/main/services/notify.ts`
 > （SMTP 发送 + IMAP 收信监控 + 确认门状态机 + 分钟级调度）、notify / request_confirmation
 > 工具（jobs 会话，notify 挂 toolApproval 界面审批）、ChatPanel 批准 / 拒绝按钮（P1 预留位兑现）、

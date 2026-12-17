@@ -239,7 +239,7 @@ writeJson(path.join(workspaceDir, "interviews", `${INTERVIEW_ID}.json`), {
   id: INTERVIEW_ID,
   jobId: JOB_ID,
   resumeRef: "main/resume.md",
-  config: { format: "followup", rounds: 3, mode: "text", focus: "" },
+  config: { mode: "text", focus: "" },
   rounds: [
     {
       no: 1,

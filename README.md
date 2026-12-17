@@ -43,13 +43,13 @@
 
 ## 下载安装
 
-当前最新版本：**v0.3.12** · [所有版本与更新日志](https://github.com/ShaneLevs/GoodJob/releases)
+当前最新版本：**v0.3.13** · [所有版本与更新日志](https://github.com/ShaneLevs/GoodJob/releases)
 
 | 平台 | 安装包 |
 | --- | --- |
-| macOS · Apple Silicon（M 系列） | [GoodJob-0.3.12-arm64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.12/GoodJob-0.3.12-arm64.dmg) |
-| macOS · Intel | [GoodJob-0.3.12-x64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.12/GoodJob-0.3.12-x64.dmg) |
-| Windows · x64 | [GoodJob-0.3.12-x64-setup.exe](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.12/GoodJob-0.3.12-x64-setup.exe) |
+| macOS · Apple Silicon（M 系列） | [GoodJob-0.3.13-arm64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.13/GoodJob-0.3.13-arm64.dmg) |
+| macOS · Intel | [GoodJob-0.3.13-x64.dmg](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.13/GoodJob-0.3.13-x64.dmg) |
+| Windows · x64 | [GoodJob-0.3.13-x64-setup.exe](https://github.com/ShaneLevs/GoodJob/releases/download/v0.3.13/GoodJob-0.3.13-x64-setup.exe) |
 
 安装包没有 Apple Developer ID 签名，CI 用一张固定的自签证书签名（v0.1.2 及更早的包是
 ad-hoc 签名）。macOS 首次打开仍可能提示「无法验证开发者」或「已损坏，无法打开」——
@@ -112,7 +112,7 @@ Agent 能编辑 Markdown 简历、维护岗位与投递状态、生成面试问�
 | 简历管理 | Markdown 唯一源人机共编；上传 PDF / DOCX / MD 旧简历解析；岗位定制稿 1:1；一键导出 PDF | 解析 / 定制 / 修改都是 Agent 工具 |
 | 岗位与投递 | 公司库（调研快照）+ 岗位表（定制简历 / 评分 / 话术 / 模拟面试入口 + 投递状态时间线）+ 岗位二级工作台；可自定义阶段的状态流水线与 Offer 横向对比 | 手动优先，自动投递强门控 |
 | 简历评估 | 完整性评分 + JD 匹配度（LLM 直接比对），后台任务出分，评分卡弹层查看 | Agent 评分 |
-| 模拟面试 | 追问式文本 / 语音面试，绑定岗位（JD + 定制简历），轮次自定，逐轮记录可回看，结束出四维总评 | Agent 对话 |
+| 模拟面试 | 语音优先 / 文本面试（未配置语音时使用文本），绑定岗位（JD + 定制简历或主简历），自由提问不设轮次、面试官自主选题，逐题记录可回看，结束出四维总评 | Agent 对话 |
 | GoodJob 工作流 | 首页把分析、拆分、多角色任务派给子 Agent 或工作流，实时显示任务进度与交付摘要 | Agent 编排 |
 | 通知 | SMTP 邮件通知；关键节点邮件确认（10 分钟内回信放行，超时提醒） | 封装为独立工具 |
 | 浏览器自动化 | 使用用户已安装的 [EGO LITE][ego-lite]（独立浏览器、Boss 直聘实测不触发保护程序）执行调研、抓 JD、自动搜索、填表投递 | 后端检测（未安装则不可用）+ 白名单动作 + 审批门 + 限速 + 审计日志 |

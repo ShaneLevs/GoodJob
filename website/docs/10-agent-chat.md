@@ -12,7 +12,7 @@ title: Agent 对话
 | 场景 | 会话 key | 能做什么 |
 | --- | --- | --- |
 | GoodJob（主 Agent） | `agent`（多线程 `agent#threadId`） | 盘点工作区、派发子 Agent、编排工作流、读写主简历、管理岗位与投递、发通知、完整浏览器能力 |
-| 一场模拟面试 | `interview:<id>` | 只读材料 + 记录轮次与总评 |
+| 一场模拟面试 | `interview:<id>` | 只读材料 + 逐题记录与收束 |
 | 子 Agent（内部） | `resume` / `companies` / `jobs` / `job:<id>` | 由主 Agent 派发，渲染层不直接打开；只拿只读浏览器 |
 
 会话 key 决定四件事：给 Agent 的指令、它能用的工具面、上传文件落到哪个目录、浏览器任务用哪个 EGO LITE 任务空间。你在界面上不需要记任何标识，区别只体现在「这一轮里 Agent 能做什么」。

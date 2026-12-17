@@ -1,0 +1,106 @@
+# 冒烟脚本索引
+
+脚本分三层：
+
+- **纯函数级**：`node scripts/p*-smoke.mjs`，jiti 直跑 TS，不启动 Electron（部分起本地假模型 HTTP 服务）。最快，改动后先跑。
+- **隔离实例 + CDP**：先 `pnpm build`，再跑脚本；脚本通过 `GOODJOB_HOME` / `GOODJOB_DATA_DIR` 把实例隔离到
+  `.tmp/`，配合本地假模型，不碰真实 `~/.goodjob`。多数脚本支持 `light|dark` 参数，截图检查浅深色。
+- **打包实例 / 特殊环境 / 真实 EGO E2E**：需要打包产物、macOS 辅助功能或真实模型与 EGO LITE，见下。
+
+UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(dataDir)` 写完成标记，或连上已有实例后用
+`dismissOnboarding(evaluate, sleep)` 关掉引导。`./start-test.command` 启动的隔离实例默认已标记看过
+（需要看引导时加 `GOODJOB_TEST_ONBOARDING=1`）。界面改动必须浅色 + 深色各看一眼。
+改 IPC 同步 `src/shared/types/` 与 `src/preload/index.ts`；新增持久化目录同步 `docs/ARCHITECTURE.md §3` 与
+`src/main/workspace/paths.ts`。
+
+## 纯函数级 / mock 模型
+
+| 脚本 | 何时跑 | 覆盖什么 |
+| --- | --- | --- |
+| `p3-interviews-store-smoke.mjs` | 模拟面试记录/发起校验 | 发起校验（无定制稿以主简历为基准 / 自由提问不要求轮次 / 侧重点 / 旧记录兼容）、轮次与题号落账幂等、24 题硬上限、总评收束 |
+| `p3-notify-service-smoke.mjs` | 通知服务 / 邮件配置 | `notifications.json` 0600 与密文落盘、undefined/null 语义、校验、工作区切换、测试账号解析（无网络） |
+| `p3-notify-mail-autofill-smoke.mjs` | 邮箱自动填充纯逻辑 | 域名映射命中时 SMTP/IMAP 一起填好；手改字段不被后续覆盖 |
+| `p4-agent-guard-smoke.mjs` | 浏览器动作 schema | 位置参数拒绝 `-` 开头、`wait` 的 text 例外、tab 目标必须 list 返回、枚举外动作类型层不可构造 |
+| `p5-voice-catalog-smoke.mjs` | 语音模型清单 | 模型列表 URL 筛选条件（TTS / ASR） |
+| `p5-voice-protocol-smoke.mjs` | 语音协议 | 凭证请求 URL、`Authorization: Bearer` 与协议字段 |
+| `p5-voice-service-smoke.mjs` | 语音 TTS/ASR 编排 | 假 AOQ 引擎 + 假网关驱动真实 VoiceService，不开麦不联网 |
+| `p5-voice-settings-smoke.mjs` | 语音设置 | 阿里云百炼默认值、模型/音色、未配 Key 行为 |
+| `p5-volc-protocol-smoke.mjs` | 火山语音协议 | TTS/ASR WebSocket 地址、音色编码、路径 |
+| `p5-volc-settings-smoke.mjs` | 火山语音设置 | VoiceSettingsStore 默认仍是百炼与切换字段 |
+| `p5-voice-interview-path-smoke.mjs` | 语音面试通路 | 语音模式无旁路，仍走 `interviews/<id>.json` 与 `interview:<id>` 记录 |
+| `p6-backend-badge-smoke.mjs` | 顶栏胶囊状态机 | `lib/browser-backend.ts` 状态与文案映射 |
+| `p6-browser-tools-smoke.mjs` | 浏览器工具面 | 主 Agent 工具面、子 agent 只读面、技能索引、浏览器任务 key 隔离 |
+| `p6-dedupe-smoke.mjs` | 岗位判重 | 同 URL 追踪参数 / BOSS 平台 id（丢 securityId）、手工录入不合并、跨平台不合并、改链接/删除索引同步、旧数据现算 |
+| `p6-export-smoke.mjs` | 岗位导出 | 保存对话框 → Excel 落盘 → 回执全链路 |
+| `p6-greeting-export-smoke.mjs` | 招呼语与导出 / 漏斗 | 招呼语生成/确认与导出、漏斗计数 |
+| `p6-guard-smoke.mjs` | 投递护栏（仅受控入口） | 发送时段 fail-closed、单站日额度、导航预算、提交间隔高斯/犹豫/突发惩罚、失败退避 60/120/1800s + 熔断锁、安全验证当日冻结、v1→v2 迁移、已下线后端字段忽略 |
+| `p6-inbox-dispatch-smoke.mjs` | 子任务收件箱 / hooks | 收件箱落盘、原子认领、hooks 收尾（失败也写回执） |
+| `p6-prefilter-smoke.mjs` | 求职偏好 | 预筛 + 薪资 + 城市方案覆盖与按岗位 Base 地匹配 |
+| `p6-scoring-smoke.mjs` | 评分规则 | `scoring/rules.ts` 三件事 |
+| `p8-acceptance-smoke.mjs` | 上传落点 / 配图 / 派发上限 | 上传只有工作空间 `uploads/` 一个落点、12000 字符 `instruction` 上限、`readPhotoDataUrl` 两级查找与越界拒绝、旧模块页下线 |
+| `p9-step-limit-smoke.mjs` | Agent 工具循环 | mock 模型验证长任务不撞默认 20 步、接近预算裁剪旧工具结果、裁剪后 steering 回执仍投递 |
+| `p10-log-smoke.mjs` | 运行日志 | 正文截断与 data URL 占位、key / authorization 脱敏、按天目录 7 天保留边界、按日期/来源/关键词查询 |
+| `p11-model-timeout-smoke.mjs` | 单次 AI 调用超时 / 重试 | 超时换连接重试、重试用尽报错、用户主动中止不重试 |
+| `p11-subagent-abort-smoke.mjs` | 子 Agent 手动终止 | 只停指定任务、失败原因标明用户手动终止、回执钩子照常触发、HTTP 连接确实被中止 |
+| `p13-model-fallback-smoke.mjs` | 模型自动切换 | 401 切下一个、全失败聚合、用户中止不切、流式出正文前切/出正文后不重放、视觉与停用/缺 Key 过滤、参数适配、关闭开关只有起点、会话生效模型按对话隔离（子 Agent 不回写主对话） |
+| `p14-attachment-smoke.mjs` | 附件上传（受控动作） | 附件只来自工作空间 `uploads/` 与 `cache/exports/`、路径/软链接越界/非白名单后缀/超 20MB 拒绝、生成 EGO 脚本走 `setInputFiles` + `waitForFileChooser`；主 Agent 脚本上传走 `GOODJOB_EXPORTS_DIR` / `GOODJOB_UPLOADS_DIR` |
+| `p18-worklog-activity-smoke.mjs` | 工作日志调度 | 活动标记 0600 落盘、没有改动不调模型、调度遍历全部工作空间、只补有改动的那一天 |
+| `p19-export-smoke.mjs` | Agent 导出 | `..`/绝对路径/层级过深/软链接越界被拒、同名不覆盖、目录 0700 文件 0600、CSV 带 BOM 且公式注入被转义、XLSX 可被 exceljs 回读、DOCX 是合法 OOXML、`exports.json` 新增去重与默认目录回落 |
+| `p20-tool-history-smoke.mjs` | 工具审批 / 历史修复 | 较早消息里的 `approval-responded` 会让 AI SDK 报 `Tool result is missing`、`repairStaleToolParts` 后能正常请求、修复幂等且不动最后一条助手消息里的等待审批、`input-available` 收成中断、「永久允许浏览器操作」落盘与关闭 |
+| `p21-job-cascade-smoke.mjs` | 删除岗位级联 | `removeJobCascade` 清掉主简历定制稿 / 话术（含历史快照与定稿 sidecar）、绑定模拟面试与 `interview:<id>` 会话；其他岗位不受影响、后台任务先停、岗位不存在无副作用 |
+| `p22-workflow-core-smoke.mjs` | 工作流核心 | 图校验、波次调度、同角色串行、跳过传播、中断收尾、超时预算（到点 failed / 依赖 blocked、90 分钟预算耗尽停任务并 blocked pending，毫秒注入） |
+| `p23-resume-pdf-layout-smoke.mjs` | 简历 PDF 排版 | 参数归一化、纸张与毫米转换、工作空间 store、页数解析、压到一页的顺序与回落 |
+| `p25-work-summary-smoke.mjs` | 聊天工作过程摘要 | 工具数/思考次数/用时/0 计数省略、正文块不参与计数（jiti 直跑 renderer 源码） |
+| `p26-prerelease-update-smoke.mjs` | 预览版更新 | preferences 归一化、allowPrerelease、立即检查、并发保护、CI prerelease 判定 |
+| `p27-updater-cache-smoke.mjs` | 在线更新缓存清理 | `app-update.yml` 解析拒绝路径穿越、下载完成写版本标记、版本一致才清缓存、无标记/损坏保留 |
+| `p28-interview-review-smoke.mjs` | 模拟面试复盘评估 | 输出解析、归一化校验、失败重试一次、并发幂等、取消晚到不写回、重启中断、旧记录读取 |
+| `p29-job-eval-force-smoke.mjs` | 岗位评估强制重跑 | 普通评估命中硬筛写 prefilterSkip 不调模型、强制评估成功清跳过标记、强制/普通失败保留原跳过标记与原因，成功后清 |
+| `p30-application-copy-smoke.mjs` | 投递文案后端 | 招呼语 + 自我介绍独立字段、CAS、确认锁定、后台任务 |
+| `p32-corpus-smoke.mjs` | 面试语料库后端 | CorpusStore 持久化 / 旧空间为空 / 工作空间隔离 / 手动 CRUD 与 CAS 建议、导入面试 finished 校验与去重、零问答/失败/取消不写、优化选材上限、提示词约束、失败不写回、同卡去重与不同卡并行、删卡取消且不复活 |
+| `p33-tool-guide-smoke.mjs` | 工具手册 / 工具面 | 主 Agent / 面试官 / 四种子 Agent 角色 / 工作日志任务的工具手册与真实工具集一一对应（浏览器停用时去掉 `browser_read`/`browser_tab`）、每份系统提示只出现一份「工具调用手册（按类别）」 |
+
+辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
+
+## 隔离实例 + CDP
+
+先 `pnpm build`。实例与数据目录由脚本自己指到 `.tmp/`，不碰真实数据。
+
+| 脚本 | 参数 | 覆盖什么 |
+| --- | --- | --- |
+| `p2-ui-smoke.mjs` | `light|dark <tag>` | 各模块页截图、preload API 造数、弹窗 |
+| `p3-ui-smoke.mjs` | — | 模拟面试发起弹窗（语音优先 / 无形式与轮次）与自由提问 UI 回归 |
+| `p3-notify-mail-ui-smoke.mjs` | — | 通知设置里的发信邮箱自动填充 |
+| `p6-ui-smoke.mjs` | `light|dark` | 投递护栏设置页渲染与交互 |
+| `p6-batches-ui-smoke.mjs` | — | 求职偏好独立页落盘、岗位判重、预筛跳过提示、漏斗计数、投递文案弹窗、岗位导出 |
+| `p6-inbox-ui-smoke.mjs` | — | 子任务回执界面（启动前写收件箱，分两段跑） |
+| `p6-prefs-fix-smoke.mjs` | `light|dark` | 单边薪资、数字框非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新、`Job.hrActive` 落库 |
+| `p6-backend-badge-ui-smoke.mjs` | — | 顶栏 EGO LITE 状态胶囊 |
+| `p6-browser-skill-ui-smoke.mjs` | — | Skill 管理里的 ego-browser、技能索引注入、胶囊不是内嵌浏览器入口、浅深色可读 |
+| `p8-panels-ui-smoke.mjs` | `light|dark` | 左栏裁剪、右栏只在主 Agent 页、页签开/关/幂等、拖宽与 `ui.json` 持久化、放大不卸载对话、导出菜单、窄窗浮层抽屉、坏状态收敛 |
+| `p10-log-ui-smoke.mjs` | — | 运行日志页（本地假模型完整一轮） |
+| `p10-message-meta-ui-smoke.mjs` | — | 消息时间元信息与复制 |
+| `p11-dispatch-bar-ui-smoke.mjs` | — | 对话顶部派发活动条 |
+| `p15-memory-smoke.mjs` | — | 旧 `memory.md` 迁成 `Memory/Memory.md`、记忆与日志日期、按日期读日志、保存落盘、无模型时生成日志如实报错；留浅/深截图 |
+| `p16-workspaces-smoke.mjs` | `light|dark` | 本地假模型 + CDP：新建即切换、改名、输入完整名字才可删、最后一个禁删、A 空间运行中切 B 不中断且 A 结果落盘、列表「工作中」、删除运行中空间会中止 |
+| `p24-resume-pdf-dialog-smoke.mjs` | — | 导出弹层 / 真实分页预览 / 纸张与字体进 PDF / 压页收敛；截图到 `.tmp/p24-resume-pdf-shots/` |
+| `p25-work-summary-ui-smoke.mjs` | — | 聊天工作过程摘要界面（假模型流式 + reasoning_content） |
+| `p28-interview-review-ui-smoke.mjs` | — | 复盘生成中 / 失败重试 / 结构化复盘卡 / 旧记录 / 未评分 / 追问 / 拖拽不溢出；截图到 `.tmp/p28-review-ui-shots/` |
+| `p29-job-eval-ui-smoke.mjs` | — | 岗位评估单按钮（预筛跳过优先、评估中转圈禁用、说明文案） |
+| `p31-voice-composer-ui-smoke.mjs` | — | 语音面试单输入卡片、interim 转写、完成回答防重入、点击/键入/粘贴接管、中文输入法首字、草稿续说、浅深色截图 |
+| `p32-corpus-ui-smoke.mjs` | — | 面试语料库隔离 UI |
+
+## 打包实例 / 特殊环境 / 真实 EGO E2E
+
+| 脚本 | 前置条件 | 覆盖什么 |
+| --- | --- | --- |
+| `p26-prerelease-update-ui-smoke.mjs` | `light|dark`；先 `pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac --dir --arm64`（打包实例） | 预览版更新开关（未打包时开关禁用） |
+| `p12-tray-smoke.mjs` | `pnpm build`；macOS 辅助功能点窗口关闭按钮 | 关窗只隐藏、单实例把窗口叫回来、关掉偏好后关窗销毁窗口 |
+| `p6-main-browser-e2e.mjs` | 真实模型 + EGO LITE + 带 `--remote-debugging-port=9223` 的隔离实例 | 主会话能开网页：工具面进入、EGO LITE 后端选中、页面真的打开 |
+| `p6-subagent-browser-e2e.mjs` | 同上 | 子 agent 只读面能开网页、结束后浏览器锁释放 |
+
+## 工具脚本
+
+- `make-icons.mjs`：产出 `build/icon.png` + `build/icon.icns`（源图 `build/icon-drafts/logo.svg`，经 `render-svg.mjs` 离屏渲染，缩放用 macOS `sips` / `iconutil`）。
+- `render-svg.mjs`：在 Electron/Chromium 里把 SVG 渲染成指定尺寸 PNG（保留透明通道）。
+- `dist-mac.sh`：本地 mac 打包入口。
+- `lib/test-home.mjs`：`markOnboardingDone` / `dismissOnboarding` 测试辅助。

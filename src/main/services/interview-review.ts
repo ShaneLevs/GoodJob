@@ -202,10 +202,10 @@ function describeCompany(company: Company | null): string {
 }
 
 function describeRounds(rounds: InterviewRound[]): string {
-  if (rounds.length === 0) return "（本场没有记录的轮次 / 题目）";
+  if (rounds.length === 0) return "（本场没有记录的题目）";
   return rounds
     .map((round) => {
-      const lines = [`第 ${round.no} 轮 / 题（roundNo=${round.no}）`, `主问题：${round.question}`];
+      const lines = [`第 ${round.no} 题（roundNo=${round.no}）`, `主问题：${round.question}`];
       if (round.followUps !== undefined && round.followUps.length > 0) {
         lines.push(`追问：${round.followUps.join("；")}`);
       }
@@ -232,11 +232,6 @@ export function buildInterviewReviewPrompt(input: {
   turns: TranscriptTurn[];
 }): string {
   const { interview, job, company, resumeLabel, resumeText, turns } = input;
-  const format = interview.config.format === "free" ? "free" : "followup";
-  const formatLine =
-    format === "free"
-      ? "自由提问（不设固定题数，硬上限 24 题）"
-      : `追问式（设定 ${interview.config.rounds} 轮）`;
   const focus = interview.config.focus.trim();
   const jobBlock =
     job === null
@@ -263,12 +258,12 @@ export function buildInterviewReviewPrompt(input: {
     "【公司档案与调研快照】",
     describeCompany(company),
     "",
-    "【本场形式 / 模式 / 侧重点】",
-    `形式：${formatLine}`,
+    "【本场方式 / 模式 / 侧重点】",
+    "方式：自由提问（不设固定题数，硬上限 24 题）",
     `模式：${interview.config.mode === "voice" ? "语音（转写文本）" : "文本"}`,
     `侧重点：${focus === "" ? "（用户未填写侧重点）" : focus}`,
     "",
-    "【本场轮次记录（结构化题号 / 题目 / 追问 / 面试官记的回答要点）】",
+    "【本场题目记录（结构化题号 / 题目 / 追问 / 面试官记的回答要点）】",
     describeRounds(interview.rounds),
     "",
     "【本场完整对话原文（候选人真实回答的权威依据）】",

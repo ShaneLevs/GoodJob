@@ -107,7 +107,7 @@ resumes.writeScript(kept.id, "# 另一个岗位的话术");
 
 // 发起面试需要当前简历里有该岗位的定制稿：切回第一份再发起。
 resumes.select(firstResumeId);
-const interview = interviews.create({ jobId: doomed.id, rounds: 3, mode: "text" });
+const interview = interviews.create({ jobId: doomed.id, mode: "text" });
 
 assert.ok(historyFiles(tailoredHistory(firstResumeId)).some((name) => name.startsWith(`${doomed.id}-`)));
 assert.ok(historyFiles(scriptHistory(secondResumeId)).some((name) => name.startsWith(`${doomed.id}-`)));

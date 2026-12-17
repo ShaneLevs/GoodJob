@@ -48,6 +48,7 @@ import { formatContext, formatTokens } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import type { useVoiceInterview } from "@/components/modules/interview/use-voice-interview";
+import { appendSpokenText } from "@/components/modules/interview/use-voice-interview";
 import { VoiceInterviewBar } from "@/components/modules/interview/VoiceInterviewBar";
 
 import { UploadAttachment } from "./UploadAttachment";
@@ -160,6 +161,12 @@ export function Composer({
   const capturing = voice !== undefined && (voicePhase === "listening" || voicePhase === "recognizing");
   const captureRef = useRef(capturing);
   captureRef.current = capturing;
+  /** 聆听开始前的输入框草稿：点「继续说」时把后面的转写接在它后面，中间空一行。 */
+  const captureBaseRef = useRef("");
+  const wasCapturingRef = useRef(false);
+  if (capturing && !wasCapturingRef.current) captureBaseRef.current = draft;
+  if (!capturing && wasCapturingRef.current) captureBaseRef.current = "";
+  wasCapturingRef.current = capturing;
   const hasDraft = draft.trim() !== "";
   useEffect(() => {
     if (voiceDraftRef !== undefined) voiceDraftRef.current = hasDraft;
@@ -255,12 +262,21 @@ export function Composer({
     captureRef.current = false;
     const recognized = voice.state.interim;
     voice.takeOver();
-    setDraft((prev) => (prev.trim() === "" ? recognized : prev) + append);
+    setDraft((prev) => appendSpokenText(prev, recognized) + append);
     window.requestAnimationFrame(() => {
       const input = inputRef.current;
       if (input === null) return;
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
+    });
+  };
+
+  /** 完成回答：把聆听前已有的草稿带进 main 的定稿流程，发送成功后清掉草稿。 */
+  const finishVoiceAnswer = (): void => {
+    if (voice === undefined) return;
+    const base = captureBaseRef.current;
+    voice.finishAnswer(base, () => {
+      setDraft((prev) => (prev === base ? "" : prev));
     });
   };
 
@@ -454,7 +470,11 @@ export function Composer({
         )}
         <InputGroupTextarea
           ref={inputRef}
-          value={capturing && voice !== undefined ? voice.state.interim : draft}
+          value={
+            capturing && voice !== undefined
+              ? appendSpokenText(captureBaseRef.current, voice.state.interim)
+              : draft
+          }
           readOnly={capturing}
           placeholder={
             capturing
@@ -802,7 +822,7 @@ export function Composer({
               size="sm"
               variant="default"
               className="h-8 rounded-full px-3"
-              onClick={voice.finishAnswer}
+              onClick={finishVoiceAnswer}
             >
               完成回答
             </InputGroupButton>

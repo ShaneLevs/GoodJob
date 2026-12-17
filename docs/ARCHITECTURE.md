@@ -38,68 +38,126 @@ main       app/context.ts（store / service 装配）
 ## 3. 目录布局
 
 设置（基础设置 / Agent 设置）全在配置目录根下，所有工作空间共用一份；`workspaces/<id>/` 里只有数据。
+**本节是目录树与文件职责的唯一事实来源**，`src/main/workspace/paths.ts` 的 `RootPaths` /
+`WorkspacePaths` 必须与此同步。
 
 ```
-~/.goodjob/
-  preferences.json                       基础设置：外观主题 / 字号 / 简历主题 / 关窗留后台
-  models.json                            Agent 设置：供应商配置（Key 为 safeStorage 密文）
-  notifications.json                     Agent 设置：SMTP / IMAP 账户（通知与确认邮件）
-  agent-browser.json                     Agent 设置：浏览器自动化开关 + 投递护栏规则 / 用量 / 熔断锁
-  browser-playbooks.md                   Agent 设置：投递平台适配指令模板（用户可编）
-
-workspaces/<id>/
-  conversations/<key>.json               滚动会话（UIMessage[] + 摘要 + summarizedFrom + 标题；
-                                         key = scope 或 scope#threadId，文件名整体 encodeURIComponent）
-  conversations/threads.json             历史对话索引（key / 标题 / 时间 / 条数）
-  resumes/<resumeId>/                    一份主简历一个文件夹（简历类任务的文件作用域）
-    index.json  resume.md  history/      索引 / 正文（唯一源）/ 覆盖前快照
-    tailored/<jobId>.md (+ history/)     岗位定制简历（与岗位 1:1；P1 旧 name 文件兼容读取）
-    scripts/<jobId>.md (+ .json + history/)   岗位话术：当前版 + 定稿 sidecar（final /
-                                         finalizedAt / sha 指纹，改过即「待重新定稿」）+ 版本快照
-    reports/<ts>-integrity.json          主简历完整性报告（score + 模型生成的整页 HTML；
-                                         后台任务写入，保留历史；旧版结构化报告兼容读取）
-    upload/                              用户上传的参考文件（Agent 用工具读取）
-  companies/<id>.json                    公司档案（工商信息 registration / 外部链接 links /
-                                         劳动争议 legal / 调研快照 research + researchedAt）
-  jobs/<id>.json                         岗位（JD 原文 + 来源平台 / 平台内 id + 招聘者活跃度原文 +
-                                         匹配度报告 + 预筛跳过标记 + 招呼语 + 自我介绍 + 投递时间线 +
-                                         Offer + 备注）
-  pipeline.json                          工作空间级状态流水线：有序阶段 + 终态标记（可增删改名）
-  job-search.json                        工作空间级求职偏好：默认硬筛条件 / 按城市覆盖的
-                                         cityProfiles / 薪资期望 / 关键词城市 / 最低匹配分 /
-                                         二次复核开关（Agent 可直接编辑的独立配置文件：
-                                         工具 job_search_preferences(+_update)）
-  interviews/<id>.json                   模拟面试（P3 M1）：config { rounds, mode } + 结构化
-                                         逐轮记录 + 总评；问答消息本体在 conversations/ 的
-                                         interview:<id> 会话里
-  corpus.json                            工作空间级面试语料库（corpus.json）：问答卡片
-                                         items[]（问题 / 回答 / 来源 / 待确认优化建议）+
-                                         importedInterviews（整理过的面试 id → 时间与题数）
-  workflows/<key>.json                   GoodJob 工作流快照：任务 / 依赖 / 逐任务状态 / 交付摘要；
-                                         单 agent 任务不落盘（key 做 encodeURIComponent）
-  Memory/  cache/  logs/          Memory/Memory.md（长期记忆）+ Memory/worklog/（每日日志）
+~/.goodjob/                               0700
+  workspaces.json                         0600  工作空间索引：items[]（id / name / createdAt）+ currentId
+  preferences.json                        0600  基础设置：界面主题（深浅色 · 主题色）、字号、深色文档预览、
+                                                简历主题、自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）、
+                                                新手引导完成标记
+  models.json                             0600  Agent 设置：模型供应商 + 模型能力 + 对话默认模型 +
+                                                子 Agent 默认模型（空 = 跟随对话）+
+                                                全局自动压缩阈值（默认 50%）+ safeStorage 加密 Key
+  voice.json                              0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼 / 火山引擎，Key 密文）
+  notifications.json                      0600  Agent 设置：SMTP / IMAP 通知与确认邮件（密码密文）
+  agent-browser.json                      0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
+                                                永久允许浏览器操作（默认关）+ 投递护栏规则（发送时段 /
+                                                单站提交·导航额度 / 期望间隔）+ 今日各站用量（含安全验证冻结与
+                                                结构连败暂停）+ 失败熔断锁（跨重启生效，version 2）
+  browser-playbooks.md                    0600  Agent 设置：投递平台适配模板（用户手编），投递前读进指令
+  exports.json                            0600  Agent 设置：用户授权的导出目录（Agent 只能往这里写）
+  cache/                                  0700  根级可再生缓存（不跟工作空间走）：
+                                                models-dev.json = models.dev 模型库（设置页自动补全模型信息）；
+                                                favicons/ = 站点图标（链接前的小图标，按站点一个文件，
+                                                14 天刷新；由 main 的 goodjob-favicon:// 伪协议提供）
+  logs/                                   0700  运行日志（跨工作空间统一，保留 7 天）：
+                                                <YYYY-MM-DD>/runs.jsonl 主 / 子 Agent、工作流、后台任务、
+                                                单次 AI 调用、浏览器动作、崩溃事件（JSONL，正文截断、
+                                                Key 脱敏；写入在 `src/main/logging/service.ts`，
+                                                AI 调用经 `logging/middleware.ts` 统一捕获）
+  workspaces/                             0700
+    <workspaceId>/                        0700  目录名 `ws_` + 12 位 hex；人类可读名字只在索引里
+      conversations/                      0700  一条对话一个 <key>.json（key = scope 或 scope#threadId，
+                                                encodeURIComponent；UIMessage[] + 摘要 + summarizedFrom +
+                                                标题）+ threads.json 索引（标题 / 时间 / 条数 / 归档时间；
+                                                普通列表只显示未归档，永久删除只在设置 → 归档记录）+
+                                                <key>.inbox.json 子任务回执
+      resumes/                            0700  主简历们：一份一个文件夹
+        <resumeId>/                       0700  index.json / resume.md / history/（覆盖前快照）/
+                                                tailored/<jobId>.md (+ history/) / scripts/<jobId>.md
+                                                (+ 定稿 sidecar .json + history/) / reports/<ts>-integrity.json
+                                                评分报告 / upload/ 参考文件
+      companies/                          0700  一个公司一个 <id>.json（工商信息 registration / 外部链接 links /
+                                                劳动争议摘要 legal / 调研快照 research + researchedAt）
+      jobs/                               0700  一个岗位一个 <id>.json（JD + 工作地点（Base地 / 详细地址 /
+                                                地图链接）+ 招聘者活跃度原文 + 匹配度报告 + 预筛跳过标记 +
+                                                招呼语 greeting / 自我介绍 selfIntro + 投递时间线 + Offer +
+                                                备注，含来源平台与平台内 id）
+      pipeline.json                       0600  投递状态流水线（工作空间级：有序阶段 + 终态，可增删改名）
+      job-search.json                     0600  求职偏好（工作空间级，version 3）：filters 默认方案分 job
+                                                岗位侧（薪资 / 类型 / 标题·JD 排除词 / 活跃度 / 城市）与
+                                                company 企业侧（屏蔽公司 / 规模 / 双休 / 最晚下班 / 劳动争议 /
+                                                缺数据放行）；cityProfiles 按城市只存与默认不同的字段，
+                                                评估时按岗位 Base 地自动匹配、没配的城市走默认；另有最低匹配分与
+                                                二次复核开关。旧配置读取时自动迁移。评估前先过它；
+                                                Agent 可直接编辑的独立配置文件（工具 job_search_preferences / _update）
+      interviews/                         0700  一场 <id>.json：config + 逐轮记录 + 复盘状态 reviewStatus
+                                                （idle / generating / ready / failed）与 reviewError + 结构化总评
+                                                dimensions / roundAssessments；问答本体在 conversations/ 的
+                                                interview:<id> 会话；结束后由 interview_finish 触发 main 侧
+                                                services/interview-review 独立复盘评估器
+      corpus.json                         0600  面试语料库（工作空间级）：问答卡片 items[]（问题 / 回答 /
+                                                来源 / 待确认优化建议）+ importedInterviews（整理过的面试 id →
+                                                时间与题数）
+      workflows/                          0700  GoodJob 工作流快照：一个对话一个 <encodeURIComponent(key)>.json
+                                                （任务 / 依赖 / 逐任务状态 / 交付摘要；单 agent 任务不落这里）
+      uploads/                            0700  唯一上传落点（工作空间级，平铺，不分子目录；主 / 子 agent 与
+                                                面试共用）；对话里的图片缩略图也从这里读
+      ui.json                             0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度（默认 40/60 比例，
+                                                拖拽后为像素宽）/ 页签 / 当前页签
+      resume-pdf.json                     0600  简历 PDF 导出排版（字号 / 行高 / 段间距 / 字体 / 页边距 / 纸张），
+                                                跟着工作空间走，Agent 导出共用
+      activity.json                       0600  最近 35 天有真实改动的日期；工作日志只在有改动时生成
+      Memory/                             0700  记忆目录：主 Agent 与所有子 Agent 共用一份
+        Memory.md                         0600  长期记忆，每次会话注入 instructions；**只在用户明确
+                                                  要求「记住」时才写**，Agent 不主动沉淀
+        worklog/                          0700  每日工作日志 <YYYY-MM-DD>.md：后台任务到点派子 Agent 读当天
+                                                  运行日志生成，会话里只读（worklog_list / worklog_read），
+                                                  界面是左栏「记忆」页
+      cache/                              0700  cache/agent-screenshots
+      logs/                               0700  agent.log 浏览器审计、chat.log 每次 run 的收发元数据
+                                                （不含 prompt 与正文）；完整运行日志在根目录 logs/<date>/runs.jsonl
 ```
 
 - 运行日志（诊断）：根目录 `logs/<YYYY-MM-DD>/runs.jsonl`（跨工作空间一份，只保留 7 天）记
   主 / 子 Agent、工作流、后台任务、单次 AI 调用、浏览器动作与崩溃；工作空间 `logs/` 仍留
-  `chat.log`（每轮收发元数据）与 `agent.log`（浏览器审计）。写入在
-  `src/main/logging/service.ts`，AI 调用经 `logging/middleware.ts` 统一捕获。
-
+  `chat.log`（每轮收发元数据）与 `agent.log`（浏览器审计）。
 - 领域实体 ID：`co_` / `job_` / `iv_` + 12 位 hex；一个实体一个 JSON 文件（0600），
   全量载内存（`src/main/stores/json-collection.ts` 的通用底座 + `src/main/stores/domain/`
   下的实体 store；`stores/domain/interviews.ts` 复用同一底座）。
-  引用存名不存内容；删除公司不级联（悬空引用由渲染层提示），删除岗位会连带清理
-  定制稿、话术与模拟面试（含面试对话）。
+  引用存 id 不存内容；删除公司不级联（悬空引用由渲染层提示），删除岗位走
+  `WorkspaceSession.removeJob`，连带清理定制稿 / 话术（含历史快照与定稿 sidecar）与
+  模拟面试（含 `interview:<id>` 对话），先停相关后台任务。
 - 公司名的确定性去重：`CompaniesStore.findByName` 先比归一化全名（忽略大小写 / 空格 /
   标点），再比去掉「有限公司」这类法人后缀的核心名；`ensure()` 有则返回、无则新建。
   岗位建档（`job_create` / `job_update` 的 `companyName`）走它自动入库，避免同一家公司
   被建成「字节跳动」「字节跳动有限公司」两条。只做确定性匹配，不做模糊打分。
+- 岗位判重靠身份键，不靠标题：`sourcePlatform + sourceJobId`（由链接推出）优先，其次归一化
+  链接（丢 `utm_*` / `securityId` 等追踪参数、参数排序）；两者都没有（手工录入）永不判重。
+  Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。
 - 集合写入广播：`json-collection.ts` 的 `onCollectionChanged` 在每次 `put` / `remove`
   之后把集合名推给渲染层（`domain:changed`），模块页据此重拉——Agent 在右边对话里建的
   岗位 / 公司不必等切模块才出现。`JobSearchStore.save` 走同一个通道推 `job-search`：
   偏好不是实体集合，但岗位表的最低分警示读它，改完要让那些页面跟着刷新。
-- 新目录 / 文件一律先登记 `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由 `ensureWorkspaceDirs()`
-  创建——不绕过工作空间往根目录写数据。设置类配置反过来：登记到 `RootPaths`，所有工作空间共用。
+- 上传只有一个落点：主 / 子 agent 与面试读写的都是工作空间 `uploads/`；简历正文写
+  `upload/<fileName>`，`ResumeStore.readPhotoDataUrl()` 两级查找——先 `resumes/<id>/upload/`
+  （旧数据与"仅这份简历"的图），再工作空间 `uploads/`；两级都做 realpath 越界校验。
+  `resumes/<id>/upload/` 保留但不再有新写入。
+- 设置弹窗只分「基础设置 / Agent 设置」两组，不展示工作空间；EGO LITE 浏览器资料由它自己管理，
+  `~/.goodjob/` 不保存也不迁移。
+- 首次启动索引为空时自动建「默认工作空间」；旧版根目录 `conversations` / `cache` / `logs` 迁进
+  默认工作空间，旧版放在工作空间里的设置文件搬回根目录（不覆盖已有设置）；旧版独立投递
+  （`applications/<id>.json`、`applications/pipeline.json`）合并进 `jobs/<id>.json` 与
+  `pipeline.json` 后目录改名 `applications.migrated` 留档。
+- 工作日志与记忆：`Memory/Memory.md` 只在用户明确要求「记住」时写；每日日志由
+  `services/worklog` + `workspace/activity` 遍历**全部**工作空间调度，只有 `activity.json`
+  命中当天（发消息、改简历 / 岗位 / 公司 / 面试 / 偏好、上传、启任务）才生成——只开应用 /
+  切页签不算，没改动不调模型、不写空日志。
+- 新增目录 / 文件一律先登记 `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由
+  `ensureWorkspaceDirs()` 创建——不绕过工作空间往根目录写数据。设置类配置反过来：登记到
+  `RootPaths`，所有工作空间共用。
 
 ## 4. AgentRuntime
 
@@ -134,7 +192,8 @@ workspaces/<id>/
   companies / jobs / jobSearch / pipeline / interviews / corpus / inbox / workflow / runtime / tasks
   各一份），切换只改活动指针。切走时正在跑的 run 被标记为 main-owned：主进程用
   `readUIMessageStream` 累积助手消息并节流落盘，`chat:live` / `chat:progress` 让切回来的
-  页面续上进度；`workspace:busy` 给列表提供「工作中」。后台空间的 UI 事件按活动指针丢弃。
+  页面续上进度；列表「工作中」由 `runtime.hasRunning() || workflow.hasActive() || tasks.hasRunning()`
+  计算、经 `workspace:busy` 推送。后台空间的 UI 事件按活动指针丢弃。
 - 消息元信息（`shared/types/chat.ts` 的 `MessageMeta`）：用户消息发送时写 `sentAt`，
   助手消息在 `useChat.onFinish` 按 `isAbort / isError` 写 `endedAt` + `outcome`
   （completed / stopped / failed），时间一律 UTC ISO，只存进 `UIMessage.metadata`，
@@ -154,8 +213,8 @@ workspaces/<id>/
   模型）；`job:<jobId>` 会话的工具全部锁定该岗位（定制稿 / 话术无 id 参数）；
   `interview:<id>` 会话材料全只读（主简历 / 定制稿 / 话术 / JD）与语料库抽题（`corpus_draw_questions`，
   只返回随机问题文本、不含旧回答），唯一写入口是面试记录
-  本身——`interview_round_log`（逐轮落账，序号由 store 分配）与 `interview_finish`
-  （收束结束，独立复盘评估器在 main 侧生成总评），轮次进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
+  本身——`interview_round_log`（逐题落账，题号由 store 分配）与 `interview_finish`
+  （收束结束，独立复盘评估器在 main 侧生成总评），已记录题数进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
   skill（评分）走后台任务：模块页按钮与会话内工具触发的是同一个 `TaskManager.run`，
   状态经 `task:event` 推渲染层，结果落库（匹配度报告写回岗位、完整性报告进 `reports/`）。
   面试语料库的 `corpus-import-interview` / `corpus-optimize-answer` 走同一条任务通道，
@@ -266,7 +325,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 
 | 模块 | 当前落点 |
 | --- | --- |
-| Electron 入口 / 装配 | `src/main/index.ts`、`src/main/app/context.ts`、`src/main/app/window.ts` |
+| Electron 入口 / 装配 | `src/main/index.ts`、`src/main/app/context.ts`、`src/main/app/window.ts`、`src/main/app/security.ts` |
 | Agent 运行时 | `src/main/agent/runtime.ts`（run / abort / context / compact / runDigest） |
 | 上下文预算与压缩 | `src/main/agent/context.ts` |
 | 会话指令 / persona | `src/main/agent/instructions.ts`、`src/main/agent/prompts/` |
@@ -275,9 +334,10 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / corpus 等；`corpus.ts` 读写工作空间级 `corpus.json`） |
 | 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
 | 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts`；语料纯逻辑在 `services/corpus.ts` |
+| 其他服务 | `services/scoring/`（评分 / 预筛 / 薪资 / 复核 / 招呼语 / 失败分级）、`interview-review.ts`（面试独立复盘评估器）、`job-export.ts` / `export/`（PDF·Word·Excel·CSV 生成与授权目录安全校验）/ `export-template.ts`、`model-catalog.ts` / `model-probe.ts`、`worklog.ts`、`updater.ts` / `updater-cache.ts`、`favicon.ts`、`fonts.ts`、`email-template.ts`、`voice/`（TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 + 官方模型 / 音色清单） |
 | IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `workspace.ts` |
 | 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |
-| 工作空间路径 / 上传 | `src/main/workspace/paths.ts`、`workspace/uploads.ts` |
+| 工作空间路径 / 上传 / 级联 | `src/main/workspace/`（paths 路径登记、uploads、job-removal 删除岗位级联清理） |
 | 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
 | 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
 | 文档渲染 | `components/document/`（DocumentPreview / render / icons / templates） |
@@ -336,7 +396,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 NotifyService + 调度 + 确认门。
 > 进展（2026-10-25）：**M1 文本面试已实现**——`src/main/stores/domain/interviews.ts`
 > （`interviews/<id>.json`，复用 `stores/json-collection.ts` 的底座）、`interview:<id>` 复合会话
-> （材料只读 + 逐轮落账 / 总评收束两个记录工具）、岗位页发起弹窗（轮次 / 模式，语音置灰）、InterviewPage（列表 /
+> （材料只读 + 逐题落账 / 收束两个记录工具）、岗位页发起弹窗（语音优先 / 文本兜底与侧重点，无形式与轮次选择）、InterviewPage（列表 /
 > 会话 / 点评卡三栏）。**M3 通知同日实现**——`src/main/stores/notify.ts` / `src/main/services/notify.ts`
 > （SMTP 发送 + IMAP 收信监控 + 确认门状态机 + 分钟级调度）、notify / request_confirmation
 > 工具（jobs 会话，notify 挂 toolApproval 界面审批）、ChatPanel 批准 / 拒绝按钮（P1 预留位兑现）、

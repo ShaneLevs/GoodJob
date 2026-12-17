@@ -3,11 +3,12 @@
  *
  * 覆盖：
  * 1. 运行中只有一个 Composer 输入卡片，语音状态嵌入同一张卡片；
+ * 1b. 聊天框顶部有「查看岗位JD」「查看简历」按钮，弹窗只有只读预览（无编辑 / 保存 / 导出）；
  * 2. speaking / listening / recognizing / error / idle 状态与文案；
  * 3. 聆听时 textarea 显示完整 state.interim（多行可滚动）、完成回答防重入只 stopListening 一次、收尾中按钮禁用、最终只 send 一条；
  * 4. 点输入框 / 键入 / 粘贴立即 takeOver 并 voice.stop，保留最新转写为可编辑草稿；
  * 5. 中文输入法（Process / 229 / composition）在已聚焦的聆听输入框中一次接管、不吞首字；
- * 6. 草稿非空时开始回答 / 重试禁用、朗读结束不自动 startListening；busy 时没有可点开始回答；
+ * 6. 草稿非空时朗读结束不自动 startListening，但可点「继续说」把后续语音空行接在草稿后面并一起发送；busy 时没有可点开始回答；
  * 7. 浅色 / 深色 listening 与 draft 截图、圆角与文字对比度检查。
  *
  * 用法：pnpm build && node scripts/p31-voice-composer-ui-smoke.mjs
@@ -284,6 +285,7 @@ const TAP_SETUP = `(() => {
     const finish = activeButton("完成回答");
     const recognizing = activeButton("收尾中");
     const start = activeButton("开始回答");
+    const continueBtn = activeButton("继续说");
     const retry = activeButton("重试");
     return {
       textareaCount: [...document.querySelectorAll("textarea")].filter(window.__visible).length,
@@ -304,6 +306,7 @@ const TAP_SETUP = `(() => {
       activeFinish: finish === null ? null : { disabled: finish.disabled },
       activeRecognizing: recognizing === null ? null : { disabled: recognizing.disabled },
       activeStart: start === null ? null : { disabled: start.disabled, title: start.getAttribute("title") ?? "" },
+      activeContinue: continueBtn === null ? null : { disabled: continueBtn.disabled, title: continueBtn.getAttribute("title") ?? "" },
       activeRetry: retry === null ? null : { disabled: retry.disabled, title: retry.getAttribute("title") ?? "" },
       activeSkip: activeButton("跳过朗读") !== null,
       activeSend: send !== null,
@@ -522,7 +525,7 @@ writeJson(path.join(workspaceDir, "interviews", `${INTERVIEW_ID}.json`), {
   id: INTERVIEW_ID,
   jobId: JOB_ID,
   resumeRef: "main/resume.md",
-  config: { format: "followup", rounds: 3, mode: "voice", focus: "" },
+  config: { mode: "voice", focus: "" },
   rounds: [],
   review: null,
   reviewStatus: "idle",
@@ -687,6 +690,68 @@ try {
   assert(info.activeSend === true && info.activeSendDisabled === true, "空闲且无草稿时右下是禁用的纸飞机发送按钮");
   assert(info.groupRadius !== null && info.groupRadius === info.barRadiusTop && info.barRadiusBottom === "0px", "状态行只圆顶部、与输入卡片顶部圆角一致（底部贴住输入区）");
 
+  // ———————————————— 1b. 顶部只读预览：岗位 JD / 简历 ————————————————
+  console.log("①b 聊天框顶部「查看岗位JD」「查看简历」：弹窗只有只读预览");
+  const dialogInfo = () =>
+    evaluate(`(() => {
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      if (!dialog) return null;
+      const buttons = [...dialog.querySelectorAll('button')].map((item) => (item.textContent ?? "").trim());
+      return {
+        text: dialog.textContent ?? "",
+        hasPreviewBody: dialog.querySelector('.doc-body') !== null,
+        hasTextarea: dialog.querySelector('textarea') !== null,
+        forbiddenButtons: buttons.filter((label) => ["编辑", "保存", "PDF"].includes(label)),
+      };
+    })()`);
+  const closePreview = () =>
+    evaluate(`(() => {
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      const button = dialog === null ? null : [...dialog.querySelectorAll('button')].find((item) => (item.textContent ?? "").trim() === "Close") ?? null;
+      if (button === null) return false;
+      window.__tap(button);
+      return true;
+    })()`);
+  assert(await evaluate(`window.__clickButton("查看岗位JD")`), "顶部有可点的「查看岗位JD」按钮");
+  await sleepUntil(
+    async () => {
+      const dialog = await dialogInfo();
+      return dialog !== null && dialog.hasPreviewBody;
+    },
+    "岗位 JD 预览弹窗打开",
+    6000,
+  );
+  let preview = await dialogInfo();
+  assert(preview !== null && preview.text.includes("岗位 JD") && preview.text.includes(JOB_TITLE), "JD 弹窗标题带岗位名");
+  assert(preview !== null && preview.hasPreviewBody && preview.text.includes("前端性能优化与架构"), "JD 以排版页面只读预览");
+  assert(preview !== null && preview.forbiddenButtons.length === 0 && preview.hasTextarea === false, "JD 弹窗只有预览，没有编辑 / 保存 / 导出入口");
+  await shot("light-jd-preview.png");
+  await darkOn();
+  await shot("dark-jd-preview.png");
+  await darkOff();
+  assert(await closePreview(), "关闭 JD 预览弹窗");
+  await sleepUntil(async () => (await dialogInfo()) === null, "JD 弹窗关闭");
+
+  assert(await evaluate(`window.__clickButton("查看简历")`), "顶部有可点的「查看简历」按钮");
+  await sleepUntil(
+    async () => {
+      const dialog = await dialogInfo();
+      return dialog !== null && dialog.hasPreviewBody && dialog.text.includes("5 年前端经验");
+    },
+    "简历预览弹窗读取并显示主简历",
+    6000,
+  );
+  preview = await dialogInfo();
+  assert(preview !== null && preview.text.includes("简历预览") && preview.text.includes("主简历"), "简历弹窗标明预览的是面试基准主简历");
+  assert(preview !== null && preview.hasPreviewBody && preview.text.includes("星野科技"), "简历以排版页面只读预览");
+  assert(preview !== null && preview.forbiddenButtons.length === 0 && preview.hasTextarea === false, "简历弹窗只有预览，没有编辑 / 保存 / PDF 导出入口");
+  await shot("light-resume-preview.png");
+  await darkOn();
+  await shot("dark-resume-preview.png");
+  await darkOff();
+  assert(await closePreview(), "关闭简历预览弹窗");
+  await sleepUntil(async () => (await dialogInfo()) === null, "简历弹窗关闭");
+
   // ———————————————— 2. listening：实时转写进输入框、可滚动、防重入 ————————————————
   console.log("② listening → recognizing：实时转写、完成回答防重入、收尾中禁用、只发送一次");
   let clicked = await evaluate(`window.__clickButton("开始回答")`);
@@ -798,22 +863,40 @@ try {
   assert(calls.startListening === 3, "接管后不再继续 startListening");
   // 用真实插入文本模拟首个中文字符落入可编辑草稿。
   await send("Input.insertText", { text: "，还负责监控。" });
-  await sleepUntil(async () => (await evaluate(`window.__textarea()?.value`)) === imeInterim + "，还负责监控。", "首字与后续文字落入草稿");
-  assert((await evaluate(`window.__textarea()?.value`)) === imeInterim + "，还负责监控。", "输入法首字与后续文字正常追加，未被吞掉");
+  const draftWithIme = imeInterim + "，还负责监控。";
+  await sleepUntil(async () => (await evaluate(`window.__textarea()?.value`)) === draftWithIme, "首字与后续文字落入草稿");
+  assert((await evaluate(`window.__textarea()?.value`)) === draftWithIme, "输入法首字与后续文字正常追加，未被吞掉");
   info = await evaluate(`window.__composer()`);
   assert(info.activeText.includes("语音面试已就绪"), "接管后状态行回到「语音面试已就绪」");
-  assert(info.activeStart !== null && info.activeStart.disabled === true && info.activeStart.title.includes("已有手打内容"), "草稿非空时「开始回答」禁用，避免覆盖手打内容");
+  assert(info.activeStart === null && info.activeContinue !== null && info.activeContinue.disabled === false, "草稿非空时「开始回答」变为可点的「继续说」");
+  assert(info.activeText.includes("点「继续说」会把后面的语音接在输入框草稿后面"), "草稿态提示说明「继续说」会空行拼接");
   await shot("light-draft.png");
   await darkOn();
   await shot("dark-draft.png");
   await darkOff();
-  // 清空草稿后恢复可点。
-  await evaluate(`window.__setTextarea("")`);
-  await sleepUntil(async () => {
-    const start = await evaluate(`window.__composer().activeStart`);
-    return start !== null && start.disabled === false;
-  }, "清空草稿后「开始回答」恢复可点");
-  assert(true, "草稿清空后「开始回答」恢复可点");
+  // 点「继续说」：后续语音空行接在草稿后面，完成回答后整段一起发送并清空草稿。
+  assert(await evaluate(`window.__clickButton("继续说")`), "点击「继续说」");
+  await sleepUntil(async () => (await getCalls()).startListening === 4, "第四次开始聆听（继续说）");
+  const continuedText = "补充一句项目细节。";
+  await pushState({ phase: "listening", interim: continuedText });
+  const mergedInterim = draftWithIme + "\n\n" + continuedText;
+  await sleepUntil(async () => (await evaluate(`window.__composer().value`)) === mergedInterim, "继续说时实时转写接在草稿后、中间空一行");
+  assert((await evaluate(`window.__composer().value`)) === mergedInterim, "聆听时输入框显示「原草稿 + 空行 + 新转写」");
+  assert(await evaluate(`window.__clickButton("完成回答")`), "点「完成回答」（带原草稿）");
+  await sleepUntil(async () => (await getCalls()).stopListening === 3, "第三次 stopListening（带草稿）");
+  await resolveStop(continuedText);
+  await sleepUntil(() => modelServer.pendingCount() >= 1, "带草稿的定稿文本到达本地假模型");
+  assert(
+    modelServer.pendingTexts()[modelServer.pendingTexts().length - 1].includes(mergedInterim),
+    "原草稿与后续语音以空行拼接后作为一条用户消息发出",
+  );
+  await sleepUntil(async () => (await evaluate(`window.__composer().value`)) === "", "发送后输入框草稿清空");
+  assert(true, "发送后输入框草稿清空");
+  assert(modelServer.releaseNext("好的，继续说说缓存分层。"), "放行面试官回复（继续说场景）");
+  await sleepUntil(async () => (await getCalls()).speak.length === 2, "新回复触发自动朗读");
+  await sleepUntil(async () => (await evaluate(`window.__composer().activeSkip`)) === true, "进入朗读态");
+  assert(await evaluate(`window.__clickButton("跳过朗读")`), "跳过朗读（继续说场景）");
+  await sleepUntil(async () => (await evaluate(`window.__composer().activeContinue`)) === null && (await evaluate(`window.__composer().activeStart`)) !== null, "跳过朗读后回到「开始回答」");
 
   // ———————————————— 6. 错误态：人话原因、配置错误给「去设置」、重试恢复 ————————————————
   console.log("⑥ error：人话原因 / 去设置 / 重试回到聆听");
@@ -825,7 +908,7 @@ try {
   assert(info.activeText.includes("去设置"), "配置类错误提供「去设置」");
   assert(info.activeFinish === null && info.activeRecognizing === null && info.activeSend === true && info.activeSendDisabled === true, "错误态不显示「完成回答」/「收尾中」，输入区恢复普通发送按钮（空草稿时禁用）");
   assert(await evaluate(`window.__clickButton("重试")`), "点击「重试」");
-  await sleepUntil(async () => (await getCalls()).startListening === 4, "重试调用 startListening");
+  await sleepUntil(async () => (await getCalls()).startListening === 5, "重试调用 startListening");
   await sleepUntil(async () => (await evaluate(`window.__composer().activeText`)).includes("正在聆听你的回答"), "重试后回到聆听态");
   assert(true, "错误态点「重试」后恢复聆听");
 

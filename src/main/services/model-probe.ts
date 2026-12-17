@@ -8,6 +8,7 @@ import type {
 } from "@shared/types";
 
 import { createLanguageModel } from "../agent/model-provider";
+import { GOODJOB_USER_AGENT } from "../user-agent";
 import type { ResolvedModel, ResolvedProvider } from "../stores/models";
 
 /**
@@ -39,7 +40,10 @@ export async function fetchModelList(provider: ResolvedProvider): Promise<Remote
   const { url, headers } = listEndpoint(baseURL, provider.protocol, provider.apiKey);
   let response: Response;
   try {
-    response = await fetch(url, { headers, signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
+    response = await fetch(url, {
+      headers: { ...headers, "user-agent": GOODJOB_USER_AGENT },
+      signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+    });
   } catch (caught) {
     // fetch 层错误（连不上 / 超时）：不把 "fetch failed" 直接丢给用户。
     throw new Error(`请求 ${url} 失败：${describeFailure(caught, LIST_TIMEOUT_MS)}`);

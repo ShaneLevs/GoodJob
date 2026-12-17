@@ -332,7 +332,6 @@ function seedInterview(env, options = {}) {
   if (tailored) env.resumes.writeTailored(job.id, "# 定制简历\n\n- 定制稿独特经历：编辑器性能从 2s 降到 800ms");
   const interview = env.interviews.create({
     jobId: job.id,
-    rounds,
     mode,
     focus,
   });
@@ -365,7 +364,7 @@ function seedInterview(env, options = {}) {
           type: "tool-interview_round_log",
           state: "output-available",
           input: { question: "介绍你最熟悉的项目", answer: "面试官摘要" },
-          output: "已记录第 1 轮（设定 2 轮）。",
+          output: "已记录第 1 题（自由提问，不设目标题数）。",
         },
       ],
     },
@@ -619,12 +618,12 @@ try {
     ok(!prompt.includes("主简历独特经历"), "有定制稿时不使用主简历作为基准");
     ok(prompt.includes("公司调研独特快照：做协同办公"), "提示词包含公司档案与调研快照");
     ok(prompt.includes("重点考察性能优化与取舍"), "提示词包含本次面试侧重点");
-    ok(prompt.includes("追问式（设定 2 轮）"), "提示词包含面试形式");
+    ok(prompt.includes("方式：自由提问（不设固定题数，硬上限 24 题）"), "提示词包含面试方式");
     ok(prompt.includes("我负责编辑器核心模块，把首屏耗时从 2s 降到 800ms"), "提示词包含完整对话原文");
-    ok(prompt.includes("第 1 轮 / 题（roundNo=1）"), "提示词包含结构化轮次记录");
+    ok(prompt.includes("第 1 题（roundNo=1）"), "提示词包含结构化题目记录");
     ok(!prompt.includes("（面试开始）"), "系统控制消息（开场指令）不计入材料");
     ok(!prompt.includes("（我选择提前结束）"), "系统控制消息（提前结束指令）不计入材料");
-    ok(!prompt.includes("已记录第 1 轮（设定 2 轮）"), "工具调用 / 工具结果不计入材料");
+    ok(!prompt.includes("已记录第 1 题（自由提问，不设目标题数）"), "工具调用 / 工具结果不计入材料");
     ok(prompt.includes("以对话原文为准"), "提示词明确对话原文权威优先");
     ok(prompt.includes("本场未考察到 / 证据不足"), "提示词明确证据不足标未考察到");
     ok(prompt.includes("90–100 表现突出"), "提示词包含评分锚点");
@@ -702,7 +701,7 @@ try {
     const env = await createHarness();
     const job = env.jobs.create({ title: "空白岗位", jd: "# JD\n- 测试" });
     env.resumes.save({ kind: "main" }, "# 主简历\n- 空");
-    const blank = env.interviews.create({ jobId: job.id, rounds: 3, mode: "text" });
+    const blank = env.interviews.create({ jobId: job.id, mode: "text" });
     env.conversations.updateMessages(`interview:${blank.id}`, [
       {
         id: "u0",
@@ -731,7 +730,7 @@ try {
     equal(stored.review.roundAssessments.length, 0, "零轮次 roundAssessments 为空数组");
     assert.match(stored.review.overall, /没有任何有效问答/);
     passed += 1;
-    assert.match(mock.prompts[0], /本场没有记录的轮次 \/ 题目/, "空白场次提示词说明没有轮次记录");
+    assert.match(mock.prompts[0], /本场没有记录的题目/, "空白场次提示词说明没有题目记录");
     ok(!mock.prompts[0].includes("候选人："), "空白场次提示词没有候选人回答");
   }
 
@@ -884,7 +883,7 @@ try {
     const env = await createHarness();
     const { job, interview } = seedInterview(env);
     const otherJob = env.jobs.create({ title: "保留岗位", jd: "# JD\n- 保留" });
-    const otherInterview = env.interviews.create({ jobId: otherJob.id, rounds: 1, mode: "text" });
+    const otherInterview = env.interviews.create({ jobId: otherJob.id, mode: "text" });
     const deferred = mockDeferred(() => makeOutput());
     const service = makeService(env, () => deferred.model);
     env.interviews.finish(interview.id);

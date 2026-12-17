@@ -14,7 +14,7 @@ import { historyTools } from "./history";
 import { companyTools, jobTools } from "./domain";
 import { egoTools } from "./ego";
 import { exportTools } from "./export";
-import { interviewSessionTools } from "./interview";
+import { interviewReadTools, interviewSessionTools } from "./interview";
 import { jobWorkbenchTools } from "./job";
 import { mainAgentTools } from "./orchestrator";
 import { panelTools } from "./panels";
@@ -85,6 +85,8 @@ export function toolsFor(
     ...memoryTools(deps),
     ...uploadTools(deps),
     ...skillLibraryTools(key),
+    // 模拟面试记录：主 Agent 只读查看全部面试的逐轮问答与复盘总评（不能改）
+    ...interviewReadTools(deps),
     // 派发（workspace_overview + 后台 / 阻塞两种派发 + 状态 / 中止）
     ...mainAgentTools(deps, key),
     // 面板

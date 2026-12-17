@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type {
   Interview,
   InterviewCreateInput,
-  InterviewFormat,
   InterviewMode,
   InterviewReview,
   InterviewReviewDimension,
@@ -34,7 +33,7 @@ import type { WorkspacePaths } from "../../workspace/paths";
  * 轮次序号由这里分配，模型不能指定；结束只允许一次，成功后复盘不可覆盖。
  */
 
-/** 轮次 / 题号硬上限：挡住失控的重复记录（两种形式共用 24 题）。 */
+/** 题号硬上限：挡住失控的重复记录（24 题）。 */
 export const MAX_ROUNDS = 24;
 
 /** 主简历基准的 resumeRef（没有定制稿时）。 */
@@ -157,14 +156,6 @@ export class InterviewsStore {
     const job = this.jobs.get(jobId);
     if (job === null) throw new Error(`岗位不存在：${jobId}（先用 job_list 或岗位表查 id）`);
     if (job.jd.trim() === "") throw new Error("这个岗位还没有 JD，先在岗位表里补上再发起面试。");
-    const format: InterviewFormat = input.format === "free" ? "free" : "followup";
-    let rounds = 0;
-    if (format === "followup") {
-      rounds = Math.round(Number(input.rounds));
-      if (!Number.isFinite(rounds) || rounds < 1 || rounds > 12) {
-        throw new Error("轮次必须是 1–12 的整数。");
-      }
-    }
     const mode: InterviewMode = input.mode === "voice" ? "voice" : "text";
     const focus = typeof input.focus === "string" ? input.focus : "";
     const tailored = this.resumes.readTailored(jobId) !== null;
@@ -173,7 +164,7 @@ export class InterviewsStore {
       id: `iv_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       jobId,
       resumeRef: tailored ? tailoredResumeRef(jobId) : MAIN_RESUME_REF,
-      config: { format, rounds, mode, focus },
+      config: { mode, focus },
       rounds: [],
       review: null,
       reviewStatus: "idle",
@@ -187,9 +178,9 @@ export class InterviewsStore {
   }
 
   /**
-   * 记录 / 刷新一轮（面试官工具 interview_round_log 的落点）。
-   * 序号按记录顺序分配；模型把同一轮补记（追问记全了再记一次）时按主问题
-   * 匹配最后一轮整体覆盖，不产生重复轮次。
+   * 记录 / 刷新一题（面试官工具 interview_round_log 的落点）。
+   * 序号按记录顺序分配；模型把同一题补记（追问记全了再记一次）时按主问题
+   * 匹配最后一题整体覆盖，不产生重复题号。
    */
   logRound(
     id: string,
@@ -197,17 +188,15 @@ export class InterviewsStore {
   ): Interview {
     const interview = this.mustGet(id);
     if (interview.status === "finished") {
-      throw new Error("这场面试已经结束了，不能再记录轮次。");
+      throw new Error("这场面试已经结束了，不能再记录题目。");
     }
     if (interview.rounds.length >= MAX_ROUNDS) {
       throw new Error(
-        interview.config.format === "free"
-          ? `问答记录已达上限（${MAX_ROUNDS} 题）。该收束面试了（调用 interview_finish 结束面试）。`
-          : `轮次记录已达上限（设定 ${interview.config.rounds} 轮）。该收束面试了（调用 interview_finish 结束面试）。`,
+        `问答记录已达上限（${MAX_ROUNDS} 题）。该收束面试了（调用 interview_finish 结束面试）。`,
       );
     }
     const question = entry.question.trim();
-    if (question === "") throw new Error("question（本轮主问题）不能为空。");
+    if (question === "") throw new Error("question（本题主问题）不能为空。");
     const round: InterviewRound = {
       no: interview.rounds.length + 1,
       question,
@@ -423,11 +412,6 @@ function reviveInterview(raw: unknown, file: string): Interview | null {
   const id = file.slice(0, -".json".length);
   const now = nowIso();
   const config = isRecord(raw.config) ? raw.config : {};
-  const format: InterviewFormat =
-    (config.format ?? raw.format) === "free" ? "free" : "followup";
-  const roundsInput = Math.round(Number(config.rounds));
-  const roundsValue = Number.isFinite(roundsInput) && roundsInput >= 1 ? roundsInput : 5;
-  const configRounds = format === "free" ? 0 : roundsValue;
   const focusRaw = config.focus ?? raw.focus;
   const focus = typeof focusRaw === "string" ? focusRaw : "";
   const rounds: InterviewRound[] = Array.isArray(raw.rounds)
@@ -471,8 +455,6 @@ function reviveInterview(raw: unknown, file: string): Interview | null {
     jobId: str(raw.jobId),
     resumeRef: str(raw.resumeRef),
     config: {
-      format,
-      rounds: configRounds,
       mode: config.mode === "voice" ? "voice" : "text",
       focus,
     },

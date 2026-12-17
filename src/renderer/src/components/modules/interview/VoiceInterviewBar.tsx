@@ -24,7 +24,7 @@ export function VoiceInterviewBar({
   voice: ReturnType<typeof useVoiceInterview>;
   /** 聊天正在等面试官回复 / 生成：不提供可点的「开始回答」。 */
   busy: boolean;
-  /** 输入框已有手打草稿：不自动开麦，也禁用「开始回答」防止覆盖。 */
+  /** 输入框已有草稿：朗读结束仍不自动开麦（草稿优先），手动点「继续说」可接着往后说。 */
   hasDraft: boolean;
   onOpenSettings: () => void;
 }) {
@@ -64,15 +64,14 @@ export function VoiceInterviewBar({
               variant="outline"
               className="h-7 px-2.5"
               onClick={voice.startListening}
-              disabled={hasDraft}
               title={
                 hasDraft
-                  ? "输入框里已有手打内容：先发送或清空，再点「开始回答」"
+                  ? "把接下来要说的话接在输入框草稿后面继续回答（中间空一行）"
                   : "打开麦克风，用语音回答这一轮"
               }
             >
               <Mic />
-              开始回答
+              {hasDraft ? "继续说" : "开始回答"}
             </Button>
           )}
           {phase === "speaking" && (
@@ -97,10 +96,9 @@ export function VoiceInterviewBar({
                 variant="outline"
                 className="h-7 px-2.5"
                 onClick={voice.startListening}
-                disabled={hasDraft}
-                title={hasDraft ? "输入框里已有手打内容：先发送或清空，再点「重试」" : undefined}
+                title={hasDraft ? "把语音识别接在输入框草稿后面，中间空一行" : undefined}
               >
-                重试
+                {hasDraft ? "继续说" : "重试"}
               </Button>
               {(state.errorCode === null || CONFIG_ERRORS.has(state.errorCode)) && (
                 <Button
@@ -120,7 +118,9 @@ export function VoiceInterviewBar({
 
       {phase === "idle" && !busy && (
         <p className="mt-0.5 pl-6 text-[11px] leading-relaxed text-muted-foreground">
-          面试官的提问会自动朗读；也可以直接在输入框里打字。
+          {hasDraft
+            ? "点「继续说」会把后面的语音接在输入框草稿后面，中间空一行。"
+            : "面试官的提问会自动朗读；也可以直接在输入框里打字。"}
         </p>
       )}
       {phase === "error" && state.error !== null && (

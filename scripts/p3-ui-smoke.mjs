@@ -3,13 +3,12 @@
  *
  * 覆盖：
  * 1. 发起弹窗：无定制稿中性提示 + 「去生成」保留且「开始面试」可用；JD 缺失禁用开始；
- *    模型门控不回归；追问式 / 自由提问切换与轮次下拉显隐；侧重点多行大段输入；
- *    语音入口仍在。
- * 2. 自由提问（独立复盘 + 结构化总评）：发起记录 format=free / rounds=0 / focus 原样落盘 / 无定制稿 resumeRef=main/resume.md；
- *    开场指令包含形式与侧重点；面试页头部「自由提问」标签、无轮次进度、侧重点摘要与全文 title；
+ *    模型门控不回归；语音面试排第一位、未配置语音时默认文本；不再有「面试形式」与轮次选择；
+ *    侧重点多行大段输入；语音入口仍在。
+ * 2. 发起面试（自由提问 + 独立复盘 + 结构化总评）：记录 focus 原样落盘 / 无定制稿 resumeRef=main/resume.md；
+ *    开场指令要求自由提问并包含侧重点；面试页头部无轮次进度、无形式标签、侧重点摘要与全文 title；
  *    列表行「已记录 n 题」；逐题落账后「结束并出总评」保存总评；总评卡显示「问答记录 / 第 n 题」。
- * 3. 追问式：轮次下拉、头部轮次进度与进度条、列表行轮次进度、侧重点摘要；
- *    「结束并出总评」保存总评；总评卡显示「逐轮记录 / 第 n 轮」。
+ * 3. 有定制稿岗位再发起一场：绑定定制稿、侧重点摘要，无追问式/轮次进度；结束后结构化复盘卡。
  * 4. 浅色 / 深色各截图到 .tmp/p3-ui-shots/。
  *
  * 用法：pnpm build && node scripts/p3-ui-smoke.mjs
@@ -33,7 +32,7 @@ const assert = (cond, message) => {
 
 const FOCUS_TEXT =
   "重点考察我在大模型应用项目上的深度，行为面少问一些；\n也可以写这次想重点练的方向或薄弱项。\n\n第三行：还想少问八股题。";
-const FOLLOWUP_FOCUS = "追问式侧重点：深挖项目细节，少问概念题。";
+const SECOND_FOCUS = "第二场侧重点：深挖项目细节，少问概念题。";
 
 function parseBody(raw) {
   try {
@@ -235,23 +234,6 @@ function startModelServer() {
       }
       if (lastUser.includes("我选择提前结束")) {
         toolCall("interview_finish", {}, 60);
-        return;
-      }
-      if (lastUser.includes("第 1 轮提问")) {
-        // 追问式开场：只记 1 轮，然后等候选人回答 / 用户点结束。
-        if (roundLogs === 0) {
-          toolCall(
-            "interview_round_log",
-            {
-              question: "请介绍一下你最熟悉的一个前端项目。",
-              followUps: ["你具体负责哪一部分？"],
-              answer: "负责编辑器核心模块。",
-            },
-            250,
-          );
-        } else {
-          text("（等待候选人回答）");
-        }
         return;
       }
       if (lastUser.includes("自由提问")) {
@@ -617,30 +599,38 @@ try {
     await sleep(350);
   };
 
-  // ———————————————— 1. 发起弹窗：默认追问式 / 无定制稿中性提示 / 无 JD 禁用 / 模型门 ————————————————
+  // ———————————————— 1. 发起弹窗：语音第一 / 未配置语音默认文本 / 无形式与轮次 / 无 JD 禁用 / 模型门 ————————————————
 
   await openStartDialog("资深前端工程师");
   let dialogState = await evaluate(`(() => {
     const dialog = window.__startDialog();
     const buttons = [...dialog.querySelectorAll("button")];
-    const pressed = (text) =>
-      buttons.find((item) => (item.textContent ?? "").trim().startsWith(text))?.getAttribute("aria-pressed") === "true";
+    const find = (text) => buttons.find((item) => (item.textContent ?? "").trim().startsWith(text));
+    const pressed = (text) => find(text)?.getAttribute("aria-pressed") === "true";
+    const voiceButton = find("语音面试");
+    const textButton = find("文本面试");
     const start = buttons.find((item) => (item.textContent ?? "").includes("开始面试"));
+    const text = dialog.textContent ?? "";
     return {
-      followupPressed: pressed("追问式"),
-      freePressed: pressed("自由提问"),
+      voiceFirst: Boolean(voiceButton && textButton && (voiceButton.compareDocumentPosition(textButton) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
+      voicePressed: pressed("语音面试"),
+      textPressed: pressed("文本面试"),
+      hasFormatLabel: [...dialog.querySelectorAll('[data-slot="label"]')].some((node) => (node.textContent ?? "").includes("面试形式")),
+      hasFormatButtons: buttons.some((item) => /追问式|自由提问/.test((item.textContent ?? "").trim())),
       hasRoundsSelect: dialog.querySelector('[data-slot="select-trigger"]') !== null,
+      hasRoundsLabel: [...dialog.querySelectorAll('[data-slot="label"]')].some((node) => (node.textContent ?? "").trim() === "轮次"),
       hasFocusInput: dialog.querySelector("#interview-focus") !== null,
       placeholder: dialog.querySelector("#interview-focus")?.getAttribute("placeholder") ?? "",
       startDisabled: start?.disabled === true,
       hasVoiceButton: buttons.some((item) => (item.textContent ?? "").includes("语音面试")),
-      hasTailoredNotice: (dialog.textContent ?? "").includes("还没有定制简历"),
+      hasTailoredNotice: text.includes("还没有定制简历"),
     };
   })()`);
-  console.log("  · dialog(followup):", JSON.stringify(dialogState));
-  assert(dialogState.followupPressed, "默认选中「追问式」");
-  assert(!dialogState.freePressed, "「自由提问」默认未选中");
-  assert(dialogState.hasRoundsSelect, "追问式显示轮次下拉");
+  console.log("  · dialog(default):", JSON.stringify(dialogState));
+  assert(dialogState.voiceFirst, "语音面试排在文本面试前面");
+  assert(!dialogState.voicePressed && dialogState.textPressed, "未配置语音时默认选中文本面试");
+  assert(!dialogState.hasFormatLabel && !dialogState.hasFormatButtons, "弹窗不再提供「面试形式」选择（无追问式 / 自由提问）");
+  assert(!dialogState.hasRoundsSelect && !dialogState.hasRoundsLabel, "弹窗没有轮次下拉与标签");
   assert(dialogState.hasFocusInput, "弹窗提供「本次面试侧重点（选填）」多行输入框");
   assert(dialogState.placeholder.includes("重点考察我在大模型应用项目上的深度"), "侧重点 placeholder 符合规格");
   assert(!dialogState.startDisabled, "有 JD 且有定制稿时「开始面试」可用");
@@ -732,31 +722,27 @@ try {
       hasNeutralNotice: text.includes("这个岗位还没有定制简历，本次会以主简历为基准。"),
       hasGenerate: buttons.some((item) => (item.textContent ?? "").trim() === "去生成"),
       startDisabled: buttons.find((item) => (item.textContent ?? "").includes("开始面试"))?.disabled === true,
-      followupPressed: buttons.find((item) => (item.textContent ?? "").trim().startsWith("追问式"))?.getAttribute("aria-pressed") === "true",
+      textPressed: buttons.find((item) => (item.textContent ?? "").trim().startsWith("文本面试"))?.getAttribute("aria-pressed") === "true",
+      hasFormatButtons: buttons.some((item) => /追问式|自由提问/.test((item.textContent ?? "").trim())),
       hasRoundsSelect: dialog.querySelector('[data-slot="select-trigger"]') !== null,
     };
   })()`);
   assert(noTailored.hasNeutralNotice, "无定制稿时显示中性提示（以主简历为基准）");
   assert(noTailored.hasGenerate, "无定制稿时保留「去生成」入口");
   assert(!noTailored.startDisabled, "无定制稿时「开始面试」仍可用");
-  assert(noTailored.followupPressed && noTailored.hasRoundsSelect, "无定制稿时默认追问式并显示轮次");
+  assert(noTailored.textPressed && !noTailored.hasFormatButtons && !noTailored.hasRoundsSelect, "无定制稿时默认文本面试且无形式 / 轮次选择");
 
-  // 切到自由提问：隐藏轮次下拉，仍保留侧重点输入。
-  await evaluate(`window.__clickButton("自由提问", { within: '[role="dialog"]', includes: true })`);
-  await sleep(200);
-  const freeDialog = await evaluate(`(() => {
+  // 侧重点输入仍在，且没有轮次下拉。
+  const focusDialog = await evaluate(`(() => {
     const dialog = window.__startDialog();
-    const buttons = [...dialog.querySelectorAll("button")];
     return {
-      freePressed: buttons.find((item) => (item.textContent ?? "").trim().startsWith("自由提问"))?.getAttribute("aria-pressed") === "true",
+      hasFocusInput: dialog.querySelector("#interview-focus") !== null,
       hasRoundsSelect: dialog.querySelector('[data-slot="select-trigger"]') !== null,
       hasRoundsLabel: [...dialog.querySelectorAll('[data-slot="label"]')].some((node) => (node.textContent ?? "").trim() === "轮次"),
-      hasFocusInput: dialog.querySelector("#interview-focus") !== null,
     };
   })()`);
-  assert(freeDialog.freePressed, "点击后选中「自由提问」");
-  assert(!freeDialog.hasRoundsSelect && !freeDialog.hasRoundsLabel, "自由提问隐藏轮次下拉与标签");
-  assert(freeDialog.hasFocusInput, "自由提问仍提供侧重点输入框");
+  assert(focusDialog.hasFocusInput, "面试弹窗提供侧重点输入框");
+  assert(!focusDialog.hasRoundsSelect && !focusDialog.hasRoundsLabel, "面试弹窗没有轮次下拉与标签");
 
   // 输入多行大段侧重点。
   const filled = await evaluate(`window.__setTextarea("#interview-focus", ${JSON.stringify(FOCUS_TEXT)})`);
@@ -768,7 +754,7 @@ try {
   await evaluate(`window.__clickButton("开始面试", { within: '[role="dialog"]', includes: true })`);
   if (
     !(await waitFor(
-      `window.goodjob.interviews.list().then((list) => list.some((item) => item.config.format === "free"))`,
+      `window.goodjob.interviews.list().then((list) => list.some((item) => item.config.focus === ${JSON.stringify(FOCUS_TEXT)}))`,
       10000,
       150,
     ))
@@ -776,15 +762,15 @@ try {
     throw new Error("自由提问面试没有创建成功");
   }
   const freeRecord = await evaluate(
-    `window.goodjob.interviews.list().then((list) => list.find((item) => item.config.format === "free"))`,
+    `window.goodjob.interviews.list().then((list) => list.find((item) => item.config.focus === ${JSON.stringify(FOCUS_TEXT)}))`,
   );
-  assert(freeRecord.config.format === "free", "记录保存 format=free");
-  assert(freeRecord.config.rounds === 0, "自由提问记录不要求轮次（rounds=0）");
+  assert(!("format" in freeRecord.config), "记录不再保存面试形式字段");
+  assert(!("rounds" in freeRecord.config), "记录不再保存轮次字段");
   assert(freeRecord.config.focus === FOCUS_TEXT, "侧重点多行文本原样保存");
   assert(freeRecord.config.mode === "text", "文本模式保存");
   assert(freeRecord.resumeRef === "main/resume.md", "无定制稿记录以主简历为基准");
 
-  // 进入面试页：假模型首轮延迟期间检查运行中头部（无轮次进度 / 有自由提问标签 / 侧重点摘要）。
+  // 进入面试页：假模型首题延迟期间检查运行中头部（无轮次进度 / 无形式标签 / 侧重点摘要）。
   if (!(await waitFor(`window.__activeText().includes("结束并出总评")`, 10000))) {
     throw new Error("发起后没有进入面试页");
   }
@@ -794,20 +780,22 @@ try {
     const focusNode = [...document.querySelectorAll("[title]")].find(
       (node) => node.getAttribute("title") === ${JSON.stringify(FOCUS_TEXT)} && (node.textContent ?? "").includes("侧重点"),
     );
+    const buttons = [...document.querySelectorAll("button")].filter(window.__visible);
     return {
       text,
-      hasFreeTag: text.includes("自由提问"),
+      hasFormatBadge: buttons.some((item) => /追问式|自由提问/.test((item.textContent ?? "").trim())),
       hasRoundProgress: /第 \\d+ \\/ \\d+ 轮/.test(text),
-      hasProgressBar: document.querySelector('[style*="width"]') !== null,
+      hasProgressBar: (window.__activeModule()?.querySelectorAll("div.h-1.overflow-hidden.rounded-full.bg-muted").length ?? 0) > 0,
       hasFinish: text.includes("结束并出总评"),
       hasFocusSummary: focusNode !== undefined,
       focusText: focusNode?.textContent ?? "",
       listZero: text.includes("已记录 0 题"),
     };
   })()`);
-  assert(freeRunning.hasFreeTag, "自由提问头部显示「自由提问」");
-  assert(!freeRunning.hasRoundProgress, "自由提问头部没有「第 x / y 轮」进度");
-  assert(freeRunning.hasFinish, "自由提问仍有「结束并出总评」按钮");
+  assert(!freeRunning.hasFormatBadge, "面试页不再显示追问式 / 自由提问形式标签");
+  assert(!freeRunning.hasRoundProgress, "头部没有「第 x / y 轮」进度");
+  assert(!freeRunning.hasProgressBar, "头部没有轮次进度条");
+  assert(freeRunning.hasFinish, "仍有「结束并出总评」按钮");
   assert(freeRunning.hasFocusSummary, "侧重点摘要显示在头部且 title 为全文（悬停看全文）");
   assert(freeRunning.focusText.includes("侧重点：重点考察我在大模型应用项目上的深度"), "侧重点摘要文案可见");
 
@@ -823,8 +811,8 @@ try {
     }
     return "";
   })()`);
-  assert(freeConversationPrompt.includes("自由提问"), "自由提问开场指令按形式生成");
-  assert(freeConversationPrompt.includes("company_info"), "自由提问开场指令要求查公司档案与调研");
+  assert(freeConversationPrompt.includes("自由提问"), "开场指令要求开始自由提问");
+  assert(freeConversationPrompt.includes("company_info"), "开场指令要求查公司档案与调研");
   assert(freeConversationPrompt.includes("重点考察我在大模型应用项目上的深度"), "侧重点随开场指令一起生效");
   await shot("page-free-running-light.png");
 
@@ -905,103 +893,104 @@ try {
   assert(!freeFinishedUi.text.includes("重新评估"), "新复盘卡不出现重新评估入口");
   await shot("page-free-finished-light.png");
 
-  // ———————————————— 3. 追问式：轮次下拉 + 进度 + 总评卡「逐轮记录」 ————————————————
+  // ———————————————— 3. 有定制稿岗位：绑定定制稿 + 侧重点 + 结构化复盘卡 ————————————————
 
   await goAgentPage();
   await openStartDialog("资深前端工程师");
-  const followupDialog = await evaluate(`(() => {
+  const secondDialog = await evaluate(`(() => {
     const dialog = window.__startDialog();
     const buttons = [...dialog.querySelectorAll("button")];
     return {
       hasText: dialog.textContent ?? "",
       hasNeutralNotice: (dialog.textContent ?? "").includes("还没有定制简历"),
-      followupPressed: buttons.find((item) => (item.textContent ?? "").trim().startsWith("追问式"))?.getAttribute("aria-pressed") === "true",
+      textPressed: buttons.find((item) => (item.textContent ?? "").trim().startsWith("文本面试"))?.getAttribute("aria-pressed") === "true",
+      hasFormatButtons: buttons.some((item) => /追问式|自由提问/.test((item.textContent ?? "").trim())),
       hasRoundsSelect: dialog.querySelector('[data-slot="select-trigger"]') !== null,
-      hasTailoredNotice: (dialog.textContent ?? "").includes("已有定制稿"),
     };
   })()`);
-  assert(!followupDialog.hasNeutralNotice, "有定制稿岗位不显示主简历基准中性提示");
-  assert(followupDialog.followupPressed && followupDialog.hasRoundsSelect, "追问式默认选中并显示轮次下拉");
-  assert(await evaluate(`window.__setTextarea("#interview-focus", ${JSON.stringify(FOLLOWUP_FOCUS)})`), "追问式可填侧重点");
+  assert(!secondDialog.hasNeutralNotice, "有定制稿岗位不显示主简历基准中性提示");
+  assert(secondDialog.textPressed && !secondDialog.hasFormatButtons && !secondDialog.hasRoundsSelect, "有定制稿岗位同样只有文本 / 语音模式，无形式与轮次选择");
+  assert(await evaluate(`window.__setTextarea("#interview-focus", ${JSON.stringify(SECOND_FOCUS)})`), "可填侧重点");
   await evaluate(`window.__clickButton("开始面试", { within: '[role="dialog"]', includes: true })`);
   if (
     !(await waitFor(
-      `window.goodjob.interviews.list().then((list) => list.some((item) => item.config.format === "followup" && item.config.focus === ${JSON.stringify(FOLLOWUP_FOCUS)}))`,
+      `window.goodjob.interviews.list().then((list) => list.some((item) => item.config.focus === ${JSON.stringify(SECOND_FOCUS)}))`,
       10000,
       150,
     ))
   ) {
-    throw new Error("追问式面试没有创建成功");
+    throw new Error("第二场面试没有创建成功");
   }
-  const followupRecord = await evaluate(
-    `window.goodjob.interviews.list().then((list) => list.find((item) => item.config.format === "followup" && item.config.focus === ${JSON.stringify(FOLLOWUP_FOCUS)}))`,
+  const secondRecord = await evaluate(
+    `window.goodjob.interviews.list().then((list) => list.find((item) => item.config.focus === ${JSON.stringify(SECOND_FOCUS)}))`,
   );
-  assert(followupRecord.resumeRef === `tailored/${seed.jobA}.md`, "有定制稿时 resumeRef 指向定制稿");
-  assert(followupRecord.config.rounds === 5, "追问式记录保存轮次（默认 5）");
+  assert(secondRecord.resumeRef === `tailored/${seed.jobA}.md`, "有定制稿时 resumeRef 指向定制稿");
+  assert(secondRecord.config.mode === "text", "第二场保存文本模式");
+  assert(!("format" in secondRecord.config) && !("rounds" in secondRecord.config), "第二场记录不含面试形式 / 轮次字段");
 
   if (
     !(await waitFor(
       `window.goodjob.interviews.list().then((list) => {
-        const item = list.find((entry) => entry.id === ${JSON.stringify(followupRecord.id)});
+        const item = list.find((entry) => entry.id === ${JSON.stringify(secondRecord.id)});
         return item && item.rounds.length >= 1 && item.status === "running";
       })`,
       10000,
       200,
     ))
   ) {
-    throw new Error("追问式没有记录第 1 轮");
+    throw new Error("第二场面试没有记录第 1 题");
   }
   await sleep(600);
-  const followupRunning = await evaluate(`(() => {
+  const secondRunning = await evaluate(`(() => {
     const text = window.__activeText();
     const focusNode = [...document.querySelectorAll("[title]")].find(
-      (node) => node.getAttribute("title") === ${JSON.stringify(FOLLOWUP_FOCUS)},
+      (node) => node.getAttribute("title") === ${JSON.stringify(SECOND_FOCUS)},
     );
     return {
       text,
-      hasRoundProgress: /第 2 \\/ 5 轮/.test(text),
-      hasListProgress: text.includes("已记录 1/5 轮"),
+      hasRoundProgress: /第 \\d+ \\/ \\d+ 轮/.test(text),
+      hasListProgress: /已记录 \\d+ 题/.test(text),
       hasFocus: focusNode !== undefined,
       hasFinish: text.includes("结束并出总评"),
     };
   })()`);
-  assert(followupRunning.hasRoundProgress, "追问式头部保留「第 x / y 轮」进度");
-  assert(followupRunning.hasListProgress, "追问式列表行保留「已记录 n/N 轮」");
-  assert(followupRunning.hasFocus, "追问式头部也显示侧重点摘要");
-  assert(followupRunning.hasFinish, "追问式存在「结束并出总评」按钮");
-  await shot("page-followup-running-light.png");
+  assert(!secondRunning.hasRoundProgress, "第二场头部没有轮次进度");
+  assert(secondRunning.hasListProgress, "列表行显示「已记录 n 题」");
+  assert(secondRunning.hasFocus, "头部显示侧重点摘要");
+  assert(secondRunning.hasFinish, "存在「结束并出总评」按钮");
+  await shot("page-second-running-light.png");
 
   await evaluate(`window.__clickButton("结束并出总评", { within: "body", includes: true })`);
   if (
     !(await waitFor(
       `window.goodjob.interviews.list().then((list) => {
-        const item = list.find((entry) => entry.id === ${JSON.stringify(followupRecord.id)});
+        const item = list.find((entry) => entry.id === ${JSON.stringify(secondRecord.id)});
         return item && item.status === "finished" && item.reviewStatus === "ready" && item.review !== null;
       })`,
       15000,
       200,
     ))
   ) {
-    throw new Error("追问式结束没有保存总评");
+    throw new Error("第二场面试结束没有保存总评");
   }
   await sleep(600);
-  const followupFinished = await evaluate(`(() => {
+  const secondFinished = await evaluate(`(() => {
     const text = window.__activeText();
     return {
       text,
       reviewTitle: text.includes("复盘总评"),
-      roundLabel: text.includes("第 1 轮"),
-      question: text.includes("请介绍一下你最熟悉的一个前端项目。"),
+      roundLabel: text.includes("第 1 题"),
+      question: text.includes("请先做个自我介绍。"),
       hasVerdict: text.includes("表现突出"),
       hasSummary: text.includes("第 1 题/轮复盘"),
       noOldTimeline: !text.includes("逐轮记录") && !text.includes("问答记录"),
     };
   })()`);
-  assert(followupFinished.reviewTitle && followupFinished.roundLabel, "追问式复盘卡显示「复盘总评 / 第 1 轮」");
-  assert(followupFinished.question && followupFinished.hasSummary, "追问式复盘卡展示主问题与逐题复盘");
-  assert(followupFinished.hasVerdict, "逐题复盘显示判定徽标（表现突出 / 表现一般 / 待提升）");
-  assert(followupFinished.noOldTimeline, "新结构化复盘卡不再以旧时间线为主展示");
-  await shot("page-followup-finished-light.png");
+  assert(secondFinished.reviewTitle && secondFinished.roundLabel, "复盘卡显示「复盘总评 / 第 1 题」");
+  assert(secondFinished.question && secondFinished.hasSummary, "复盘卡展示主问题与逐题复盘");
+  assert(secondFinished.hasVerdict, "逐题复盘显示判定徽标（表现突出 / 表现一般 / 待提升）");
+  assert(secondFinished.noOldTimeline, "新结构化复盘卡不再以旧时间线为主展示");
+  await shot("page-second-finished-light.png");
 
   // ———————————————— 4. 深色：面试页总评 + 发起弹窗各看一眼 ————————————————
 
@@ -1010,41 +999,46 @@ try {
   await sleep(600);
   const isDark = await evaluate(`document.documentElement.classList.contains("dark")`);
   assert(isDark, "切换到深色主题");
-  await shot("page-followup-finished-dark.png");
+  await shot("page-second-finished-dark.png");
 
-  // 深色下回到自由提问总评页截图（左栏选那场自由提问列表行）。
+  // 深色下回到另一场面试总评页截图（左栏选 AI 产品经理面试行）。
   const selectFree = await evaluate(`(() => {
     const button = [...document.querySelectorAll("button")].find((item) => {
       if (!window.__visible(item)) return false;
       const text = item.textContent ?? "";
-      return text.includes("AI 产品经理（无定制稿）") && text.includes("自由提问");
+      return text.includes("AI 产品经理（无定制稿）") && text.includes("共 2 题");
     });
     if (!button) return false;
     window.__tap(button);
     return true;
   })()`);
-  assert(selectFree, "面试列表能按自由提问行选回那场面试");
+  assert(selectFree, "面试列表能按岗位行选回另一场面试");
   await sleep(500);
   await shot("page-free-finished-dark.png");
 
   await goAgentPage();
   await openStartDialog("资深前端工程师");
-  await shot("dialog-followup-dark.png");
-  await evaluate(`window.__clickButton("自由提问", { within: '[role="dialog"]', includes: true })`);
-  await sleep(200);
+  await shot("dialog-default-dark.png");
   await evaluate(`window.__setTextarea("#interview-focus", ${JSON.stringify(FOCUS_TEXT)})`);
   await sleep(200);
   await shot("dialog-free-dark.png");
-  // 深色下断言自由提问隐藏轮次、侧重点输入仍在。
-  const darkFreeDialog = await evaluate(`(() => {
+  // 深色下断言：没有面试形式 / 轮次，侧重点输入仍在，语音卡片排第一。
+  const darkDialog = await evaluate(`(() => {
     const dialog = window.__startDialog();
+    const buttons = [...dialog.querySelectorAll("button")];
+    const find = (text) => buttons.find((item) => (item.textContent ?? "").trim().startsWith(text));
+    const voiceButton = find("语音面试");
+    const textButton = find("文本面试");
     return {
-      freePressed: [...dialog.querySelectorAll("button")].find((item) => (item.textContent ?? "").trim().startsWith("自由提问"))?.getAttribute("aria-pressed") === "true",
+      voiceFirst: Boolean(voiceButton && textButton && (voiceButton.compareDocumentPosition(textButton) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
+      textPressed: textButton?.getAttribute("aria-pressed") === "true",
+      hasFormatButtons: buttons.some((item) => /追问式|自由提问/.test((item.textContent ?? "").trim())),
       hasRoundsSelect: dialog.querySelector('[data-slot="select-trigger"]') !== null,
       hasFocus: dialog.querySelector("#interview-focus") !== null,
     };
   })()`);
-  assert(darkFreeDialog.freePressed && !darkFreeDialog.hasRoundsSelect && darkFreeDialog.hasFocus, "深色下自由提问切换 / 隐藏轮次 / 侧重点输入正常");
+  assert(darkDialog.voiceFirst && darkDialog.textPressed, "深色下语音面试仍排第一、未配置语音默认文本");
+  assert(!darkDialog.hasFormatButtons && !darkDialog.hasRoundsSelect && darkDialog.hasFocus, "深色下无形式 / 轮次选择且侧重点输入正常");
   await closeDialog();
 
   assert(!errors.some((line) => line.includes("Uncaught")), "走查过程没有未捕获异常");

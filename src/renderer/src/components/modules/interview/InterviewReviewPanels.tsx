@@ -165,8 +165,6 @@ function LegacyReviewCard({
   interview: Interview;
   review: InterviewReview;
 }) {
-  const freeFormat = interview.config.format === "free";
-  const unit = freeFormat ? "题" : "轮";
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
@@ -205,14 +203,12 @@ function LegacyReviewCard({
 
         {interview.rounds.length > 0 && (
           <section>
-            <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-              {freeFormat ? "问答记录" : "逐轮记录"}
-            </h3>
+            <h3 className="mb-2 text-xs font-medium text-muted-foreground">问答记录</h3>
             <ol className="space-y-3">
               {interview.rounds.map((round) => (
                 <li key={round.no} className="border-l-2 border-border/60 pl-3">
                   <p className="text-[11px] font-medium tracking-wide text-muted-foreground">
-                    第 {round.no} {unit}
+                    第 {round.no} 题
                   </p>
                   <p className="mt-0.5 text-sm font-medium">{round.question}</p>
                   {round.followUps?.map((followUp, index) => (
@@ -246,7 +242,7 @@ function StructuredReviewCard({
   interview: Interview;
   review: InterviewReview;
 }) {
-  const unit = interview.config.format === "free" ? "题" : "轮";
+  const unit = "题";
   const dimensions = review.dimensions ?? [];
   const assessments = review.roundAssessments ?? [];
   const roundsByNo = new Map(interview.rounds.map((round) => [round.no, round]));

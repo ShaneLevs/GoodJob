@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { MessageSquareText, Mic, Users } from "lucide-react";
 
-import type { InterviewFormat, InterviewMode, Job } from "@shared/types";
+import type { InterviewMode, Job } from "@shared/types";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -14,18 +14,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 /**
- * 发起模拟面试：选形式（追问式 / 自由提问）、轮次（仅追问式）、模式（文本 / 语音）
- * 与本次面试侧重点（选填）。
+ * 发起模拟面试：选择面试方式（语音优先，未配置语音时使用文本）与本次面试侧重点（选填）。
  * 语音模式要先把「设置 → Agent 设置 → 语音模型」的 TTS 与 ASR 都配好；
  * 没配好时给出直达设置的入口，不把按钮置灰（用户得先知道差什么）。
  * 前置校验在弹窗里给引导：无 JD → 去编辑补上（开始按钮禁用）；无定制稿 → 中性提示
@@ -51,18 +43,16 @@ export function InterviewStartDialog({
   onOpenVoiceSettings: () => void;
   onStarted: (interviewId: string) => void;
 }) {
-  const [format, setFormat] = useState<InterviewFormat>("followup");
-  const [rounds, setRounds] = useState("5");
   const [mode, setMode] = useState<InterviewMode>("text");
   const [focus, setFocus] = useState("");
   const [voiceReady, setVoiceReady] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const modeTouchedRef = useRef(false);
 
   useEffect(() => {
     if (job === null) return;
-    setFormat("followup");
-    setRounds("5");
+    modeTouchedRef.current = false;
     setMode("text");
     setFocus("");
     setError(null);
@@ -70,6 +60,7 @@ export function InterviewStartDialog({
   }, [job]);
 
   // 语音可用性是全局设置：每次打开都重新读，用户刚去设置里填完 Key 回来就能选。
+  // 排序上语音优先：语音配置就绪时默认选语音，未配置才默认文本；用户手动选过则尊重用户选择。
   useEffect(() => {
     if (job === null) return;
     let alive = true;
@@ -77,10 +68,15 @@ export function InterviewStartDialog({
     void window.goodjob.voice
       .getSettings()
       .then((settings) => {
-        if (alive) setVoiceReady(settings.ready.interview);
+        if (!alive) return;
+        const ready = settings.ready.interview;
+        setVoiceReady(ready);
+        if (!modeTouchedRef.current) setMode(ready ? "voice" : "text");
       })
       .catch(() => {
-        if (alive) setVoiceReady(false);
+        if (!alive) return;
+        setVoiceReady(false);
+        if (!modeTouchedRef.current) setMode("text");
       });
     return () => {
       alive = false;
@@ -89,6 +85,11 @@ export function InterviewStartDialog({
 
   const jdMissing = job !== null && job.jd.trim() === "";
   const ready = !jdMissing;
+
+  const chooseMode = (next: InterviewMode): void => {
+    modeTouchedRef.current = true;
+    setMode(next);
+  };
 
   const start = (): void => {
     if (job === null) return;
@@ -102,10 +103,8 @@ export function InterviewStartDialog({
       void window.goodjob.interviews
         .create({
           jobId: job.id,
-          format,
           mode,
           focus,
-          ...(format === "followup" ? { rounds: Number(rounds) } : {}),
         })
         .then((interview) => {
           onClose();
@@ -170,13 +169,6 @@ export function InterviewStartDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <ModeButton
-              selected={mode === "text"}
-              icon={<MessageSquareText className="size-4" />}
-              title="文本面试"
-              hint="打字问答"
-              onClick={() => setMode("text")}
-            />
-            <ModeButton
               selected={mode === "voice"}
               icon={<Mic className="size-4" />}
               title="语音面试"
@@ -187,7 +179,14 @@ export function InterviewStartDialog({
                     ? "面试官朗读 · 你说回答"
                     : "语音模型未配置"
               }
-              onClick={() => setMode("voice")}
+              onClick={() => chooseMode("voice")}
+            />
+            <ModeButton
+              selected={mode === "text"}
+              icon={<MessageSquareText className="size-4" />}
+              title="文本面试"
+              hint="打字问答"
+              onClick={() => chooseMode("text")}
             />
           </div>
 
@@ -210,50 +209,9 @@ export function InterviewStartDialog({
             </div>
           )}
 
-          <div className="grid gap-1.5">
-            <Label>面试形式</Label>
-            <div className="grid grid-cols-2 gap-3">
-              <ModeButton
-                selected={format === "followup"}
-                icon={<Users className="size-4" />}
-                title="追问式"
-                hint="按设定轮次，每轮主问题 + 追问"
-                onClick={() => setFormat("followup")}
-              />
-              <ModeButton
-                selected={format === "free"}
-                icon={<MessageSquareText className="size-4" />}
-                title="自由提问"
-                hint="不设轮次，自主选题、可自然追问"
-                onClick={() => setFormat("free")}
-              />
-            </div>
-          </div>
-
-          {format === "followup" ? (
-            <div className="grid gap-1.5">
-              <Label>轮次</Label>
-              <Select value={rounds} onValueChange={setRounds}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {["3", "5", "8", "10"].map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value} 轮
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                每轮 = 1 个主问题 + 0~2 个追问（追问不计入轮次）；轮次走完自动出总评，也可随时提前结束。
-              </p>
-            </div>
-          ) : (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              自由提问不设固定题数与轮次：面试官根据岗位 JD、简历基准与公司信息自主选题，覆盖常见面试问题后收束并出总评；也可随时提前结束。
-            </p>
-          )}
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            不设固定题数与轮次：面试官根据岗位 JD、简历基准与公司信息自主选题，覆盖常见面试问题后收束并出总评；也可随时提前结束。
+          </p>
 
           <div className="grid gap-1.5">
             <Label htmlFor="interview-focus">本次面试侧重点（选填）</Label>
@@ -266,7 +224,7 @@ export function InterviewStartDialog({
               className="max-h-48 min-h-24 overflow-y-auto"
             />
             <p className="text-xs text-muted-foreground">
-              侧重点会随面试记录保存，并在开场与每一轮持续注入；留空则按岗位与简历常规重点出题。
+              侧重点会随面试记录保存，并在开场与每一题持续注入；留空则按岗位与简历常规重点出题。
             </p>
           </div>
         </div>

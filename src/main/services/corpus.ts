@@ -273,7 +273,7 @@ function describeTranscript(turns: CorpusTranscriptTurn[]): string {
 }
 
 function describeRounds(interview: Interview): string {
-  if (interview.rounds.length === 0) return "（本场没有结构化轮次记录）";
+  if (interview.rounds.length === 0) return "（本场没有结构化题目记录）";
   return interview.rounds
     .map((round) => {
       const lines = [`题号 ${round.no}｜主问题：${round.question.trim()}`];
@@ -300,10 +300,10 @@ export function buildCorpusImportPrompt(input: {
     "【本场信息】",
     `岗位：${job?.title ?? "（岗位已删除或未找到）"}`,
     job !== null && job.jd.trim() !== "" ? `岗位 JD（仅作理解背景，不要照抄成回答）：\n${job.jd.trim().slice(0, 1200)}` : "",
-    `面试形式：${interview.config.format === "free" ? "自由提问" : "追问式"}；模式：${interview.config.mode === "voice" ? "语音" : "文本"}`,
+    `模式：${interview.config.mode === "voice" ? "语音" : "文本"}`,
     interview.config.focus.trim() !== "" ? `本场侧重点：${interview.config.focus.trim()}` : "",
     "",
-    "【结构化轮次记录（只用于对齐题号与题目，不是回答的最高权威）】",
+    "【本场结构化题目记录（只用于对齐题号与题目，不是回答的最高权威）】",
     describeRounds(interview),
     "",
     "【本场完整对话原文（回答的最高权威）】",

@@ -362,33 +362,26 @@ export interface PipelineDraft {
 
 export type InterviewMode = "text" | "voice";
 
-/** 面试形式：追问式（按设定轮次逐轮提问，默认）或自由提问（自主选题、不设轮次）。 */
-export type InterviewFormat = "followup" | "free";
-
-/** 面试配置：发起时选定，进行中不可修改；轮次只对追问式生效。 */
+/** 面试配置：发起时选定，进行中不可修改。 */
 export interface InterviewConfig {
-  /** 面试形式；旧记录缺失按追问式读取。 */
-  format: InterviewFormat;
-  /** 追问式的设定轮次（1–12）；自由提问无轮次，存 0。 */
-  rounds: number;
   mode: InterviewMode;
   /** 本次面试侧重点（选填，原样保存）；旧记录缺失按空字符串读取。 */
   focus: string;
 }
 
-/** 一轮面试记录：主问题 + 0~2 个追问（追问不计入用户设定的轮次）+ 回答。 */
+/** 一题面试记录：主问题 + 追问（不限条数）+ 回答。 */
 export interface InterviewRound {
-  /** 轮次序号（从 1 开始，由 store 按记录顺序分配，模型不能指定）。 */
+  /** 题号（从 1 开始，由 store 按记录顺序分配，模型不能指定）。 */
   no: number;
-  /** 本轮主问题。 */
+  /** 本题主问题。 */
   question: string;
-  /** 追问列表（0~2 条）。 */
+  /** 追问列表。 */
   followUps?: string[];
   /** 候选人的回答（要点）。 */
   answer: string;
-  /** 本轮表现小结（出总评时按轮补写）。 */
+  /** 本题表现小结（出总评时按题补写）。 */
   note?: string;
-  /** M2 语音轮次标记（不存音频本体）。 */
+  /** 语音题标记（不存音频本体）。 */
   audioMark?: string;
 }
 
@@ -488,10 +481,6 @@ export interface Interview {
 /** 发起面试的入参（渲染层弹窗 / 后续入口共用）。 */
 export interface InterviewCreateInput {
   jobId: string;
-  /** 面试形式，省略按追问式（兼容旧调用）。 */
-  format?: InterviewFormat;
-  /** 追问式轮次（1–12）；自由提问忽略且不要求。 */
-  rounds?: number;
   mode: InterviewMode;
   /** 本次面试侧重点（选填，原样保存）。 */
   focus?: string;

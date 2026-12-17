@@ -8,6 +8,7 @@ import type {
 } from "@shared/types";
 
 import type { RootPaths } from "../workspace/paths";
+import { GOODJOB_USER_AGENT } from "../user-agent";
 
 /**
  * models.dev 模型库（https://models.dev/api.json）的只读查询。
@@ -95,7 +96,7 @@ async function loadCatalog(paths: RootPaths): Promise<CatalogIndex> {
 
     try {
       const response = await fetch(CATALOG_URL, {
-        headers: { accept: "application/json", "user-agent": "GoodJob" },
+        headers: { accept: "application/json", "user-agent": GOODJOB_USER_AGENT },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

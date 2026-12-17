@@ -5,6 +5,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
 
 import type { ModelsStore, ResolvedModel } from "../stores/models";
+import { GOODJOB_USER_AGENT } from "../user-agent";
 import { withLogging, type LogContext } from "../logging/middleware";
 import {
   withModelFallback,
@@ -14,22 +15,20 @@ import {
 import { withCallTimeout } from "./model-timeout";
 
 /**
- * 请求头里的标识。AI SDK 的 `ToolLoopAgent` 会追加 `ai-sdk-agent/tool-loop`，
- * 换成仓库标识，供应商侧的调用统计里认得出是我们。
- */
-const AGENT_IDENTITY = "ShaneLevs/GoodJob";
-
-/**
- * 改写 AI SDK 拼出的 `user-agent`：把 agent 标记换成仓库标识。
- * 其余 SDK 标记（`ai/<version>` 等）保持原样，升级排查时还要靠它们。
+ * 给 AI SDK 拼出的 `user-agent` 统一打上仓库标识。所有经 AI SDK 的模型调用
+ * （ToolLoopAgent 与普通 generateText / streamText）都会经过这里：
+ * - `ToolLoopAgent` 追加的 `ai-sdk-agent/tool-loop` 直接去掉；
+ * - 仓库标识始终放在最前面，普通调用也会补上，且不会重复；
+ * - 其余 SDK 标记（`ai/<version>` 等）保持原样，升级排查时还要靠它们。
  */
 const identifyAgent: typeof fetch = async (input, init) => {
   const headers = new Headers(input instanceof Request ? input.headers : undefined);
   new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
-  const userAgent = headers.get("user-agent");
-  if (userAgent) {
-    headers.set("user-agent", userAgent.replaceAll(/ai-sdk-agent\/[^\s]+/g, AGENT_IDENTITY));
-  }
+  const userAgent = headers.get("user-agent") ?? "";
+  const rest = userAgent
+    .split(/\s+/)
+    .filter((part) => part !== "" && part !== GOODJOB_USER_AGENT && !part.startsWith("ai-sdk-agent/"));
+  headers.set("user-agent", [GOODJOB_USER_AGENT, ...rest].join(" "));
   return input instanceof Request
     ? fetch(new Request(input, { ...init, headers }))
     : fetch(input, { ...init, headers });

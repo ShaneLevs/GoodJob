@@ -429,7 +429,7 @@ writeJson(path.join(workspaceDir, "interviews", `${failedId}.json`), {
   id: failedId,
   jobId: seedJobId,
   resumeRef: "main/resume.md",
-  config: { format: "followup", rounds: 2, mode: "text", focus: "" },
+  config: { mode: "text", focus: "" },
   rounds: [{ no: 1, question: "失败前的题", answer: "我负责核心模块。", followUps: [] }],
   review: null,
   reviewStatus: "failed",
@@ -471,7 +471,7 @@ writeJson(path.join(workspaceDir, "interviews", `${blankId}.json`), {
   id: blankId,
   jobId: seedJobId,
   resumeRef: "main/resume.md",
-  config: { format: "followup", rounds: 2, mode: "text", focus: "" },
+  config: { mode: "text", focus: "" },
   rounds: [],
   review: {
     score: null,
@@ -691,7 +691,6 @@ try {
   // 新建一场自由提问面试（在进入面试页之前创建，进入时默认选中进行中的那一场）。
   const createdFree = await evaluate(`window.goodjob.interviews.create({
     jobId: ${JSON.stringify(seedJobId)},
-    format: "free",
     mode: "text"
   })`);
   const freeId = createdFree.id;
@@ -1040,7 +1039,7 @@ try {
   })()`);
   assert(legacyUi.cardText.includes("旧版总评") && legacyUi.cardText.includes("这是旧 Markdown 总评。"), "旧记录显示旧 Markdown 总评");
   assert(legacyUi.cardText.includes("旧亮点") && legacyUi.cardText.includes("旧风险") && legacyUi.cardText.includes("旧建议"), "旧记录显示亮点 / 风险 / 建议");
-  assert(legacyUi.cardText.includes("逐轮记录") && legacyUi.cardText.includes("旧记录题目") && legacyUi.cardText.includes("旧记录小结"), "旧记录保留逐轮时间线");
+  assert(legacyUi.cardText.includes("问答记录") && legacyUi.cardText.includes("旧记录题目") && legacyUi.cardText.includes("旧记录小结"), "旧记录保留问答记录时间线");
   assert(!legacyUi.cardText.includes("四维总览") && !legacyUi.cardText.includes("逐题复盘"), "旧记录不展示新四维结构");
   assert(!legacyUi.activeText.includes("重新评估"), "旧记录不出现「重新评估」入口");
   assert(legacyUi.rowText.includes("72"), "旧记录列表行显示分数徽标");

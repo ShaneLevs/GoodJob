@@ -43,7 +43,8 @@ export function useVoiceInterview({
   /** 最近一次失败是「语音模型没配好」：状态条上要直接给「去设置」。 */
   needsSettings: boolean;
   startListening: () => void;
-  finishAnswer: () => void;
+  /** 完成回答；baseDraft 是聆听前输入框已有的草稿，会与识别文本空行拼接。 */
+  finishAnswer: (baseDraft?: string, onSent?: () => void) => void;
   stopSpeaking: () => void;
   stopAll: () => void;
   /** 用户点进输入框或直接打字：立刻停麦，把实时转写原样留给输入框当草稿。 */
@@ -193,7 +194,7 @@ export function useVoiceInterview({
     });
   }, []);
 
-  const finishAnswer = useCallback((): void => {
+  const finishAnswer = useCallback((baseDraft = "", onSent?: () => void): void => {
     if (finishingRef.current || phaseRef.current === "recognizing") return;
     finishingRef.current = true;
     const generation = generationRef.current;
@@ -211,12 +212,17 @@ export function useVoiceInterview({
           return;
         }
         finishingRef.current = false;
-        const text = result.text.trim();
-        if (text === "") {
-          setNotice("这次没有听清：再点「开始回答」说一次，或直接在输入框里打字。");
+        const spoken = result.text.trim();
+        if (spoken === "") {
+          setNotice(
+            baseDraft.trim() === ""
+              ? "这次没有听清：再点「开始回答」说一次，或直接在输入框里打字。"
+              : "这次没有听清：输入框里的草稿还在，可以再点「继续说」，或直接改字发送。",
+          );
           return;
         }
-        sendRef.current(text, []);
+        sendRef.current(appendSpokenText(baseDraft, spoken), []);
+        onSent?.();
       })
       .catch((cause: unknown) => {
         if (!aliveRef.current || generation !== generationRef.current) return;
@@ -252,6 +258,17 @@ export function useVoiceInterview({
     stopAll,
     takeOver,
   };
+}
+
+/**
+ * 把新识别的语音文本接在已有草稿后面：草稿非空时中间空一行（`\n\n`），
+ * 避免两份回答直接粘在一起；没有新文本时草稿原样保留。
+ */
+export function appendSpokenText(existing: string, spoken: string): string {
+  if (spoken.trim() === "") return existing;
+  const base = existing.trimEnd();
+  if (base.trim() === "") return spoken;
+  return `${base}\n\n${spoken.trimStart()}`;
 }
 
 /** 「还没有配置 / 去设置」这类错误才配「去设置」按钮；网络 / 超时错误给「重试」。 */

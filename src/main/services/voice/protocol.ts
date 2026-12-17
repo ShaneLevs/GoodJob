@@ -1,6 +1,8 @@
 import type { VoiceErrorCode, VoicePhase, VoiceState } from "@shared/types";
 import { createIdleVoiceState } from "@shared/types";
 
+import { GOODJOB_USER_AGENT } from "../../user-agent";
+
 /*
  * 语音协议的纯逻辑层：凭证请求、任务事件、识别结果解析与语音会话状态机。
  *
@@ -99,6 +101,7 @@ export function buildCredentialRequest(input: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
       "x-dashscope-rtc-transport": "moq",
+      "user-agent": GOODJOB_USER_AGENT,
     },
     body: clientIp === undefined || clientIp === "" ? {} : { clientIp },
   };

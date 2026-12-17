@@ -339,7 +339,7 @@ check("整理提示词：原文最高权威、rounds 仅对齐、过滤规则与
     id: "iv_x",
     jobId: "job_x",
     resumeRef: "main/resume.md",
-    config: { format: "followup", rounds: 3, mode: "text", focus: "性能优化" },
+    config: { mode: "text", focus: "性能优化" },
     rounds: [{ no: 1, question: "主问题", followUps: ["追问一"], answer: "结构化摘要" }],
     review: null,
     reviewStatus: "idle",
@@ -648,11 +648,11 @@ const progressOf = (task) =>
     .filter((value) => value !== null);
 
 // 准备：进行中的面试、已结束但无原文的面试、已结束带原文的主面试。
-const runningInterview = interviews.create({ jobId: interviewJob.id, format: "followup", rounds: 3, mode: "text" });
-const fallbackInterview = interviews.create({ jobId: interviewJob.id, format: "followup", rounds: 3, mode: "text" });
+const runningInterview = interviews.create({ jobId: interviewJob.id, mode: "text" });
+const fallbackInterview = interviews.create({ jobId: interviewJob.id, mode: "text" });
 interviews.logRound(fallbackInterview.id, { question: "S 级故障那次你是怎么排查的？", answer: "先止损再定位，15 分钟内恢复。" });
 interviews.finish(fallbackInterview.id);
-const mainInterview = interviews.create({ jobId: interviewJob.id, format: "followup", rounds: 3, mode: "text" });
+const mainInterview = interviews.create({ jobId: interviewJob.id, mode: "text" });
 interviews.logRound(mainInterview.id, {
   question: "请介绍一个你主导的性能优化项目。",
   followUps: ["首屏指标是怎么测的？"],
@@ -833,7 +833,7 @@ await runCheck("同一场面试已整理拒绝，删卡后仍拒绝且不重复�
   assert.equal(interviews.get(fallbackInterview.id), null);
 });
 await runCheck("删除面试取消运行中的整理任务且晚到结果不写；岗位删除也通过 cancelForTarget(interviewId) 取消", async () => {
-  const interview3 = interviews.create({ jobId: interviewJob.id, format: "followup", rounds: 3, mode: "text" });
+  const interview3 = interviews.create({ jobId: interviewJob.id, mode: "text" });
   interviews.finish(interview3.id);
   conversations.updateMessages(`interview:${interview3.id}`, [
     { id: "a1", role: "assistant", parts: [{ type: "text", text: "问题？" }] },

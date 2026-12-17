@@ -1,6 +1,8 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
+import type { ConversationKey, WireMessage } from "@shared/types";
+
 import { MAX_ROUNDS } from "../../stores/domain/interviews";
 import {
   CORPUS_DRAW_DEFAULT_COUNT,
@@ -8,6 +10,98 @@ import {
   sampleCorpusQuestions,
 } from "../../services/corpus";
 import type { AgentDeps } from "../deps";
+
+/** 面试对话只取用户 / 面试官的正文文本；工具调用、思考与控制消息不进原文回执。 */
+function interviewTranscript(messages: WireMessage[]): Array<{
+  index: number;
+  role: "user" | "assistant";
+  text: string;
+}> {
+  const rows: Array<{ index: number; role: "user" | "assistant"; text: string }> = [];
+  messages.forEach((message, index) => {
+    if (message.role !== "user" && message.role !== "assistant") return;
+    const text = message.parts
+      .filter((part): part is { type: "text"; text: string } => {
+        return (
+          typeof part === "object" &&
+          part !== null &&
+          (part as { type?: unknown }).type === "text" &&
+          typeof (part as { text?: unknown }).text === "string"
+        );
+      })
+      .map((part) => part.text.trim())
+      .filter((part) => part !== "")
+      .join("\n");
+    if (text === "") return;
+    rows.push({ index, role: message.role, text });
+  });
+  return rows;
+}
+
+/**
+ * 主 Agent 的模拟面试记录只读工具面：
+ * - `interview_list`：列出当前工作空间全部面试摘要（岗位、状态、题数、复盘状态与分数）；
+ * - `interview_get`：读某一场的全部题目 / 追问 / 回答 / 小结与最终复盘总评，
+ *   需要逐字原话时可附对话原文。
+ *
+ * 只有只读权限：不提供记录题目、结束面试或改写总评的写入口（那些只属于面试官会话 / 主进程）。
+ */
+export function interviewReadTools(deps: AgentDeps): ToolSet {
+  const { interviews, jobs, conversations } = deps;
+  return {
+    interview_list: tool({
+      description:
+        "只读列出当前工作空间的全部模拟面试记录：id、绑定岗位、状态、模式 / 侧重点、已记录题数、复盘状态与参考分、创建 / 结束时间。" +
+        "用户问面试记录、复盘内容或面试建议时，先用它查全部面试与真实 id，再用 interview_get 读某一场的完整问答与总评。只读，不能修改或删除面试记录。",
+      inputSchema: z.object({}),
+      execute: () =>
+        interviews
+          .list()
+          .slice()
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .map((interview) => ({
+            id: interview.id,
+            jobId: interview.jobId,
+            jobTitle: jobs.get(interview.jobId)?.title ?? null,
+            status: interview.status,
+            mode: interview.config.mode,
+            recordedQuestions: interview.rounds.length,
+            focus: interview.config.focus,
+            reviewStatus: interview.reviewStatus,
+            score: interview.review?.score ?? null,
+            hasReview: interview.review !== null,
+            reviewError: interview.reviewError,
+            createdAt: interview.createdAt,
+            finishedAt: interview.finishedAt,
+          })),
+    }),
+
+    interview_get: tool({
+      description:
+        "只读读取一场模拟面试的完整记录（id 来自 interview_list）：全部题目的 question / followUps / answer / note、最终复盘总评（overall、四维 dimensions、逐题 roundAssessments、亮点 / 风险 / 建议）与面试配置。" +
+        "需要核对逐字对话原文时传 includeTranscript=true。只有只读权限，不能修改题目、改写或编造总评，也不要声称改过任何面试记录。",
+      inputSchema: z.object({
+        id: z.string().trim().min(1).describe("面试 id（interview_list 返回的 id）"),
+        includeTranscript: z
+          .boolean()
+          .optional()
+          .describe("是否同时返回本场对话原文（用户与面试官的文本消息，不含工具调用）；默认 false"),
+      }),
+      execute: ({ id, includeTranscript }) => {
+        const interview = interviews.get(id.trim());
+        if (interview === null) {
+          throw new Error(`面试记录不存在：${id}（先用 interview_list 查真实 id）`);
+        }
+        const jobTitle = jobs.get(interview.jobId)?.title ?? null;
+        const record = { ...interview, jobTitle };
+        if (includeTranscript !== true) return record;
+        const key = `interview:${interview.id}` as ConversationKey;
+        const doc = conversations.get(key);
+        return { ...record, transcript: interviewTranscript(doc.messages) };
+      },
+    }),
+  };
+}
 
 export function interviewSessionTools(deps: AgentDeps, interviewId: string): ToolSet {
   const { resumes, jobs, companies, interviews, corpus } = deps;
@@ -17,8 +111,6 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
     if (interview === null) throw new Error("这条面试记录已被删除。");
     return interview;
   };
-
-  const formatAtInit = interviews.get(interviewId)?.config.format === "free" ? "free" : "followup";
 
   return {
     job_info: tool({
@@ -76,7 +168,8 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
     }),
     job_script_read: tool({
       description:
-        "读取当前岗位的面试话术（候选人准备过的答案，追问时用来验证深度）；缺失时返回空字符串。开场准备时按需读取，后续只在需核对事实或读新资料时再读。",
+        "读取当前岗位的面试话术（候选人准备过的答案，追问时用来验证深度）" +
+        "；缺失时返回空字符串。开场准备时按需读取，后续只在需核对事实或读新资料时再读。",
       inputSchema: z.object({}),
       execute: () => {
         const interview = mustInterview();
@@ -119,10 +212,7 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
       },
     }),
     interview_round_log: tool({
-      description:
-        formatAtInit === "free"
-          ? `记录已完成的一题（每完成一题含追问收束后必须调用，没有记录不算完成一题）。question=本题主问题；followUps=追问列表；answer=候选人回答要点。同一题补记（主问题相同）会整体覆盖。自由提问不设目标题数，硬上限 ${MAX_ROUNDS} 题；核心覆盖方面每个至少问到一次（答不上来也算覆盖并记入总评），覆盖进度靠对话与已落账记录自行盘点、不新增字段；不同主问题不重复，回到同一话题必须是更深的追问。`
-          : `记录已完成的一轮面试（每轮收束后必须调用，没有记录不算完成一轮）。question=本轮主问题；followUps=追问列表（0~2 条，按检查清单缺口选择追问方向，不凑数、不重复同一句）；answer=候选人回答要点。同一轮补记（主问题相同）会整体覆盖。`,
+      description: `记录已完成的一题（每完成一题含追问收束后必须调用，没有记录不算完成一题）。question=本题主问题；followUps=追问列表；answer=候选人回答要点。同一题补记（主问题相同）会整体覆盖。自由提问不设目标题数，硬上限 ${MAX_ROUNDS} 题；核心覆盖方面每个至少问到一次（答不上来也算覆盖并记入总评），覆盖进度靠对话与已落账记录自行盘点、不新增字段；不同主问题不重复，回到同一话题必须是更深的追问。`,
       inputSchema: z.object({
         question: z.string(),
         followUps: z.array(z.string()).optional(),
@@ -131,14 +221,11 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
       execute: ({ question, followUps, answer }) => {
         const next = interviews.logRound(interviewId, { question, followUps, answer });
         const total = next.rounds.length;
-        if (next.config.format === "free") {
-          const limit =
-            total >= MAX_ROUNDS
-              ? ` 已达 ${MAX_ROUNDS} 题硬上限：立即收束面试并调用 interview_finish 结束面试（独立复盘评估器会在后台生成总评）。`
-              : "";
-          return `已记录第 ${total} 题（自由提问，不设目标题数）。${limit}`;
-        }
-        return `已记录第 ${total} 轮（设定 ${next.config.rounds} 轮）。`;
+        const limit =
+          total >= MAX_ROUNDS
+            ? ` 已达 ${MAX_ROUNDS} 题硬上限：立即收束面试并调用 interview_finish 结束面试（独立复盘评估器会在后台生成总评）。`
+            : "";
+        return `已记录第 ${total} 题（自由提问，不设目标题数）。${limit}`;
       },
     }),
     interview_finish: tool({

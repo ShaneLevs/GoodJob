@@ -53,6 +53,7 @@ check("凭证请求：URL / 头 / 空 body", () => {
   assert.equal(request.headers.Authorization, "Bearer sk-test-123");
   assert.equal(request.headers["Content-Type"], "application/json");
   assert.equal(request.headers["x-dashscope-rtc-transport"], "moq");
+  assert.equal(request.headers["user-agent"], "ShaneLevs/GoodJob");
   assert.deepEqual(request.body, {});
   assert.equal(JSON.stringify(request).includes("sk-test-123"), true); // 只在 Authorization 头里
 });

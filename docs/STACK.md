@@ -155,34 +155,65 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（签名取决于是否配了 CSC
 `.tmp/test-home/electron-profile`（同时拿到独立的单实例锁），`GOODJOB_DATA_DIR`
 把配置换到 `.tmp/test-home/data`。
 
-## 界面结构（顶栏 → 左栏 → 内容卡）
+## 界面结构（顶栏 → 左栏 → 内容区）
 
 ```
-┌ 48px 顶栏（macOS: pl-[92px] 让出交通灯；Windows: 无边框 + 右侧自绘窗控）─────┐
-├ 左栏 248px（铺在 bg-shell 上）┬ 内容卡（白色卡片）────────────────────────┤
-│ GoodJob / 工作空间菜单 / 设置   │ 模块页：空态 / MessageScroller / 表格 …    │
-└───────────────────────────────┴───────────────────────────────────────┘
+┌ 48px 顶栏（drag 区；按钮 no-drag）──────────────────────────────────────────┐
+│ macOS: pl-[92px] 让出交通灯（实测 x 16–75 / y 19–30.5，中心 y≈24.5）           │
+│ Windows: frame: false，左侧 8px + 最右三颗自绘窗控                            │
+├ 左栏（铺在 bg-shell 上，不是卡片）┬ 内容区                                  │
+│ 🐝 GoodJob（品牌位 + 唯一对话）   │  对话卡（白卡片，常驻）  │ 右栏数据面板卡 │
+│ 求职偏好 / 模拟面试 / 面试语料库  │  对话列 max-w-3xl 居中     │ 简历/岗位/公司/ │
+│ 记忆                              │  [ 输入框 ]              │ 任务流页签      │
+│ 工作空间 ▾ / ⚙                    │                          │ ← 8px 拖拽热区 │
+└───────────────────────────────────┴──────────────────────────┴────────────────┘
 ```
 
-- **顶栏是唯一放操作按钮的地方**：它 48px 高、整条是 `drag` 区，按钮自己 `no-drag`；
-  左栏开关永远贴左，右边是「任务角标 + 后端状态」，中间留给以后新加的功能。
-- **顶栏右侧是 EGO LITE 状态胶囊**（`renderer/src/lib/browser-backend.ts`）：只读，读作
-  `EGO LITE · 已就绪` / `EGO LITE · 执行中` / `EGO LITE · 未安装`。任务在 EGO LITE 独立窗口
-  执行，应用里没有可点击的浏览器入口。真源是 main 的检测结果（`agent.getBackendStatus`）
-  与 `agent:step` 的 `status` 心跳——渲染层不自己猜。
-- **左栏不是卡片**：直接铺在 `bg-shell` 上，无描边无阴影；选中项用 `bg-foreground/[0.07]`。
-- **内容块是白色卡片**：`rounded-2xl bg-card shadow-sm`，不带描边；对话内容列 `max-w-3xl` 居中。
-  只有一块——模块页独占它。
-- **应用里没有内嵌浏览器**：浏览器任务在 EGO LITE 独立窗口执行，内容块只放模块页。
-- **评分卡是弹层**（`ScorecardDialog`），不是常驻面板：岗位表的匹配度徽标、
-  简历页的完整性按钮各自弹出自己的报告。完整性报告由后台任务产出整页 HTML，
-  弹层内用 sandbox iframe 渲染（DOMPurify + CSP 双重清洗）。
-- macOS 窗口用 `titleBarStyle: "hiddenInset"`（`trafficLightPosition: { x: 16, y: 18 }`），
-  顶栏 `pl-[92px]` 让出交通灯；Windows 窗口用 `frame: false` 去掉原生标题栏与菜单栏，
-  顶栏左侧只留 8px，最右边是自绘的最小化 / 最大化·还原 / 关闭
-  （`components/shell/WindowControls.tsx`）。
+- **左栏五项**：`🐝 GoodJob`（`brand: true` 第一行、唯一对话入口，点它回 Agent 首页）、
+  `求职偏好`、`模拟面试`、`面试语料库`、`记忆`。简历 / 岗位 / 公司只在右栏页签；其余四项
+  是占满内容区的模块页。一列只出现一次 GoodJob。左栏不是卡片，直接铺在 `bg-shell` 上，
+  无描边无阴影；选中项用 `bg-foreground/[0.07]`（`bg-accent` 在这个底色上看不出来）。
+- **内容块是白色卡片**：`rounded-2xl bg-card shadow-sm`，不带描边（靠 `--shell` 与 `--card`
+  的明度差区分）。中栏是对话卡，右栏是数据面板卡，两块并列。对话内容列 `max-w-3xl` 居中，
+  容器变窄只收窄容器、不改内容列宽；不要往卡片里塞折叠把手（收起 / 展开只在顶栏）。
+- **顶栏是唯一放操作按钮的地方**：按钮永远在它控制的那一侧——左栏开关贴左；任务角标、
+  EGO LITE 只读胶囊、右栏开合与「放大 / 退出放大」并排在右侧。48px 高，整条是 `drag` 区、
+  body 是 `no-drag`；按钮 `variant` 用 `secondary` 表示「当前是展开的」。macOS 用
+  `hiddenInset`（`trafficLightPosition: { x: 16, y: 18 }`，顶栏 `pl-[92px]`）；Windows 用
+  `frame: false` 去掉原生标题栏与菜单栏，左侧只留 8px，右侧自绘最小化 / 最大化·还原 / 关闭
+  （`components/shell/WindowControls.tsx`，最大化状态由 main 推送）。
+- **EGO LITE 状态胶囊只读**（`renderer/src/lib/browser-backend.ts`）：`EGO LITE · 已就绪` /
+  `执行中`（脉冲点）/ `未安装`（tooltip 引导设置安装）。真源是 main 的 `agent.getBackendStatus`
+  与 `agent:step` 的 `status` 心跳；没有 onClick、没有可点击的浏览器入口，应用里没有内嵌浏览器。
+- **右栏只属于主 Agent（`agent` 页）**：切到求职偏好 / 模拟面试 / 面试语料库 / 记忆时
+  不渲染右栏、顶栏也不给面板按钮；模块页各自占满内容区。页签状态落工作空间 `ui.json`，
+  切回 GoodJob 原样恢复。
+- **右栏页签容器**（`shell/PanelDock.tsx`）：默认按主区剩余空间分比例，对话占 40%、右栏占 60%；
+  拖动后改成像素宽（420–760），双击手柄恢复 40/60。拖拽手柄本身不显示，只保留 8px 热区。
+  页签条上只有 `+`（开简历 / 岗位列表 / 公司列表 / 任务流）与各页签，没有第二个开合开关；
+  点岗位行走 `job:<id>` 面板，点公司行走 `company:<id>` 面板；同一 `(kind,id)` 只保留一个页签。
+  页签支持鼠标中键关闭；右键页签给「关掉其他标签」/「关掉所有标签」（右栏不关，落在空态
+  引导上）。宽度、开合、页签与当前页签都落 `ui.json`。放大时右栏占满主区，中栏
+  `invisible` 不卸载。
+- **任务流页签**（`workflow` 页签，内容见 `modules/orchestrator/WorkflowPanel.tsx`）：不是对话卡
+  右侧的独立面板，而是右栏普通页签，可手动从 `+` 打开。内容按当前对话取：有正在运行的工作流
+  就展示运行中的，没有就展示上一次结束的；两者都没有时给空态。对话 key 由 `AgentPage` 经
+  `ConversationPane.onActiveKeyChange` 上报到 `App`，再传给 `PanelDock`。
+- **窄窗（< 1280）**：右栏改成盖在主区上的浮层抽屉（背景遮罩、无拖宽手柄、Esc 收起），
+  不挤压对话列；窗口 `minWidth` 是 1280。
+- **对话卡常驻**：模块页第一次进入才挂载，之后切模块只改 `visible / invisible`；切右栏
+  页签、开合面板、放大 / 退出放大都不动对话卡。会话状态住在页面里的 `useChat` 上，卸载会
+  `stop()` → main abort，整轮对话就废了。放大右栏时对话只 `invisible`、不缩宽，滚动锚定与
+  流式消息原样保留。
+- **定位上下文**：`main` 与模块层必须是 `position: relative`，模块层是 `absolute inset-0`。
+  少一层 `relative`，模块层会逃到 `body`、以整窗尺寸盖住左栏（踩过一次：展开右栏时左栏
+  变空白）。
+- **评分卡是弹层**（`ScorecardDialog`），不是常驻面板：岗位表的匹配度徽标、简历页的完整性
+  按钮各自弹出自己的报告。完整性报告由后台任务产出整页 HTML，弹层内用 sandbox iframe 渲染
+  （DOMPurify + CSP 双重清洗）。
 - 主题与字号来自机器级 `preferences.json`，由 `ThemeApplier` 写 `.dark` 类与 `--font-base`；
-  简历主题也存在这里，由设置页「基础设置 → 简历主题」写入，`DocumentPreview` 与 PDF
+  简历主题也存在这里（设置页「基础设置 → 简历主题」，模板在
+  `components/document/templates`：`mint` / `graphite` / `navy`），`DocumentPreview` 与 PDF
   导出共用；token 全部在 `src/renderer/src/globals.css`。
 
 ## 已知坑

@@ -1,10 +1,10 @@
 /**
  * P3 M1 store 冒烟（jiti 直跑 src/main TS 源码，不启动 Electron 窗口）：
- * 覆盖 InterviewsStore 的发起校验（无定制稿以主简历为基准 / 自由提问不要求轮次 /
- * 侧重点原样持久化 / 旧记录兼容）/ 轮次与题号落账幂等 / 24 题硬上限 / 总评收束 /
+ * 覆盖 InterviewsStore 的发起校验（无定制稿以主简历为基准 /
+ * 侧重点原样持久化 / 旧记录兼容）/ 题目落账幂等 / 24 题硬上限 / 总评收束 /
  * 复活读取 / 权限位，以及删除面试时 ConversationsStore 对 `interview:<id>` 会话文件的
  * 连带清理；最后验证 AgentRuntime 面试会话的工具白名单（含只读公司档案工具、
- * 不含写工具）、按形式与侧重点生成的指令，以及开场进度。
+ * 不含写工具）、按侧重点生成的指令，以及开场进度。
  *
  * 运行：node scripts/p3-interviews-store-smoke.mjs
  */
@@ -119,31 +119,27 @@ function structuredReview(score, summary1 = "第 1 轮小结", summary2 = "第 2
   };
 }
 
-// —— 发起校验：岗位必须存在、必须有 JD；轮次 1–12 仅作用于追问式 ——
+// —— 发起校验：岗位必须存在、必须有 JD ——
 
 assert.throws(
-  () => interviews.create({ jobId: "job_missing0000", rounds: 5, mode: "text" }),
+  () => interviews.create({ jobId: "job_missing0000", mode: "text" }),
   /岗位不存在/,
 );
 
 const job = jobs.create({ title: "资深前端工程师" });
 assert.throws(
-  () => interviews.create({ jobId: job.id, rounds: 5, mode: "text" }),
+  () => interviews.create({ jobId: job.id, mode: "text" }),
   /JD/,
 );
 
 jobs.update(job.id, { jd: "# JD\n\n- React\n- 三年经验" });
-assert.throws(() => interviews.create({ jobId: job.id, rounds: 0, mode: "text" }), /轮次/);
-assert.throws(() => interviews.create({ jobId: job.id, rounds: 99, mode: "text" }), /轮次/);
 
 // —— 简历基准：无定制稿以主简历为基准；后续有定制稿时以定制稿为基准 ——
 
-const mainBaseline = interviews.create({ jobId: job.id, rounds: 3, mode: "text" });
+const mainBaseline = interviews.create({ jobId: job.id, mode: "text" });
 assert.match(mainBaseline.id, /^iv_[0-9a-f]{12}$/);
 assert.equal(mainBaseline.resumeRef, MAIN_RESUME_REF, "无定制稿时以主简历为基准");
 assert.equal(mainBaseline.resumeRef, "main/resume.md");
-assert.equal(mainBaseline.config.format, "followup", "旧调用省略 format 时默认追问式");
-assert.equal(mainBaseline.config.rounds, 3);
 assert.equal(mainBaseline.config.mode, "text");
 assert.equal(mainBaseline.config.focus, "");
 assert.equal(mainBaseline.status, "running");
@@ -154,7 +150,7 @@ assert.equal(mainBaseline.reviewError, null);
 assert.equal(mainBaseline.finishedAt, null);
 
 resumes.writeTailored(job.id, "# 定制简历\n\n- 针对 JD 的取舍");
-const interview = interviews.create({ jobId: job.id, rounds: 3, mode: "text" });
+const interview = interviews.create({ jobId: job.id, mode: "text" });
 assert.equal(interview.resumeRef, `tailored/${job.id}.md`);
 assert.equal(
   interviews.get(mainBaseline.id).resumeRef,
@@ -162,7 +158,7 @@ assert.equal(
   "已发起的主简历基准面试不因后来生成定制稿而改变记录",
 );
 
-// —— 自由提问：不要求轮次，侧重点原样保存（含多行大段文本），无定制稿仍可发起 ——
+// —— 自由提问：侧重点原样保存（含多行大段文本），无定制稿仍可发起 ——
 
 const freeJob = jobs.create({ title: "AI 产品经理（自由提问）", jd: "# JD\n\n- B 端产品\n- 大模型" });
 const focusText =
@@ -174,27 +170,23 @@ const focusText =
   "结束。";
 const free = interviews.create({
   jobId: freeJob.id,
-  format: "free",
   mode: "text",
   focus: focusText,
 });
-assert.equal(free.config.format, "free");
-assert.equal(free.config.rounds, 0, "自由提问不设轮次");
+assert.equal("format" in free.config, false);
+assert.equal("rounds" in free.config, false);
 assert.equal(free.config.focus, focusText, "侧重点原样保存不截断");
 assert.equal(free.resumeRef, MAIN_RESUME_REF);
 assert.equal(free.status, "running");
 
 const freeEmptyFocus = interviews.create({
   jobId: freeJob.id,
-  format: "free",
   mode: "voice",
 });
-assert.equal(freeEmptyFocus.config.format, "free");
 assert.equal(freeEmptyFocus.config.mode, "voice");
 assert.equal(freeEmptyFocus.config.focus, "", "留空侧重点保存为空串");
-assert.equal(freeEmptyFocus.config.rounds, 0);
 
-// 自由提问也逐题落账（复用同一结构，追问不限 0~2）。
+// 逐题落账（复用同一结构，追问不限条数）。
 interviews.logRound(free.id, {
   question: "请先做个自我介绍",
   followUps: ["展开说说项目 A 的背景", "你具体负责哪部分", "结果怎么量化", "迁到模型 B 之后呢"],
@@ -204,7 +196,7 @@ assert.equal(interviews.get(free.id).rounds.length, 1);
 assert.equal(interviews.get(free.id).rounds[0].no, 1);
 assert.equal(interviews.get(free.id).rounds[0].followUps.length, 4);
 
-// —— 轮次落账：序号由 store 分配；同主问题补记覆盖，不同主问题追加 ——
+// —— 题目落账：题号由 store 分配；同主问题补记覆盖，不同主问题追加 ——
 
 interviews.logRound(interview.id, { question: "介绍一下最拿得出手的项目", followUps: [" QPS 多少？ "], answer: "做了 X 系统" });
 let current = interviews.get(interview.id);
@@ -256,7 +248,7 @@ assert.throws(
   /已经结束/,
 );
 
-// 自由提问结束同一套口径（逐题 note 对齐）。
+// 结束同一套口径（逐题 note 对齐）。
 const freeFinished = interviews.finish(free.id);
 assert.equal(freeFinished.status, "finished");
 assert.equal(freeFinished.review, null);
@@ -266,7 +258,7 @@ assert.equal(freeDone.reviewStatus, "ready");
 assert.equal(freeDone.rounds[0].note, "第 1 题表现小结");
 
 // 空白场次：score 为 null 也要能落库并读回（不伪造评分）。
-const blankInterview = interviews.create({ jobId: job.id, rounds: 2, mode: "text" });
+const blankInterview = interviews.create({ jobId: job.id, mode: "text" });
 interviews.logRound(blankInterview.id, { question: "空白第一问", answer: "" });
 interviews.logRound(blankInterview.id, { question: "空白第二问", answer: "" });
 interviews.finish(blankInterview.id);
@@ -276,7 +268,7 @@ assert.ok(blankDone.review.dimensions.every((item) => item.score === null), "四
 assert.equal(blankDone.rounds[0].note, "本题未作答，无法评价。");
 
 // 失败 -> 重试 -> 生成中 -> 成功；失败不写半成品 review。
-const retryFlow = interviews.create({ jobId: job.id, rounds: 1, mode: "text" });
+const retryFlow = interviews.create({ jobId: job.id, mode: "text" });
 interviews.logRound(retryFlow.id, { question: "重试流程题", answer: "重试流程答" });
 interviews.finish(retryFlow.id);
 const failedState = interviews.failReview(retryFlow.id, "服务异常或超时：模型服务超时，请稍后重试。");
@@ -294,7 +286,7 @@ const retryDone = interviews.completeReview(retryFlow.id, {
 assert.equal(retryDone.reviewStatus, "ready");
 assert.equal(retryDone.rounds[0].note, "重试题表现小结");
 assert.throws(() => interviews.retryReview(retryFlow.id), /不能重复生成|已经生成/);
-const idleRetry = interviews.create({ jobId: job.id, rounds: 1, mode: "text" });
+const idleRetry = interviews.create({ jobId: job.id, mode: "text" });
 assert.throws(() => interviews.retryReview(idleRetry.id), /还没有结束/);
 
 // —— 落盘：0600 权限；新 store 实例（重启 / 切工作区语义）从磁盘复活 ——
@@ -315,20 +307,17 @@ assert.equal(revived.reviewError, null);
 assert.equal(revived.review.dimensions.length, 4, "结构化四维随记录复活");
 assert.equal(revived.review.roundAssessments.length, 2, "逐题复盘随记录复活");
 assert.equal(revived.review.roundAssessments[0].referenceAnswer, "参考回答思路（不是标准答案）：用 STAR 组织真实项目。");
-assert.equal(revived.config.rounds, 3);
-assert.equal(revived.config.format, "followup");
 assert.equal(revived.config.focus, "");
+assert.equal(revived.config.mode, "text");
 
 const revivedFree = interviews2.get(free.id);
-assert.equal(revivedFree.config.format, "free");
-assert.equal(revivedFree.config.rounds, 0);
 assert.equal(revivedFree.config.focus, focusText, "重载后侧重点仍在");
 assert.equal(revivedFree.review.score, 84);
 assert.equal(revivedFree.reviewStatus, "ready");
 assert.equal(revivedFree.review.roundAssessments[0].summary, "第 1 题表现小结");
 assert.equal(revivedFree.rounds.length, 1);
 
-// —— 旧记录兼容：缺 format / focus 字段时默认追问式 / 空侧重点，不报错 ——
+// —— 旧记录兼容：旧字段 format / rounds 被忽略，缺 focus 字段默认空侧重点，不报错 ——
 
 const legacyId = "iv_000000000001";
 const legacyFile = path.join(paths.interviews, `${legacyId}.json`);
@@ -354,9 +343,9 @@ fs.writeFileSync(
 const legacyStore = new InterviewsStore(paths, jobs, resumes);
 const legacy = legacyStore.get(legacyId);
 assert.ok(legacy !== null);
-assert.equal(legacy.config.format, "followup", "旧记录缺 format 默认追问式");
 assert.equal(legacy.config.focus, "", "旧记录缺 focus 默认空侧重点");
-assert.equal(legacy.config.rounds, 4);
+assert.equal("format" in legacy.config, false, "旧记录 format 字段不再保留");
+assert.equal("rounds" in legacy.config, false, "旧记录 rounds 字段不再保留");
 assert.equal(legacy.config.mode, "voice");
 assert.equal(legacy.reviewStatus, "idle", "旧记录无 review 维持原行为不自动生成");
 fs.rmSync(legacyFile, { force: true });
@@ -438,9 +427,9 @@ assert.equal(healedRaw.reviewStatus, "failed", "中断态落回磁盘");
 assert.equal(healedRaw.reviewError, INTERRUPTED_REVIEW_REASON);
 fs.rmSync(interruptedFile, { force: true });
 
-// —— 硬上限 24 题（自由提问）：达到后继续记录会抛错并提示收束 ——
+// —— 硬上限 24 题：达到后继续记录会抛错并提示收束 ——
 
-const capped = interviews.create({ jobId: freeJob.id, format: "free", mode: "text" });
+const capped = interviews.create({ jobId: freeJob.id, mode: "text" });
 for (let i = 1; i <= MAX_ROUNDS; i += 1) {
   interviews.logRound(capped.id, { question: `自由提问第 ${i} 题`, answer: `回答 ${i}` });
 }
@@ -500,9 +489,21 @@ const runtime = new AgentRuntime({
   workflow: {},
 });
 
-// 发起一场追问式面试（running），验证会话装配。
-const runningInterview = interviews.create({ jobId: job.id, rounds: 5, mode: "text" });
+// 发起一场面试（running），验证会话装配。
+const runningInterview = interviews.create({ jobId: job.id, mode: "text" });
 const interviewKey = `interview:${runningInterview.id}`;
+conversations.updateMessages(interviewKey, [
+  {
+    id: "iv_assistant_1",
+    role: "assistant",
+    parts: [{ type: "text", text: "请先做一个自我介绍。" }],
+  },
+  {
+    id: "iv_user_1",
+    role: "user",
+    parts: [{ type: "text", text: "我叫小星，做了五年前端。" }],
+  },
+]);
 
 // 私有方法冒烟取用（TS 的 private 只是编译期）：JS 侧直接按属性访问。
 const tools = runtime.toolsFor(interviewKey);
@@ -591,6 +592,14 @@ for (const name of [
   assert.ok(mainTools[name] !== undefined, `主 Agent 应提供 ${name}`);
   assert.equal(tools[name], undefined, `面试会话不应拿到语料写工具 ${name}`);
 }
+const mainInterviewListTool = runtime.toolsFor("agent").interview_list;
+const mainInterviewGetTool = runtime.toolsFor("agent").interview_get;
+assert.ok(mainInterviewListTool !== undefined, "主 Agent 应提供只读 interview_list");
+assert.ok(mainInterviewGetTool !== undefined, "主 Agent 应提供只读 interview_get");
+assert.equal(tools.interview_list, undefined, "面试官会话不挂 interview_list");
+assert.equal(tools.interview_get, undefined, "面试官会话不挂 interview_get");
+assert.equal(mainTools.interview_round_log, undefined, "主 Agent 没有面试轮次写入口");
+assert.equal(mainTools.interview_finish, undefined, "主 Agent 没有结束面试入口");
 const mainCorpusList = await mainTools.corpus_list.execute({}, callCtx);
 assert.equal(mainCorpusList.length, 3);
 assert.equal(mainCorpusList.every((entry) => typeof entry.id === "string" && entry.answerPreview.length <= 161), true);
@@ -692,37 +701,38 @@ const roundLogResult = await tools.interview_round_log.execute(
   { question: "Q1", followUps: ["F1"], answer: "A1" },
   { toolCallId: "t1", messages: [] },
 );
-assert.match(String(roundLogResult), /已记录第 1 轮（设定 5 轮）/);
+assert.match(String(roundLogResult), /已记录第 1 题（自由提问/);
 assert.equal(interviews.get(runningInterview.id).rounds.length, 1);
 
-// running 状态的指令：persona + 形式 + 侧重点 + 实时进度，且不注入长期记忆节。
+// running 状态的指令：persona + 自由提问规则 + 侧重点 + 实时进度，且不注入长期记忆节。
 const runningInstructions = runtime.buildInstructions(interviewKey, null, "长期记忆内容");
 assert.match(runningInstructions, /模拟面试官/);
-assert.match(runningInstructions, /面试形式：追问式（followup）/);
+assert.match(runningInstructions, /面试方式：自由提问/);
 assert.match(runningInstructions, /本次面试侧重点/);
 assert.match(runningInstructions, /未填写侧重点/);
-assert.match(runningInstructions, /面试进度：已完整记录 1 \/ 设定 5 轮/);
+assert.match(runningInstructions, /自由提问进度：已记录 1 题/);
+assert.match(runningInstructions, /硬上限 24 题/);
+assert.doesNotMatch(runningInstructions, /追问式|设定 \d+ 轮/);
 assert.match(runningInstructions, /1\. Q1/);
 assert.match(runningInstructions, /corpus_draw_questions/);
 assert.match(runningInstructions, /语料库只是选题来源之一，不是必问清单/);
 assert.match(runningInstructions, /不要求全从语料库里抽/);
 assert.doesNotMatch(runningInstructions, /长期记忆/, "面试会话不注入长期记忆节（也没有 memory 工具）");
-// v2 增补：开场一次性读核心资料 + 内部提纲 + 不每轮重复读；追问检查清单；只负责收束不再自写总评。
+// v2 增补：开场一次性读核心资料 + 内部提纲 + 不重复读；自由提问核心覆盖；只负责收束不再自写总评。
 assert.match(runningInstructions, /开场先用只读工具一次性读完本场核心资料/);
 assert.match(runningInstructions, /提纲只存在于你的内部推理/);
 assert.match(runningInstructions, /不输出给候选人、不写文件、不新增工具/);
-assert.match(runningInstructions, /后续轮次不要每轮重复读同一份资料/);
-assert.match(runningInstructions, /检查清单/);
-assert.match(runningInstructions, /回答太短 \/ 只讲结论没过程/);
-assert.match(runningInstructions, /只说团队「我们」不说个人「我」/);
-assert.match(runningInstructions, /要具体例子、要个人贡献、要数字与结果、要为什么这么做 \/ 换一种方案怎么办/);
+assert.match(runningInstructions, /后续提问不要每题重复读同一份资料/);
+assert.match(runningInstructions, /核心覆盖方面/);
+assert.match(runningInstructions, /自我介绍、项目深挖、岗位能力、行为面/);
+assert.match(runningInstructions, /不能跳过这些核心基本盘/);
 assert.doesNotMatch(runningInstructions, /interview_submit_review/, "面试官指令不再出现旧总评工具");
 assert.match(runningInstructions, /不自写总评/, "面试官指令要求不自写总评");
 assert.match(runningInstructions, /只负责提问、追问与收束/, "面试官只负责提问 / 追问 / 收束");
 assert.match(runningInstructions, /调用 interview_finish 后只回一句简短结束语/, "结束后只回一句简短结束语");
 assert.match(runningInstructions, /不要输出评分、亮点 \/ 风险 \/ 建议或逐题小结/);
-// 2026-12-17 输出规则：界面与语音只认本轮最后一个正文块，先做工具调用，再统一完整输出。
-assert.match(runningInstructions, /对候选人输出规则（硬性，两种面试形式通用）/);
+// 输出规则：界面与语音只认本轮最后一个正文块，先做工具调用，再统一完整输出。
+assert.match(runningInstructions, /对候选人输出规则（硬性，通用）/);
 assert.match(runningInstructions, /界面只会把本轮最后一个正文块展示为你的正式答复，语音也只朗读这一段/);
 assert.match(runningInstructions, /先把本轮要做的工具调用（读资料、corpus_draw_questions、interview_round_log、interview_finish）全部做完/);
 assert.match(runningInstructions, /再在最后一个正文块里完整输出开场语（如有）和第一题/);
@@ -742,8 +752,8 @@ assert.match(
 );
 assert.match(
   String(tools.interview_round_log.description ?? ""),
-  /按检查清单缺口选择追问方向/,
-  "追问式落账工具描述提醒按检查清单选择追问方向",
+  /覆盖进度靠对话与已落账记录自行盘点、不新增字段/,
+  "落账工具描述说明覆盖进度盘点方式",
 );
 
 const reviewResult = await tools.interview_finish.execute({}, { toolCallId: "t2", messages: [] });
@@ -775,12 +785,71 @@ assert.match(finishedInstructions, /不改写或编造复盘分数/);
 assert.match(finishedInstructions, /不重新开始提问/);
 assert.doesNotMatch(finishedInstructions, /长期记忆/);
 
-// —— 自由提问会话：指令含形式与侧重点、没有追问式轮次进度；逐题落账 + 总评 ——
+// —— 主 Agent 只读查看模拟面试记录：全部列表 / 单场逐轮问答 + 复盘总评 / 对话原文 ——
+const readTools = runtime.toolsFor("agent");
+const listedInterviews = await readTools.interview_list.execute({}, callCtx);
+const listedRunning = listedInterviews.find((item) => item.id === runningInterview.id);
+assert.ok(listedRunning !== undefined, "interview_list 返回全部面试记录（含已结束场次）");
+assert.equal(listedRunning.jobId, job.id);
+assert.equal(listedRunning.jobTitle, job.title);
+assert.equal(listedRunning.status, "finished");
+assert.equal(listedRunning.mode, "text");
+assert.equal(listedRunning.recordedQuestions, 1);
+assert.equal("format" in listedRunning, false, "interview_list 不再返回面试形式");
+assert.equal("recordedRounds" in listedRunning, false, "interview_list 不再返回轮次计数");
+assert.equal(listedRunning.reviewStatus, "ready");
+assert.equal(listedRunning.score, 66);
+assert.equal(listedRunning.hasReview, true);
+assert.ok(
+  listedInterviews.every(
+    (item, index, all) =>
+      index === 0 || all[index - 1].createdAt.localeCompare(item.createdAt) >= 0,
+  ),
+  "interview_list 按创建时间从新到旧排序",
+);
+const detailedInterview = await readTools.interview_get.execute(
+  { id: runningInterview.id },
+  callCtx,
+);
+assert.equal(detailedInterview.jobTitle, job.title);
+assert.equal(detailedInterview.rounds.length, 1);
+assert.equal(detailedInterview.rounds[0].question, "Q1");
+assert.deepEqual(detailedInterview.rounds[0].followUps, ["F1"]);
+assert.equal(detailedInterview.rounds[0].answer, "A1");
+assert.equal(detailedInterview.review.score, 66);
+assert.match(detailedInterview.review.overall, /整体表达清楚/);
+assert.equal(detailedInterview.review.dimensions.length, 4);
+assert.equal(detailedInterview.review.dimensions[0].id, "expression");
+assert.equal(detailedInterview.review.roundAssessments.length, 2);
+assert.equal(detailedInterview.review.roundAssessments[0].verdict, "strong");
+assert.equal(detailedInterview.transcript, undefined, "默认不附带对话原文");
+const withTranscript = await readTools.interview_get.execute(
+  { id: runningInterview.id, includeTranscript: true },
+  callCtx,
+);
+assert.equal(Array.isArray(withTranscript.transcript), true, "includeTranscript 返回对话原文");
+assert.equal(withTranscript.transcript.length, 2, "原文只含用户与面试官文本消息");
+assert.equal(withTranscript.transcript[0].role, "assistant");
+assert.match(withTranscript.transcript[0].text, /请先做一个自我介绍/);
+assert.equal(withTranscript.transcript[1].role, "user");
+assert.match(withTranscript.transcript[1].text, /我叫小星/);
+await assert.rejects(
+  async () => readTools.interview_get.execute({ id: "iv_missing0000" }, callCtx),
+  /面试记录不存在/,
+  "interview_get 找不到记录时如实报错",
+);
+const mainReadInstructions = runtime.buildInstructions("agent", null, "记忆");
+assert.match(mainReadInstructions, /interview_list/);
+assert.match(mainReadInstructions, /interview_get/);
+assert.match(mainReadInstructions, /模拟面试记录（只读/);
+assert.match(mainReadInstructions, /只有只读权限/);
+assert.match(mainReadInstructions, /includeTranscript=true/);
+
+// —— 自由提问会话：指令含侧重点、无追问式轮次进度；逐题落账 + 总评 ——
 
 const freeFocus = "重点考察我在大模型应用项目上的深度，行为面少问一些。";
 const freeInterview = interviews.create({
   jobId: freeJob.id,
-  format: "free",
   mode: "text",
   focus: freeFocus,
 });
@@ -789,7 +858,7 @@ const freeTools = runtime.toolsFor(freeKey);
 assert.deepEqual(Object.keys(freeTools).sort(), Object.keys(tools).sort());
 
 let freeInstructions = runtime.buildInstructions(freeKey, null, "记忆");
-assert.match(freeInstructions, /面试形式：自由提问（free）/);
+assert.match(freeInstructions, /面试方式：自由提问/);
 assert.match(freeInstructions, /本次面试侧重点/);
 assert.match(freeInstructions, /重点考察我在大模型应用项目上的深度/);
 assert.match(freeInstructions, /自由提问进度：已记录 0 题/);
@@ -806,7 +875,7 @@ assert.match(freeInstructions, /答不上来也算覆盖/);
 assert.match(freeInstructions, /覆盖进度只靠当前对话与已落账的 interview_round_log 自行盘点，不新增字段/);
 assert.match(freeInstructions, /不同主问题不要重复；想再回到同一话题，必须是更深的追问/);
 assert.match(freeInstructions, /主动收束并调用 interview_finish 结束面试/);
-assert.match(freeInstructions, /对候选人输出规则（硬性，两种面试形式通用）/);
+assert.match(freeInstructions, /对候选人输出规则（硬性，通用）/);
 assert.match(freeInstructions, /最后一个正文块要能独立成立/);
 assert.doesNotMatch(freeInstructions, /interview_submit_review/);
 assert.match(freeInstructions, /不自写总评/);
@@ -845,6 +914,6 @@ assert.match(missingInstructions, /记录已经不存在/);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(
-  "interviews-store smoke OK（主简历基准 / 自由提问 / 侧重点 / 旧记录兼容 / 轮次幂等 / 24 题上限 / interview_finish 只结束 / 复盘四态与重试 / 结构化总评落库与复活 / 中断恢复 / 0600 / 会话连带删除 / 只读工具面与按形式指令）",
+  "interviews-store smoke OK（主简历基准 / 侧重点 / 旧记录兼容 / 题目幂等 / 24 题上限 / interview_finish 只结束 / 复盘四态与重试 / 结构化总评落库与复活 / 中断恢复 / 0600 / 会话连带删除 / 只读工具面与自由提问指令）",
 );
 process.exit(0);

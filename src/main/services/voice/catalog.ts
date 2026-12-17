@@ -5,6 +5,7 @@ import type {
   VoiceVoiceOption,
 } from "@shared/types";
 
+import { GOODJOB_USER_AGENT } from "../../user-agent";
 import { VoiceError } from "./protocol";
 
 /*
@@ -23,7 +24,6 @@ import { VoiceError } from "./protocol";
 const MODELS_PATH = "/api/v1/models";
 const PAGE_SIZE = 100;
 const TIMEOUT_MS = 15_000;
-const USER_AGENT = "GoodJob/0.1 (+https://github.com/)";
 
 export const VOICE_DOC_URL =
   "https://docs.bailian.console.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list.md";
@@ -111,7 +111,7 @@ export async function fetchVoiceModels(
       headers: {
         authorization: `Bearer ${apiKey}`,
         accept: "application/json",
-        "user-agent": USER_AGENT,
+        "user-agent": GOODJOB_USER_AGENT,
       },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -145,7 +145,7 @@ export async function fetchVoiceCatalog(model: string): Promise<VoiceVoiceCatalo
   let warning: string | null = null;
   try {
     const response = await fetch(VOICE_DOC_URL, {
-      headers: { accept: "text/markdown, text/plain", "user-agent": USER_AGENT },
+      headers: { accept: "text/markdown, text/plain", "user-agent": GOODJOB_USER_AGENT },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
