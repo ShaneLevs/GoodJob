@@ -139,8 +139,8 @@
 /*
  * 主题色（设置 → 外观 → 主题色）。
  *
- * blue / green 来自 shadcn 官方主题（registry/themes.ts），yellow / mint / brick / brown
- * 为本项目自定义配色（owner 指定浅色主色）。只覆盖强调色：
+ * blue / green / orange / red / rose / violet 全部来自 shadcn 官方主题
+ * （registry/themes.ts 的同名配色）。只覆盖强调色：
  * primary / secondary / sidebar-primary 及成对的前景色。背景、卡片、边框、正文的
  * 中性灰不动，所以壳层那套 --shell-* / --text-* 语义变量不用跟着改。
  * neutral（默认黑白）没有覆盖块——直接用上面 :root / .dark 的中性值。
@@ -183,72 +183,72 @@ html.dark[data-color="green"] {
   --sidebar-primary-foreground: oklch(0.982 0.018 155.826);
 }
 
-html[data-color="yellow"] {
-  --primary: oklch(0.939 0.148 101.751);
-  --primary-foreground: oklch(0.24 0.04 101.751);
+html[data-color="orange"] {
+  --primary: oklch(0.553 0.195 38.402);
+  --primary-foreground: oklch(0.98 0.016 73.684);
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-primary: oklch(0.939 0.148 101.751);
-  --sidebar-primary-foreground: oklch(0.24 0.04 101.751);
+  --sidebar-primary: oklch(0.646 0.222 41.116);
+  --sidebar-primary-foreground: oklch(0.98 0.016 73.684);
 }
-html.dark[data-color="yellow"] {
-  --primary: oklch(0.9 0.152 101.751);
-  --primary-foreground: oklch(0.22 0.04 101.751);
+html.dark[data-color="orange"] {
+  --primary: oklch(0.47 0.157 37.304);
+  --primary-foreground: oklch(0.98 0.016 73.684);
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.9 0.152 101.751);
-  --sidebar-primary-foreground: oklch(0.22 0.04 101.751);
+  --sidebar-primary: oklch(0.705 0.213 47.604);
+  --sidebar-primary-foreground: oklch(0.98 0.016 73.684);
 }
 
-html[data-color="mint"] {
-  --primary: oklch(0.843 0.042 171.368);
-  --primary-foreground: oklch(0.24 0.03 171.368);
+html[data-color="red"] {
+  --primary: oklch(0.505 0.213 27.518);
+  --primary-foreground: oklch(0.971 0.013 17.38);
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-primary: oklch(0.843 0.042 171.368);
-  --sidebar-primary-foreground: oklch(0.24 0.03 171.368);
+  --sidebar-primary: oklch(0.577 0.245 27.325);
+  --sidebar-primary-foreground: oklch(0.971 0.013 17.38);
 }
-html.dark[data-color="mint"] {
-  --primary: oklch(0.86 0.06 171.368);
-  --primary-foreground: oklch(0.22 0.025 171.368);
+html.dark[data-color="red"] {
+  --primary: oklch(0.444 0.177 26.899);
+  --primary-foreground: oklch(0.971 0.013 17.38);
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.86 0.06 171.368);
-  --sidebar-primary-foreground: oklch(0.22 0.025 171.368);
+  --sidebar-primary: oklch(0.637 0.237 25.331);
+  --sidebar-primary-foreground: oklch(0.971 0.013 17.38);
 }
 
-html[data-color="brick"] {
-  --primary: oklch(0.51 0.137 28.408);
-  --primary-foreground: oklch(0.98 0.012 28.408);
+html[data-color="rose"] {
+  --primary: oklch(0.514 0.222 16.935);
+  --primary-foreground: oklch(0.969 0.015 12.422);
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-primary: oklch(0.51 0.137 28.408);
-  --sidebar-primary-foreground: oklch(0.98 0.012 28.408);
+  --sidebar-primary: oklch(0.586 0.253 17.585);
+  --sidebar-primary-foreground: oklch(0.969 0.015 12.422);
 }
-html.dark[data-color="brick"] {
-  --primary: oklch(0.72 0.14 28.408);
-  --primary-foreground: oklch(0.22 0.04 28.408);
+html.dark[data-color="rose"] {
+  --primary: oklch(0.455 0.188 13.697);
+  --primary-foreground: oklch(0.969 0.015 12.422);
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.72 0.14 28.408);
-  --sidebar-primary-foreground: oklch(0.22 0.04 28.408);
+  --sidebar-primary: oklch(0.645 0.246 16.439);
+  --sidebar-primary-foreground: oklch(0.969 0.015 12.422);
 }
 
-html[data-color="brown"] {
-  --primary: oklch(0.518 0.095 47.774);
-  --primary-foreground: oklch(0.98 0.012 47.774);
+html[data-color="violet"] {
+  --primary: oklch(0.491 0.27 292.581);
+  --primary-foreground: oklch(0.969 0.016 293.756);
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-primary: oklch(0.518 0.095 47.774);
-  --sidebar-primary-foreground: oklch(0.98 0.012 47.774);
+  --sidebar-primary: oklch(0.541 0.281 293.009);
+  --sidebar-primary-foreground: oklch(0.969 0.016 293.756);
 }
-html.dark[data-color="brown"] {
-  --primary: oklch(0.74 0.10 47.774);
-  --primary-foreground: oklch(0.22 0.03 47.774);
+html.dark[data-color="violet"] {
+  --primary: oklch(0.432 0.232 292.759);
+  --primary-foreground: oklch(0.969 0.016 293.756);
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.74 0.10 47.774);
-  --sidebar-primary-foreground: oklch(0.22 0.03 47.774);
+  --sidebar-primary: oklch(0.606 0.25 292.717);
+  --sidebar-primary-foreground: oklch(0.969 0.016 293.756);
 }
 
 /*

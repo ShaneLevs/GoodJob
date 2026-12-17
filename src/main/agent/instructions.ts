@@ -14,6 +14,10 @@ import {
 import type { AgentDeps } from "./deps";
 import { RESUME_FORMAT } from "./prompts/resume-format";
 import { skillIndexSection } from "./skills";
+import {
+  CORPUS_DRAW_DEFAULT_COUNT,
+  CORPUS_DRAW_MAX_COUNT,
+} from "../services/corpus";
 import { MAX_ROUNDS } from "../stores/domain/interviews";
 
 /** 平台适配模板注入指令的上限（模板是用户手编文件，失控时别拖垮上下文）。 */
@@ -285,14 +289,24 @@ function interviewInstructions(deps: AgentDeps, interviewId: string): string {
     focus.trim() === ""
       ? "本次面试侧重点：\n（用户未填写侧重点，按岗位与简历的常规重点出题。）"
       : `本次面试侧重点（用户设定，按原样生效）：\n${focus}`;
+  const corpusLine =
+    interview.status === "finished"
+      ? ""
+      : `面试语料库（可选的选题来源）：
+- 需要从历史面试题里找灵感时，可以调用 corpus_draw_questions 随机抽取候选问题（count 默认 ${CORPUS_DRAW_DEFAULT_COUNT}、最多 ${CORPUS_DRAW_MAX_COUNT}；exclude 传已经抽过或已经问过的问题避免重复；可多次调用换一批）。
+- 语料库只是选题来源之一，不是必问清单：不要求全从语料库里抽，也不必把抽到的题全部问完；由你结合岗位 JD、基准简历、公司资料与本场侧重点自行取舍，也可以自己出题。
+- 抽到的问题用面试官口吻自然提问；不要把工具、语料库、抽取结果或候选人以前保存的回答透露给候选人。`;
   return [
     interviewPersona(format),
     `本场基准简历：${baseline}`,
     formatLine,
     focusLine,
+    corpusLine,
     "侧重点只影响提问侧重、取舍与追问方向（例如多考某些方向、少问哪些方面），但不得越过「不编造候选人经历」的底线；两种形式都支持候选人提前结束，结束后由独立复盘评估器生成结构化复盘。",
     progress,
-  ].join("\n\n");
+  ]
+    .filter((line) => line !== "")
+    .join("\n\n");
 }
 
 /** 已完成复盘的精简文本：已完成面试里继续追问改进建议时作为依据注入。 */
@@ -627,7 +641,7 @@ ${RESUME_FORMAT}
 
 const INTERVIEW_OUTPUT_RULES = `对候选人输出规则（硬性，两种面试形式通用）：
 - 界面只会把本轮最后一个正文块展示为你的正式答复，语音也只朗读这一段；写在工具调用之前或工具调用之间的正文、思考过程、工具参数都不算对候选人的发言，不会作为正式答复展示，也不会被朗读（最多留在可展开的工作过程里）。
-- 因此，先把本轮要做的工具调用（读资料、interview_round_log、interview_finish）全部做完，再把这一轮要对候选人说的全部内容一次性完整写在最后一个正文块里；不要在工具调用前先输出开场白、题目或结束语，也不要靠工具参数替你说给候选人听。
+- 因此，先把本轮要做的工具调用（读资料、corpus_draw_questions、interview_round_log、interview_finish）全部做完，再把这一轮要对候选人说的全部内容一次性完整写在最后一个正文块里；不要在工具调用前先输出开场白、题目或结束语，也不要靠工具参数替你说给候选人听。
 - 开场：先用只读工具读完本场核心资料，再在最后一个正文块里完整输出开场语（如有）和第一题，不要先输出问候或题目再调用工具。
 - 提问与追问：需要落账上一轮时先调用 interview_round_log，再在最后一个正文块里完整输出下一题、追问或本轮过渡；不要把下一题先写在工具调用前面。
 - 收尾：需要结束时先调用 interview_finish，再在最后一个正文块里只写一句简短结束语（例如「面试结束，复盘正在生成。」），不要在前面先输出告别或总结。

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   CircleAlert,
@@ -102,6 +102,7 @@ export function CorpusPage() {
   const totalRef = useRef(0);
 
   const [editor, setEditor] = useState<EditorState>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CorpusItem | null>(null);
   const [reviewing, setReviewing] = useState<ReviewingState | null>(null);
   const [reviewDraft, setReviewDraft] = useState("");
@@ -151,6 +152,12 @@ export function CorpusPage() {
 
   const total = items.length;
   totalRef.current = total;
+
+  // 详情弹窗按 id 取最新卡片：后台刷新（建议到达 / 覆盖回答）后弹窗内容跟着更新。
+  const viewing = useMemo(
+    () => (viewingId === null ? null : (items.find((item) => item.id === viewingId) ?? null)),
+    [items, viewingId],
+  );
 
   // 新增 / 导入 / 删除后总数会变：可见窗口至少覆盖前 PAGE_SIZE 张；清单变短时自然截断。
   const hasMore = visibleCount < total;
@@ -408,6 +415,7 @@ export function CorpusPage() {
                 onDelete={() => setDeleting(item)}
                 onReview={() => openReview(item)}
                 onIgnore={() => ignoreSuggestion(item)}
+                onOpen={() => setViewingId(item.id)}
               />
             </div>
           ))}
@@ -493,11 +501,17 @@ export function CorpusPage() {
         onDiscard={discardSuggestion}
         onOverwrite={overwriteAnswer}
       />
+
+      <CorpusDetailDialog
+        item={viewing}
+        sourceLabel={viewing === null ? "" : sourceLabelOf(viewing, jobs, interviews)}
+        onClose={() => setViewingId(null)}
+      />
     </div>
   );
 }
 
-/** 单张语料卡片：问题 / 回答 / 来源徽标 / 更新时间 / 待确认建议 / 底部操作。 */
+/** 单张语料卡片：问题 / 回答摘要 / 来源徽标 / 更新时间 / 待确认建议 / 底部操作；点击卡片打开全文弹窗。 */
 function CorpusCard({
   item,
   sourceLabel,
@@ -507,6 +521,7 @@ function CorpusCard({
   onDelete,
   onReview,
   onIgnore,
+  onOpen,
 }: {
   item: CorpusItem;
   sourceLabel: string;
@@ -516,17 +531,52 @@ function CorpusCard({
   onDelete: () => void;
   onReview: () => void;
   onIgnore: () => void;
+  onOpen: () => void;
 }) {
   const launch = useTaskLaunch(running, "回答优化");
   const busy = launch.busy;
   const hasSuggestion = item.suggestion !== null;
   const error = launch.error ?? taskError;
   const emptyAnswer = item.answer.trim() === "";
+  const answerPreviewRef = useRef<HTMLParagraphElement | null>(null);
+  const [answerClamped, setAnswerClamped] = useState(false);
+
+  // 回答预览固定最大高度；超出时加淡出和「点击查看全文」提示（测量实际溢出）。
+  useLayoutEffect(() => {
+    const node = answerPreviewRef.current;
+    if (node === null || emptyAnswer) {
+      setAnswerClamped(false);
+      return;
+    }
+    const measure = (): void => {
+      setAnswerClamped(node.scrollHeight > node.clientHeight + 1);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [item.answer, emptyAnswer]);
 
   return (
     <article
       data-testid={`corpus-card-${item.id}`}
-      className="min-w-0 rounded-2xl border border-border/60 bg-background p-3.5 shadow-xs"
+      role="button"
+      tabIndex={0}
+      aria-label={`查看问答详情：${item.question}`}
+      onClick={(event) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest("button, a, input, textarea, select") != null) return;
+        onOpen();
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+      className="min-w-0 cursor-pointer rounded-2xl border border-border/60 bg-background p-3.5 shadow-xs transition-colors hover:border-border hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     >
       <Badge
         variant="outline"
@@ -544,9 +594,28 @@ function CorpusCard({
         {emptyAnswer ? (
           <p className="text-sm text-muted-foreground">还没有回答</p>
         ) : (
-          <p className="text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90">
-            {item.answer}
-          </p>
+          <>
+            <div className="relative">
+              <p
+                ref={answerPreviewRef}
+                data-testid="corpus-card-answer"
+                className="max-h-40 overflow-hidden text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90"
+              >
+                {item.answer}
+              </p>
+              {answerClamped && (
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-background to-transparent"
+                />
+              )}
+            </div>
+            {answerClamped && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                回答较长，点击卡片查看全文
+              </p>
+            )}
+          </>
         )}
       </div>
 
@@ -623,6 +692,78 @@ function CorpusCard({
         </Button>
       </div>
     </article>
+  );
+}
+
+/** 问答详情大弹窗：点击卡片打开，完整滚动查看问题与回答（卡片里回答预览限高）。 */
+function CorpusDetailDialog({
+  item,
+  sourceLabel,
+  onClose,
+}: {
+  item: CorpusItem | null;
+  sourceLabel: string;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={item !== null}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        {item !== null && (
+          <div data-testid="corpus-detail-dialog" className="flex min-h-0 flex-1 flex-col">
+            <div className="shrink-0 border-b border-border/60 p-6 pr-14">
+              <DialogHeader>
+                <DialogTitle>问答详情</DialogTitle>
+                <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Badge variant="outline" className="max-w-full font-normal text-muted-foreground">
+                    <span className="truncate">{sourceLabel}</span>
+                  </Badge>
+                  <span className="tabular-nums">更新于 {formatTime(item.updatedAt)}</span>
+                </DialogDescription>
+              </DialogHeader>
+            </div>
+
+            <div
+              className="min-h-0 flex-1 overflow-y-auto p-6"
+              data-testid="corpus-detail-body"
+            >
+              <div className="grid gap-5">
+                <section className="grid gap-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">问题</p>
+                  <h2 className="text-base font-semibold leading-relaxed break-words whitespace-pre-wrap">
+                    {item.question}
+                  </h2>
+                </section>
+
+                <section className="grid gap-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">回答</p>
+                  {item.answer.trim() === "" ? (
+                    <p className="text-sm text-muted-foreground">还没有回答</p>
+                  ) : (
+                    <div
+                      data-testid="corpus-detail-answer"
+                      className="rounded-2xl bg-muted/40 p-4 text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90"
+                    >
+                      {item.answer}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+
+            <DialogFooter className="shrink-0 border-t border-border/60 p-4 sm:px-6">
+              <Button type="button" variant="outline" onClick={onClose}>
+                关闭
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

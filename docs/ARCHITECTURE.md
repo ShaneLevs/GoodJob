@@ -152,9 +152,10 @@ workspaces/<id>/
 - 工具注册表按域分组（file / domain / task / notify / browser / skill），入口在
   `agent/tools/index.ts` 的 `toolsFor(key)`，各域工厂在 `agent/tools/` 下按会话类型组装：领域会话拿类型化 CRUD（写操作的枚举 / 引用校验在 store，错误以 tool-error 带回
   模型）；`job:<jobId>` 会话的工具全部锁定该岗位（定制稿 / 话术无 id 参数）；
-  `interview:<id>` 会话材料全只读（主简历 / 定制稿 / 话术 / JD），唯一写入口是面试记录
-  本身——`interview_round_log`（逐轮落账，序号由 store 分配）与 `interview_submit_review`
-  （收束并写总评），轮次进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
+  `interview:<id>` 会话材料全只读（主简历 / 定制稿 / 话术 / JD）与语料库抽题（`corpus_draw_questions`，
+  只返回随机问题文本、不含旧回答），唯一写入口是面试记录
+  本身——`interview_round_log`（逐轮落账，序号由 store 分配）与 `interview_finish`
+  （收束结束，独立复盘评估器在 main 侧生成总评），轮次进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
   skill（评分）走后台任务：模块页按钮与会话内工具触发的是同一个 `TaskManager.run`，
   状态经 `task:event` 推渲染层，结果落库（匹配度报告写回岗位、完整性报告进 `reports/`）。
   面试语料库的 `corpus-import-interview` / `corpus-optimize-answer` 走同一条任务通道，
@@ -416,10 +417,17 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   按 `updatedAt` 新到旧），成功后只写待确认 `suggestion`，不写 `answer`。整理 / 优化失败、
   取消、删除面试或卡片都不写回；建议采用只走用户确认弹窗。顶栏 `TasksBadge` 标签「面试整理」/
   「回答优化」，`job-removal.ts` 删除岗位时按被删面试逐个 `cancelForTarget(interviewId)`。
+- 模拟面试抽题：`AgentDeps.corpus` 注入 `CorpusStore`；`interviewSessionTools` 注册只读工具
+  `corpus_draw_questions`（`sampleCorpusQuestions` 服务端 Fisher–Yates 随机不放回，count 默认 5 /
+  范围 1–10，`exclude` 归一匹配已抽 / 已问文本，只返回问题文本不返回语料答案；空库返回 0 题由
+  Agent 自行出题）。提示词明确语料库只是选题来源之一、不必全用或全抽，不向候选人透露题库 / 旧回答；
+  已结束面试不再注入语料库选题段。
 - 渲染层：`config/modules.tsx` 增加 `ModuleKey` `corpus`，`App.tsx` 常驻挂载 `CorpusPage`
   （按 workspaceId remount，切走不丢数据）。页面用 CSS 多列实现瀑布流（等宽、随内容自然高度、
   不拆列、窄 1 / 中 2–3 / 宽 3–4 列），按 `createdAt` 新到旧排序（编辑不改位），底部哨兵每批
-  20 张分批加载、加载占位与「没有更多了」；新增 / 编辑 Radix Dialog、删除 AlertDialog 二次确认、
+  20 张分批加载、加载占位与「没有更多了」；回答预览 `max-h-40` 限高 + 溢出渐变与「回答较长，
+  点击卡片查看全文」，点击卡片空白打开大弹窗「问答详情」（完整滚动查看问题 / 回答 / 来源 / 时间，
+  卡内按钮不触弹窗）；新增 / 编辑 Radix Dialog、删除 AlertDialog 二次确认、
   「优化后的回答」待确认弹窗（只读原回答 + 可编辑建议正文 + 参考来源摘要 + 丢弃 / 取消 / 覆盖）。
   模拟面试已结束详情头部状态徽标旁提供「整理到面试语料库」，运行中 spinner「正在整理…」、
   已整理禁用「已整理 N 题」、失败人话错误并恢复可点。

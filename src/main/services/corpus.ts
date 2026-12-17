@@ -25,6 +25,9 @@ export const CORPUS_MAX_TOTAL_JD_CHARS = 10000;
 export const CORPUS_MAX_OTHER_QUESTION_CHARS = 400;
 export const CORPUS_MAX_OTHER_ANSWER_CHARS = 900;
 export const CORPUS_EMPTY_ANSWER_PLACEHOLDER = "当前没有回答，请起草。";
+/** 模拟面试 Agent 从语料库随机抽题：默认抽几题 / 单次最多抽几题。 */
+export const CORPUS_DRAW_DEFAULT_COUNT = 5;
+export const CORPUS_DRAW_MAX_COUNT = 10;
 
 const CONTROL_PREFIXES = ["（面试开始", "（我选择提前结束", "（面试结束", "（系统"];
 const CONTROL_PATTERN = /^（(?:面试开始|我选择提前结束|面试结束|系统)/;
@@ -118,6 +121,43 @@ export function normalizeImportItems(
     const answer = typeof entry?.answer === "string" ? entry.answer.trim() : "";
     return question === "" || answer === "" ? [] : [{ question, answer }];
   });
+}
+
+function normalizeQuestionKey(text: string): string {
+  return text.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * 从面试语料库里随机抽 count 道题（不放回，Fisher–Yates 部分洗牌）。
+ * exclude 传已经抽过 / 已经问过的问题文本（按 trim + 空白归一匹配），避免重复。
+ * random 可注入以便单测验证抽题分布 / 不放回；默认 Math.random。
+ */
+export function sampleCorpusQuestions(
+  items: readonly CorpusItem[],
+  options: { count?: number; exclude?: readonly string[] } = {},
+  random: () => number = Math.random,
+): CorpusItem[] {
+  const rawCount = options.count;
+  const count =
+    typeof rawCount === "number" && Number.isFinite(rawCount)
+      ? Math.min(CORPUS_DRAW_MAX_COUNT, Math.max(1, Math.round(rawCount)))
+      : CORPUS_DRAW_DEFAULT_COUNT;
+  const excluded = new Set(
+    (options.exclude ?? [])
+      .map((entry) => normalizeQuestionKey(entry))
+      .filter((entry) => entry !== ""),
+  );
+  const pool = items.filter((item) => !excluded.has(normalizeQuestionKey(item.question)));
+  const limit = Math.min(count, pool.length);
+  for (let i = 0; i < limit; i += 1) {
+    const span = pool.length - i;
+    const offset = Math.min(span - 1, Math.max(0, Math.floor(random() * span)));
+    const j = i + offset;
+    const current = pool[i]!;
+    pool[i] = pool[j]!;
+    pool[j] = current;
+  }
+  return pool.slice(0, limit);
 }
 
 function clip(text: string, maxChars: number): { text: string; truncated: boolean } {

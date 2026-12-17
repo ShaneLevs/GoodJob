@@ -26,9 +26,8 @@ export type ThemeMode = "system" | "light" | "dark";
  * 主题色（强调色）：只换 primary / secondary / sidebar-primary 这几个强调色变量，
  * 背景、边框、正文的中性灰不动。
  * - `neutral`：默认的黑白（本项目原来的样子）；
- * - `blue` / `green`：shadcn 官方的 blue / green，深浅色各一套取值；
- * - `yellow` / `mint` / `brick` / `brown`：本项目自定义配色（owner 指定浅色主色），
- *   不再取自 shadcn 官方主题，深浅色各一套取值。
+ * - `blue` / `green` / `orange` / `red` / `rose` / `violet`：shadcn 官方主题
+ *   （registry/themes.ts）的同名配色，深浅色各一套取值。
  * 在渲染层落到 `<html data-color>` 上，由 globals.css 里的
  * `html[data-color="..."]` 规则覆盖。
  */
@@ -36,10 +35,10 @@ export type ThemeColor =
   | "neutral"
   | "blue"
   | "green"
-  | "yellow"
-  | "mint"
-  | "brick"
-  | "brown";
+  | "orange"
+  | "red"
+  | "rose"
+  | "violet";
 
 export interface AppearanceSettings {
   themeMode: ThemeMode;

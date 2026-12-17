@@ -19,10 +19,10 @@ const THEME_COLORS: ThemeColor[] = [
   "neutral",
   "blue",
   "green",
-  "yellow",
-  "mint",
-  "brick",
-  "brown",
+  "orange",
+  "red",
+  "rose",
+  "violet",
 ];
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 18;

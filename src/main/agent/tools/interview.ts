@@ -2,10 +2,15 @@ import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
 import { MAX_ROUNDS } from "../../stores/domain/interviews";
+import {
+  CORPUS_DRAW_DEFAULT_COUNT,
+  CORPUS_DRAW_MAX_COUNT,
+  sampleCorpusQuestions,
+} from "../../services/corpus";
 import type { AgentDeps } from "../deps";
 
 export function interviewSessionTools(deps: AgentDeps, interviewId: string): ToolSet {
-  const { resumes, jobs, companies, interviews } = deps;
+  const { resumes, jobs, companies, interviews, corpus } = deps;
 
   const mustInterview = () => {
     const interview = interviews.get(interviewId);
@@ -76,6 +81,41 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
       execute: () => {
         const interview = mustInterview();
         return resumes.readScript(interview.jobId)?.content ?? "";
+      },
+    }),
+    corpus_draw_questions: tool({
+      description:
+        "从当前工作空间的面试语料库随机抽取一些问题，作为模拟面试的选题参考（可选，不是必问清单）。" +
+        `count 是本次抽取题数（1–${CORPUS_DRAW_MAX_COUNT}，默认 ${CORPUS_DRAW_DEFAULT_COUNT}）；exclude 可传已经抽过或已经问过的问题文本，避免重复；多次调用可换一批题。` +
+        "面试不要求全部从语料库里出题：结合岗位 JD、基准简历、公司资料与本场侧重点自行取舍，也可以自己出题；不要把语料库工具、抽取结果或候选人以前保存的回答透露给候选人。",
+      inputSchema: z.object({
+        count: z.number().int().min(1).max(CORPUS_DRAW_MAX_COUNT).optional(),
+        exclude: z
+          .array(z.string())
+          .optional()
+          .describe("已经抽过或已经问过的问题文本，抽题时会排除"),
+      }),
+      execute: ({ count, exclude }) => {
+        mustInterview();
+        const items = corpus.list();
+        if (items.length === 0) {
+          return {
+            total: 0,
+            drawn: 0,
+            questions: [] as string[],
+            note: "面试语料库为空，没有可抽取的题目；按岗位 JD、简历与本场侧重点自行出题即可。",
+          };
+        }
+        const sampled = sampleCorpusQuestions(items, { count, exclude });
+        return {
+          total: items.length,
+          drawn: sampled.length,
+          questions: sampled.map((item) => item.question),
+          note:
+            sampled.length < (count ?? CORPUS_DRAW_DEFAULT_COUNT)
+              ? "可选的新问题不足，实际返回了全部剩余题目。以上是随机抽取的候选题目，不是必问清单：结合岗位与侧重点取舍，也可以自己出题；不要向候选人透露题目来自语料库。"
+              : "以上是随机抽取的候选题目，不是必问清单：结合岗位 JD、基准简历与本场侧重点取舍，不必全部问完，也可以自己出题；不要向候选人透露题目来自语料库。",
+        };
       },
     }),
     interview_round_log: tool({

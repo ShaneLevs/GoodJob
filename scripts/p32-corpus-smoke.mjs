@@ -34,9 +34,12 @@ const {
   describeSuggestionSource,
   extractCorpusTranscript,
   normalizeImportItems,
+  sampleCorpusQuestions,
   selectOptimizeContext,
   CORPUS_MAX_JOBS,
   CORPUS_MAX_OTHER_ITEMS,
+  CORPUS_DRAW_DEFAULT_COUNT,
+  CORPUS_DRAW_MAX_COUNT,
 } = await jiti.import("../src/main/services/corpus.ts");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -269,6 +272,39 @@ check("extractCorpusTranscript 只取对话正文，过滤系统控制、工具�
     { role: "candidate", text: "不会。" },
   ]);
   assert.deepEqual(normalizeImportItems([{ question: " q ", answer: " a " }, { question: "", answer: "x" }, { question: "x", answer: "  " }]), [{ question: "q", answer: "a" }]);
+});
+check("sampleCorpusQuestions：随机不放回、默认 / 上下限、exclude 归一匹配且不改原数组", async () => {
+  const make = (id, question) => ({
+    id: `ci_${id}`,
+    question,
+    answer: `answer ${id}`,
+    source: "manual",
+    sourceInterviewId: null,
+    sourceJobId: null,
+    suggestion: null,
+    createdAt: "2026-12-17T00:00:00.000Z",
+    updatedAt: "2026-12-17T00:00:00.000Z",
+  });
+  const items = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"].map((letter) =>
+    make(letter, `问题 ${letter}`),
+  );
+  const originalOrder = items.map((item) => item.id);
+  const picked = sampleCorpusQuestions(items, { count: 3 }, () => 0.37);
+  assert.equal(picked.length, 3);
+  assert.equal(new Set(picked.map((item) => item.id)).size, 3, "不放回、无重复");
+  assert.equal(picked.every((item) => items.includes(item)), true);
+  assert.deepEqual(items.map((item) => item.id), originalOrder, "不改动传入数组的顺序");
+  assert.equal(sampleCorpusQuestions(items).length, CORPUS_DRAW_DEFAULT_COUNT);
+  assert.equal(sampleCorpusQuestions(items, { count: 99 }).length, CORPUS_DRAW_MAX_COUNT);
+  assert.equal(sampleCorpusQuestions(items, { count: 0 }).length, 1, "count 下界钳到 1");
+  const excluded = sampleCorpusQuestions(items, {
+    count: 10,
+    exclude: [" 问题 A ", "问题   B", "", "不存在的题"],
+  });
+  assert.equal(excluded.length, 10);
+  assert.equal(excluded.some((item) => item.id === "ci_A" || item.id === "ci_B"), false);
+  assert.equal(sampleCorpusQuestions(items, { exclude: items.map((item) => item.question) }).length, 0);
+  assert.deepEqual(sampleCorpusQuestions([], { count: 3 }), []);
 });
 check("整理提示词：原文最高权威、rounds 仅对齐、过滤规则与结构", async () => {
   const fakeInterview = {

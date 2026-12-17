@@ -18,6 +18,7 @@ import type { InterviewReviewService } from "../services/interview-review";
 import type { ConversationsStore } from "../stores/conversations";
 import type { CompaniesStore } from "../stores/domain/companies";
 import type { InterviewsStore } from "../stores/domain/interviews";
+import type { CorpusStore } from "../stores/corpus";
 import type { JobsStore } from "../stores/domain/jobs";
 import type { JobSearchStore } from "../stores/job-search";
 import type { PipelineStore } from "../stores/domain/pipeline";
@@ -73,6 +74,8 @@ export interface AgentDeps {
   jobSearch: JobSearchStore;
   pipeline: PipelineStore;
   interviews: InterviewsStore;
+  /** 面试语料库（工作空间级）：模拟面试 Agent 用 corpus_draw_questions 随机抽题。 */
+  corpus: CorpusStore;
   /** 独立复盘评估器：面试结束（interview_finish）后自动启动一次，不经过面试官工具面。 */
   interviewReview: InterviewReviewService;
   tasks: TaskManager;

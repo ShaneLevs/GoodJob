@@ -434,7 +434,7 @@ const WATERFALL = Array.from({ length: 65 }, (_, index) => {
   const tag = String(n).padStart(2, "0");
   let answer = `回答 ${tag}：按真实经历简要作答。`;
   if (n % 4 === 0) {
-    answer = `回答 ${tag} 第一段：先讲结论与职责。\n\n第二段：展开做法与取舍，说明为什么这样做。\n\n第三段：给出真实数字，例如把首屏从 2 秒降到 800 毫秒。\n\n第四段：补充团队协作和复盘收获。`;
+    answer = `回答 ${tag} 第一段：先讲结论与职责。\n\n第二段：展开做法与取舍，说明为什么这样做。\n\n第三段：给出真实数字，例如把首屏从 2 秒降到 800 毫秒。\n\n第四段：补充团队协作和复盘收获。\n\n第五段：补充上线后的监控、回滚预案与灰度节奏，说明如何控制风险并确认收益。\n\n第六段：复盘时具体分析收益、成本与后续改进方向，以及哪些做法可以沉淀成团队规范。\n\n第七段：说明自己在这件事里的个人贡献与关键决策，区分个人产出和团队协作。\n\n第八段：总结可复用的方法论与对团队的影响。`;
   } else if (n % 5 === 0 && n !== 65) {
     answer = "";
   }
@@ -623,6 +623,84 @@ try {
   await waitFor(`window.__activeText().includes("没有更多了")`, 4000, "到底显示「没有更多了」");
   state = await evaluate(`window.__scrollInfo()`);
   assert(state.cardCount === 65 && state.endText.includes("没有更多了"), "全部加载后显示「没有更多了」");
+
+  // 长回答卡片预览限高；点击卡片空白处打开大弹窗看全文。
+  const clampInfo = await evaluate(`(() => {
+    const card = window.__cardByQuestion("瀑布流问题 64");
+    const preview = card?.querySelector('[data-testid="corpus-card-answer"]');
+    if (!card || !preview) return null;
+    const style = getComputedStyle(preview);
+    const box = card.getBoundingClientRect();
+    return {
+      text: card.innerText,
+      maxHeight: style.maxHeight,
+      clientHeight: preview.clientHeight,
+      scrollHeight: preview.scrollHeight,
+      cardHeight: box.height,
+    };
+  })()`);
+  assert(clampInfo !== null, "找到长回答卡片 64");
+  assert(
+    clampInfo.maxHeight !== "none" && clampInfo.clientHeight <= 170,
+    `长回答卡片预览受限高（max-height=${clampInfo.maxHeight}，实际 ${clampInfo.clientHeight}px）`,
+  );
+  assert(clampInfo.scrollHeight > clampInfo.clientHeight + 1, "长回答全文在卡片里被折叠");
+  assert(clampInfo.text.includes("点击卡片查看全文"), "长回答卡片提示点击查看全文");
+  assert(clampInfo.cardHeight < 420, `长回答卡片被限制在合理高度（实际 ${Math.round(clampInfo.cardHeight)}px）`);
+  const shortPreview = await evaluate(`(() => {
+    const card = window.__cardByQuestion("瀑布流问题 65");
+    const preview = card?.querySelector('[data-testid="corpus-card-answer"]');
+    return card && preview
+      ? {
+          clamped: card.innerText.includes("点击卡片查看全文"),
+          scrollHeight: preview.scrollHeight,
+          clientHeight: preview.clientHeight,
+        }
+      : null;
+  })()`);
+  assert(
+    shortPreview !== null && shortPreview.clamped === false && shortPreview.scrollHeight <= shortPreview.clientHeight + 1,
+    "短回答不被截断也不显示全文提示",
+  );
+  assert(
+    await evaluate(`(() => {
+      const card = window.__cardByQuestion("瀑布流问题 64");
+      if (!card) return false;
+      window.__tap(card);
+      return true;
+    })()`),
+    "点击长回答卡片空白处",
+  );
+  await waitFor(`window.__dialog("dialog")?.innerText.includes("问答详情")`, 4000, "点击卡片打开问答详情弹窗");
+  const detailInfo = await evaluate(`(() => {
+    const d = window.__dialog("dialog");
+    const answer = d?.querySelector('[data-testid="corpus-detail-answer"]');
+    const body = d?.querySelector('[data-testid="corpus-detail-body"]');
+    const rect = d?.getBoundingClientRect();
+    return {
+      text: d?.innerText ?? "",
+      answerText: answer?.innerText ?? "",
+      bodyOverflowY: body ? getComputedStyle(body).overflowY : "",
+      width: rect?.width ?? 0,
+      height: rect?.height ?? 0,
+      viewportHeight: window.innerHeight,
+    };
+  })()`);
+  assert(detailInfo.text.includes("瀑布流问题 64"), "详情弹窗显示完整问题");
+  assert(
+    detailInfo.answerText.includes("回答 64 第一段") &&
+      detailInfo.answerText.includes("第四段：补充团队协作和复盘收获。"),
+    "详情弹窗展示完整回答（不被限高截断）",
+  );
+  assert(detailInfo.bodyOverflowY === "auto" && detailInfo.width >= 700, "详情弹窗足够大且正文区域可滚动");
+  assert(detailInfo.height <= detailInfo.viewportHeight * 0.92, "详情弹窗不超过视口高度");
+  await shot("light-corpus-detail.png");
+  await darkOn();
+  await shot("dark-corpus-detail.png");
+  await darkOff();
+  assert(await evaluate(`window.__dialogButton("关闭")`), "详情弹窗点「关闭」");
+  await waitFor(`window.__dialog("dialog") === null`, 4000, "关闭详情弹窗");
+
   await evaluate(`(() => {
     const scroller = window.__activeModule()?.querySelector('[data-testid="corpus-scroll"]');
     if (scroller) scroller.scrollTop = 0;

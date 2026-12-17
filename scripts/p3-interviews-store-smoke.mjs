@@ -42,6 +42,7 @@ const { JobsStore } = await jiti.import("../src/main/stores/domain/jobs.ts");
 const { PipelineStore } = await jiti.import("../src/main/stores/domain/pipeline.ts");
 const { ResumeStore } = await jiti.import("../src/main/stores/resumes.ts");
 const { ConversationsStore } = await jiti.import("../src/main/stores/conversations.ts");
+const { CorpusStore } = await jiti.import("../src/main/stores/corpus.ts");
 const { ensureWorkspaceDirs, rootPaths, workspacePaths } = await jiti.import(
   "../src/main/workspace/paths.ts",
 );
@@ -58,6 +59,7 @@ const jobs = new JobsStore(paths, companies, pipeline);
 const resumes = new ResumeStore(paths, () => {});
 const conversations = new ConversationsStore(paths);
 const interviews = new InterviewsStore(paths, jobs, resumes);
+const corpus = new CorpusStore(paths);
 
 
 /** 新流程的结构化复盘样例（四维 + 逐题复盘）。 */
@@ -486,6 +488,7 @@ const runtime = new AgentRuntime({
   jobs,
   pipeline,
   interviews,
+  corpus,
   interviewReview: { start: (id) => reviewStarts.push(id), retry: () => null, cancel: () => {} },
   tasks: taskManager,
   // 下面几项是后来加进 AgentDeps 的服务：面试会话不会碰它们，给最小桩即可。
@@ -509,6 +512,7 @@ assert.deepEqual(
     "company_info",
     "conversation_read",
     "conversation_search",
+    "corpus_draw_questions",
     "interview_finish",
     "interview_round_log",
     "job_info",
@@ -548,6 +552,32 @@ const unlinkedCompany = await tools.company_info.execute({}, callCtx);
 assert.equal(unlinkedCompany.linked, false);
 assert.match(String(unlinkedCompany.note), /不要编造|没有关联公司/);
 
+// 面试语料库抽题：空库如实返回 0 题；有卡片时随机抽题、排除已抽 / 已问问题、只返回问题不泄露回答。
+const emptyDraw = await tools.corpus_draw_questions.execute({}, callCtx);
+assert.equal(emptyDraw.drawn, 0);
+assert.deepEqual(emptyDraw.questions, []);
+assert.match(String(emptyDraw.note), /语料库为空|自行出题/);
+const corpusA = corpus.create({ question: "语料题 A", answer: "候选人旧回答 A" });
+const corpusB = corpus.create({ question: "语料题 B", answer: "候选人旧回答 B" });
+const corpusC = corpus.create({ question: "语料题 C", answer: "候选人旧回答 C" });
+const drawn = await tools.corpus_draw_questions.execute({ count: 2 }, callCtx);
+assert.equal(drawn.total, 3);
+assert.equal(drawn.drawn, 2);
+assert.equal(drawn.questions.length, 2);
+assert.equal(new Set(drawn.questions).size, 2, "不放回抽题不重复");
+assert.equal(drawn.questions.every((q) => ["语料题 A", "语料题 B", "语料题 C"].includes(q)), true);
+assert.equal(JSON.stringify(drawn).includes("候选人旧回答"), false, "抽题不把语料回答泄露给面试官");
+const excludedDraw = await tools.corpus_draw_questions.execute(
+  { count: 5, exclude: ["语料题 A", " 语料题 B "] },
+  callCtx,
+);
+assert.deepEqual(excludedDraw.questions, ["语料题 C"], "exclude 排除已抽过 / 已问过的问题（trim 匹配）");
+const clampDraw = await tools.corpus_draw_questions.execute({ count: 10 }, callCtx);
+assert.equal(clampDraw.drawn, 3);
+void corpusA;
+void corpusB;
+void corpusC;
+
 // 关联公司后返回完整公司档案与调研快照。
 const { company } = companies.ensure({
   name: "面试科技",
@@ -585,6 +615,9 @@ assert.match(runningInstructions, /本次面试侧重点/);
 assert.match(runningInstructions, /未填写侧重点/);
 assert.match(runningInstructions, /面试进度：已完整记录 1 \/ 设定 5 轮/);
 assert.match(runningInstructions, /1\. Q1/);
+assert.match(runningInstructions, /corpus_draw_questions/);
+assert.match(runningInstructions, /语料库只是选题来源之一，不是必问清单/);
+assert.match(runningInstructions, /不要求全从语料库里抽/);
 assert.doesNotMatch(runningInstructions, /长期记忆/, "面试会话不注入长期记忆节（也没有 memory 工具）");
 // v2 增补：开场一次性读核心资料 + 内部提纲 + 不每轮重复读；追问检查清单；只负责收束不再自写总评。
 assert.match(runningInstructions, /开场先用只读工具一次性读完本场核心资料/);
@@ -603,7 +636,7 @@ assert.match(runningInstructions, /不要输出评分、亮点 \/ 风险 \/ 建�
 // 2026-12-17 输出规则：界面与语音只认本轮最后一个正文块，先做工具调用，再统一完整输出。
 assert.match(runningInstructions, /对候选人输出规则（硬性，两种面试形式通用）/);
 assert.match(runningInstructions, /界面只会把本轮最后一个正文块展示为你的正式答复，语音也只朗读这一段/);
-assert.match(runningInstructions, /先把本轮要做的工具调用（读资料、interview_round_log、interview_finish）全部做完/);
+assert.match(runningInstructions, /先把本轮要做的工具调用（读资料、corpus_draw_questions、interview_round_log、interview_finish）全部做完/);
 assert.match(runningInstructions, /再在最后一个正文块里完整输出开场语（如有）和第一题/);
 assert.match(runningInstructions, /先调用 interview_round_log，再在最后一个正文块里完整输出下一题、追问或本轮过渡/);
 assert.match(runningInstructions, /先调用 interview_finish，再在最后一个正文块里只写一句简短结束语/);
@@ -643,6 +676,7 @@ let finishedInstructions = runtime.buildInstructions(interviewKey, null, "记忆
 assert.match(finishedInstructions, /面试状态：已结束/);
 assert.match(finishedInstructions, /不要再调用 interview_round_log \/ interview_finish/);
 assert.doesNotMatch(finishedInstructions, /长期记忆/);
+assert.doesNotMatch(finishedInstructions, /面试语料库（可选的选题来源）/, "已结束面试不再引导抽题");
 
 // 复盘完成后：指令注入已保存的复盘作为追问依据，不改写分数 / 不重新提问。
 interviews.completeReview(runningInterview.id, structuredReview(66));

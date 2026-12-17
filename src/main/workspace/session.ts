@@ -236,6 +236,7 @@ export class WorkspaceSession {
       jobSearch: this.jobSearch,
       pipeline,
       interviews: this.interviews,
+      corpus: this.corpus,
       interviewReview: this.interviewReview,
       tasks: this.tasks,
       notify,
