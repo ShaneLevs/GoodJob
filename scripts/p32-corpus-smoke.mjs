@@ -87,7 +87,35 @@ await runCheck("手动新增校验 question trim 必填、answer 可空并落盘
   assert.deepEqual(readJson(paths.corpus).items[0], itemA);
 });
 const itemB = store.create({ question: "你如何处理线上故障？", answer: "第一行\n第二行" });
+check("批量新增 createMany：原子校验、保持传入顺序、source manual", () => {
+  const before = store.list().length;
+  assert.throws(
+    () => store.createMany([{ question: "有效题", answer: "a" }, { question: "   ", answer: "b" }]),
+    /第 2 条的问题不能为空/,
+  );
+  assert.equal(store.list().length, before, "批量校验失败时不写入半批数据");
+  assert.throws(() => store.createMany([]), /至少需要一条问答/);
+  const created = store.createMany([
+    { question: "  批量题一  ", answer: "回答一" },
+    { question: "批量题二", answer: "" },
+  ]);
+  assert.equal(created.length, 2);
+  assert.equal(created[0].question, "批量题一");
+  assert.equal(created[0].answer, "回答一");
+  assert.equal(created[1].question, "批量题二");
+  assert.equal(created[1].answer, "");
+  assert.equal(created.every((item) => item.source === "manual" && item.sourceInterviewId === null), true);
+  assert.ok(created[0].createdAt > created[1].createdAt, "前面的题目时间更新，界面新到旧显示保持传入顺序");
+  assert.equal(store.list().length, before + 2);
+  const raw = readJson(paths.corpus);
+  assert.equal(raw.items.some((item) => item.question === "批量题一"), true);
+  assert.equal(store.update(created[0].id, { question: "批量题一", answer: "回答一\n第二段" }).updatedAt >= created[0].updatedAt, true);
+  store.remove(created[0].id);
+  store.remove(created[1].id);
+  assert.equal(store.list().length, before, "清理后恢复原数量，后续用例不受影响");
+});
 check("更新只改 question / answer / updatedAt，createdAt 与 id 不变", async () => {
+  const before = store.list().length;
   assert.throws(() => store.update("ci_missing", { question: "x", answer: "" }), /不存在或已被删除/);
   assert.throws(() => store.update(itemA.id, { question: "  ", answer: "" }), /问题不能为空/);
   const next = store.update(itemA.id, { question: "新的问题", answer: "回答一\n\n回答二" });
@@ -96,7 +124,7 @@ check("更新只改 question / answer / updatedAt，createdAt 与 id 不变", as
   assert.equal(next.answer, "回答一\n\n回答二");
   assert.equal(next.createdAt, itemA.createdAt);
   assert.equal(next.source, "manual");
-  assert.equal(store.list().length, 2);
+  assert.equal(store.list().length, before);
   assert.equal(store.get(itemB.id).answer, "第一行\n第二行");
 });
 await runCheck("不同工作空间隔离、useWorkspace 切回后重载各自数据", async () => {

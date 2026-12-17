@@ -493,7 +493,7 @@ const runtime = new AgentRuntime({
   tasks: taskManager,
   // 下面几项是后来加进 AgentDeps 的服务：面试会话不会碰它们，给最小桩即可。
   notify: {},
-  browser: {},
+  browser: { isEnabled: () => false },
   browserSettings: {},
   logsDir: () => paths.logs,
   uploadDir: () => paths.uploads,
@@ -577,6 +577,94 @@ assert.equal(clampDraw.drawn, 3);
 void corpusA;
 void corpusB;
 void corpusC;
+
+// 主 Agent 对面试语料库拥有完整读写与批量生成能力（面试会话仍然没有这些写工具）。
+const mainTools = runtime.toolsFor("agent");
+for (const name of [
+  "corpus_list",
+  "corpus_get",
+  "corpus_create",
+  "corpus_create_many",
+  "corpus_update",
+  "corpus_delete",
+]) {
+  assert.ok(mainTools[name] !== undefined, `主 Agent 应提供 ${name}`);
+  assert.equal(tools[name], undefined, `面试会话不应拿到语料写工具 ${name}`);
+}
+const mainCorpusList = await mainTools.corpus_list.execute({}, callCtx);
+assert.equal(mainCorpusList.length, 3);
+assert.equal(mainCorpusList.every((entry) => typeof entry.id === "string" && entry.answerPreview.length <= 161), true);
+assert.equal(mainCorpusList.some((entry) => entry.question === "语料题 A"), true);
+const mainCorpusGet = await mainTools.corpus_get.execute({ id: corpusA.id }, callCtx);
+assert.equal(mainCorpusGet.answer, "候选人旧回答 A");
+await assert.rejects(async () => mainTools.corpus_get.execute({ id: "ci_missing" }, callCtx), /不存在/);
+const mainCreated = await mainTools.corpus_create.execute(
+  { question: "  主 Agent 新建的题  ", answer: "先结论，再给真实数据。" },
+  callCtx,
+);
+assert.equal(mainCreated.question, "主 Agent 新建的题");
+assert.equal(mainCreated.source, "manual");
+const batchResult = await mainTools.corpus_create_many.execute(
+  {
+    items: [
+      { question: "语料题 A", answer: "重复题应跳过" },
+      { question: "主 Agent 生成题 1", answer: "回答 1" },
+      { question: " 主 Agent 生成题 2  ", answer: "" },
+      { question: "主 Agent 生成题 1", answer: "同批重复也跳过" },
+    ],
+  },
+  callCtx,
+);
+assert.equal(batchResult.createdCount, 2);
+assert.equal(batchResult.skippedDuplicateCount, 2);
+assert.equal(batchResult.skippedDuplicates.includes("语料题 A"), true);
+assert.match(batchResult.note, /已新增 2 条/);
+const countAfterBatch = corpus.list().length;
+await assert.rejects(
+  async () =>
+    mainTools.corpus_create_many.execute(
+      { items: [{ question: "有效题", answer: "a" }, { question: "   ", answer: "b" }] },
+      callCtx,
+    ),
+  /第 2 条的问题不能为空/,
+);
+assert.equal(corpus.list().length, countAfterBatch, "批量校验失败不写入半批数据");
+const updatedAnswerOnly = await mainTools.corpus_update.execute(
+  { id: mainCreated.id, answer: "更新后的回答，保留问题。" },
+  callCtx,
+);
+assert.equal(updatedAnswerOnly.question, "主 Agent 新建的题");
+assert.equal(updatedAnswerOnly.answer, "更新后的回答，保留问题。");
+const updatedQuestionOnly = await mainTools.corpus_update.execute(
+  { id: mainCreated.id, question: "主 Agent 改过的问题" },
+  callCtx,
+);
+assert.equal(updatedQuestionOnly.question, "主 Agent 改过的问题");
+assert.equal(updatedQuestionOnly.answer, "更新后的回答，保留问题。");
+await assert.rejects(
+  async () => mainTools.corpus_update.execute({ id: mainCreated.id }, callCtx),
+  /至少传 question 或 answer/,
+);
+await assert.rejects(
+  async () => mainTools.corpus_update.execute({ id: "ci_missing", answer: "x" }, callCtx),
+  /不存在/,
+);
+await assert.rejects(
+  async () => mainTools.corpus_delete.execute({ id: "ci_missing" }, callCtx),
+  /不存在/,
+);
+const deleted = await mainTools.corpus_delete.execute({ id: mainCreated.id }, callCtx);
+assert.match(String(deleted), /已删除/);
+for (const item of batchResult.items) {
+  await mainTools.corpus_delete.execute({ id: item.id }, callCtx);
+}
+assert.equal(corpus.list().length, 3);
+const mainInstructions = runtime.buildInstructions("agent", null, "记忆");
+assert.match(mainInstructions, /corpus_list/);
+assert.match(mainInstructions, /corpus_create_many/);
+assert.match(mainInstructions, /根据岗位 JD 和简历生成一批面试题/);
+assert.match(mainInstructions, /不得编造任何经历、职责或数字/);
+assert.match(mainInstructions, /单次最多 30 条/);
 
 // 关联公司后返回完整公司档案与调研快照。
 const { company } = companies.ensure({

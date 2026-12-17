@@ -9,6 +9,7 @@ import type { ToolSet } from "ai";
 
 import type { AgentDeps } from "../deps";
 import { conversationTools } from "./conversation";
+import { corpusTools } from "./corpus";
 import { historyTools } from "./history";
 import { companyTools, jobTools } from "./domain";
 import { egoTools } from "./ego";
@@ -94,6 +95,8 @@ export function toolsFor(
     ...companyTools(deps),
     ...scoringTools(deps),
     ...jobTools(deps),
+    // 面试语料库：主 Agent 完整读写与批量生成（corpus_list / get / create / create_many / update / delete）
+    ...corpusTools(deps),
     // 审批类：浏览器原始脚本（ego_skill / ego_run）+ 邮件两件
     ...egoTools(deps, key),
     ...notifyTools(deps),

@@ -28,6 +28,8 @@ export const CORPUS_EMPTY_ANSWER_PLACEHOLDER = "当前没有回答，请起草�
 /** 模拟面试 Agent 从语料库随机抽题：默认抽几题 / 单次最多抽几题。 */
 export const CORPUS_DRAW_DEFAULT_COUNT = 5;
 export const CORPUS_DRAW_MAX_COUNT = 10;
+/** 主 Agent 一次批量写入语料库的上限。 */
+export const CORPUS_BATCH_MAX = 30;
 
 const CONTROL_PREFIXES = ["（面试开始", "（我选择提前结束", "（面试结束", "（系统"];
 const CONTROL_PATTERN = /^（(?:面试开始|我选择提前结束|面试结束|系统)/;

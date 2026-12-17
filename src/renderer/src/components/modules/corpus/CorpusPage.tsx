@@ -505,8 +505,139 @@ export function CorpusPage() {
       <CorpusDetailDialog
         item={viewing}
         sourceLabel={viewing === null ? "" : sourceLabelOf(viewing, jobs, interviews)}
+        running={viewing !== null && optimizeTasksFor(viewing.id).running}
+        taskError={viewing === null ? null : optimizeTasksFor(viewing.id).error}
+        onEdit={() => {
+          if (viewing === null) return;
+          const item = viewing;
+          setViewingId(null);
+          setEditor({ mode: "edit", item });
+        }}
+        onDelete={() => {
+          if (viewing === null) return;
+          const item = viewing;
+          setViewingId(null);
+          setDeleting(item);
+        }}
+        onReview={() => {
+          if (viewing === null) return;
+          const item = viewing;
+          setViewingId(null);
+          openReview(item);
+        }}
+        onIgnore={() => {
+          if (viewing === null) return;
+          ignoreSuggestion(viewing);
+        }}
         onClose={() => setViewingId(null)}
       />
+    </div>
+  );
+}
+
+/** 放大详情弹窗里的待确认建议条：与卡片底部建议操作保持一致。 */
+function CorpusSuggestionBanner({
+  item,
+  onReview,
+  onIgnore,
+}: {
+  item: CorpusItem;
+  onReview: () => void;
+  onIgnore: () => void;
+}) {
+  if (item.suggestion === null) return null;
+  return (
+    <div
+      className="rounded-xl border border-primary/20 bg-primary/5 p-2.5"
+      data-testid="corpus-suggestion-banner"
+    >
+      <p className="flex items-center gap-1.5 text-xs font-medium">
+        <Sparkles className="size-3.5 shrink-0" />
+        优化建议已生成
+      </p>
+      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+        原回答还没有改动，查看并确认后才会覆盖。
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <Button size="xs" variant="outline" onClick={onReview}>
+          查看并编辑
+        </Button>
+        <Button size="xs" variant="ghost" onClick={onIgnore}>
+          忽略
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** 卡片底部操作：优化回答 / 编辑 / 删除；卡片与放大详情弹窗共用。 */
+function CorpusActionBar({
+  itemId,
+  hasSuggestion,
+  running,
+  taskError,
+  onEdit,
+  onDelete,
+  className,
+}: {
+  itemId: string;
+  hasSuggestion: boolean;
+  running: boolean;
+  taskError: string | null;
+  onEdit: () => void;
+  onDelete: () => void;
+  className?: string;
+}) {
+  const launch = useTaskLaunch(running, "回答优化");
+  const busy = launch.busy;
+  const error = launch.error ?? taskError;
+
+  return (
+    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
+      {error !== null && (
+        <p className="text-xs leading-relaxed break-words text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-1">
+        <Button
+          ref={launch.buttonRef}
+          size="xs"
+          variant="ghost"
+          className="px-1.5"
+          disabled={busy || hasSuggestion}
+          title={hasSuggestion ? "先处理待确认的优化建议，再重新发起优化" : undefined}
+          onClick={() => {
+            launch.clearError();
+            launch.launch(() => window.goodjob.tasks.run("corpus-optimize-answer", itemId));
+          }}
+        >
+          {busy ? (
+            <>
+              <LoaderCircle className="animate-spin" />
+              优化中…
+            </>
+          ) : (
+            <>
+              <Sparkles />
+              优化回答
+            </>
+          )}
+        </Button>
+        <Button size="xs" variant="ghost" className="px-1.5" onClick={onEdit}>
+          <Pencil />
+          编辑
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          className="ml-auto px-1.5 text-muted-foreground hover:text-destructive"
+          onClick={onDelete}
+        >
+          <Trash2 />
+          删除
+        </Button>
+      </div>
     </div>
   );
 }
@@ -533,10 +664,7 @@ function CorpusCard({
   onIgnore: () => void;
   onOpen: () => void;
 }) {
-  const launch = useTaskLaunch(running, "回答优化");
-  const busy = launch.busy;
   const hasSuggestion = item.suggestion !== null;
-  const error = launch.error ?? taskError;
   const emptyAnswer = item.answer.trim() === "";
   const answerPreviewRef = useRef<HTMLParagraphElement | null>(null);
   const [answerClamped, setAnswerClamped] = useState(false);
@@ -642,54 +770,19 @@ function CorpusCard({
         </div>
       )}
 
-      {error !== null && (
-        <p className="mt-2 text-xs leading-relaxed break-words text-destructive" role="alert">
-          {error}
-        </p>
-      )}
-
       <p className="mt-3 text-[11px] text-muted-foreground tabular-nums">
         更新于 {formatTime(item.updatedAt)}
       </p>
 
-      <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-border/40 pt-2">
-        <Button
-          ref={launch.buttonRef}
-          size="xs"
-          variant="ghost"
-          className="px-1.5"
-          disabled={busy || hasSuggestion}
-          title={hasSuggestion ? "先处理待确认的优化建议，再重新发起优化" : undefined}
-          onClick={() => {
-            launch.clearError();
-            launch.launch(() => window.goodjob.tasks.run("corpus-optimize-answer", item.id));
-          }}
-        >
-          {busy ? (
-            <>
-              <LoaderCircle className="animate-spin" />
-              优化中…
-            </>
-          ) : (
-            <>
-              <Sparkles />
-              优化回答
-            </>
-          )}
-        </Button>
-        <Button size="xs" variant="ghost" className="px-1.5" onClick={onEdit}>
-          <Pencil />
-          编辑
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          className="ml-auto px-1.5 text-muted-foreground hover:text-destructive"
-          onClick={onDelete}
-        >
-          <Trash2 />
-          删除
-        </Button>
+      <div className="mt-2 border-t border-border/40 pt-2">
+        <CorpusActionBar
+          itemId={item.id}
+          hasSuggestion={hasSuggestion}
+          running={running}
+          taskError={taskError}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
       </div>
     </article>
   );
@@ -699,10 +792,22 @@ function CorpusCard({
 function CorpusDetailDialog({
   item,
   sourceLabel,
+  running,
+  taskError,
+  onEdit,
+  onDelete,
+  onReview,
+  onIgnore,
   onClose,
 }: {
   item: CorpusItem | null;
   sourceLabel: string;
+  running: boolean;
+  taskError: string | null;
+  onEdit: () => void;
+  onDelete: () => void;
+  onReview: () => void;
+  onIgnore: () => void;
   onClose: () => void;
 }) {
   return (
@@ -752,13 +857,28 @@ function CorpusDetailDialog({
                     </div>
                   )}
                 </section>
+
+                {item.suggestion !== null && (
+                  <CorpusSuggestionBanner item={item} onReview={onReview} onIgnore={onIgnore} />
+                )}
               </div>
             </div>
 
             <DialogFooter className="shrink-0 border-t border-border/60 p-4 sm:px-6">
-              <Button type="button" variant="outline" onClick={onClose}>
-                关闭
-              </Button>
+              <div className="flex w-full flex-wrap items-center gap-2 sm:justify-between">
+                <CorpusActionBar
+                  itemId={item.id}
+                  hasSuggestion={item.suggestion !== null}
+                  running={running}
+                  taskError={taskError}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                  className="min-w-0 flex-1"
+                />
+                <Button type="button" variant="outline" onClick={onClose}>
+                  关闭
+                </Button>
+              </div>
             </DialogFooter>
           </div>
         )}
@@ -813,20 +933,21 @@ function CardEditorDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-lg" showCloseButton={true}>
+      <DialogContent className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl" showCloseButton={true}>
         <form
-          className="grid gap-4"
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0 border-b border-border/60 p-6 pr-14">
             <DialogTitle>{editing === null ? "新增问题" : "编辑问答"}</DialogTitle>
             <DialogDescription>
               问题必填；回答可以留空，之后再补充。保存后会把更新时间记为现在。
             </DialogDescription>
           </DialogHeader>
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-6" data-testid="corpus-editor-body">
           <div className="grid gap-1.5">
             <label htmlFor="corpus-editor-question" className="text-xs font-medium">
               问题
@@ -837,7 +958,7 @@ function CardEditorDialog({
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
               placeholder="例如：请介绍一个你主导的性能优化项目"
-              className="min-h-20 resize-none"
+              className="h-24 resize-none overflow-y-auto field-sizing-fixed"
               aria-invalid={error === "问题不能为空。"}
               autoFocus
             />
@@ -852,7 +973,7 @@ function CardEditorDialog({
               value={answer}
               onChange={(event) => setAnswer(event.target.value)}
               placeholder="可以留空；也可以按真实经历分点写。"
-              className="min-h-36 resize-none"
+              className="h-64 resize-none overflow-y-auto field-sizing-fixed"
             />
           </div>
           {error !== null && (
@@ -860,7 +981,8 @@ function CardEditorDialog({
               {error}
             </p>
           )}
-          <DialogFooter>
+          </div>
+          <DialogFooter className="shrink-0 border-t border-border/60 p-4 sm:px-6">
             <Button type="button" variant="outline" onClick={onClose}>
               取消
             </Button>

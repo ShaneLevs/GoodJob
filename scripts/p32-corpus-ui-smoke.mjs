@@ -684,8 +684,15 @@ try {
       width: rect?.width ?? 0,
       height: rect?.height ?? 0,
       viewportHeight: window.innerHeight,
+      buttons: d ? [...d.querySelectorAll("button")].map((node) => (node.textContent ?? "").trim()).filter(Boolean) : [],
     };
   })()`);
+  assert(
+    detailInfo.buttons.includes("优化回答") &&
+      detailInfo.buttons.includes("编辑") &&
+      detailInfo.buttons.includes("删除"),
+    "详情弹窗也带卡片操作按钮",
+  );
   assert(detailInfo.text.includes("瀑布流问题 64"), "详情弹窗显示完整问题");
   assert(
     detailInfo.answerText.includes("回答 64 第一段") &&
@@ -700,6 +707,89 @@ try {
   await darkOff();
   assert(await evaluate(`window.__dialogButton("关闭")`), "详情弹窗点「关闭」");
   await waitFor(`window.__dialog("dialog") === null`, 4000, "关闭详情弹窗");
+
+  // 放大详情里的「编辑」也能直接进入编辑弹窗；编辑弹窗更宽，两个多行文本固定高度、内部滚动。
+  assert(
+    await evaluate(`(() => {
+      const card = window.__cardByQuestion("瀑布流问题 64");
+      if (!card) return false;
+      window.__tap(card);
+      return true;
+    })()`),
+    "再次点击卡片 64 打开详情",
+  );
+  await waitFor(`window.__dialog("dialog")?.innerText.includes("问答详情")`, 4000, "详情弹窗再次打开");
+  assert(await evaluate(`window.__dialogButton("编辑")`), "详情弹窗内点「编辑」");
+  await waitFor(
+    `window.__dialog("dialog")?.innerText.includes("编辑问答") && window.__dialog("dialog")?.querySelector("#corpus-editor-answer") !== null`,
+    4000,
+    "从详情弹窗进入编辑弹窗",
+  );
+
+  const editorInfo = await evaluate(`(() => {
+    const d = window.__dialog("dialog");
+    const q = d?.querySelector("#corpus-editor-question");
+    const a = d?.querySelector("#corpus-editor-answer");
+    const body = d?.querySelector('[data-testid="corpus-editor-body"]');
+    const rect = d?.getBoundingClientRect();
+    return {
+      width: rect?.width ?? 0,
+      height: rect?.height ?? 0,
+      viewportHeight: window.innerHeight,
+      bodyOverflowY: body ? getComputedStyle(body).overflowY : "",
+      question: q ? { height: q.clientHeight, overflowY: getComputedStyle(q).overflowY } : null,
+      answer: a
+        ? {
+            height: a.clientHeight,
+            scrollHeight: a.scrollHeight,
+            overflowY: getComputedStyle(a).overflowY,
+          }
+        : null,
+    };
+  })()`);
+  assert(editorInfo.width >= 700, `编辑弹窗宽度足够大（实际 ${Math.round(editorInfo.width)}px）`);
+  assert(editorInfo.height <= editorInfo.viewportHeight * 0.92, "编辑弹窗不超过视口高度");
+  assert(editorInfo.bodyOverflowY === "auto", "编辑弹窗内容区可滚动");
+  assert(
+    editorInfo.question !== null &&
+      editorInfo.question.height >= 80 &&
+      editorInfo.question.height <= 120 &&
+      editorInfo.question.overflowY === "auto",
+    "问题多行文本固定高度且内容内部滚动",
+  );
+  assert(
+    editorInfo.answer !== null &&
+      editorInfo.answer.height >= 220 &&
+      editorInfo.answer.height <= 280 &&
+      editorInfo.answer.overflowY === "auto",
+    "回答多行文本固定高度",
+  );
+  assert(
+    editorInfo.answer.scrollHeight > editorInfo.answer.height + 1,
+    `回答长内容在内部滚动（${editorInfo.answer.scrollHeight} > ${editorInfo.answer.height}）`,
+  );
+  const longQuestion = Array.from(
+    { length: 16 },
+    (_, index) => "很长的测试问题第 " + (index + 1) + " 行，用来验证问答框内部可滚动。",
+  ).join("\n");
+  await evaluate(`window.__fill("#corpus-editor-question", ${JSON.stringify(longQuestion)})`);
+  await sleep(120);
+  const longQuestionScroll = await evaluate(`(() => {
+    const q = window.__dialog("dialog")?.querySelector("#corpus-editor-question");
+    return q ? { height: q.clientHeight, scrollHeight: q.scrollHeight } : null;
+  })()`);
+  assert(
+    longQuestionScroll !== null &&
+      longQuestionScroll.height <= 120 &&
+      longQuestionScroll.scrollHeight > longQuestionScroll.height + 20,
+    "问题长内容也能在固定高度内滚动",
+  );
+  await shot("light-corpus-editor.png");
+  await darkOn();
+  await shot("dark-corpus-editor.png");
+  await darkOff();
+  assert(await evaluate(`window.__dialogButton("取消")`), "编辑弹窗点「取消」");
+  await waitFor(`window.__dialog("dialog") === null`, 4000, "取消编辑弹窗");
 
   await evaluate(`(() => {
     const scroller = window.__activeModule()?.querySelector('[data-testid="corpus-scroll"]');

@@ -232,6 +232,36 @@ export class CorpusStore {
     return this.get(item.id) as CorpusItem;
   }
 
+  /**
+   * 批量新增卡片：全部校验通过后一次性落盘，避免批量生成到一半留下半批数据。
+   * 类似 importInterview，最前面的条目 createdAt 更新，界面按新到旧显示时保持传入顺序。
+   */
+  createMany(drafts: CorpusDraft[]): CorpusItem[] {
+    if (drafts.length === 0) throw new Error("至少需要一条问答。");
+    const cleaned = drafts.map((draft, index) => {
+      const question = str(draft.question).trim();
+      if (question === "") throw new Error(`第 ${index + 1} 条的问题不能为空。`);
+      return { question, answer: str(draft.answer) };
+    });
+    const base = Date.now();
+    const created: CorpusItem[] = cleaned.map((entry, index) => {
+      const stamp = new Date(base - index).toISOString();
+      return {
+        id: newCorpusId(),
+        question: entry.question,
+        answer: entry.answer,
+        source: "manual",
+        sourceInterviewId: null,
+        sourceJobId: null,
+        suggestion: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+    });
+    this.commit(this.nextDocWith((items) => [...items, ...created]));
+    return this.list().filter((item) => created.some((entry) => entry.id === item.id));
+  }
+
   update(id: string, draft: CorpusDraft): CorpusItem {
     const current = this.mustGet(id);
     const question = str(draft.question).trim();

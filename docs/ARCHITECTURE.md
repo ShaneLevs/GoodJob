@@ -422,12 +422,21 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   范围 1–10，`exclude` 归一匹配已抽 / 已问文本，只返回问题文本不返回语料答案；空库返回 0 题由
   Agent 自行出题）。提示词明确语料库只是选题来源之一、不必全用或全抽，不向候选人透露题库 / 旧回答；
   已结束面试不再注入语料库选题段。
+- 主 Agent 完整读写：`src/main/agent/tools/corpus.ts` 的 `corpusTools(deps)` 仅注册到主 Agent
+  （`agent`）工具面：`corpus_list`（列表摘要：id / 问题 / 回答前 160 字预览 / 来源 / 时间 / 是否有待确认建议）、
+  `corpus_get`（完整卡片）、`corpus_create`（单张，回答可空）、`corpus_create_many`（批量上限 30，
+  与已有问题按 trim + 空白归一 + 小写去重跳过；其余条目经 `CorpusStore.createMany` 全部校验后
+  一次落盘）、`corpus_update`（只传 question / answer 至少一个，缺省字段保留原值）、`corpus_delete`
+  （不可恢复，先确认）。面试官会话不注册这些写工具。根据岗位 JD 与简历生成一批问答由主 Agent
+  在对话内完成：`job_list / job_get` + `resume_read`（可选 `resume_tailored_read`）→ `corpus_list`
+  查重 → 生成问答 → `corpus_create_many` 写入；指令要求回答只用真实简历事实与数字，不得编造。
 - 渲染层：`config/modules.tsx` 增加 `ModuleKey` `corpus`，`App.tsx` 常驻挂载 `CorpusPage`
   （按 workspaceId remount，切走不丢数据）。页面用 CSS 多列实现瀑布流（等宽、随内容自然高度、
   不拆列、窄 1 / 中 2–3 / 宽 3–4 列），按 `createdAt` 新到旧排序（编辑不改位），底部哨兵每批
   20 张分批加载、加载占位与「没有更多了」；回答预览 `max-h-40` 限高 + 溢出渐变与「回答较长，
   点击卡片查看全文」，点击卡片空白打开大弹窗「问答详情」（完整滚动查看问题 / 回答 / 来源 / 时间，
-  卡内按钮不触弹窗）；新增 / 编辑 Radix Dialog、删除 AlertDialog 二次确认、
+  卡内按钮不触弹窗；详情弹窗底部同步提供优化回答 / 编辑 / 删除与待确认建议操作）；新增 / 编辑 Radix Dialog
+  （更宽弹窗、两个多行文本固定高度内部滚动、主体可滚动）、删除 AlertDialog 二次确认、
   「优化后的回答」待确认弹窗（只读原回答 + 可编辑建议正文 + 参考来源摘要 + 丢弃 / 取消 / 覆盖）。
   模拟面试已结束详情头部状态徽标旁提供「整理到面试语料库」，运行中 spinner「正在整理…」、
   已整理禁用「已整理 N 题」、失败人话错误并恢复可点。
