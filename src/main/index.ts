@@ -11,6 +11,7 @@ import { createMainWindow } from "./app/window";
 import { registerIpc } from "./ipc";
 import { log } from "./logging/service";
 import { installFaviconProtocol, registerFaviconScheme } from "./services/favicon";
+import { flushUsageStats } from "./services/usage-stats";
 
 // 托盘图标：resources/ 走 asarUnpack，dev 下从仓库根找。
 import trayTemplateIcon from "../../resources/tray/trayTemplate.png?asset";
@@ -275,6 +276,7 @@ if (!app.requestSingleInstanceLock()) {
     // 所有工作空间会话一起停：一个空间都不能留下后台 run。
     safelyQuitStep("runtime", () => context?.manager.abortAll());
     safelyQuitStep("activity", () => context?.manager.flushActivity());
+    safelyQuitStep("usage", () => flushUsageStats());
     // 浏览器任务：结束 EGO LITE 任务空间（停放中的一并回收）。
     safelyQuitStep("browser", () => context?.browser.cleanup());
     // 后台任务不做断点续跑：manager.abortAll 已按会话 stopAll（结果都已落库）。

@@ -2,6 +2,7 @@ import { wrapLanguageModel, type LanguageModel, type LanguageModelMiddleware } f
 
 import type { LogSource } from "@shared/types";
 
+import { recordModelUsage } from "../services/usage-stats";
 import { logEvent } from "./service";
 
 /**
@@ -24,18 +25,26 @@ type ModelPrompt = WrapGenerateArgs["params"]["prompt"];
  * 语言模型中间件：所有 AI 调用都经 `createLanguageModel(target, ctx)` 挂上它，
  * 一处覆盖主 Agent / 子 Agent / 工作流 / 评分任务 / 摘要 / 探活。
  *
- * 记两行：`ai:request`（供应商、模型、提示词规模与截断后的正文）与
- * `ai:response`（耗时、token、finishReason、截断后的输出 / 工具调用）。
+ * 记两行：`ai:request`（供应商、模型、提示词规模与截断后的正文）与 `ai:response`
+ * （耗时、token、finishReason、截断后的输出 / 工具调用）；同时在响应结束时给
+ * 「设置 → 用量统计」记账（`recordModelUsage`）。
  * 流式（只有主 Agent）用 tee 旁路消费，不改变交回 SDK 的流。
  */
-export function withLogging(model: LanguageModel, ctx: LogContext): LanguageModel {
+export function withLogging(
+  model: LanguageModel,
+  ctx: LogContext,
+  info?: { providerName?: string },
+): LanguageModel {
   return wrapLanguageModel({
     model: model as Exclude<LanguageModel, string>,
-    middleware: loggingMiddleware(ctx),
+    middleware: loggingMiddleware(ctx, info),
   });
 }
 
-function loggingMiddleware(ctx: LogContext): LanguageModelMiddleware {
+function loggingMiddleware(
+  ctx: LogContext,
+  info?: { providerName?: string },
+): LanguageModelMiddleware {
   const fields = ctx.fields ?? {};
   const emit = (event: string, extra: Record<string, unknown>): void => {
     logEvent({
@@ -61,6 +70,11 @@ function loggingMiddleware(ctx: LogContext): LanguageModelMiddleware {
       });
       try {
         const result = await doGenerate();
+        recordModelUsage({
+          providerName: info?.providerName ?? model.provider,
+          modelId: model.modelId,
+          usage: result.usage,
+        });
         emit("ai:response", {
           mode: "generate",
           ms: Date.now() - startedAt,
@@ -91,7 +105,16 @@ function loggingMiddleware(ctx: LogContext): LanguageModelMiddleware {
       try {
         const result = await doStream();
         const [pass, side] = result.stream.tee();
-        void drainStream(side, { startedAt, emit });
+        void drainStream(side, {
+          startedAt,
+          emit,
+          recordUsage: (usage) =>
+            recordModelUsage({
+              providerName: info?.providerName ?? model.provider,
+              modelId: model.modelId,
+              usage,
+            }),
+        });
         return { ...result, stream: pass };
       } catch (error) {
         emit("ai:error", {
@@ -109,7 +132,11 @@ function loggingMiddleware(ctx: LogContext): LanguageModelMiddleware {
 /** 旁路消费流：拼文本 / 工具调用 / usage，闭合时写 `ai:response`。 */
 async function drainStream(
   stream: ReadableStream<unknown>,
-  meta: { startedAt: number; emit: (event: string, extra: Record<string, unknown>) => void },
+  meta: {
+    startedAt: number;
+    emit: (event: string, extra: Record<string, unknown>) => void;
+    recordUsage: (usage: unknown) => void;
+  },
 ): Promise<void> {
   const texts: string[] = [];
   const toolCalls: Array<{ name: unknown; input: unknown }> = [];
@@ -146,6 +173,7 @@ async function drainStream(
     text: texts.join(""),
     ...(toolCalls.length === 0 ? {} : { toolCalls }),
   });
+  meta.recordUsage(usage);
 }
 
 /** 请求摘要：提示词规模 + 按条截断后的正文（service 里还会再过一遍脱敏 / 截断）。 */

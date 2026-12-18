@@ -73,6 +73,11 @@ export function withLogWorkspace<T>(workspaceId: string, run: () => T): T {
   return workspaceContext.run(workspaceId, run);
 }
 
+/** 写入日志 / 统计条目时实际所属的工作空间（优先异步上下文，其次当前活动空间）。 */
+export function currentLogWorkspace(): string | null {
+  return workspaceContext.getStore() ?? currentWorkspace;
+}
+
 /** 当前日志根目录；未初始化时返回 null。 */
 export function runLogRoot(): string | null {
   return logsRoot;

@@ -49,7 +49,9 @@ export function createLanguageModel(target: ResolvedModel, ctx?: LogContext): La
   // - withCallTimeout（内层）：单次接口调用 15 分钟，超时换新连接重试；
   // - withLogging（外层）：一次逻辑调用记 request / response，重试算在同一条里。
   const model = withCallTimeout(buildModel(target), ctx);
-  return ctx === undefined ? model : withLogging(model, ctx);
+  return ctx === undefined
+    ? model
+    : withLogging(model, ctx, { providerName: target.providerName });
 }
 
 export interface LanguageModelChainOptions extends ModelFallbackCallbacks {

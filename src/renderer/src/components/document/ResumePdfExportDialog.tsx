@@ -566,7 +566,7 @@ function PdfPages({ data, pages }: { data: Uint8Array; pages: number }) {
     void openPdf(data)
       .then((doc) => {
         if (alive) setPdf(doc);
-        else void doc.destroy();
+        else void doc.loadingTask.destroy();
       })
       .catch((cause: unknown) => {
         if (alive) setRenderError(cause instanceof Error ? cause.message : String(cause));
@@ -597,7 +597,7 @@ function PdfPages({ data, pages }: { data: Uint8Array; pages: number }) {
     });
     return () => {
       cancelled = true;
-      void pdf.destroy();
+      void pdf.loadingTask.destroy();
     };
   }, [pdf]);
 

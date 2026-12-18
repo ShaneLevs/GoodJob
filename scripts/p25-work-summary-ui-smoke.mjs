@@ -6,7 +6,7 @@
  * 1. 运行中默认收起：标题显示「调用了 N 个工具 · 思考了 N 次 · 用时 N 秒」，折叠内容不可见；
  * 2. 点标题展开后能看到步骤行，流式期间手动展开状态保持；再点收起；
  * 3. 结束后仍然收起、标题保留摘要与用时；点标题能重新展开（不是「点了没反应」）；
- * 4. 等待批准例外：强制展开，标题显示「等待批准」，审批卡片可见。
+ * 4. 等待批准：仍然收起（不自动展开工作过程），标题显示「等待批准」，审批卡片可见。
  * 截图落在 `.tmp/p25-work-summary-shots/<theme>-<state>.png`，文件名标明默认收起状态。
  *
  * 先 `pnpm build`。脚本自起隔离实例（`.tmp/work-summary-home-<theme>`），跑完清理。
@@ -520,22 +520,22 @@ try {
   await shot(client, "ended-expanded-by-click");
 
   // ———————————————— ④ 等待批准 ————————————————
-  console.log("④ 等待批准例外：强制展开，标题必须显示「等待批准」");
+  console.log("④ 等待批准：保持收起，标题显示「等待批准」，审批卡片可见");
   await sendPrompt(client, PENDING_PROMPT);
   const pending = await WAIT_TITLE(
     client,
     "等待批准标题",
-    (title) => title.text === "等待批准" && title.expanded === "true",
+    (title) => title.text === "等待批准" && title.expanded === "false",
   );
   assertEqual(pending.text, "等待批准", "等待批准时标题是「等待批准」");
-  assertEqual(pending.expanded, "true", "等待批准时折叠块强制展开");
+  assertEqual(pending.expanded, "false", "等待批准时工作过程不自动展开");
   const approvalCard = await evaluate(`(() => {
     const text = document.body.innerText ?? "";
     const buttons = [...document.querySelectorAll("button")].map((node) => node.textContent?.trim() ?? "");
     return text.includes("等待批准") && buttons.some((label) => label.includes("批准") || label.includes("拒绝"));
   })()`);
   assert(approvalCard, "审批卡片可见（批准 / 拒绝按钮）");
-  await shot(client, "pending-approval-expanded");
+  await shot(client, "pending-approval-collapsed");
 
   if (client.errors.length > 0) {
     throw new Error(`页面出现运行时错误：${client.errors.join(" | ")}`);

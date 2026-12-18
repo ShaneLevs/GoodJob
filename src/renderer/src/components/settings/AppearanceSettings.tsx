@@ -32,12 +32,13 @@ const THEME_OPTIONS: { value: ThemeMode; label: string; icon: React.ReactNode }[
 /**
  * 主题色选项。色块写的是各主题 light 模式下的 primary 值；全部来自 shadcn 官方主题
  * （registry/themes.ts 的 neutral / blue / green / orange / red / rose / violet），
- * 深色模式下 primary 会更深或更亮一档，但色块本身保持"就是一坨那个颜色"，便于辨认。
+ * neutral 是默认黑白配色，界面文案里叫「默认」。深色模式下 primary 会更深或更亮一档，
+ * 但色块本身保持"就是一坨那个颜色"，便于辨认。
  */
 const COLOR_OPTIONS: { value: ThemeColor; label: string; swatch: string }[] = [
   {
     value: "neutral",
-    label: "黑色",
+    label: "默认",
     swatch: "bg-[oklch(0.205_0_0)] dark:bg-[oklch(0.922_0_0)]",
   },
   { value: "blue", label: "蓝色", swatch: "bg-[oklch(0.488_0.243_264.376)]" },

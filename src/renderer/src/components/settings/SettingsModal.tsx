@@ -4,6 +4,7 @@ import {
   Archive,
   ArrowLeft,
   AudioLines,
+  ChartBar,
   FileText,
   FolderOutput,
   Globe,
@@ -37,6 +38,7 @@ import { MarkdownSettings as ResumeThemeSettingsPane } from "./MarkdownSettings"
 import { ModelsSettings } from "./ModelsSettings";
 import { NotifySettings } from "./NotifySettings";
 import { SkillSettings } from "./SkillSettings";
+import { UsageSettings } from "./UsageSettings";
 import { VoiceSettings } from "./VoiceSettings";
 
 export type SettingsSection =
@@ -49,6 +51,7 @@ export type SettingsSection =
   | "browser"
   | "exports"
   | "notify"
+  | "usage"
   | "logs"
   | "about";
 
@@ -74,6 +77,7 @@ const NAV_GROUPS: {
     label: "Agent 设置",
     items: [
       { key: "models", label: "模型设置", icon: <Plug /> },
+      { key: "usage", label: "用量统计", icon: <ChartBar /> },
       { key: "voice", label: "语音模型", icon: <AudioLines /> },
       { key: "skills", label: "Skill 管理", icon: <Sparkles /> },
       { key: "browser", label: "浏览器", icon: <Globe /> },
@@ -214,6 +218,8 @@ export function SettingsModal({
               <AboutSettings />
             ) : section === "notify" ? (
               <NotifySettings />
+            ) : section === "usage" ? (
+              <UsageSettings />
             ) : section === "logs" ? (
               <LogSettings />
             ) : section === "browser" ? (

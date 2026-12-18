@@ -22,6 +22,7 @@ import { resolveExportTemplateId } from "../services/export-template";
 import { listSystemFonts } from "../services/fonts";
 import { exportPdf, fitPdfToOnePage, previewPdf } from "../services/pdf-export";
 import { lookupModelCatalog } from "../services/model-catalog";
+import { readUsageStats } from "../services/usage-stats";
 import { fetchModelList, testModel } from "../services/model-probe";
 import type { IpcDeps } from "./deps";
 
@@ -164,4 +165,9 @@ export function registerSettingsIpc(deps: IpcDeps): void {
 
   // —— 内置技能库（只读）：设置 → Skill 管理展示 SKILL.md 与 references ——
   ipcMain.handle(IPC.skillsList, () => listSkillInfos());
+
+  // —— Token 用量统计（设置 → 用量统计）：跨工作空间合并，渲染层做日期筛选与汇总 ——
+  ipcMain.handle(IPC.usageStatsGet, () =>
+    readUsageStats(deps.workspaces.state().items.map((item) => item.id)),
+  );
 }

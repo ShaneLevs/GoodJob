@@ -272,8 +272,8 @@ function usePinBottomOnCollapse(open: boolean, enabled = true) {
  * （调用了几个工具、思考了几次、用时多久）。**运行中也默认收起**，不主动展开把正文 /
  * 下方答复挤走；用户点标题才展开或收起，结束后同样保持收起（不自动展开）。
  *
- * `pending`（有工具在等批准）是唯一例外，优先级最高：必须强制展开显示批准按钮，
- * 否则批准卡跟着折叠一起消失，用户以为这轮已经跑完了；标题也显示「等待批准」，不写摘要。
+ * `pending`（有工具在等批准）也不强制展开：审批卡片渲染在折叠块外面（见 ChatPanel），
+ * 不会跟着折叠一起消失；标题改显示「等待批准」，用户仍能一眼看到有动作在等确认。
  */
 export function WorkBlock({
   groups,
@@ -291,9 +291,9 @@ export function WorkBlock({
 }) {
   const [open, setOpen] = useState<boolean>();
   const active = streaming || pending;
-  // 默认收起（包括 streaming 运行中）；等待批准强制展开；用户手动点开的 open 状态
+  // 默认收起（包括 streaming 运行中与等待批准）；用户手动点开的 open 状态
   // 在流式期间继续被尊重，不要按 streaming 覆盖回默认收起。
-  const openState = pending || (open ?? false);
+  const openState = open ?? false;
   // 读者已经离开实时位置（往上翻着读）才由这里保位置；贴着底时让自动跟随去贴底，
   // 两边都改 scrollTop 会在收起那一帧互相拉扯，反而闪一下。
   const scrollable = useMessageScrollerScrollable();
@@ -444,8 +444,9 @@ function ReasoningRow({
 }
 
 /** 一条工具调用：标题是「运行 + 中文工具名」，无图标；输入 / 输出 / 错误折在行内。
- *  执行中展开，完成后默认收起。等待批准时只留一行状态——批准 / 拒绝的按钮跟
- *  `ApprovalCard` 一起待在思维链外面（见 AI Elements 的 confirmation）。 */
+ *  执行中展开，完成后默认收起。等待批准时只留一行状态，不自动展开调用参数——
+ *  批准卡 `ApprovalCard` 已经在思维链外面展示要确认的内容与按钮（见 AI Elements 的
+ *  confirmation）。 */
 function ToolRow({ part, runActive }: { part: ToolPartView; runActive: boolean }) {
   const [open, setOpen] = useState<boolean>();
   const name = part.type.slice("tool-".length);
@@ -489,7 +490,7 @@ function ToolRow({ part, runActive }: { part: ToolPartView; runActive: boolean }
     (errorText !== undefined && errorText !== "") ||
     (note !== undefined && note !== "");
   const scrollable = useMessageScrollerScrollable();
-  const pinRef = usePinBottomOnCollapse(open ?? (running || waiting), runActive && scrollable.end);
+  const pinRef = usePinBottomOnCollapse(open ?? running, runActive && scrollable.end);
 
   const line = (
     <TraceLine status={status}>
@@ -500,7 +501,7 @@ function ToolRow({ part, runActive }: { part: ToolPartView; runActive: boolean }
   return (
     <div ref={pinRef} className="flex min-w-0 flex-col gap-1.5">
       {hasDetail ? (
-        <TraceCollapsible open={open ?? (running || waiting)} onOpenChange={setOpen}>
+        <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
           <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
           <TraceCollapsibleContent className="text-xs">
             <ToolDetail input={part.input} output={part.output} errorText={errorText} note={note} />

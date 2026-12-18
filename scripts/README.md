@@ -58,6 +58,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p30-application-copy-smoke.mjs` | 投递文案后端 | 招呼语 + 自我介绍独立字段、CAS、确认锁定、后台任务 |
 | `p32-corpus-smoke.mjs` | 面试语料库后端 | CorpusStore 持久化 / 旧空间为空 / 工作空间隔离 / 手动 CRUD 与 CAS 建议、导入面试 finished 校验与去重、零问答/失败/取消不写、优化选材上限、提示词约束、失败不写回、同卡去重与不同卡并行、删卡取消且不复活 |
 | `p33-tool-guide-smoke.mjs` | 工具手册 / 工具面 | 主 Agent / 面试官 / 四种子 Agent 角色 / 工作日志任务的工具手册与真实工具集一一对应（浏览器停用时去掉 `browser_read`/`browser_tab`）、每份系统提示只出现一份「工具调用手册（按类别）」 |
+| `p34-usage-stats-smoke.mjs` | Token 用量统计 | usage 归一化（嵌套 / 数字形态）、按工作空间落盘 `usage.json` 0600 与多空间合并、日期筛选 / 顶部 4 项汇总 / 缓存命中率 / 热力图分档与月份标签 / 趋势补 0 |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 

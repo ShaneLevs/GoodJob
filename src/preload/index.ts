@@ -81,6 +81,7 @@ import type {
   TaskState,
   TaskType,
   UpdateState,
+  TokenUsageStats,
   UploadedFileMeta,
   UploadPickResult,
   VoiceKind,
@@ -396,6 +397,9 @@ const api: GoodjobApi = {
     days: () => ipcRenderer.invoke(IPC.logsDays) as Promise<LogDayInfo[]>,
     query: (query: LogQuery) => ipcRenderer.invoke(IPC.logsQuery, query) as Promise<LogPage>,
     openDir: () => ipcRenderer.invoke(IPC.logsOpenDir) as Promise<void>,
+  },
+  usageStats: {
+    get: () => ipcRenderer.invoke(IPC.usageStatsGet) as Promise<TokenUsageStats>,
   },
   voice: {
     getSettings: () => ipcRenderer.invoke(IPC.voiceSettingsGet) as Promise<VoiceSettings>,

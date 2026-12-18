@@ -88,6 +88,7 @@ import type {
 import type { SkillInfo } from "./skill";
 import type { TaskEvent, TaskRunOptions, TaskState, TaskType } from "./tasks";
 import type { UpdateState } from "./update";
+import type { TokenUsageStats } from "./usage";
 import type {
   VoiceKind,
   VoiceListenResult,
@@ -244,6 +245,8 @@ export const IPC = {
   logsDays: "logs:days",
   logsQuery: "logs:query",
   logsOpenDir: "logs:open-dir",
+  // Token 用量统计（设置 → 用量统计）：只读，跨工作空间合并。
+  usageStatsGet: "usage:stats-get",
   // 语音模型（TTS / ASR）：设置读写 + 语音会话（朗读 / 聆听 / 停止）。
   voiceSettingsGet: "voice:settings-get",
   voiceSettingsSave: "voice:settings-save",
@@ -633,6 +636,10 @@ export interface GoodjobApi {
     days: () => Promise<LogDayInfo[]>;
     query: (query: LogQuery) => Promise<LogPage>;
     openDir: () => Promise<void>;
+  };
+  /** Token 用量统计（设置 → 用量统计）：只读。 */
+  usageStats: {
+    get: () => Promise<TokenUsageStats>;
   };
   /**
    * 语音模型（TTS / ASR）：设置读写 + 一场语音面试要用的朗读 / 聆听。

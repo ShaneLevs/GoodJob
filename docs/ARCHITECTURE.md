@@ -110,6 +110,9 @@ main       app/context.ts（store / service 装配）
       resume-pdf.json                     0600  简历 PDF 导出排版（字号 / 行高 / 段间距 / 字体 / 页边距 / 纸张），
                                                 跟着工作空间走，Agent 导出共用
       activity.json                       0600  最近 35 天有真实改动的日期；工作日志只在有改动时生成
+      usage.json                          0600  Token 用量统计（工作空间级）：按本地日期 + 模型累加
+                                                输入 / 输出 / 缓存 token 与请求次数；设置 → 用量统计
+                                                跨工作空间合并展示
       Memory/                             0700  记忆目录：主 Agent 与所有子 Agent 共用一份
         Memory.md                         0600  长期记忆，每次会话注入 instructions；**只在用户明确
                                                   要求「记住」时才写**，Agent 不主动沉淀
@@ -158,6 +161,9 @@ main       app/context.ts（store / service 装配）
 - 新增目录 / 文件一律先登记 `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由
   `ensureWorkspaceDirs()` 创建——不绕过工作空间往根目录写数据。设置类配置反过来：登记到
   `RootPaths`，所有工作空间共用。
+- Token 用量统计：`services/usage-stats.ts` 在每个工作空间写 `usage.json`（0600，1 秒节流、
+  退出前 flush），记账入口是 `logging/middleware.ts` 的模型响应（generate 与 stream 的
+  finish usage 都覆盖）；设置 → 用量统计 读的是全部工作空间合并后的结果。
 
 ## 4. AgentRuntime
 

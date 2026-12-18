@@ -12,6 +12,7 @@ import { NotifyService } from "../services/notify";
 import { VoiceService } from "../services/voice";
 import { WorklogService } from "../services/worklog";
 import { UpdateService } from "../services/updater";
+import { initUsageStats } from "../services/usage-stats";
 import { SystemNotifier } from "./system-notify";
 import { initRunLog, log, setLogWorkspace } from "../logging/service";
 import { ModelsStore } from "../stores/models";
@@ -79,6 +80,8 @@ export function createAppContext({
   const workspaces = new WorkspacesStore();
   // 运行日志：根目录下的 logs/，按天分目录、保留 7 天、跨工作空间统一。
   initRunLog(workspaces.root.logs);
+  // Token 用量统计：每个工作空间一份 usage.json，记账走日志同款工作空间上下文。
+  initUsageStats(workspaces.root.root);
   setLogWorkspace(workspaces.currentPaths.id);
   log("app", "app:ready");
 

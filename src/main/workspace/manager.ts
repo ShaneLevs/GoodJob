@@ -7,6 +7,7 @@ import type { BrowserAutomationService } from "../browser/automation/controller"
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import { setLogWorkspace } from "../logging/service";
 import type { NotifyService } from "../services/notify";
+import { dropUsageStats } from "../services/usage-stats";
 import type { ModelsStore } from "../stores/models";
 import type { ExportSettingsStore } from "../stores/export-settings";
 import type { WorkspacesStore } from "../stores/workspaces";
@@ -180,6 +181,7 @@ export class WorkspaceManager {
 
     const dir = workspacePaths(this.deps.workspaces.root.root, id).dir;
     fs.rmSync(dir, { recursive: true, force: true });
+    dropUsageStats(id);
 
     this.deps.workspaces.remove(id);
     const state = this.state();

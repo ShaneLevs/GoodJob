@@ -26,6 +26,7 @@ import { app } from "electron";
  *       resume-pdf.json       0600  简历 PDF 导出排版（字号 / 行高 / 段间距 / 字体 /
  *                                   页边距 / 纸张），跟着工作空间走
  *       activity.json         0600  最近 35 天有改动的日期（工作日志只在有改动时生成）
+ *       usage.json            0600  Token 用量统计：按本地日期 + 模型累加 input / output / cache / requests
  *       conversations/        0700  滚动会话（一条对话一个 <key>.json + threads.json 索引）
  *       resumes/              0700  主简历们：一份一个文件夹（resume.md/history/tailored/
  *                                   scripts 话术/reports 评分报告/upload 上传的参考文件）
@@ -95,6 +96,8 @@ export interface WorkspacePaths {
   resumePdf: string;
   /** 有改动的本地日期（`activity.json`，0600）：工作日志调度的门槛。 */
   activity: string;
+  /** Token 用量统计（`usage.json`，0600）：按日期 + 模型记账，跟工作空间走。 */
+  usage: string;
   /** 滚动会话：一个对话一个 `<key>.json`；同目录还有 `<key>.inbox.json`（子任务回执）。 */
   conversations: string;
   /** 主简历们：一份一个文件夹（resume.md / history / tailored / scripts / reports / upload）。 */
@@ -170,6 +173,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
     ui: path.join(dir, "ui.json"),
     resumePdf: path.join(dir, "resume-pdf.json"),
     activity: path.join(dir, "activity.json"),
+    usage: path.join(dir, "usage.json"),
     conversations: path.join(dir, "conversations"),
     resumes: path.join(dir, "resumes"),
     companies: path.join(dir, "companies"),

@@ -23,6 +23,7 @@ export * from "./resume";
 export * from "./skill";
 export * from "./tasks";
 export * from "./update";
+export * from "./usage";
 export * from "./voice";
 export * from "./window";
 export * from "./workflow";

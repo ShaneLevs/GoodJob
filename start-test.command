@@ -85,10 +85,31 @@ if [ "$FRESH" = 1 ]; then
   echo "  已删除 $TEST_HOME"
 fi
 
+# 检查 Electron 二进制是否真的在本地（pnpm 升级版本后有时只剩包、没有 dist）。
+# 缺了就显式下载一次：默认走 npmmirror 镜像（dist-mac.sh 同款），不然 GitHub 直连
+# 可能很慢，而 start-test 把子进程输出重定向进日志，终端看起来就像“什么都没发生”。
+electron_ready() {
+  node -e 'const path=require("node:path"), fs=require("node:fs"); const dir=path.dirname(require.resolve("electron/package.json")); const pathFile=path.join(dir,"path.txt"); if (!fs.existsSync(pathFile)) process.exit(1); const rel=fs.readFileSync(pathFile,"utf8"); if (!fs.existsSync(path.join(dir,"dist",rel))) process.exit(1);' 2>/dev/null
+}
+
+ensure_electron() {
+  if electron_ready; then return 0; fi
+  step "准备 Electron 运行时"
+  local mirror="${ELECTRON_MIRROR:-https://npmmirror.com/mirrors/electron/}"
+  echo "  本地缺少 Electron 二进制，正在下载（镜像：$mirror）"
+  echo "  首次下载完成后才会打开测试窗口"
+  local installer
+  installer="$(node -p 'require("node:path").join(require("node:path").dirname(require.resolve("electron/package.json")),"install.js")')"
+  ELECTRON_MIRROR="$mirror" node "$installer"
+  electron_ready
+}
+
 if [ ! -d node_modules ]; then
   step "安装依赖"
   pnpm install
 fi
+
+ensure_electron
 
 if [ "$BUILD" = 1 ]; then
   step "类型检查"
