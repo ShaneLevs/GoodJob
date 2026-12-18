@@ -4,7 +4,7 @@
  *
  * 覆盖：左栏菜单进入语料库 → 空态（浅/深）→ 新增校验 / 保存 / 编辑 / 取消 / 删除确认 →
  * 本地种子 65 张多列不等高瀑布流、首批 20、滚动分批 20 / 20 / 5 与「没有更多了」→
- * 卡片优化运行中禁用、另卡并行、建议到达待确认、失败人话报错不改旧稿 →
+ * 卡片优化弹窗填写方向 / 要求并进入提示词、运行中禁用、另卡并行、建议到达待确认、失败人话报错不改旧稿 →
  * 弹窗原文只读 / 建议可编辑 / 覆盖取消丢弃 / 二次编辑覆盖 →
  * 已结束面试页「整理到面试语料库」运行态、完成「已整理 N 题」、语料库出现带来源的卡片。
  * 浅色 / 深色截图：.tmp/p32-corpus-ui-shots/；运行日志：logs/p32-corpus-ui-smoke.log。
@@ -50,6 +50,7 @@ function kindOf(prompt) {
 function startModelServer() {
   const pending = [];
   const requests = [];
+  const prompts = [];
   const server = http.createServer((req, res) => {
     if (req.method !== "POST" || !req.url?.includes("/chat/completions")) {
       res.writeHead(404).end();
@@ -64,8 +65,10 @@ function startModelServer() {
       try {
         body = JSON.parse(raw);
       } catch {}
-      const kind = kindOf(promptText(body));
+      const prompt = promptText(body);
+      const kind = kindOf(prompt);
       requests.push(kind);
+      prompts.push(prompt);
       pending.push({ kind, res });
     });
   });
@@ -77,6 +80,7 @@ function startModelServer() {
         port: typeof address === "object" && address !== null ? address.port : 0,
         pending,
         requests,
+        prompts,
         pendingCount: (kind) => pending.filter((entry) => entry.kind === kind).length,
         release: (kind, content) => {
           const index = pending.findIndex((entry) => entry.kind === kind);
@@ -709,6 +713,8 @@ try {
   await waitFor(`window.__dialog("dialog") === null`, 4000, "关闭详情弹窗");
 
   // 放大详情里的「编辑」也能直接进入编辑弹窗；编辑弹窗更宽，两个多行文本固定高度、内部滚动。
+  // 等关闭动画收尾完再点下一张卡片，避免点击落在退出中的弹层上。
+  await sleep(250);
   assert(
     await evaluate(`(() => {
       const card = window.__cardByQuestion("瀑布流问题 64");
@@ -808,8 +814,21 @@ try {
   const CARD_B = "瀑布流问题 64";
   const CARD_OLD_ANSWER_A = "回答 65：按真实经历简要作答。";
   const CARD_OLD_ANSWER_B = "回答 64 第一段：先讲结论与职责。";
-  assert(await evaluate(`window.__clickCardButton(${JSON.stringify(CARD_A)}, "优化回答")`), "点击卡片 65 的「优化回答」");
+  const OPTIMIZE_DIRECTION = "更简洁，控制在 60 秒内说完，突出性能优化成果";
+  assert(await evaluate(`window.__clickCardButton(${JSON.stringify(CARD_A)}, "优化回答")`), "点击卡片 65 的「优化回答」打开方向弹窗");
+  await waitFor(
+    `window.__dialog("dialog")?.innerText.includes("优化方向和要求") && document.querySelector("#corpus-optimize-direction") !== null`,
+    4000,
+    "优化弹窗出现，包含优化方向和要求输入框",
+  );
+  assert(await evaluate(`window.__fill("#corpus-optimize-direction", ${JSON.stringify(OPTIMIZE_DIRECTION)})`), "填写优化方向和要求");
+  await shot("light-optimize-dialog.png");
+  await darkOn();
+  await shot("dark-optimize-dialog.png");
+  await darkOff();
+  assert(await evaluate(`window.__dialogButton("开始优化")`), "点击「开始优化」发起后台任务");
   await waitCondition(() => modelServer.pendingCount("optimize") === 1, "第一张卡的优化请求到达本地假模型");
+  assert((modelServer.prompts.at(-1) ?? "").includes(OPTIMIZE_DIRECTION), "用户优化方向和要求进入模型提示词");
   await waitFor(
     `(() => { const i = window.__cardInfo(${JSON.stringify(CARD_A)}); return i !== null && i.buttons.some((b) => b.text === "优化中…" && b.disabled === true); })()`,
     4000,
@@ -830,8 +849,15 @@ try {
   await sleep(200);
 
   // 另一张卡并行，不阻塞。
-  assert(await evaluate(`window.__clickCardButton(${JSON.stringify(CARD_B)}, "优化回答")`), "第一张仍在运行时点击卡片 64 的「优化回答」");
+  assert(await evaluate(`window.__clickCardButton(${JSON.stringify(CARD_B)}, "优化回答")`), "第一张仍在运行时点击卡片 64 的「优化回答」打开弹窗");
+  await waitFor(
+    `window.__dialog("dialog")?.innerText.includes("优化方向和要求")`,
+    4000,
+    "卡片 64 的优化弹窗出现",
+  );
+  assert(await evaluate(`window.__dialogButton("开始优化")`), "卡片 64 不填方向直接开始优化");
   await waitCondition(() => modelServer.pendingCount("optimize") === 2, "第二张卡的优化请求并行到达假模型");
+  assert(!(modelServer.prompts.at(-1) ?? "").includes("【用户的优化方向与要求"), "未填写优化方向时不注入方向段");
   const bothRunning = await evaluate(`(() => {
     const a = window.__cardInfo(${JSON.stringify(CARD_A)});
     const b = window.__cardInfo(${JSON.stringify(CARD_B)});
@@ -894,6 +920,7 @@ try {
   assert(dialogInfo.readonlyOriginal && dialogInfo.originalText.includes(CARD_OLD_ANSWER_A), "弹窗显示只读的原回答");
   assert(dialogInfo.draft === SUGGESTION_1, "多行输入框预填 Agent 最终建议正文");
   assert(dialogInfo.text.includes("参考来源") && dialogInfo.text.includes("主简历") && dialogInfo.text.includes("岗位 JD（1 个）") && dialogInfo.text.includes(JOB_TITLE) && dialogInfo.text.includes("其它语料问答"), "弹窗显示参考来源摘要（主简历 / 岗位 JD / 其它语料）");
+  assert(dialogInfo.text.includes("你的优化要求") && dialogInfo.text.includes(OPTIMIZE_DIRECTION), "弹窗显示本次填写的优化要求");
   assert(dialogInfo.text.includes("覆盖当前回答") && dialogInfo.text.includes("取消") && dialogInfo.text.includes("丢弃这条建议"), "底部有「丢弃这条建议」「取消」「覆盖当前回答」");
   await shot("light-review-dialog.png");
   await darkOn();
@@ -917,7 +944,13 @@ try {
 
   // 重新优化 A → 二次编辑 → 覆盖当前回答。
   const SUGGESTION_2 = "第二版建议正文：先结论后展开。";
-  assert(await evaluate(`window.__clickCardButton(${JSON.stringify(CARD_A)}, "优化回答")`), "重新发起卡片 65 优化");
+  assert(await evaluate(`window.__clickCardButton(${JSON.stringify(CARD_A)}, "优化回答")`), "重新发起卡片 65 优化（打开弹窗）");
+  await waitFor(
+    `window.__dialog("dialog")?.innerText.includes("优化方向和要求")`,
+    4000,
+    "卡片 65 重新优化的弹窗出现",
+  );
+  assert(await evaluate(`window.__dialogButton("开始优化")`), "确认重新优化卡片 65");
   await waitCondition(() => modelServer.pendingCount("optimize") === 1, "第二版优化请求到达假模型");
   assert(modelServer.release("optimize", JSON.stringify({ answer: SUGGESTION_2 })), "放行第二版建议");
   await waitFor(`(() => { const i = window.__cardInfo(${JSON.stringify(CARD_A)}); return i !== null && i.suggestion === true; })()`, 8000, "第二版建议到达卡片");
@@ -939,7 +972,13 @@ try {
   assert(cardBAfter.text.includes(CARD_OLD_ANSWER_B), "覆盖不改其它卡片");
 
   // 忽略：给 B 一张新建议后测试「忽略」只清建议不改回答（失败错误仍应消失，回答不动）。
-  assert(await evaluate(`window.__clickCardButton(${JSON.stringify(CARD_B)}, "优化回答")`), "卡片 64 重新发起优化");
+  assert(await evaluate(`window.__clickCardButton(${JSON.stringify(CARD_B)}, "优化回答")`), "卡片 64 重新发起优化（打开弹窗）");
+  await waitFor(
+    `window.__dialog("dialog")?.innerText.includes("优化方向和要求")`,
+    4000,
+    "卡片 64 重新优化的弹窗出现",
+  );
+  assert(await evaluate(`window.__dialogButton("开始优化")`), "确认重新优化卡片 64");
   await waitCondition(() => modelServer.pendingCount("optimize") === 1, "卡片 64 新优化请求到达");
   assert(modelServer.release("optimize", JSON.stringify({ answer: "卡片 64 的待忽略建议" })), "放行卡片 64 建议");
   await waitFor(`(() => { const i = window.__cardInfo(${JSON.stringify(CARD_B)}); return i !== null && i.suggestion === true; })()`, 8000, "卡片 64 显示待确认建议");

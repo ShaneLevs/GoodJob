@@ -483,6 +483,16 @@ check("优化提示词：当前问答 / 主简历 / JD / 其它语料、禁营�
   const noJd = buildCorpusOptimizePrompt({ item, resumeText: "简历", jobContexts: [], otherContexts: [] });
   assert.match(noJd, /没有可参考的岗位 JD/);
   assert.doesNotMatch(noJd, /undefined/);
+  assert.doesNotMatch(noJd, /【用户的优化方向与要求/, "未填写优化方向时不注入该段");
+  const withDirection = buildCorpusOptimizePrompt({
+    item,
+    resumeText: "简历",
+    jobContexts: [],
+    otherContexts: [],
+    direction: "  控制在 60 秒内说完，突出性能优化成果，语气平实  ",
+  });
+  assert.match(withDirection, /【用户的优化方向与要求/);
+  assert.match(withDirection, /控制在 60 秒内说完，突出性能优化成果，语气平实/);
 });
 
 // ———————————————————————— 3. TaskManager 集成（本地假模型） ————————————————————————
@@ -997,6 +1007,49 @@ await runCheck("忽略只清建议不动回答；之后可重新优化；空回�
   assert.equal(afterEmpty.answer, "");
   assert.equal(afterEmpty.suggestion.text, "空回答起草版");
   store.remove(emptyCard.id);
+});
+await runCheck("优化方向与要求：进入提示词与建议来源，空值忽略、超长截断", async () => {
+  const card = store.create({ question: "方向测试题", answer: "旧回答" });
+  prompts.optimize.length = 0;
+  behavior.optimize = { mode: "ok", response: { answer: "按方向优化后的回答" } };
+  const direction = "  更简洁，控制在 80 字以内，突出性能优化；语气平实  ";
+  const task = await finishTask(
+    await manager.run("corpus-optimize-answer", card.id, { direction }),
+  );
+  assert.equal(task.status, "done");
+  const prompt = prompts.optimize.at(-1) ?? "";
+  assert.match(prompt, /【用户的优化方向与要求/);
+  assert.match(prompt, /更简洁，控制在 80 字以内，突出性能优化；语气平实/);
+  const after = store.get(card.id);
+  assert.equal(after.suggestion.source.direction, "更简洁，控制在 80 字以内，突出性能优化；语气平实");
+  assert.equal(after.answer, "旧回答");
+  // 重跑沿用上一轮记录的方向。
+  store.discardSuggestion(card.id);
+  prompts.optimize.length = 0;
+  const rerun = await finishTask(await manager.rerun(task.id));
+  assert.equal(rerun.status, "done");
+  assert.match(prompts.optimize.at(-1) ?? "", /更简洁，控制在 80 字以内，突出性能优化；语气平实/);
+  assert.equal(store.get(card.id).suggestion.source.direction, "更简洁，控制在 80 字以内，突出性能优化；语气平实");
+  // 空 direction 不出现该段、来源不记录 direction。
+  store.discardSuggestion(card.id);
+  prompts.optimize.length = 0;
+  const task2 = await finishTask(
+    await manager.run("corpus-optimize-answer", card.id, { direction: "   " }),
+  );
+  assert.equal(task2.status, "done");
+  assert.doesNotMatch(prompts.optimize.at(-1) ?? "", /【用户的优化方向与要求/);
+  assert.equal("direction" in store.get(card.id).suggestion.source, false);
+  // 超长方向截断到上限。
+  store.discardSuggestion(card.id);
+  prompts.optimize.length = 0;
+  const longDirection = "长".repeat(5000);
+  const task3 = await finishTask(
+    await manager.run("corpus-optimize-answer", card.id, { direction: longDirection }),
+  );
+  assert.equal(task3.status, "done");
+  assert.equal(store.get(card.id).suggestion.source.direction, "长".repeat(1000));
+  assert.equal(store.get(card.id).suggestion.source.direction.length, 1000);
+  store.remove(card.id);
 });
 await runCheck("同卡运行中重复发起拒绝、不同卡并行；删除卡片取消任务且晚到结果不复活；失败保留旧建议", async () => {
   const cardA = store.create({ question: "并行卡 A", answer: "A 旧回答" });

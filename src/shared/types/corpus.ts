@@ -13,6 +13,8 @@ export interface CorpusSuggestionSource {
   jobIds: string[];
   jobTitles: string[];
   otherCount: number;
+  /** 用户本次填写的优化方向与要求（填写了才记录）。 */
+  direction?: string;
 }
 
 /** 待确认的优化建议：只存在卡片身上，不覆盖 answer，用户确认弹窗才写回。 */

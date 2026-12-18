@@ -22,6 +22,11 @@ export interface TaskRunOptions {
    * （用于被预筛跳过的岗位想再评一次的场景）。
    */
   force?: boolean;
+  /**
+   * 仅 corpus-optimize-answer 生效：用户填写的优化方向和要求（可选，空值等同未填）。
+   * 只调整表达重点、结构、语气、详略与长度，不能越过真实事实边界。
+   */
+  direction?: string;
 }
 
 /**
@@ -44,6 +49,8 @@ export interface TaskState {
   error: string | null;
   /** 完成时的结果摘要（如「匹配度 72/100」），详情在实体 / 报告文件里。 */
   result: string | null;
+  /** 仅 corpus-optimize-answer：本次任务记录的用户优化方向与要求（重跑时沿用）。 */
+  direction?: string;
   createdAt: string;
   updatedAt: string;
 }

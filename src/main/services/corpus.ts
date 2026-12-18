@@ -24,6 +24,8 @@ export const CORPUS_MAX_JOB_JD_CHARS = 3000;
 export const CORPUS_MAX_TOTAL_JD_CHARS = 10000;
 export const CORPUS_MAX_OTHER_QUESTION_CHARS = 400;
 export const CORPUS_MAX_OTHER_ANSWER_CHARS = 900;
+/** 用户填写的优化方向 / 要求最大字符数（超出截断）。 */
+export const CORPUS_MAX_DIRECTION_CHARS = 1000;
 export const CORPUS_EMPTY_ANSWER_PLACEHOLDER = "当前没有回答，请起草。";
 /** 模拟面试 Agent 从语料库随机抽题：默认抽几题 / 单次最多抽几题。 */
 export const CORPUS_DRAW_DEFAULT_COUNT = 5;
@@ -169,6 +171,14 @@ function clip(text: string, maxChars: number): { text: string; truncated: boolea
     text: `${trimmed.slice(0, maxChars).trimEnd()}\n…（已省略，原文过长）`,
     truncated: true,
   };
+}
+
+/** 归一化用户填写的优化方向和要求：trim，非字符串按空处理，超长截断。 */
+export function normalizeOptimizeDirection(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (trimmed.length <= CORPUS_MAX_DIRECTION_CHARS) return trimmed;
+  return trimmed.slice(0, CORPUS_MAX_DIRECTION_CHARS).trimEnd();
 }
 
 export interface CorpusJobContext {
@@ -334,8 +344,10 @@ export function buildCorpusOptimizePrompt(input: {
   resumeText: string;
   jobContexts: CorpusJobContext[];
   otherContexts: CorpusOtherContext[];
+  direction?: string;
 }): string {
   const { item, resumeText, jobContexts, otherContexts } = input;
+  const direction = normalizeOptimizeDirection(input.direction);
   const currentAnswer =
     item.answer.trim() === "" ? CORPUS_EMPTY_ANSWER_PLACEHOLDER : item.answer.trim();
   const jobsText =
@@ -363,6 +375,14 @@ export function buildCorpusOptimizePrompt(input: {
     `问题：${item.question.trim()}`,
     `当前回答：\n${currentAnswer}`,
     "",
+    ...(direction === ""
+      ? []
+      : [
+          "【用户的优化方向与要求（最高优先级，请尽量满足）】",
+          direction,
+          "说明：以上要求只用于调整表达重点、结构、语气、详略与长度；仍然必须遵守下面的真实事实边界，不得为了满足要求而编造、夸大或补写没有的经历与数据。",
+          "",
+        ]),
     "【主简历（真实事实来源）】",
     resumeText.trim(),
     "",
@@ -396,6 +416,8 @@ export function describeSuggestionSource(source: CorpusSuggestionSource): string
     lines.push(`参考了 ${source.jobIds.length} 个岗位 JD：${source.jobTitles.join("、")}`);
   }
   lines.push(`参考了 ${source.otherCount} 条其它语料问答`);
+  const direction = source.direction?.trim() ?? "";
+  if (direction !== "") lines.push(`按你的优化要求优化：${direction}`);
   return lines;
 }
 

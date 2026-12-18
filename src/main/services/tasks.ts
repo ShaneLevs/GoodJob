@@ -48,6 +48,7 @@ import {
   describeCorpusFailure,
   extractCorpusTranscript,
   normalizeImportItems,
+  normalizeOptimizeDirection,
   selectOptimizeContext,
 } from "./corpus";
 
@@ -147,6 +148,8 @@ export class TaskManager {
     const resolved = await requireActiveModel(this.deps.models);
 
     const now = new Date().toISOString();
+    const direction =
+      type === "corpus-optimize-answer" ? normalizeOptimizeDirection(options.direction) : "";
     const task: TaskState = {
       id: `task_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       type,
@@ -155,6 +158,7 @@ export class TaskManager {
       progress: "正在准备材料…",
       error: null,
       result: null,
+      ...(direction === "" ? {} : { direction }),
       createdAt: now,
       updatedAt: now,
     };
@@ -171,7 +175,7 @@ export class TaskManager {
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
     void withLogWorkspace(this.deps.workspaceId, () =>
-      this.execute(task, resolved, controller, force),
+      this.execute(task, resolved, controller, force, direction),
     );
 
     return task;
@@ -182,7 +186,11 @@ export class TaskManager {
     const previous = this.registry.get(taskId);
     if (previous === undefined) throw new Error(`任务不存在：${taskId}`);
     if (previous.status === "running") throw new Error("这个任务还在运行中，等它完成后再重跑。");
-    return this.run(previous.type, previous.target, options);
+    const nextOptions: TaskRunOptions = { ...options };
+    if (nextOptions.direction === undefined && previous.direction !== undefined) {
+      nextOptions.direction = previous.direction;
+    }
+    return this.run(previous.type, previous.target, nextOptions);
   }
 
   /** 删除工作空间前等任务收尾（最多等 timeoutMs），避免尾写重建目录。 */
@@ -244,6 +252,7 @@ export class TaskManager {
     resolved: ResolvedModel,
     controller: AbortController,
     force: boolean,
+    direction: string,
   ): Promise<void> {
     try {
       const model = createLanguageModel(resolved, {
@@ -261,7 +270,7 @@ export class TaskManager {
               : task.type === "corpus-import-interview"
                 ? await this.runCorpusImport(task, model, controller.signal)
                 : task.type === "corpus-optimize-answer"
-                  ? await this.runCorpusOptimize(task, model, resolved, controller.signal)
+                  ? await this.runCorpusOptimize(task, model, resolved, controller.signal, direction)
                   : await this.runIntegrity(task, model, controller.signal);
       this.finish(task, { status: "done", progress: null, result });
     } catch (error) {
@@ -633,6 +642,7 @@ export class TaskManager {
     model: LanguageModel,
     resolved: ResolvedModel,
     signal: AbortSignal,
+    direction: string,
   ): Promise<string> {
     this.patch(task, { progress: "正在读取语料与简历…" });
     const item = this.deps.corpus.get(task.target);
@@ -663,6 +673,7 @@ export class TaskManager {
         resumeText: context.resumeText,
         jobContexts: context.jobContexts,
         otherContexts: context.otherContexts,
+        direction,
       }),
     });
     if (signal.aborted) throw new Error("已取消");
@@ -677,7 +688,8 @@ export class TaskManager {
       text,
       generatedAt: new Date().toISOString(),
       taskId: task.id,
-      source: context.summary,
+      source:
+        direction === "" ? context.summary : { ...context.summary, direction },
     });
     this.deps.corpus.setSuggestion(item.id, suggestion);
     return `优化建议已生成（${text.length} 字）。打开卡片查看并确认后才会覆盖当前回答。`;

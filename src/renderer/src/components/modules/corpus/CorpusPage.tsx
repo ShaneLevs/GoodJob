@@ -18,7 +18,6 @@ import type {
   Job,
 } from "@shared/types";
 
-import { useTaskLaunch } from "@/components/shell/use-task-launch";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,8 +48,15 @@ import { latestTaskFor, useTaskFeed } from "./use-corpus-tasks";
 
 const PAGE_SIZE = 20;
 const LOAD_MORE_DELAY_MS = 280;
+/** 与 main 侧 CORPUS_MAX_DIRECTION_CHARS 保持一致。 */
+const OPTIMIZE_DIRECTION_MAX_LENGTH = 1000;
 
 type EditorState = { mode: "create" } | { mode: "edit"; item: CorpusItem } | null;
+
+interface OptimizingState {
+  itemId: string;
+  question: string;
+}
 
 interface ReviewingState {
   itemId: string;
@@ -102,6 +108,7 @@ export function CorpusPage() {
   const totalRef = useRef(0);
 
   const [editor, setEditor] = useState<EditorState>(null);
+  const [optimizing, setOptimizing] = useState<OptimizingState | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CorpusItem | null>(null);
   const [reviewing, setReviewing] = useState<ReviewingState | null>(null);
@@ -207,6 +214,11 @@ export function CorpusPage() {
     },
     [tasks],
   );
+
+  const openOptimize = (item: CorpusItem): void => {
+    setNotice(null);
+    setOptimizing({ itemId: item.id, question: item.question });
+  };
 
   const openReview = (item: CorpusItem): void => {
     if (item.suggestion === null) return;
@@ -413,6 +425,7 @@ export function CorpusPage() {
                 taskError={optimizeTasksFor(item.id).error}
                 onEdit={() => setEditor({ mode: "edit", item })}
                 onDelete={() => setDeleting(item)}
+                onOptimize={() => openOptimize(item)}
                 onReview={() => openReview(item)}
                 onIgnore={() => ignoreSuggestion(item)}
                 onOpen={() => setViewingId(item.id)}
@@ -461,6 +474,13 @@ export function CorpusPage() {
           setEditor(null);
           reload();
         }}
+      />
+
+      <OptimizeDialog
+        key={optimizing === null ? "closed" : optimizing.itemId}
+        target={optimizing}
+        onClose={() => setOptimizing(null)}
+        onStarted={() => setOptimizing(null)}
       />
 
       <AlertDialog
@@ -512,6 +532,12 @@ export function CorpusPage() {
           const item = viewing;
           setViewingId(null);
           setEditor({ mode: "edit", item });
+        }}
+        onOptimize={() => {
+          if (viewing === null) return;
+          const item = viewing;
+          setViewingId(null);
+          openOptimize(item);
         }}
         onDelete={() => {
           if (viewing === null) return;
@@ -572,25 +598,23 @@ function CorpusSuggestionBanner({
 
 /** 卡片底部操作：优化回答 / 编辑 / 删除；卡片与放大详情弹窗共用。 */
 function CorpusActionBar({
-  itemId,
   hasSuggestion,
   running,
   taskError,
+  onOptimize,
   onEdit,
   onDelete,
   className,
 }: {
-  itemId: string;
   hasSuggestion: boolean;
   running: boolean;
   taskError: string | null;
+  onOptimize: () => void;
   onEdit: () => void;
   onDelete: () => void;
   className?: string;
 }) {
-  const launch = useTaskLaunch(running, "回答优化");
-  const busy = launch.busy;
-  const error = launch.error ?? taskError;
+  const error = taskError;
 
   return (
     <div className={cn("flex min-w-0 flex-col gap-2", className)}>
@@ -601,18 +625,14 @@ function CorpusActionBar({
       )}
       <div className="flex flex-wrap items-center gap-1">
         <Button
-          ref={launch.buttonRef}
           size="xs"
           variant="ghost"
           className="px-1.5"
-          disabled={busy || hasSuggestion}
+          disabled={running || hasSuggestion}
           title={hasSuggestion ? "先处理待确认的优化建议，再重新发起优化" : undefined}
-          onClick={() => {
-            launch.clearError();
-            launch.launch(() => window.goodjob.tasks.run("corpus-optimize-answer", itemId));
-          }}
+          onClick={onOptimize}
         >
-          {busy ? (
+          {running ? (
             <>
               <LoaderCircle className="animate-spin" />
               优化中…
@@ -650,6 +670,7 @@ function CorpusCard({
   taskError,
   onEdit,
   onDelete,
+  onOptimize,
   onReview,
   onIgnore,
   onOpen,
@@ -660,6 +681,7 @@ function CorpusCard({
   taskError: string | null;
   onEdit: () => void;
   onDelete: () => void;
+  onOptimize: () => void;
   onReview: () => void;
   onIgnore: () => void;
   onOpen: () => void;
@@ -776,10 +798,10 @@ function CorpusCard({
 
       <div className="mt-2 border-t border-border/40 pt-2">
         <CorpusActionBar
-          itemId={item.id}
           hasSuggestion={hasSuggestion}
           running={running}
           taskError={taskError}
+          onOptimize={onOptimize}
           onEdit={onEdit}
           onDelete={onDelete}
         />
@@ -796,6 +818,7 @@ function CorpusDetailDialog({
   taskError,
   onEdit,
   onDelete,
+  onOptimize,
   onReview,
   onIgnore,
   onClose,
@@ -806,6 +829,7 @@ function CorpusDetailDialog({
   taskError: string | null;
   onEdit: () => void;
   onDelete: () => void;
+  onOptimize: () => void;
   onReview: () => void;
   onIgnore: () => void;
   onClose: () => void;
@@ -867,10 +891,10 @@ function CorpusDetailDialog({
             <DialogFooter className="shrink-0 border-t border-border/60 p-4 sm:px-6">
               <div className="flex w-full flex-wrap items-center gap-2 sm:justify-between">
                 <CorpusActionBar
-                  itemId={item.id}
                   hasSuggestion={item.suggestion !== null}
                   running={running}
                   taskError={taskError}
+                  onOptimize={onOptimize}
                   onEdit={onEdit}
                   onDelete={onDelete}
                   className="min-w-0 flex-1"
@@ -997,6 +1021,111 @@ function CardEditorDialog({
   );
 }
 
+/** 「优化回答」弹窗：可选填写自己的优化方向 / 要求，确认后才发起后台任务。 */
+function OptimizeDialog({
+  target,
+  onClose,
+  onStarted,
+}: {
+  target: OptimizingState | null;
+  onClose: () => void;
+  onStarted: () => void;
+}) {
+  const [direction, setDirection] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+
+  const submit = (): void => {
+    if (target === null || starting) return;
+    setStarting(true);
+    setError(null);
+    const trimmed = direction.trim();
+    const request = window.goodjob.tasks.run(
+      "corpus-optimize-answer",
+      target.itemId,
+      trimmed === "" ? undefined : { direction: trimmed },
+    );
+    void request
+      .then(() => {
+        onStarted();
+      })
+      .catch((cause: unknown) => {
+        setStarting(false);
+        setError(humanError(cause));
+      });
+  };
+
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(next) => {
+        if (!next && !starting) onClose();
+      }}
+    >
+      <DialogContent className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <DialogHeader className="shrink-0 border-b border-border/60 p-6 pr-14">
+            <DialogTitle>优化回答</DialogTitle>
+            <DialogDescription>
+              AI 会参考主简历、岗位 JD 和其它语料优化这题。可以填写你的优化方向和要求；不填则按默认方式优化。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-6" data-testid="corpus-optimize-body">
+            {target !== null && (
+              <>
+                <div className="grid gap-1">
+                  <p className="text-xs font-medium text-muted-foreground">当前问题</p>
+                  <p className="text-sm font-medium leading-relaxed break-words whitespace-pre-wrap">
+                    {target.question}
+                  </p>
+                </div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="corpus-optimize-direction" className="text-xs font-medium">
+                    优化方向和要求（可选）
+                  </label>
+                  <Textarea
+                    id="corpus-optimize-direction"
+                    data-testid="corpus-optimize-direction"
+                    value={direction}
+                    onChange={(event) => setDirection(event.target.value)}
+                    maxLength={OPTIMIZE_DIRECTION_MAX_LENGTH}
+                    placeholder="例如：控制在 1 分钟内说完，突出性能优化成果；语气平实，少用术语。"
+                    className="min-h-28 resize-none"
+                    autoFocus
+                  />
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    只用来调整表达重点、结构、语气和详略，不会编造简历里没有的经历。最多 {OPTIMIZE_DIRECTION_MAX_LENGTH} 字。
+                  </p>
+                </div>
+              </>
+            )}
+            {error !== null && (
+              <p className="text-xs leading-relaxed break-words text-destructive" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+          <DialogFooter className="shrink-0 border-t border-border/60 p-4 sm:px-6">
+            <Button type="button" variant="outline" disabled={starting} onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" disabled={starting}>
+              {starting ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
+              {starting ? "正在发起…" : "开始优化"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** 「优化后的回答」弹窗：原回答只读、建议正文可编辑、展示参考来源并确认覆盖。 */
 function ReviewSuggestionDialog({
   reviewing,
@@ -1086,6 +1215,9 @@ function ReviewSuggestionDialog({
                       : source.jobTitles.join("、")}
                   </li>
                   <li>其它语料问答：参考了 {source.otherCount} 条</li>
+                  {source.direction !== undefined && source.direction !== "" && (
+                    <li>你的优化要求：{source.direction}</li>
+                  )}
                 </ul>
               )}
             </div>

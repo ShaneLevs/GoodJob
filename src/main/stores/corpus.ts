@@ -68,6 +68,7 @@ function reviveSuggestion(raw: unknown): CorpusSuggestion | null {
   const jobIds = strList(source.jobIds);
   const jobTitles = strList(source.jobTitles);
   const otherRaw = Number(source.otherCount);
+  const direction = str(source.direction).trim();
   return {
     id,
     text,
@@ -78,6 +79,7 @@ function reviveSuggestion(raw: unknown): CorpusSuggestion | null {
       jobIds,
       jobTitles,
       otherCount: Number.isFinite(otherRaw) && otherRaw > 0 ? Math.round(otherRaw) : 0,
+      ...(direction === "" ? {} : { direction }),
     },
   };
 }
