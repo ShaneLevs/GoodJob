@@ -13,6 +13,7 @@ import type {
   InboxState,
   MessageMeta,
   ReasoningEffort,
+  SelectedSkillMeta,
   UploadedFileMeta,
   WireMessage,
 } from "@shared/types";
@@ -94,11 +95,17 @@ export interface ModuleChat {
   status: ChatStatus;
   errorText: string | null;
   /**
-   * 发一条带附件的用户消息。附件以 `data-upload` part 附带（UI 展示用，
-   * convertToModelMessages 默认不把 data part 送进模型），模型只看到 text 部分。
-   * effort 是输入框里选的思考等级，只在推理模型上生效。
+   * 发一条带附件 / 选中 Skill 的用户消息。附件与 Skill 分别以 `data-upload` /
+   * `data-skill` part 附带（UI 展示用，convertToModelMessages 默认不把 data part
+   * 送进模型），模型只看到 text 部分；main 从这条消息的 data-skill 判断本轮可读的
+   * 用户 Skill。effort 是输入框里选的思考等级，只在推理模型上生效。
    */
-  send: (text: string, uploads: UploadedFileMeta[], effort?: ReasoningEffort) => void;
+  send: (
+    text: string,
+    uploads: UploadedFileMeta[],
+    effort?: ReasoningEffort,
+    skills?: SelectedSkillMeta[],
+  ) => void;
   stop: () => void;
   /**
    * 工具审批（P3 M3）：批准 / 拒绝一个「等待批准」的工具调用。
@@ -455,10 +462,15 @@ export function useModuleChat(
     status: externalRunning ? "streaming" : status,
     errorText: error?.message ?? null,
     externalRunning,
-    send: (text: string, uploads: UploadedFileMeta[], effort?: ReasoningEffort) => {
+    send: (
+      text: string,
+      uploads: UploadedFileMeta[],
+      effort?: ReasoningEffort,
+      skills: SelectedSkillMeta[] = [],
+    ) => {
       if (externalRunningRef.current) return;
       const trimmed = text.trim();
-      if (trimmed === "" && uploads.length === 0) return;
+      if (trimmed === "" && uploads.length === 0 && skills.length === 0) return;
 
       effortRef.current = effort ?? DEFAULT_REASONING_EFFORT;
 
@@ -466,6 +478,9 @@ export function useModuleChat(
       if (trimmed !== "") parts.push({ type: "text", text: trimmed });
       for (const upload of uploads) {
         parts.push({ type: "data-upload", data: upload });
+      }
+      for (const skill of skills) {
+        parts.push({ type: "data-skill", data: skill });
       }
 
       runStartedAtRef.current = performance.now();

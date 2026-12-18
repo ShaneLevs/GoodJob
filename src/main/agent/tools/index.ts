@@ -8,6 +8,7 @@ import {
 import type { ToolSet } from "ai";
 
 import type { AgentDeps } from "../deps";
+import type { Skill } from "../skills/types";
 import { conversationTools } from "./conversation";
 import { corpusTools } from "./corpus";
 import { historyTools } from "./history";
@@ -28,7 +29,7 @@ import {
   uploadTools,
   uploadToolsAt,
 } from "./shared";
-import { skillLibraryTools, subagentSkillTools } from "./skills";
+import { skillLibraryTools, skillManageTools, subagentSkillTools } from "./skills";
 
 /**
  * 主 Agent 的工具面（P8）。
@@ -50,6 +51,7 @@ export function toolsFor(
   deps: AgentDeps,
   key: ConversationKey,
   _lastActivityAt: () => number,
+  selectedSkills: readonly Skill[] = [],
 ): ToolSet {
   // 场景决定工具集；key 里的线程后缀只影响会话落盘 / 浏览器任务绑定。
   const scope = conversationScope(key);
@@ -84,7 +86,8 @@ export function toolsFor(
     ...historyTools(deps, key),
     ...memoryTools(deps),
     ...uploadTools(deps),
-    ...skillLibraryTools(key),
+    ...skillLibraryTools(key, selectedSkills),
+    ...skillManageTools(deps),
     // 模拟面试记录：主 Agent 只读查看全部面试的逐轮问答与复盘总评（不能改）
     ...interviewReadTools(deps),
     // 派发（workspace_overview + 后台 / 阻塞两种派发 + 状态 / 中止）

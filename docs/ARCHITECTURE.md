@@ -108,6 +108,11 @@ main       app/context.ts（store / service 装配）
                                                 时间与题数）
       workflows/                          0700  GoodJob 工作流快照：一个对话一个 <encodeURIComponent(key)>.json
                                                 （任务 / 依赖 / 逐任务状态 / 交付摘要；单 agent 任务不落这里）
+      skills/                             0700  用户 Skill 库（工作空间级）：一个 Skill 一个 <name>/ 文件夹
+                                                （SKILL.md + 可选 references 等文本文件；name 即主对话 /命令名）。
+                                                设置 → Skill 管理只看这里；主对话 `/` 选中后 Agent 才在当轮用
+                                                skill_read 读取；主 Agent 可用 skill_list / get / create / update /
+                                                delete 管理（写入工具不走审批门）
       uploads/                            0700  唯一上传落点（工作空间级，平铺，不分子目录；主 / 子 agent 与
                                                 面试共用）；对话里的图片缩略图也从这里读
       ui.json                             0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度（默认 40/60 比例，
@@ -233,11 +238,22 @@ main       app/context.ts（store / service 装配）
 - 内置技能库（`agent/skills/`）：一个技能一个目录（`SKILL.md` + `references/*.md`），
   构建时以 `?raw` 内联进主进程产物；系统提示只注入当前会话适用的技能索引，
   正文由 `skill_read` 按需读取。技能只提供方法论，不授予新工具；场景过滤在
-  `skills/index.ts` 的 `scenarioOf(key)`。当前四个技能：`resume-writing` /
+  `skills/index.ts` 的 `scenarioOf(key)`。内置自动技能：`resume-writing` /
   `resume-review` / `interview-prep`（简历会话与 `job:<jobId>` 工作台）、
   `ego-browser`（GoodJob 主会话 + 公司 + 岗位与投递；子 agent 经 `subagentSkills`
-  显式追加，因为它们的角色 key 与模块会话重名但工具集不同）。
-  同一份注册表经 `skills:list` 暴露给设置 → Skill 管理（只读查看元数据与全部文件正文）。
+  显式追加，因为它们的角色 key 与模块会话重名但工具集不同）。内置技能不显示在
+  设置 → Skill 管理里，仍按场景自动生效。
+- 用户 Skill 库（工作空间 `skills/`，`stores/skills.ts` 的 `SkillStore`）：设置 →
+  Skill 管理只展示这个目录里的 Skill，支持上传文件夹（根部必须有 `SKILL.md`）、编辑
+  `SKILL.md`、删除；每个目录名就是主对话 `/name` 命令名，`SKILL.md` 可从 frontmatter
+  (`name` / `title` / `description`) 或标题 / 首段提取标题与一句摘要。
+  **用户 Skill 不会自动注入系统提示**：只有主 Agent 页输入框（`Composer` 的 `/` 选择框）
+  选中并以 `data-skill` part 随当轮用户消息发出时，runtime 才把对应正文从 main 读进来，
+  在系统提示追加「本次选中的 Skill」节并把它们加入当轮 `skill_read` 工具面；子 Agent、
+  面试官读不到用户 Skill。预制 `/skill-creator`（`agent/skills/skill-creator/`）是选择框里
+  的内置项，不来自 `skills/` 目录，用户选中后指导主 Agent 用 `skill_list` / `skill_get` /
+  `skill_create` / `skill_update` / `skill_delete` 把重复操作整理成用户 Skill
+  （`skills:selectable` 返回预制项 + 用户 Skill，写操作触发 `skills:changed`）。
 - 浏览器工具面（脚本模式，2026-12-12）：主 Agent（`agent`）拿 `ego_skill`（读当前安装
   版本的官方指南）与 `ego_run`（执行模型写的 JS，整段审批）；与
   `skills/ego-browser` 的 `scenarios: ["agent"]` 一一对应。`interview:<id>` 与其它残留
@@ -341,12 +357,13 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 上下文预算与压缩 | `src/main/agent/context.ts` |
 | 会话指令 / persona | `src/main/agent/instructions.ts`、`src/main/agent/prompts/` |
 | 工具注册表 | `src/main/agent/tools/index.ts` + `tools/`（conversation / shared / resume / domain / job / interview / skills） |
-| 内置技能库 | `src/main/agent/skills/`（resume-writing / resume-review / interview-prep / ego-browser；SKILL.md + references，`?raw` 内联） |
-| 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / corpus 等；`corpus.ts` 读写工作空间级 `corpus.json`） |
+| 内置技能库 | `src/main/agent/skills/`（resume-writing / resume-review / interview-prep / ego-browser / 预制 skill-creator；SKILL.md + references，`?raw` 内联） |
+| 用户 Skill 库 | `src/main/stores/skills.ts` 读写工作空间 `skills/<name>/SKILL.md`（可带附加文件）；`src/main/ipc/skills.ts` + `skills:*` |
+| 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / corpus / skills 等；`corpus.ts` 读写工作空间级 `corpus.json`） |
 | 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
 | 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts`；语料纯逻辑在 `services/corpus.ts` |
 | 其他服务 | `services/scoring/`（评分 / 预筛 / 薪资 / 复核 / 招呼语 / 失败分级）、`interview-review.ts`（面试独立复盘评估器）、`job-export.ts` / `export/`（PDF·Word·Excel·CSV 生成与授权目录安全校验）/ `export-template.ts`、`model-catalog.ts` / `model-probe.ts`、`worklog.ts`、`updater.ts` / `updater-cache.ts`、`favicon.ts`、`fonts.ts`、`email-template.ts`、`voice/`（TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 + 官方模型 / 音色清单） |
-| IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `workspace.ts` |
+| IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `skills.ts` / `workspace.ts` |
 | 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |
 | 工作空间路径 / 上传 / 级联 | `src/main/workspace/`（paths 路径登记、uploads、job-removal 删除岗位级联清理） |
 | 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |

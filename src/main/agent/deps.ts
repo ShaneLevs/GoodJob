@@ -26,6 +26,7 @@ import type { ExportSettingsStore } from "../stores/export-settings";
 import type { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
 import type { ResumeStore } from "../stores/resumes";
+import type { SkillStore } from "../stores/skills";
 import type { InboxStore } from "./inbox";
 import type { ModelSessionStore } from "./model-fallback";
 import type { WorkflowService } from "./workflow";
@@ -76,6 +77,8 @@ export interface AgentDeps {
   interviews: InterviewsStore;
   /** 面试语料库（工作空间级）：主 Agent 可直接编辑 / 批量生成，面试会话用 corpus_draw_questions 随机抽题。 */
   corpus: CorpusStore;
+  /** 用户 Skill 库（工作空间 skills/）：主对话 `/` 选中才可读，主 Agent 可增删改。 */
+  skills: SkillStore;
   /** 独立复盘评估器：面试结束（interview_finish）后自动启动一次，不经过面试官工具面。 */
   interviewReview: InterviewReviewService;
   tasks: TaskManager;

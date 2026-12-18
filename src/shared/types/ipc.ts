@@ -259,6 +259,11 @@ export const IPC = {
   memoryWorklogSave: "memory:worklog-save",
   memoryWorklogGenerate: "memory:worklog-generate",
   skillsList: "skills:list",
+  skillsSelectable: "skills:selectable",
+  skillsImport: "skills:import",
+  skillsSave: "skills:save",
+  skillsDelete: "skills:delete",
+  skillsChanged: "skills:changed",
   // 运行日志（诊断）：按天列出 / 按条件查询 / 打开日志目录。
   logsDays: "logs:days",
   logsQuery: "logs:query",
@@ -664,9 +669,21 @@ export interface GoodjobApi {
     /** 手动生成某天（默认今天）的工作日志：派一次子 Agent 读运行日志写。 */
     generateWorklog: (date?: string) => Promise<MemoryState>;
   };
-  /** 内置技能库（设置 → Skill 管理）：只读列表，含 SKILL.md 与 references 正文。 */
+  /**
+   * 用户 Skill（设置 → Skill 管理 + 主对话输入框 `/` 选择）：工作空间 skills/ 目录。
+   * list 只列目录里的用户 Skill；selectable 额外带内置预制 skill-creator。
+   * import / save / remove 修改的是当前活动工作空间。
+   */
   skills: {
     list: () => Promise<SkillInfo[]>;
+    selectable: () => Promise<SkillInfo[]>;
+    /** 弹文件夹选择框，导入一个包含 SKILL.md 的文件夹；取消返回 null。 */
+    import: () => Promise<SkillInfo | null>;
+    /** 整体覆写某个用户 Skill 的 SKILL.md。 */
+    save: (name: string, content: string) => Promise<SkillInfo>;
+    remove: (name: string) => Promise<void>;
+    /** 用户 Skill 目录变化（上传 / 编辑 / 删除 / Agent 工具写入 / 切换工作空间）。 */
+    onChanged: (listener: () => void) => () => void;
   };
   /** 运行日志（设置 → 运行日志）：按天列出 / 过滤查询 / 打开日志目录。 */
   logs: {

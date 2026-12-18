@@ -36,6 +36,7 @@ import type { ModelsStore } from "../stores/models";
 import { JobSearchStore } from "../stores/job-search";
 import { ResumePdfStore } from "../stores/resume-pdf";
 import { ResumeStore } from "../stores/resumes";
+import { SkillStore } from "../stores/skills";
 import { UiStore } from "../stores/ui";
 import { removeJobCascade } from "./job-removal";
 import type { WorkspacePaths } from "./paths";
@@ -87,6 +88,8 @@ export class WorkspaceSession {
   readonly interviews: InterviewsStore;
   /** 面试语料库（corpus.json）：工作空间级持久化，切空间随会话切换重载。 */
   readonly corpus: CorpusStore;
+  /** 用户 Skill 库（skills/）：一个 Skill 一个文件夹，设置页 / `/` 选择框 / Agent 工具共用。 */
+  readonly skills: SkillStore;
   readonly inbox: InboxStore;
   readonly modelSessions: ModelSessionStore;
   readonly interviewReview: InterviewReviewService;
@@ -154,6 +157,10 @@ export class WorkspaceSession {
     );
 
     this.corpus = new CorpusStore(paths, () => broadcastDomain("corpus"));
+    this.skills = new SkillStore(paths, () => {
+      this.markActivity();
+      emit(IPC.skillsChanged, { workspaceId: paths.id });
+    });
 
     this.tasks = new TaskManager({
       workspaceId: paths.id,
@@ -241,6 +248,7 @@ export class WorkspaceSession {
       pipeline,
       interviews: this.interviews,
       corpus: this.corpus,
+      skills: this.skills,
       interviewReview: this.interviewReview,
       tasks: this.tasks,
       notify,

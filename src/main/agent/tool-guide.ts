@@ -106,7 +106,8 @@ const CATEGORIES: readonly ToolCategory[] = [
       "跨对话历史：先用 history_list 找 key（返回标题、更新时间、消息数、状态），再用 history_read 读正文；不知道在哪条对话里用 history_search 按关键词搜（默认不含当前对话）。一次回执最多 10000 字符：读不全用 before 翻页，搜不完就指定 key 或换更精确关键词。引用时用对话标题与时间，不向用户暴露 key。",
       "**记忆写入是硬约定**：不主动记、不顺手沉淀；只有用户明确说「记住 / 记一下 / 以后都这样」才用 memory_write，写之前先 memory_read 并在回复里说已记在 Memory/Memory.md。工作日志只读，由后台任务生成，不要写它。",
       "上传只有工作空间 uploads/ 一个落点（对话里只出现文件名）。长 JD / 简历原文让用户上传成文件，再 upload_list / upload_read；图片没有可抽取文字，支持视觉的模型会直接看到用户消息里的图片。",
-      "技能是方法论：系统提示的「技能库」会按场景列出可用技能；用到某场景时先 skill_read 读 SKILL.md，需要细则再按其中 references/ 路径读文件。技能不改变工具权限。",
+      "技能分两类：内置方法论（系统提示「技能库」按场景列出）按需用 skill_read 读；用户 Skill 存在工作空间 skills/，**只有用户在输入框用 `/` 选中并随消息发送时才在当轮可用**（系统提示会出现「本次选中的 Skill」一节，先用 skill_read 读它的 SKILL.md 再照做）。用户没选就不要主动去读用户 Skill。",
+      "用户 Skill 管理：用户要把一套重复操作整理成 Skill、或改 / 删已有 Skill 时用 skill_list / skill_get / skill_create / skill_update / skill_delete；创建前读 skill-creator 的方法论，写完整 SKILL.md（frontmatter 含 name / title / description），并把新 Skill 的名字与 `/名字` 用法告诉用户。删除前先和用户确认名字。",
     ],
     tools: [
       {
@@ -178,8 +179,40 @@ const CATEGORIES: readonly ToolCategory[] = [
       {
         name: "skill_read",
         call: "skill_read({ name, file? })",
-        usage: "读取当前会话可用技能的手册：省略 file 返回 SKILL.md，需要细则再按列出的 references/ 路径读。",
+        usage:
+          "读取当前会话可用技能的手册：省略 file 返回 SKILL.md，需要细则再按列出的 references/ 路径读。可用范围 = 内置技能（按场景）+ 本轮 `/` 选中的 Skill。",
         scopes: ["agent", "interview", ...SUBAGENT_ROLES],
+      },
+      {
+        name: "skill_list",
+        call: "skill_list()",
+        usage: "列出当前工作空间的用户 Skill（name / title / summary）。新建、修改、删除前先看有没有重名。",
+        scopes: ["agent"],
+      },
+      {
+        name: "skill_get",
+        call: "skill_get({ name })",
+        usage: "读取某个用户 Skill 的全部文件（SKILL.md 与 references 等）；只在用户要查看 / 修改已有 Skill 时调用，更新前先读原文，不要丢掉有效内容，也不要拿未选中的 Skill 来照着执行。",
+        scopes: ["agent"],
+      },
+      {
+        name: "skill_create",
+        call: "skill_create({ name, content, files? })",
+        usage:
+          "新建用户 Skill（写到工作空间 skills/<name>/）。content 是完整 SKILL.md（frontmatter：name / title / description）；files 可选附加文本文件（[{ path, content }]）。之后用户在主对话用 /name 选中才会生效。",
+        scopes: ["agent"],
+      },
+      {
+        name: "skill_update",
+        call: "skill_update({ name, content, files? })",
+        usage: "整体更新已有用户 Skill 的 SKILL.md（先 skill_get 读原文再合并修改）；files 可选写入 / 覆盖附加文件。",
+        scopes: ["agent"],
+      },
+      {
+        name: "skill_delete",
+        call: "skill_delete({ name })",
+        usage: "删除用户 Skill（连同文件夹）。只在用户明确要求删除时调用，删除前先确认名字；删除不可恢复。",
+        scopes: ["agent"],
       },
     ],
   },

@@ -11,6 +11,7 @@ import { registerMapIpc } from "./map";
 import { registerMemoryIpc } from "./memory";
 import { registerResumeIpc } from "./resume";
 import { registerSettingsIpc } from "./settings";
+import { registerSkillsIpc } from "./skills";
 import { registerUiIpc } from "./ui";
 import { registerUpdateIpc } from "./update";
 import { registerVoiceIpc } from "./voice";
@@ -34,6 +35,7 @@ export function registerIpc(deps: IpcDeps): void {
   registerDomainIpc(deps);
   registerUiIpc(deps, sendToUi);
   registerSettingsIpc(deps);
+  registerSkillsIpc(deps);
   registerExportIpc(deps);
   registerVoiceIpc(deps);
   registerLogsIpc();

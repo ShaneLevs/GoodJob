@@ -60,6 +60,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p33-tool-guide-smoke.mjs` | 工具手册 / 工具面 | 主 Agent / 面试官 / 四种子 Agent 角色 / 工作日志任务的工具手册与真实工具集一一对应（浏览器停用时去掉 `browser_read`/`browser_tab`）、每份系统提示只出现一份「工具调用手册（按类别）」 |
 | `p34-usage-stats-smoke.mjs` | Token 用量统计 | usage 归一化（嵌套 / 数字形态）、按工作空间落盘 `usage.json` 0600 与多空间合并、日期筛选 / 顶部 4 项汇总 / 缓存命中率 / 热力图分档与月份标签 / 趋势补 0 |
 | `p35-map-smoke.mjs` | 地图与通勤（高德 Web 服务） | 岗位地址顺序 / 外部搜索链接、高德地理编码与驾车·骑行·公交路线解析（含步行/地铁/公交分段与站点、假 fetch）、未配置 Key 与错误码中文提示、限流自动重试、`map.json` 密文落盘与 `commute.json` 0600 多地址历史 / 旧文件迁移 / 跨城判断、距离耗时文案 |
+| `p36-skills-smoke.mjs` | 用户 Skill 库 / 主对话 `/` | 工作空间 `skills/` 增删改查与 frontmatter 解析、导入文件夹与路径校验、选择框含预制 skill-creator、未选中不可读 / 选中后 `skill_read` 与系统提示注入、主 Agent `skill_list/get/create/update/delete` 闭环 |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 
@@ -77,7 +78,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p6-inbox-ui-smoke.mjs` | — | 子任务回执界面（启动前写收件箱，分两段跑） |
 | `p6-prefs-fix-smoke.mjs` | `light|dark` | 单边薪资、数字框非法输入不落盘、越界回填、跨分区连续改动、偏好保存后岗位表同步刷新、`Job.hrActive` 落库 |
 | `p6-backend-badge-ui-smoke.mjs` | — | 顶栏 EGO LITE 状态胶囊 |
-| `p6-browser-skill-ui-smoke.mjs` | — | Skill 管理里的 ego-browser、技能索引注入、胶囊不是内嵌浏览器入口、浅深色可读 |
+| `p6-browser-skill-ui-smoke.mjs` | `light|dark` | Skill 管理只显示用户 Skill（上传/编辑/删除入口）、主对话 `/` 选择框与 chip、胶囊不是内嵌浏览器入口、浅深色可读 |
 | `p8-panels-ui-smoke.mjs` | `light|dark` | 左栏裁剪、右栏只在主 Agent 页、页签开/关/幂等、拖宽与 `ui.json` 持久化、放大不卸载对话、导出菜单、窄窗浮层抽屉、坏状态收敛 |
 | `p10-log-ui-smoke.mjs` | — | 运行日志页（本地假模型完整一轮） |
 | `p10-message-meta-ui-smoke.mjs` | — | 消息时间元信息与复制 |

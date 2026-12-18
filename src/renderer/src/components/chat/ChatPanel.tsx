@@ -9,6 +9,7 @@ import type {
   ModelSelection,
   ModelsConfig,
   ReasoningEffort,
+  SelectedSkillMeta,
   UploadedFileMeta,
 } from "@shared/types";
 import type { useVoiceInterview } from "@/components/modules/interview/use-voice-interview";
@@ -37,6 +38,7 @@ import { DispatchBar } from "./DispatchBar";
 import { MessageMeta } from "./MessageMeta";
 import { SubagentLiveDialog } from "./SubagentLiveDialog";
 import { groupTraceParts, WorkBlock, type ToolPartView } from "./ToolTrace";
+import { SkillChip } from "./SkillChip";
 import { UploadAttachment } from "./UploadAttachment";
 import { useDispatchBoard } from "./use-dispatch-board";
 
@@ -47,7 +49,12 @@ interface ChatPanelProps {
   models: ModelsConfig | null;
   /** 输入锁定（复盘生成中 / 失败等）：禁用输入、上传与发送。 */
   disabled?: boolean;
-  onSend: (text: string, uploads: UploadedFileMeta[], effort: ReasoningEffort) => void;
+  onSend: (
+    text: string,
+    uploads: UploadedFileMeta[],
+    effort: ReasoningEffort,
+    skills: SelectedSkillMeta[],
+  ) => void;
   onStop: () => void;
   onSelectModel: (selection: ModelSelection) => void;
   /** 模型下拉里的「模型设置」跳转。 */
@@ -64,6 +71,8 @@ interface ChatPanelProps {
    * upload/，GoodJob 落工作空间 uploads/，Agent 用 upload_list / upload_read 读）。
    */
   allowUpload?: boolean;
+  /** 主 Agent 页启用 `/` Skill 选择框；模拟面试等会话保持关闭。 */
+  allowSkills?: boolean;
   /**
    * 工具审批（P3 M3）：「等待批准」的工具在上面的卡片上给批准 / 拒绝按钮，回填后自动续跑。
    * 不传时等待态只显示状态、不给按钮。
@@ -119,6 +128,18 @@ function messageText(message: UIMessage): string {
     .filter((part): part is { type: "text"; text: string } => part.type === "text")
     .map((part) => part.text)
     .join("\n");
+}
+
+interface SkillPartView {
+  type: "data-skill";
+  data: SelectedSkillMeta;
+}
+
+/** 用户消息里选中的 Skill（`data-skill` part）。 */
+function skillParts(message: UIMessage): SelectedSkillMeta[] {
+  return message.parts
+    .filter((part) => (part as { type?: string } | undefined)?.type === "data-skill")
+    .map((part) => (part as unknown as SkillPartView).data);
 }
 
 function uploadParts(message: UIMessage): UploadedFileMeta[] {
@@ -245,6 +266,7 @@ export function ChatPanel({
   emptyDescription = "说说你的目标岗位、城市和年限，我来帮你梳理。",
   placeholder = "说说你想找什么岗位，或者直接问我",
   allowUpload = true,
+  allowSkills = false,
   onApprovalResponse,
   onApprovalAlwaysAllow,
   conversationKey,
@@ -271,7 +293,11 @@ export function ChatPanel({
     const message = messages[index]!;
     if (message.role !== "user") continue;
     if (initialIds.has(message.id)) break;
-    if (messageText(message) !== "" || uploadParts(message).length > 0) {
+    if (
+      messageText(message) !== "" ||
+      uploadParts(message).length > 0 ||
+      skillParts(message).length > 0
+    ) {
       anchorMessageId = message.id;
       break;
     }
@@ -395,6 +421,7 @@ export function ChatPanel({
 
                   if (message.role === "user") {
                     const uploads = uploadParts(message);
+                    const skills = skillParts(message);
                     const receipts = inboxParts(message);
                     const text = messageText(message);
                     const meta = messageMetaOf(message.metadata);
@@ -411,13 +438,21 @@ export function ChatPanel({
                             />
                           </MessageScrollerItem>
                         ))}
-                        {(text !== "" || uploads.length > 0) && (
+                        {(text !== "" || uploads.length > 0 || skills.length > 0) && (
                           <MessageScrollerItem
                             messageId={message.id}
                             scrollAnchor={message.id === anchorMessageId}
                           >
                             <Message align="end">
                               <MessageContent>
+                                {/* 选中的 Skill 像附件一样贴在用户消息上，标明这轮用到了哪个 Skill。 */}
+                                {skills.length > 0 && (
+                                  <div className="flex flex-wrap justify-end gap-1.5">
+                                    {skills.map((skill) => (
+                                      <SkillChip key={skill.name} skill={skill} />
+                                    ))}
+                                  </div>
+                                )}
                                 {/* 用户气泡走主题色（实心 primary）：默认黑白主题下就是黑底白字，
                                     蓝 / 绿主题下跟着强调色走。 */}
                                 {text !== "" && (
@@ -588,6 +623,7 @@ export function ChatPanel({
             models={models}
             busy={busy}
             allowUpload={allowUpload}
+            allowSkills={allowSkills}
             disabled={disabled}
             conversationKey={conversationKey}
             placeholder={placeholder}

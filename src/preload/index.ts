@@ -407,6 +407,13 @@ const api: GoodjobApi = {
   },
   skills: {
     list: () => ipcRenderer.invoke(IPC.skillsList) as Promise<SkillInfo[]>,
+    selectable: () => ipcRenderer.invoke(IPC.skillsSelectable) as Promise<SkillInfo[]>,
+    import: () => ipcRenderer.invoke(IPC.skillsImport) as Promise<SkillInfo | null>,
+    save: (name: string, content: string) =>
+      ipcRenderer.invoke(IPC.skillsSave, name, content) as Promise<SkillInfo>,
+    remove: (name: string) =>
+      ipcRenderer.invoke(IPC.skillsDelete, name) as Promise<void>,
+    onChanged: (listener: () => void) => subscribe(IPC.skillsChanged, listener),
   },
   memory: {
     get: () => ipcRenderer.invoke(IPC.memoryGet) as Promise<MemoryState>,

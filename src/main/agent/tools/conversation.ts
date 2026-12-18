@@ -89,6 +89,15 @@ export function messageText(message: WireMessage): string {
       bits.push(`[上传文件：${fileName}]`);
       continue;
     }
+    if (type === "data-skill") {
+      const data =
+        typeof part.data === "object" && part.data !== null
+          ? (part.data as Record<string, unknown>)
+          : null;
+      const name = typeof data?.name === "string" ? data.name : "未知 skill";
+      bits.push(`[选中 Skill：/${name}]`);
+      continue;
+    }
     if (type === "file") {
       const name =
         typeof part.filename === "string"

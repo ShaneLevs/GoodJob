@@ -51,6 +51,11 @@ import type { AgentDeps } from "./deps";
 import { buildInstructions as buildSessionInstructions, focusNote } from "./instructions";
 import { describeError, describeStreamError, sanitizeBaseURL } from "./logging";
 import { logEvent, withLogWorkspace } from "../logging/service";
+import {
+  selectedSkillNamesFromMessages,
+  selectedSkillsFor as resolveSelectedSkills,
+} from "./skills";
+import type { Skill } from "./skills/types";
 import { toolsFor as buildTools } from "./tools";
 
 type Emit = (event: ChatStreamEvent) => void;
@@ -245,11 +250,13 @@ export class AgentRuntime {
 
       const doc = this.deps.conversations.get(key);
       const tail = doc.messages.slice(doc.summarizedFrom);
+      const selectedSkills = this.selectedSkillsFor(key, tail);
       const instructions = buildSessionInstructions(
         this.deps,
         key,
         doc.summary,
         this.deps.memory.read(),
+        selectedSkills,
       );
       /*
        * 「当前视图」是每条消息都可能变的易变上下文，不进系统提示词：前缀缓存从
@@ -326,7 +333,7 @@ export class AgentRuntime {
           },
         }),
         instructions,
-        tools: this.toolsFor(key),
+        tools: this.toolsFor(key, selectedSkills),
         // 输出上限来自模型配置（默认 64K）：不传则供应商按自己的默认值截断。
         maxOutputTokens: target.maxOutputTokens,
         // 不设步数上限：长任务（整站搜岗、逐条抓 JD）本来就该一直跑下去，用户在
@@ -839,8 +846,14 @@ export class AgentRuntime {
   }
 
   /** 当前会话的工具集；也公开给冒烟测试检查工具白名单。 */
-  toolsFor(key: ConversationKey): ToolSet {
-    return buildTools(this.deps, key, () => this.lastActivityAt);
+  toolsFor(key: ConversationKey, selectedSkills: readonly Skill[] = []): ToolSet {
+    return buildTools(this.deps, key, () => this.lastActivityAt, selectedSkills);
+  }
+
+  /** 当轮 `/` 选中的用户 Skill（只主 Agent 会话生效；面试 / 子 Agent 不读）。 */
+  private selectedSkillsFor(key: ConversationKey, messages: WireMessage[]): Skill[] {
+    if (conversationScope(key) !== "agent") return [];
+    return resolveSelectedSkills(this.deps.skills, selectedSkillNamesFromMessages(messages));
   }
 
   /** 当前 GoodJob 对话最近一次工作流；渲染层挂载 / 切对话时拉一次。 */
@@ -849,8 +862,13 @@ export class AgentRuntime {
   }
 
   /** 当前会话的完整指令；也公开给冒烟测试检查 persona / 轮次进度。 */
-  buildInstructions(key: ConversationKey, summary: string | null, memoryText: string): string {
-    return buildSessionInstructions(this.deps, key, summary, memoryText);
+  buildInstructions(
+    key: ConversationKey,
+    summary: string | null,
+    memoryText: string,
+    selectedSkills: readonly Skill[] = [],
+  ): string {
+    return buildSessionInstructions(this.deps, key, summary, memoryText, selectedSkills);
   }
 
   /**
@@ -869,7 +887,13 @@ export class AgentRuntime {
     const budget = contextBudget(target);
     const tail = doc.messages.slice(doc.summarizedFrom);
     if (!force) {
-      const instructionsText = buildSessionInstructions(this.deps, key, doc.summary, this.deps.memory.read());
+      const instructionsText = buildSessionInstructions(
+        this.deps,
+        key,
+        doc.summary,
+        this.deps.memory.read(),
+        this.selectedSkillsFor(key, tail),
+      );
       const used = estimateTokens(instructionsText) + measureMessages(tail).total;
       if (used < budget.threshold) return;
     }
@@ -926,7 +950,13 @@ export class AgentRuntime {
     }
     const budget = contextBudget(target);
     const tail = doc.messages.slice(doc.summarizedFrom);
-    const instructionsText = buildSessionInstructions(this.deps, key, doc.summary, this.deps.memory.read());
+    const instructionsText = buildSessionInstructions(
+      this.deps,
+      key,
+      doc.summary,
+      this.deps.memory.read(),
+      this.selectedSkillsFor(key, tail),
+    );
     const instructions = estimateTokens(instructionsText);
     const breakdown = measureMessages(tail);
     return {

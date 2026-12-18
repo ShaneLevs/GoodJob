@@ -152,6 +152,13 @@ const TOOL_SPECIAL: Record<string, string> = {
   workflow_dispatch: "派发工作流",
   workflow_run: "等待工作流",
   workspace_overview: "盘点工作空间",
+  // 技能：内置 / 用户 Skill 读取与主 Agent 的用户 Skill 管理。
+  skill_read: "读取技能",
+  skill_list: "查看 Skill",
+  skill_get: "读取 Skill",
+  skill_create: "创建 Skill",
+  skill_update: "更新 Skill",
+  skill_delete: "删除 Skill",
 };
 
 export function toolLabel(name: string): string {

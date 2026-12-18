@@ -30,6 +30,8 @@ import type {
   ModelsConfig,
   PastedUploadFile,
   ReasoningEffort,
+  SelectedSkillMeta,
+  SkillInfo,
   UploadedFileMeta,
 } from "@shared/types";
 
@@ -51,6 +53,7 @@ import type { useVoiceInterview } from "@/components/modules/interview/use-voice
 import { appendSpokenText } from "@/components/modules/interview/use-voice-interview";
 import { VoiceInterviewBar } from "@/components/modules/interview/VoiceInterviewBar";
 
+import { SkillChip } from "./SkillChip";
 import { UploadAttachment } from "./UploadAttachment";
 import { useContextUsage } from "./use-context-usage";
 
@@ -70,6 +73,11 @@ interface ComposerProps {
   models: ModelsConfig | null;
   busy: boolean;
   allowUpload: boolean;
+  /**
+   * 是否启用主对话的 `/` Skill 选择框：只有主 Agent 页传 true；
+   * 模拟面试等其他会话不启用（面试官不读用户 Skill）。
+   */
+  allowSkills?: boolean;
   /** 输入锁定（复盘生成中 / 失败时禁用输入与发送）。 */
   disabled?: boolean;
   conversationKey?: ConversationKey;
@@ -77,7 +85,12 @@ interface ComposerProps {
   /** 预填进输入框的内容（不自动发送）。 */
   initialDraft?: string | null;
   onInitialDraftConsumed?: () => void;
-  onSend: (text: string, uploads: UploadedFileMeta[], effort: ReasoningEffort) => void;
+  onSend: (
+    text: string,
+    uploads: UploadedFileMeta[],
+    effort: ReasoningEffort,
+    skills: SelectedSkillMeta[],
+  ) => void;
   onStop: () => void;
   onSelectModel: (selection: ModelSelection) => void;
   onOpenModelSettings: () => void;
@@ -116,6 +129,31 @@ function optionKey(providerId: string, modelId: string): string {
   return `${providerId}::${modelId}`;
 }
 
+interface SlashToken {
+  /** `/` 所在下标。 */
+  start: number;
+  /** 光标位置（选区结束）。 */
+  end: number;
+  /** `/` 后面的筛选词。 */
+  query: string;
+}
+
+/** 光标前最近的 `/关键词` token（必须在开头或空白之后）；没有则返回 null。 */
+function slashTokenAt(value: string, caret: number): SlashToken | null {
+  const before = value.slice(0, caret);
+  const match = /(?:^|\s)\/([^\s/]*)$/.exec(before);
+  if (match === null) return null;
+  return {
+    start: caret - (match[1]?.length ?? 0) - 1,
+    end: caret,
+    query: match[1] ?? "",
+  };
+}
+
+function skillMetaOf(skill: SkillInfo): SelectedSkillMeta {
+  return { name: skill.name, title: skill.title, summary: skill.summary };
+}
+
 /** 剪贴板里的常见类型 → 扩展名；粘贴来的截图常常没有文件名。 */
 const PASTE_EXTENSION_BY_MIME: Record<string, string> = {
   "image/png": "png",
@@ -140,6 +178,7 @@ export function Composer({
   models,
   busy,
   allowUpload,
+  allowSkills = false,
   disabled = false,
   conversationKey,
   placeholder,
@@ -188,6 +227,43 @@ export function Composer({
   const [modelOpen, setModelOpen] = useState(false);
   const [pendingUploads, setPendingUploads] = useState<UploadedFileMeta[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // 主对话的 `/` Skill 选择框：可选项来自工作空间 skills/ + 预制 skill-creator；
+  // 选中项挂在待发送区，随消息以 data-skill part 发出，main 只对选中的当轮开放。
+  const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [pendingSkills, setPendingSkills] = useState<SelectedSkillMeta[]>([]);
+  const [slash, setSlash] = useState<(SlashToken & { index: number }) | null>(null);
+  const [skillError, setSkillError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!allowSkills) {
+      setSkills([]);
+      setPendingSkills([]);
+      setSlash(null);
+      return;
+    }
+    let alive = true;
+    const load = (): void => {
+      void window.goodjob.skills
+        .selectable()
+        .then((next) => {
+          if (!alive) return;
+          setSkills(next);
+          setSkillError(null);
+          // 被删掉的 Skill 不能留在待发送区。
+          setPendingSkills((prev) =>
+            prev.filter((item) => next.some((skill) => skill.name === item.name)),
+          );
+        })
+        .catch((cause: unknown) => {
+          if (alive) setSkillError(cause instanceof Error ? cause.message : String(cause));
+        });
+    };
+    load();
+    const off = window.goodjob.skills.onChanged(load);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [allowSkills]);
   // 粘贴落盘是异步的：期间锁发送，避免附件还没写进 uploads/ 就发出去。
   const [pasting, setPasting] = useState(false);
   // 压缩在 main 里同步执行：期间只锁发送，输入框继续可编辑。
@@ -246,12 +322,46 @@ export function Composer({
   const thresholdPercent =
     usage.limit > 0 ? Math.round((usage.threshold / usage.limit) * 100) : 0;
   const canSend =
-    (draft.trim() !== "" || pendingUploads.length > 0) &&
+    (draft.trim() !== "" || pendingUploads.length > 0 || pendingSkills.length > 0) &&
     !busy &&
     !disabled &&
     !compacting &&
     !pasting &&
     !capturing;
+
+  const filteredSkills = useMemo(() => {
+    const query = (slash?.query ?? "").trim().toLowerCase();
+    return skills.filter((skill) => {
+      if (query === "") return true;
+      return (
+        skill.name.toLowerCase().includes(query) ||
+        skill.title.toLowerCase().includes(query) ||
+        skill.summary.toLowerCase().includes(query)
+      );
+    });
+  }, [skills, slash?.query]);
+
+  const slashActiveIndex =
+    slash === null ? 0 : Math.min(slash.index, Math.max(0, filteredSkills.length - 1));
+
+  const chooseSkill = (skill: SkillInfo): void => {
+    if (slash === null) return;
+    const { start, end } = slash;
+    const nextDraft = draft.slice(0, start) + draft.slice(end);
+    const meta = skillMetaOf(skill);
+    setDraft(nextDraft);
+    setPendingSkills((prev) =>
+      prev.some((item) => item.name === meta.name) ? prev : [...prev, meta],
+    );
+    setSlash(null);
+    setSkillError(null);
+    window.requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (input === null) return;
+      input.focus();
+      input.setSelectionRange(start, start);
+    });
+  };
 
   /**
    * 语音转写接管为可编辑草稿：点输入框 / 打字 / 粘贴都立刻停麦并回到普通输入，
@@ -303,12 +413,16 @@ export function Composer({
     const text =
       draft.trim() !== ""
         ? draft.trim()
-        : `${imageOnly ? "我上传了图片" : "我上传了文件"} ${pendingUploads
-            .map((file) => `「${file.fileName}」`)
-            .join("、")}，请查看。`;
-    onSend(text, pendingUploads, effort);
+        : pendingUploads.length > 0
+          ? `${imageOnly ? "我上传了图片" : "我上传了文件"} ${pendingUploads
+              .map((file) => `「${file.fileName}」`)
+              .join("、")}，请查看。`
+          : "请按选中的 Skill 处理。";
+    onSend(text, pendingUploads, effort, pendingSkills);
     setDraft("");
     setPendingUploads([]);
+    setPendingSkills([]);
+    setSlash(null);
     inputRef.current?.focus();
   };
 
@@ -429,14 +543,70 @@ export function Composer({
 
   return (
     <form
-      className="w-full"
+      className="relative w-full"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
-      {uploadError !== null && (
-        <p className="px-1 pb-1.5 text-xs text-destructive">{uploadError}</p>
+      {allowSkills && slash !== null && (
+        <div
+          role="listbox"
+          aria-label="选择 Skill"
+          className="absolute inset-x-0 bottom-full z-50 mb-2 overflow-hidden rounded-2xl border border-border/70 bg-popover p-1.5 text-popover-foreground shadow-lg"
+        >
+          <div className="px-2.5 pt-1 pb-1 text-xs font-medium text-muted-foreground">Skill</div>
+          {filteredSkills.length === 0 ? (
+            <p className="px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
+              没有匹配的 Skill。可以在设置 → Skill 管理上传用户 Skill，或选择 /skill-creator 根据当前对话创建一个。
+            </p>
+          ) : (
+            <div className="max-h-72 overflow-y-auto">
+              {filteredSkills.map((skill, index) => {
+                const active = index === slashActiveIndex;
+                return (
+                  <button
+                    key={skill.name}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={cn(
+                      "flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left outline-none transition-colors",
+                      active ? "bg-foreground/[0.07]" : "hover:bg-muted",
+                    )}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setSlash((prev) => (prev === null ? prev : { ...prev, index }))}
+                    onClick={() => chooseSkill(skill)}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm">/{skill.name}</span>
+                        {skill.builtin === true && (
+                          <span className="rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            预制
+                          </span>
+                        )}
+                        <span className="truncate text-xs text-muted-foreground">{skill.title}</span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                        {skill.summary}
+                      </p>
+                    </div>
+                    <Check
+                      className={cn(
+                        "mt-0.5 size-3.5 shrink-0",
+                        active ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      {(uploadError !== null || skillError !== null) && (
+        <p className="px-1 pb-1.5 text-xs text-destructive">{uploadError ?? skillError}</p>
       )}
       {visionOff && hasImagePending && (
         <p className="px-1 pb-1.5 text-xs text-muted-foreground">
@@ -453,8 +623,17 @@ export function Composer({
             onOpenSettings={onOpenVoiceSettings ?? (() => {})}
           />
         )}
-        {pendingUploads.length > 0 && (
+        {(pendingUploads.length > 0 || pendingSkills.length > 0) && (
           <InputGroupAddon align="block-start" className="flex-wrap">
+            {pendingSkills.map((skill) => (
+              <SkillChip
+                key={skill.name}
+                skill={skill}
+                onRemove={() =>
+                  setPendingSkills((prev) => prev.filter((item) => item.name !== skill.name))
+                }
+              />
+            ))}
             {pendingUploads.map((file) => (
               <UploadAttachment
                 key={file.fileName}
@@ -494,7 +673,17 @@ export function Composer({
               takeOverVoice(appended);
               return;
             }
-            setDraft(event.target.value);
+            const next = event.target.value;
+            setDraft(next);
+            if (allowSkills) {
+              const caret = event.target.selectionStart ?? next.length;
+              const token = slashTokenAt(next, caret);
+              setSlash(token === null ? null : { ...token, index: 0 });
+            }
+          }}
+          onBlur={() => {
+            if (!allowSkills) return;
+            window.setTimeout(() => setSlash(null), 120);
           }}
           onCompositionStart={() => {
             if (captureRef.current) takeOverVoiceForIme();
@@ -546,6 +735,36 @@ export function Composer({
               }
               takeOverVoice();
               return;
+            }
+            if (allowSkills && slash !== null) {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                if (filteredSkills.length > 0) {
+                  event.preventDefault();
+                  setSlash((prev) => {
+                    if (prev === null) return prev;
+                    const current = Math.min(prev.index, filteredSkills.length - 1);
+                    const delta = event.key === "ArrowDown" ? 1 : -1;
+                    const next = (current + delta + filteredSkills.length) % filteredSkills.length;
+                    return { ...prev, index: next };
+                  });
+                  return;
+                }
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setSlash(null);
+                return;
+              }
+              if (
+                (event.key === "Enter" || event.key === "Tab") &&
+                filteredSkills.length > 0 &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                const chosen = filteredSkills[slashActiveIndex];
+                if (chosen !== undefined) chooseSkill(chosen);
+                return;
+              }
             }
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();

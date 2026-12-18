@@ -1,18 +1,19 @@
 /*
- * P6-F 浏览器可用性界面走查（一次性脚本，不入构建）。
+ * P6-F 浏览器可用性 & Skill 管理界面走查（一次性脚本，不入构建）。
  * 通过 CDP 驱动隔离实例，验证：
- * 1. 设置 → Skill 管理里出现 ego-browser，且能展开读到 SKILL.md 正文；
- * 2. GoodJob 主会话的系统提示确实注入了技能索引与浏览器说明（读 main 侧
- *    暴露不了的内部状态，只能从技能页与工具面侧证）；
+ * 1. 设置 → Skill 管理只显示工作空间 skills/ 里的用户 Skill（内置 ego-browser 不再出现），
+ *    且能展开读到 SKILL.md 与附加文件；
+ * 2. 主 Agent 输入框输入 `/` 出现选择框，列出预制 skill-creator 与用户 Skill，选中后挂成待发送 chip；
  * 3. 顶栏浏览器入口是 EGO LITE 状态胶囊（应用里没有内嵌浏览器，也没有地球按钮）；
- * 4. 浅色 + 深色两套 token 下技能卡片与胶囊都可读。
+ * 4. 浅色 + 深色两套 token 下技能卡片、选择框与胶囊都可读。
  *
  * 用法（先起隔离实例，带固定 CDP 端口）：
  *   GOODJOB_HOME="$PWD/.tmp/test-home" GOODJOB_DATA_DIR="$PWD/.tmp/test-home/data" \
  *     ./node_modules/.bin/electron . --remote-debugging-port=9223
  *   node scripts/p6-browser-skill-ui-smoke.mjs light|dark
  */
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { dismissOnboarding } from "./lib/test-home.mjs";
 
 const PORT = Number(process.env.CDP_PORT ?? 9223);
@@ -78,7 +79,7 @@ const assert = (cond, message) => {
 };
 
 const clickByText = (text) => `(() => {
-  const nodes = [...document.querySelectorAll("button, a, [role=menuitem], [role=tab]")];
+  const nodes = [...document.querySelectorAll("button, a, [role=menuitem], [role=tab], [role=option]")];
   const hit = nodes.find((node) => (node.textContent ?? "").trim().includes(${JSON.stringify(text)}));
   if (!hit) return false;
   hit.click();
@@ -87,6 +88,17 @@ const clickByText = (text) => `(() => {
 
 await send("Page.enable");
 await send("Runtime.enable");
+
+// 在隔离实例的工作空间 skills/ 里放一个用户 Skill（设置页只从磁盘读）。
+// 必须在 reload 之前写：Composer 挂载时拉 `/` 选择框列表，reload 让它读到新文件。
+const appInfo = await evaluate(`window.goodjob.app.info()`);
+const demoDir = path.join(appInfo.workspaceDir, "skills", "p6-demo");
+mkdirSync(path.join(demoDir, "references"), { recursive: true });
+writeFileSync(
+  path.join(demoDir, "SKILL.md"),
+  "---\nname: p6-demo\ntitle: 周报整理\ndescription: 走查用的用户 Skill\n---\n\n# 周报整理\n\n走查步骤：先读岗位库，再输出周报。\n",
+);
+writeFileSync(path.join(demoDir, "references", "checklist.md"), "# 清单\n\n- 本周投递\n");
 
 // 每次从干净页面开始：上一次走查会把技能卡片留在展开态（同一个 Electron 实例），
 // 不重载的话「点开卡片」会变成「收起卡片」。
@@ -120,24 +132,23 @@ await sleep(700);
 const skillNames = await evaluate(`(() => {
   return [...document.querySelectorAll("code")].map((node) => (node.textContent ?? "").trim());
 })()`);
-assert(skillNames.includes("ego-browser"), `技能列表含 ego-browser（实际：${skillNames.join(", ")}）`);
-
+assert(skillNames.includes("/p6-demo"), `技能列表含用户 Skill /p6-demo（实际：${skillNames.join(", ")}）`);
+assert(!skillNames.includes("/ego-browser") && !skillNames.includes("ego-browser"), "Skill 管理不显示内置 ego-browser");
 const titles = await evaluate(`document.body.innerText`);
-assert(titles.includes("浏览器操作"), "技能标题「浏览器操作」渲染");
-assert(titles.includes("GoodJob"), "场景标签含 GoodJob");
-assert(titles.includes("公司") && titles.includes("岗位与投递"), "场景标签含公司与岗位投递");
+assert(titles.includes("周报整理"), "用户 Skill 标题渲染");
+assert(titles.includes("走查用的用户 Skill"), "用户 Skill 摘要渲染");
 await shot("skills");
 
-// 展开 ego-browser 卡片并读 SKILL.md 正文
+// 展开卡片并读 SKILL.md + 附加文件
 const expanded = await evaluate(`(() => {
   const button = [...document.querySelectorAll("button")].find((node) =>
-    (node.textContent ?? "").includes("浏览器操作"),
+    (node.textContent ?? "").includes("周报整理"),
   );
   if (!button) return false;
   button.click();
   return true;
 })()`);
-assert(expanded, "展开 ego-browser 技能卡片");
+assert(expanded, "展开用户 Skill 卡片");
 await sleep(600);
 
 const fileButtons = await evaluate(`(() => {
@@ -146,23 +157,15 @@ const fileButtons = await evaluate(`(() => {
     .filter((text) => text.startsWith("SKILL.md") || text.startsWith("references/"));
 })()`);
 assert(fileButtons.includes("SKILL.md"), "卡片里列出 SKILL.md");
-assert(
-  fileButtons.includes("references/workflow.md"),
-  "卡片里列出 references/workflow.md",
-);
-assert(
-  fileButtons.includes("references/troubleshooting.md"),
-  "卡片里列出 references/troubleshooting.md",
-);
+assert(fileButtons.includes("references/checklist.md"), "卡片里列出 references/checklist.md");
 
 const body = await evaluate(`(() => {
   const card = [...document.querySelectorAll("section")].find((node) =>
-    (node.textContent ?? "").includes("ego-browser"),
+    (node.textContent ?? "").includes("p6-demo"),
   );
   return card === undefined ? "" : card.innerText;
 })()`);
-assert(body.includes("EGO LITE"), "SKILL.md 正文渲染出后端说明");
-assert(body.includes("snapshot"), "SKILL.md 正文渲染出操作循环");
+assert(body.includes("走查步骤"), "SKILL.md 正文渲染");
 // 设置弹窗仍然开着：正文是在卡片里展开的，不是把弹窗关掉了。
 assert(
   await evaluate(`Boolean(document.querySelector('[role="dialog"]'))`),
@@ -170,13 +173,46 @@ assert(
 );
 await shot("skill-body");
 
-// 关掉设置
-await evaluate(`(() => {
-  const close = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? "").includes("关闭"));
-  if (close) close.click();
+// 关掉设置：设置弹窗没有关闭叉，左上角「返回工作空间」就是关闭。
+assert(await evaluate(clickByText("返回工作空间")), "点「返回工作空间」关闭设置");
+await sleep(600);
+assert(
+  !(await evaluate(`Boolean(document.querySelector('[role="dialog"]'))`)),
+  "设置弹窗已关闭",
+);
+
+// ———————————————— ①b 主对话 `/` 选择框 ————————————————
+
+console.log("①b / 选择 Skill");
+const typedSlash = await evaluate(`(() => {
+  const textarea = document.querySelector("textarea");
+  if (!textarea) return false;
+  textarea.focus();
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  setter.call(textarea, "/");
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
   return true;
 })()`);
-await sleep(600);
+assert(typedSlash, "主对话输入框输入 /");
+await sleep(400);
+const picker = await evaluate(`(() => {
+  const box = document.querySelector('[role="listbox"][aria-label="选择 Skill"]');
+  return box === null ? "" : box.innerText;
+})()`);
+assert(picker.includes("/skill-creator"), `选择框含预制 /skill-creator（实际：${picker.replace(/\\s+/g, " ")}）`);
+assert(picker.includes("/p6-demo"), "选择框含用户 /p6-demo");
+await shot("slash-picker");
+
+assert(await evaluate(clickByText("/p6-demo")), "点击选择 /p6-demo");
+await sleep(400);
+const chip = await evaluate(`(() => {
+  const remove = document.querySelector('button[aria-label="移除 p6-demo"]');
+  const textarea = document.querySelector("textarea");
+  return { hasChip: remove !== null, value: textarea?.value ?? "?" };
+})()`);
+assert(chip.hasChip, "选中后挂成待发送 Skill chip");
+assert(chip.value === "", "选中的 /p6-demo 文本从输入框移除");
+await shot("slash-chip");
 
 // ———————————————— ② 顶栏浏览器入口 ————————————————
 
@@ -186,7 +222,7 @@ const topbarMode = await evaluate(`(() => {
   const bar = document.querySelector("div.drag");
   if (!bar) return "missing";
   const pill = [...bar.querySelectorAll('[role="status"]')].find((node) =>
-    (node.textContent ?? "").includes("EGO LITE"),
+    (node.textContent ?? "").toLowerCase().includes("ego lite"),
   );
   return pill ? "ego" : "missing";
 })()`);
@@ -202,11 +238,11 @@ assert(
 const pillText = await evaluate(`(() => {
   const bar = document.querySelector("div.drag");
   const pill = [...bar.querySelectorAll('[role="status"]')].find((node) =>
-    (node.textContent ?? "").includes("EGO LITE"),
+    (node.textContent ?? "").toLowerCase().includes("ego lite"),
   );
   return (pill?.innerText ?? "").replace(/\\s+/g, " ").trim();
 })()`);
-assert(pillText.includes("EGO LITE"), `顶栏显示 EGO LITE 状态胶囊（${pillText}）`);
+assert(pillText.toLowerCase().includes("ego lite"), `顶栏显示 EGO LITE 状态胶囊（${pillText}）`);
 assert(
   !(await evaluate(`Boolean(document.querySelector('input[placeholder*="输入网址"]'))`)),
   "没有内嵌浏览器地址栏",
@@ -220,10 +256,6 @@ assert(!pillText.includes("执行中"), `无任务时胶囊不显示「执行中
 // ———————————————— ③ GoodJob 主会话仍是默认入口 ————————————————
 
 console.log("③ 主会话");
-console.log("  · 应用里没有内嵌浏览器面板，无需收起");
-
-// 主会话可能是空状态，也可能已经有历史（同一实例跑过 e2e）：两种都算正常，
-// 关键是输入框在、且没有被浏览器面板盖住。
 const mainText = await evaluate(`document.body.innerText`);
 assert(
   mainText.includes("把目标交给 GoodJob") || mainText.includes("GoodJob"),

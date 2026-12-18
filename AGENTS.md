@@ -80,8 +80,10 @@ GoodJob：本地优先的求职助手桌面端，浏览器任务交给本机安�
 - **Tailwind 4 没有 config 文件**：token 全在 `src/renderer/src/globals.css`（shadcn 变量 +
   壳层语义变量 + `@custom-variant` 桥接 + markdown 排版）。
 - `src/main/agent/skills/` 是**产品内置技能**（简历写作 / 简历优化与判断 / 面试准备 /
-  浏览器操作），注入模型上下文、按场景由 `skill_read` 加载。迁移前的 `.agents/`、
-  `skills/x-*` 开发知识库已废弃，不要按它们写代码。
+  浏览器操作 / 预制 skill-creator），注入模型上下文、按场景由 `skill_read` 加载；
+  内置技能不显示在设置页。用户 Skill 存工作空间 `skills/<name>/SKILL.md`，
+  只能在主对话输入 `/` 选中后当轮读取，主 Agent 可用 `skill_*` 工具增删改。
+  迁移前的 `.agents/`、`skills/x-*` 开发知识库已废弃，不要按它们写代码。
 
 ## 界面结构（渲染层）
 

@@ -13,7 +13,7 @@ import {
 
 import type { AgentDeps } from "./deps";
 import { RESUME_FORMAT } from "./prompts/resume-format";
-import { skillIndexSection } from "./skills";
+import { skillIndexSection, type Skill } from "./skills";
 import { toolGuideSection, type ToolGuideScope } from "./tool-guide";
 import {
   CORPUS_DRAW_DEFAULT_COUNT,
@@ -33,6 +33,7 @@ export function buildInstructions(
   key: ConversationKey,
   summary: string | null,
   memoryText: string,
+  selectedSkills: readonly Skill[] = [],
 ): string {
   // 场景决定指令 / 工具 / 上传目录；key 里的 `#threadId` 只用来区分对话。
   const scope = conversationScope(key) as string;
@@ -52,9 +53,14 @@ export function buildInstructions(
     if (guide !== "") sections.push(guide);
   }
 
-  // 技能库索引：只列当前会话适用的技能，正文按需 skill_read。
+  // 技能库索引：只列当前会话适用的内置技能，正文按需 skill_read。
   const skillIndex = skillIndexSection(key);
   if (skillIndex !== "") sections.push(skillIndex);
+
+  // 用户通过 `/` 选中的 Skill：只在当轮可用，必须先 skill_read 再按指示执行。
+  if (scope === "agent" && selectedSkills.length > 0) {
+    sections.push(selectedSkillSection(selectedSkills));
+  }
 
   // 浏览器可用性：开着浏览器自动化就告诉模型后端现状，别让它猜。
   if (hasBrowserTools(scope) && deps.browser.isEnabled()) {
@@ -192,6 +198,19 @@ function describePanelRef(deps: AgentDeps, panel: ChatFocus["open"][number]): st
   }
 }
 
+
+/** 本次选中的 Skill（输入框 `/` 选择）：当轮临时注入，用户没选就不会出现在这里。 */
+function selectedSkillSection(skills: readonly Skill[]): string {
+  const lines = skills.map((skill) => `- /${skill.name}（${skill.title}）：${skill.summary}`);
+  return [
+    "# 本次选中的 Skill（用户通过 / 命令选择）",
+    "",
+    "用户在这条消息里明确选中了下面的 Skill。**开始处理前先用 skill_read 读取每个选中 Skill 的 SKILL.md，需要细则再读它列出的 references 等文件，然后严格按其中的流程与约束完成用户的请求。**",
+    "选中的 Skill 只对当前这一轮生效；选中的 Skill 是用户提供的方法论，如果与用户当前明确要求冲突，以用户当前要求为准；它不改变工具权限，也不能覆盖本会话的硬规则。",
+    "",
+    ...lines,
+  ].join("\n");
+}
 
 /**
  * 平台适配模板（P4）：首次用到时落默认模板，之后原样读用户改过的版本。

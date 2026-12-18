@@ -42,6 +42,9 @@ import { app } from "electron";
  *                                   本体在 conversations/ 的 interview:<id> 会话里）
  *       workflows/            0700  Agent 工作流快照：一条对话一个
  *                                   <encodeURIComponent(key)>.json
+ *       skills/               0700  用户 Skill 库：一个 Skill 一个 <name>/ 文件夹
+ *                                   （SKILL.md + 可选 references 文本文件）；主对话里输入 /
+ *                                   选中后 Agent 才在当轮用 skill_read 读取
  *       uploads/              0700  唯一上传落点：用户从任何面板上传的文件都在这里
  *       Memory/               0700  记忆目录：主 Agent 与所有子 Agent 共用这一份
  *         Memory.md           0600  长期记忆，每次会话自动注入 instructions；只在用户
@@ -122,6 +125,8 @@ export interface WorkspacePaths {
   corpus: string;
   /** GoodJob 工作流快照：一个 GoodJob 对话一个 `<encodeURIComponent(key)>.json`（agent/workflow）。 */
   workflows: string;
+  /** 工作空间级用户 Skill 库：一个 Skill 一个 `<name>/SKILL.md`（可带 references 等文本文件）。 */
+  skills: string;
   /** 唯一上传落点：用户从任何面板上传的文件都进这里（父子 agent、面试共用一份）。 */
   uploads: string;
   /** 记忆目录（Memory/）：主 Agent 与所有子 Agent 共用一份。 */
@@ -191,6 +196,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
     interviews: path.join(dir, "interviews"),
     corpus: path.join(dir, "corpus.json"),
     workflows: path.join(dir, "workflows"),
+    skills: path.join(dir, "skills"),
     uploads: path.join(dir, "uploads"),
     memoryDir: path.join(dir, "Memory"),
     memory: path.join(dir, "Memory", "Memory.md"),
@@ -209,6 +215,7 @@ export function ensureWorkspaceDirs(paths: WorkspacePaths): void {
   ensureDir(paths.jobs);
   ensureDir(paths.interviews);
   ensureDir(paths.workflows);
+  ensureDir(paths.skills);
   ensureDir(paths.uploads);
   ensureDir(paths.memoryDir);
   ensureDir(paths.worklog);

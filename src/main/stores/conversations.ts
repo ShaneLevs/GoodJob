@@ -500,6 +500,7 @@ function titleFrom(messages: WireMessage[]): string | null {
     if (message.role !== "user") continue;
     const texts: string[] = [];
     const files: string[] = [];
+    const skills: string[] = [];
     for (const raw of message.parts) {
       if (typeof raw !== "object" || raw === null) continue;
       const part = raw as { type?: unknown; text?: unknown; data?: unknown };
@@ -511,10 +512,15 @@ function titleFrom(messages: WireMessage[]): string | null {
         const fileName = (part.data as { fileName?: unknown }).fileName;
         if (typeof fileName === "string" && fileName !== "") files.push(fileName);
       }
+      if (part.type === "data-skill" && typeof part.data === "object" && part.data !== null) {
+        const name = (part.data as { name?: unknown }).name;
+        if (typeof name === "string" && name !== "") skills.push(name);
+      }
     }
     const text = texts.join(" ").trim();
     if (text !== "") return clipTitle(text);
     if (files.length > 0) return clipTitle(`上传：${files[0]}`);
+    if (skills.length > 0) return clipTitle(`/${skills[0]}`);
   }
   return null;
 }
