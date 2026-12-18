@@ -99,6 +99,16 @@ import type {
   WorkspaceUiState,
   WorkspacesState,
 } from "@shared/types";
+import type {
+  CommuteProfile,
+  CommuteProfileDraft,
+  CommuteRoute,
+  MapPlace,
+  MapRouteRequest,
+  MapSettings,
+  MapSettingsDraft,
+  MapTestResult,
+} from "@shared/types";
 import { IPC } from "@shared/types";
 
 /** Wraps `ipcRenderer.on` so the renderer gets a plain unsubscribe function. */
@@ -379,6 +389,21 @@ const api: GoodjobApi = {
     get: () => ipcRenderer.invoke(IPC.markdownGet) as Promise<MarkdownSettings>,
     save: (patch: Partial<MarkdownSettings>) =>
       ipcRenderer.invoke(IPC.markdownSave, patch) as Promise<MarkdownSettings>,
+  },
+  map: {
+    getSettings: () => ipcRenderer.invoke(IPC.mapSettingsGet) as Promise<MapSettings>,
+    saveSettings: (draft: MapSettingsDraft) =>
+      ipcRenderer.invoke(IPC.mapSettingsSave, draft) as Promise<MapSettings>,
+    test: () => ipcRenderer.invoke(IPC.mapTest) as Promise<MapTestResult>,
+    locate: (address: string, city?: string) =>
+      ipcRenderer.invoke(IPC.mapLocate, address, city) as Promise<MapPlace>,
+    route: (request: MapRouteRequest) =>
+      ipcRenderer.invoke(IPC.mapRoute, request) as Promise<CommuteRoute>,
+  },
+  commute: {
+    get: () => ipcRenderer.invoke(IPC.commuteGet) as Promise<CommuteProfile>,
+    save: (draft: CommuteProfileDraft) =>
+      ipcRenderer.invoke(IPC.commuteSave, draft) as Promise<CommuteProfile>,
   },
   skills: {
     list: () => ipcRenderer.invoke(IPC.skillsList) as Promise<SkillInfo[]>,

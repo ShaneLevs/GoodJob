@@ -14,6 +14,7 @@ export * from "./ipc";
 export * from "./job-search";
 export * from "./log";
 export * from "./mail-server";
+export * from "./map";
 export * from "./memory";
 export * from "./models";
 export * from "./notify";

@@ -67,6 +67,16 @@ import type {
   ModelsDraft,
   RemoteModelInfo,
 } from "./models";
+import type {
+  MapPlace,
+  MapRouteRequest,
+  MapSettings,
+  MapSettingsDraft,
+  MapTestResult,
+  CommuteProfile,
+  CommuteProfileDraft,
+  CommuteRoute,
+} from "./map";
 import type { MemoryState } from "./memory";
 import type { OnboardingState } from "./onboarding";
 import type { LogDayInfo, LogPage, LogQuery } from "./log";
@@ -229,6 +239,14 @@ export const IPC = {
   modelsSetCompaction: "models:set-compaction",
   appearanceGet: "appearance:get",
   appearanceSave: "appearance:save",
+  // 地图与通勤（高德 Web 服务）：机器级 Key 设置（safeStorage 密文）+ 工作空间通勤偏好。
+  mapSettingsGet: "map:settings-get",
+  mapSettingsSave: "map:settings-save",
+  mapTest: "map:test",
+  mapLocate: "map:locate",
+  mapRoute: "map:route",
+  commuteGet: "commute:get",
+  commuteSave: "commute:save",
   // 新手引导完成标记（机器级偏好，preferences.json）：看过一次后不再自动打开。
   onboardingGet: "onboarding:get",
   onboardingSave: "onboarding:save",
@@ -612,6 +630,25 @@ export interface GoodjobApi {
   markdown: {
     get: () => Promise<MarkdownSettings>;
     save: (patch: Partial<MarkdownSettings>) => Promise<MarkdownSettings>;
+  };
+  /**
+   * 地图与通勤（高德 Web 服务）：Key 设置（safeStorage 密文，只在 main 解密）、
+   * 地理编码与路径规划；居住位置与常用交通方式是工作空间级偏好。
+   */
+  map: {
+    getSettings: () => Promise<MapSettings>;
+    saveSettings: (draft: MapSettingsDraft) => Promise<MapSettings>;
+    /** 用已保存的 Key 试一次地理编码，只回结论文案。 */
+    test: () => Promise<MapTestResult>;
+    /** 地址 → 坐标（GCJ-02）；未配置 Key 时拒绝。 */
+    locate: (address: string, city?: string) => Promise<MapPlace>;
+    /** 两点间路径规划（公交 / 骑行 / 驾车）。 */
+    route: (request: MapRouteRequest) => Promise<CommuteRoute>;
+  };
+  /** 工作空间级通勤偏好：居住地、坐标与常用交通方式。 */
+  commute: {
+    get: () => Promise<CommuteProfile>;
+    save: (draft: CommuteProfileDraft) => Promise<CommuteProfile>;
   };
   /**
    * 工作空间记忆（右栏「记忆」页签）：Memory.md 与每日工作日志。

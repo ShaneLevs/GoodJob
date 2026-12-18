@@ -25,6 +25,7 @@ import { InterviewReviewService } from "../services/interview-review";
 import { TaskManager } from "../services/tasks";
 import { ConversationsStore } from "../stores/conversations";
 import { CorpusStore } from "../stores/corpus";
+import { CommuteStore } from "../stores/commute";
 import { CompaniesStore } from "../stores/domain/companies";
 import { InterviewsStore } from "../stores/domain/interviews";
 import { JobsStore } from "../stores/domain/jobs";
@@ -81,6 +82,8 @@ export class WorkspaceSession {
   readonly companies: CompaniesStore;
   readonly jobs: JobsStore;
   readonly jobSearch: JobSearchStore;
+  /** 通勤偏好（commute.json）：居住地 + 坐标 + 常用交通方式。 */
+  readonly commute: CommuteStore;
   readonly interviews: InterviewsStore;
   /** 面试语料库（corpus.json）：工作空间级持久化，切空间随会话切换重载。 */
   readonly corpus: CorpusStore;
@@ -140,6 +143,7 @@ export class WorkspaceSession {
       this.markActivity();
       emit(IPC.jobSearchChanged, prefs);
     };
+    this.commute = new CommuteStore(paths);
 
     this.resumes = new ResumeStore(paths, (event) => emit(IPC.resumeFileChanged, event));
     this.interviews = new InterviewsStore(

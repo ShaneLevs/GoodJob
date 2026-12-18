@@ -11,6 +11,7 @@ import {
   Info,
   ListChecks,
   Mail,
+  MapPin,
   Palette,
   Plug,
   ScrollText,
@@ -34,6 +35,7 @@ import { BrowserAgentSettings } from "./BrowserAgentSettings";
 import { ConversationArchiveSettings } from "./ConversationArchiveSettings";
 import { ExportSettings } from "./ExportSettings";
 import { LogSettings } from "./LogSettings";
+import { MapSettings } from "./MapSettings";
 import { MarkdownSettings as ResumeThemeSettingsPane } from "./MarkdownSettings";
 import { ModelsSettings } from "./ModelsSettings";
 import { NotifySettings } from "./NotifySettings";
@@ -44,6 +46,7 @@ import { VoiceSettings } from "./VoiceSettings";
 export type SettingsSection =
   | "appearance"
   | "resumeTheme"
+  | "map"
   | "archive"
   | "models"
   | "voice"
@@ -69,6 +72,7 @@ const NAV_GROUPS: {
     items: [
       { key: "appearance", label: "外观", icon: <Palette /> },
       { key: "resumeTheme", label: "简历主题", icon: <FileText /> },
+      { key: "map", label: "地图与通勤", icon: <MapPin /> },
       { key: "archive", label: "归档记录", icon: <Archive /> },
       { key: "about", label: "关于", icon: <Info /> },
     ],
@@ -212,6 +216,8 @@ export function SettingsModal({
               <AppearanceSettingsPane appearance={appearance} onChange={onAppearanceChange} />
             ) : section === "resumeTheme" ? (
               <ResumeThemeSettingsPane settings={markdown} onChange={onMarkdownChange} />
+            ) : section === "map" ? (
+              <MapSettings />
             ) : section === "archive" ? (
               <ConversationArchiveSettings />
             ) : section === "about" ? (

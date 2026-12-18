@@ -9,6 +9,7 @@ import { BrowserAutomationService } from "../browser/automation/controller";
 import { EgoBrowserService, EgoLiteDetector } from "../browser/automation/ego";
 import { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import { NotifyService } from "../services/notify";
+import { MapService } from "../services/map";
 import { VoiceService } from "../services/voice";
 import { WorklogService } from "../services/worklog";
 import { UpdateService } from "../services/updater";
@@ -16,6 +17,7 @@ import { initUsageStats } from "../services/usage-stats";
 import { SystemNotifier } from "./system-notify";
 import { initRunLog, log, setLogWorkspace } from "../logging/service";
 import { ModelsStore } from "../stores/models";
+import { MapSettingsStore } from "../stores/map-settings";
 import { NotifyStore } from "../stores/notify";
 import { ExportSettingsStore } from "../stores/export-settings";
 import { PreferencesStore } from "../stores/preferences";
@@ -33,6 +35,8 @@ export interface AppContext {
   manager: WorkspaceManager;
   preferences: PreferencesStore;
   models: ModelsStore;
+  mapSettings: MapSettingsStore;
+  map: MapService;
   notify: NotifyService;
   notifyStore: NotifyStore;
   worklog: WorklogService;
@@ -127,6 +131,10 @@ export function createAppContext({
   // 设置（基础设置 / Agent 设置）全在根目录，所有工作空间共用一份。
   const models = new ModelsStore(workspaces.root);
 
+  // 地图与通勤：高德 Web 服务 Key 是机器级凭据；地理编码 / 路径规划只跑在 main。
+  const mapSettings = new MapSettingsStore(workspaces.root);
+  const map = new MapService(mapSettings);
+
   // 通知（P3 M3）：设置是全局的，只做通知 / 确认邮件与回信监控。
   const notifyStore = new NotifyStore(workspaces.root);
   const notify = new NotifyService({ store: notifyStore });
@@ -207,6 +215,8 @@ export function createAppContext({
     manager,
     preferences,
     models,
+    mapSettings,
+    map,
     notify,
     notifyStore,
     worklog,

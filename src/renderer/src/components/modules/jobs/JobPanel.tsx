@@ -30,6 +30,7 @@ import { ApplicationCopyDialog } from "./ApplicationCopyDialog";
 import { ApplicationCopySection } from "./ApplicationCopySection";
 import { InterviewStartDialog } from "./InterviewStartDialog";
 import { JobEditDialog } from "./JobEditDialog";
+import { JobMapDialog } from "./JobMapDialog";
 import { MatchBadge } from "./MatchBadge";
 import { ScriptDialog } from "./ScriptDialog";
 import { useJobsView } from "./use-jobs-view";
@@ -64,6 +65,8 @@ export interface PanelHostActions {
   modelReady: boolean;
   onOpenModelSettings: () => void;
   onOpenVoiceSettings: () => void;
+  /** 打开 设置 → 地图与通勤（地图弹窗里没配 Key 的引导入口）。 */
+  onOpenMapSettings: () => void;
 }
 
 /**
@@ -84,6 +87,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   const [scriptJob, setScriptJob] = useState<Job | null>(null);
   const [interviewJob, setInterviewJob] = useState<Job | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [scorecard, setScorecard] = useState<{ kind: "job"; jobId: string } | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
   /** 收藏置顶失败：如实报错，不假装成功。 */
@@ -304,12 +308,12 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
                 )}
               </DetailItem>
               <DetailItem label="工作地点" className="col-span-2">
-                {location === "" ? (
+                {location === "" && mapHref === null ? (
                   <span className="text-muted-foreground">—</span>
                 ) : (
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="min-w-0">{location}</span>
-                    {mapHref !== null && <MapLink href={mapHref} />}
+                    {location !== "" && <span className="min-w-0">{location}</span>}
+                    {mapHref !== null && <MapLink onClick={() => setMapOpen(true)} />}
                   </span>
                 )}
               </DetailItem>
@@ -449,6 +453,18 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         onOpenChange={setCopyOpen}
         onSaved={view.reload}
       />
+      {mapOpen && (
+        <JobMapDialog
+          job={job}
+          companyName={company.name}
+          open
+          onOpenSettings={() => {
+            setMapOpen(false);
+            host.onOpenMapSettings();
+          }}
+          onClose={() => setMapOpen(false)}
+        />
+      )}
       <JobEditDialog
         target={editing}
         companies={view.companies}

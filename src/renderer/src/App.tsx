@@ -687,6 +687,7 @@ export function App() {
     modelReady,
     onOpenModelSettings: () => openSettings("models"),
     onOpenVoiceSettings: () => openSettings("voice"),
+    onOpenMapSettings: () => openSettings("map"),
   };
 
   return (

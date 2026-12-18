@@ -65,17 +65,30 @@ export function ExternalLink({ href }: { href: string }) {
   );
 }
 
-/** 地图跳转：与 ExternalLink 同一道 https 校验，只用短标签，不把整条 URL 铺在详情里。 */
-export function MapLink({ href, label = "地图" }: { href: string; label?: string }) {
-  if (!/^https:\/\//i.test(href)) return null;
+/** 地图跳转：与 ExternalLink 同一道 https 校验，只用短标签，不把整条 URL 铺在详情里。
+ * 传了 onClick 时改走应用内地图弹窗（不再只认 href）。 */
+export function MapLink({
+  href,
+  onClick,
+  label = "地图",
+}: {
+  href?: string | null;
+  onClick?: () => void;
+  label?: string;
+}) {
+  const external = href ?? null;
+  if (onClick === undefined && (external === null || !/^https:\/\//i.test(external))) return null;
   return (
     <button
       type="button"
       className="inline-flex shrink-0 items-center gap-1 rounded-md text-xs whitespace-nowrap text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
-      title={href}
-      onClick={() => void window.goodjob.app.openExternal(href).catch(() => {})}
+      title={onClick === undefined ? (external ?? undefined) : "在地图中查看位置与通勤路线"}
+      onClick={() => {
+        if (onClick !== undefined) onClick();
+        else if (external !== null) void window.goodjob.app.openExternal(external).catch(() => {});
+      }}
     >
-      <Favicon href={href} className="size-3" />
+      <Favicon href={external ?? "https://uri.amap.com/"} className="size-3" />
       {label}
     </button>
   );

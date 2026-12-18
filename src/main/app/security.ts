@@ -6,7 +6,8 @@ const DEV_CSP = [
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   // 链接前的站点图标走 main 的伪协议（见 services/favicon.ts），不直连外网。
-  "img-src 'self' data: blob: goodjob-favicon:",
+  // 地图底图（高德瓦片）直接走 <img>，需要放行 autonavi 域名。
+  "img-src 'self' data: blob: goodjob-favicon: https://*.autonavi.com",
   "font-src 'self' data:",
   // pdfjs 的 inline worker 是 blob:（PDF 导出弹层的分页预览）。
   "worker-src 'self' blob:",
@@ -18,7 +19,8 @@ const PROD_CSP = [
   "script-src 'self'",
   // Radix 的浮层靠 inline style 定位，Tailwind 产物则是同源样式表。
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: goodjob-favicon:",
+  // 地图底图（高德瓦片）直接走 <img>，需要放行 autonavi 域名。
+  "img-src 'self' data: blob: goodjob-favicon: https://*.autonavi.com",
   "font-src 'self' data:",
   // pdfjs 的 inline worker 是 blob:（PDF 导出弹层的分页预览）。
   "worker-src 'self' blob:",

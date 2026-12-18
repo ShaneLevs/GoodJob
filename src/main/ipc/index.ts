@@ -7,6 +7,7 @@ import { registerDomainIpc } from "./domain";
 import type { IpcDeps, SendToUi } from "./deps";
 import { registerExportIpc } from "./export";
 import { registerLogsIpc } from "./logs";
+import { registerMapIpc } from "./map";
 import { registerMemoryIpc } from "./memory";
 import { registerResumeIpc } from "./resume";
 import { registerSettingsIpc } from "./settings";
@@ -37,6 +38,7 @@ export function registerIpc(deps: IpcDeps): void {
   registerVoiceIpc(deps);
   registerLogsIpc();
   registerMemoryIpc(deps);
+  registerMapIpc(deps);
   registerWorkspaceIpc(deps, sendToUi);
   registerUpdateIpc(deps);
 }

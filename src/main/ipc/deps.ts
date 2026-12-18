@@ -3,10 +3,12 @@ import type { BrowserWindow } from "electron";
 import type { BrowserAutomationService } from "../browser/automation/controller";
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { NotifyService } from "../services/notify";
+import type { MapService } from "../services/map";
 import type { VoiceService } from "../services/voice";
 import type { WorklogService } from "../services/worklog";
 import type { UpdateService } from "../services/updater";
 import type { ModelsStore } from "../stores/models";
+import type { MapSettingsStore } from "../stores/map-settings";
 import type { NotifyStore } from "../stores/notify";
 import type { ExportSettingsStore } from "../stores/export-settings";
 import type { PreferencesStore } from "../stores/preferences";
@@ -24,6 +26,10 @@ export interface IpcDeps {
   /** 多工作空间会话：每次调用时取 `manager.active()`。 */
   manager: WorkspaceManager;
   models: ModelsStore;
+  /** 地图服务设置（高德 Web 服务 Key，safeStorage 密文）。 */
+  mapSettings: MapSettingsStore;
+  /** 地理编码与路径规划（只跑在 main）。 */
+  map: MapService;
   preferences: PreferencesStore;
   workspaces: WorkspacesStore;
   notify: NotifyService;

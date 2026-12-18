@@ -52,6 +52,8 @@ main       app/context.ts（store / service 装配）
                                                 全局自动压缩阈值（默认 50%）+ safeStorage 加密 Key
   voice.json                              0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼 / 火山引擎，Key 密文）
   notifications.json                      0600  Agent 设置：SMTP / IMAP 通知与确认邮件（密码密文）
+  map.json                                0600  基础设置：高德 Web 服务 Key（safeStorage 密文），
+                                                地图弹窗 / 通勤路线的地理编码与路径规划共用
   agent-browser.json                      0600  Agent 设置：开关（默认开）+ 自动通过（默认关）+
                                                 永久允许浏览器操作（默认关）+ 投递护栏规则（发送时段 /
                                                 单站提交·导航额度 / 期望间隔）+ 今日各站用量（含安全验证冻结与
@@ -93,6 +95,9 @@ main       app/context.ts（store / service 装配）
                                                 评估时按岗位 Base 地自动匹配、没配的城市走默认；另有最低匹配分与
                                                 二次复核开关。旧配置读取时自动迁移。评估前先过它；
                                                 Agent 可直接编辑的独立配置文件（工具 job_search_preferences / _update）
+      commute.json                        0600  通勤偏好（工作空间级）：当前居住地 + 保存过的多个居住地址
+                                                （高德坐标）+ 常用交通方式（transit / bicycling / driving）；
+                                                岗位地图弹窗读写，旧版单地址读取时自动迁进多地址历史
       interviews/                         0700  一场 <id>.json：config + 逐轮记录 + 复盘状态 reviewStatus
                                                 （idle / generating / ready / failed）与 reviewError + 结构化总评
                                                 dimensions / roundAssessments；问答本体在 conversations/ 的

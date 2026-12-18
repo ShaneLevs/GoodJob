@@ -15,6 +15,7 @@ import { app } from "electron";
  *   models.json               0600  Agent 设置：模型供应商 + 模型（含 safeStorage 密文）
  *   voice.json                0600  Agent 设置：语音模型 TTS / ASR（阿里云百炼，含密文）
  *   notifications.json        0600  Agent 设置：通知 SMTP / IMAP 账户（通知与确认邮件）
+ *   map.json                  0600  基础设置：高德 Web 服务 Key（safeStorage 密文，地图 / 通勤用）
  *   agent-browser.json        0600  Agent 设置：浏览器自动化开关 + 提交限速参数
  *   browser-playbooks.md      0600  Agent 设置：投递平台适配指令模板（用户可编辑）
  *   exports.json              0600  Agent 设置：用户授权的导出目录（Agent 只能往这里写）
@@ -35,6 +36,7 @@ import { app } from "electron";
  *                                   Offer / 备注）
  *       pipeline.json         0600  投递状态流水线定义（工作空间级：有序阶段 + 终态）
  *       job-search.json       0600  求职偏好（工作空间级：预筛条件与评分开关）
+ *       commute.json          0600  通勤偏好（工作空间级：当前居住地 + 多个保存的居住地址 + 坐标 + 交通方式）
  *       corpus.json           0600  面试语料库（工作空间级）：问答卡片 + importedInterviews 整理记录
  *       interviews/           0700  模拟面试：一场面试一个 <id>.json（逐轮问答
  *                                   本体在 conversations/ 的 interview:<id> 会话里）
@@ -71,6 +73,8 @@ export interface RootPaths {
   voice: string;
   /** Agent 设置：通知账户（通知与确认邮件，密码 safeStorage 密文）。 */
   notifications: string;
+  /** 基础设置：高德 Web 服务 Key（`map.json`，safeStorage 密文），地图与通勤共用。 */
+  mapSettings: string;
   /** Agent 设置：浏览器自动化开关 + 限速参数 + 单站提交记账。 */
   agentBrowser: string;
   /** Agent 设置：投递平台适配指令模板（用户可编辑，Agent 投递前读进指令）。 */
@@ -110,6 +114,8 @@ export interface WorkspacePaths {
   pipeline: string;
   /** 求职偏好（工作空间级，stores/job-search）：预筛条件与评分开关。 */
   jobSearch: string;
+  /** 通勤偏好（工作空间级，stores/commute）：多个保存的居住地址 + 坐标 + 当前居住地 + 常用交通方式。 */
+  commute: string;
   /** 模拟面试记录集合：一场面试一个 `<id>.json`（stores/domain/interviews）。 */
   interviews: string;
   /** 面试语料库（工作空间级 `corpus.json`）：问答卡片与 importedInterviews。 */
@@ -155,6 +161,7 @@ export function rootPaths(root: string): RootPaths {
     models: path.join(root, "models.json"),
     voice: path.join(root, "voice.json"),
     notifications: path.join(root, "notifications.json"),
+    mapSettings: path.join(root, "map.json"),
     agentBrowser: path.join(root, "agent-browser.json"),
     browserPlaybooks: path.join(root, "browser-playbooks.md"),
     exportsConfig: path.join(root, "exports.json"),
@@ -180,6 +187,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
     jobs: path.join(dir, "jobs"),
     pipeline: path.join(dir, "pipeline.json"),
     jobSearch: path.join(dir, "job-search.json"),
+    commute: path.join(dir, "commute.json"),
     interviews: path.join(dir, "interviews"),
     corpus: path.join(dir, "corpus.json"),
     workflows: path.join(dir, "workflows"),

@@ -33,6 +33,7 @@
     "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "imapflow": "^2.15.0",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.94.0",
     "mammoth": "^1.13.1",
     "marked": "^18.4.2",
@@ -50,6 +51,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.4",
