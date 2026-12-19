@@ -1,8 +1,9 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo, type CSSProperties, type MouseEvent } from "react";
 
 import type { ResumePdfSettings } from "@shared/types";
 
 import { cn } from "@/lib/utils";
+import { openExternalLink } from "@/lib/open-external";
 import { useMarkdownPreviewDark, useMarkdownTheme } from "@/components/document/MarkdownTheme";
 import { extractPhotoDirective, renderMarkdownHtml } from "@/components/document/render";
 import { DARK_PREVIEW_CSS, getDocumentTemplate } from "@/components/document/templates";
@@ -65,6 +66,23 @@ export function DocumentPreview({
   const { markdown: body } = useMemo(() => extractPhotoDirective(markdown), [markdown]);
   const html = useMemo(() => renderMarkdownHtml(body, imageUrls), [body, imageUrls]);
 
+  // 文档正文是 innerHTML 注入的（含原始 HTML 里的 <a>）：用事件委托拦下所有链接点击，
+  // 别让渲染层自己导航（会触发 will-navigate 被拦或把整个窗口带走），
+  // 网页链接交给系统浏览器打开。
+  const handleBodyClick = (event: MouseEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const anchor = target.closest("a[href]");
+    if (anchor === null || !event.currentTarget.contains(anchor)) return;
+    const href = anchor.getAttribute("href")?.trim();
+    if (href === undefined || href === "") return;
+    // 页内锚点（#章节）保留默认滚动；其余一律不让应用内导航。
+    if (href.startsWith("#")) return;
+    event.preventDefault();
+    openExternalLink(href);
+  };
+
   if (body.trim() === "") {
     return (
       <div className="flex h-full items-center justify-center bg-muted/40 px-8 text-center text-sm text-muted-foreground">
@@ -91,7 +109,11 @@ export function DocumentPreview({
         )}
         style={documentLayoutStyle(layout)}
       >
-        <div className="doc-body" dangerouslySetInnerHTML={{ __html: html }} />
+        <div
+          className="doc-body"
+          onClick={handleBodyClick}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { ipcMain } from "electron";
 
 import { IPC } from "@shared/types";
 
+import { registerActivityIpc } from "./activity";
 import { registerChatIpc } from "./chat";
 import { registerDomainIpc } from "./domain";
 import type { IpcDeps, SendToUi } from "./deps";
@@ -39,6 +40,7 @@ export function registerIpc(deps: IpcDeps): void {
   registerExportIpc(deps);
   registerVoiceIpc(deps);
   registerLogsIpc();
+  registerActivityIpc(deps);
   registerMemoryIpc(deps);
   registerMapIpc(deps);
   registerWorkspaceIpc(deps, sendToUi);

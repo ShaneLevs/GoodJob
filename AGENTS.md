@@ -186,16 +186,17 @@ docs/          PRODUCT / ARCHITECTURE / STACK / BROWSER-AGENT / plan / release-n
 ```bash
 pnpm typecheck                  # tsconfig.node.json + tsconfig.web.json
 pnpm build                      # 必须无警告级错误
-./start-test.command --check    # 上面两项的组合入口
-./start-test.command            # 隔离实例（数据在 .tmp/test-home）
+./start-test.command --check      # 上面两项的组合入口
+./start-test.command              # 手动测试：开发构建直接使用正式数据 ~/.goodjob
+./start-test.command --isolated   # 隔离实例（数据在 .tmp/test-home；自动化 / 冒烟用）
 ```
 
 - 界面改动必须浅色 + 深色各看一眼：`.dark` 下的 token 与 `@custom-variant` 桥接最容易在
   开关、弹层、标签页这类状态上出问题。
 - UI 冒烟脚本不该被新手引导挡住：`scripts/lib/test-home.mjs` 提供 `markOnboardingDone(dataDir)`
   （启动隔离实例前写完成标记）与 `dismissOnboarding(evaluate, sleep)`（连上已在跑的实例后
-  连点「跳过」关弹窗）。新 UI 走查脚本接一个；`start-test.command` 启动的实例默认标记为看过
-  （需要看引导时加 `GOODJOB_TEST_ONBOARDING=1`）。
+  连点「跳过」关弹窗）。新 UI 走查脚本接一个；`start-test.command --isolated` 启动的隔离实例默认标记为看过
+  （需要看引导时加 `GOODJOB_TEST_ONBOARDING=1`）。默认的 `start-test.command` 直接使用正式数据，不改写正式偏好。
 - 动 IPC 时 `src/shared/types/` 与 `src/preload/index.ts` 同时更新；新增持久化目录同步更新
   `docs/ARCHITECTURE.md §3` 与 `src/main/workspace/paths.ts` 的注释。
 - 脚本分三层：纯函数级（`node scripts/p*-smoke.mjs`，jiti 直跑 TS，不启 Electron）、

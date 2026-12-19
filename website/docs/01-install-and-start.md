@@ -58,13 +58,16 @@ GoodJob 是一个本地优先的求职工作台桌面应用。左栏只有「Goo
 
 ## 同时运行多个实例
 
-应用使用单实例锁：再次打开会聚焦已有窗口。需要并行试用（例如对照测试配置）时，用仓库里的 `./start-test.command` 启动隔离实例，它把数据放到仓库内的 `.tmp/test-home`，不会碰真实的 `~/.goodjob/`。
+应用使用单实例锁：再次打开会聚焦已有窗口。需要并行试用（例如对照测试配置）时，用仓库里的 `./start-test.command --isolated` 启动隔离实例，它把数据放到仓库内的 `.tmp/test-home`，不会碰真实的 `~/.goodjob/`。
+
+不带参数的 `./start-test.command` 用于手动走查开发构建：直接读取并写入正式数据 `~/.goodjob/`，但 Electron profile 仍放在 `.tmp/test-home`，不会和正式安装抢单实例锁。
 
 ```bash
-./start-test.command            # 校验 + 构建 + 启动隔离实例
-./start-test.command --fresh    # 先清空 .tmp/test-home 再启动
-./start-test.command --no-build # 跳过构建直接启动
-./start-test.command --check    # 只做类型检查与构建，不启动
+./start-test.command             # 校验 + 构建 + 启动（直接使用正式数据）
+./start-test.command --no-build  # 跳过构建直接启动
+./start-test.command --isolated  # 启动隔离实例（数据在 .tmp/test-home）
+./start-test.command --fresh     # 先清空 .tmp/test-home 再启动（配合 --isolated）
+./start-test.command --check     # 只做类型检查与构建，不启动
 ```
 
 ## 自动更新

@@ -44,6 +44,8 @@ export interface AppContext {
   voiceSettings: VoiceSettingsStore;
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
+  /** 工作空间改动日期标记（工作日志调度门槛 + 数据统计页活动热力图）。 */
+  activity: WorkspaceActivity;
   /** 用户授权的导出目录（`~/.goodjob/exports.json`，全局设置）。 */
   exportSettings: ExportSettingsStore;
   updates: UpdateService;
@@ -224,6 +226,7 @@ export function createAppContext({
     voiceSettings,
     browser,
     browserSettings,
+    activity,
     exportSettings,
     updates,
     get conversations() {

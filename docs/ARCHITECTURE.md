@@ -369,7 +369,8 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
 | 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
 | 文档渲染 | `components/document/`（DocumentPreview / render / icons / templates） |
-| 模块页 | `components/modules/{orchestrator,interview,corpus,job-search}/` + `modules/shared/` |
+| 模块页 | `components/modules/{orchestrator,interview,corpus,job-search,memory,stats}/` + `modules/shared/` |
+| 求职面板纯聚合 | `src/renderer/src/lib/dashboard-stats.ts`（时间范围 / 漏斗 / 匹配 / 面试 / 语料 / 公司 / 活动 / 用量）；只读 IPC `activity:days` + `usage:stats-get(workspaceId?)` |
 | 右栏数据面板 | `components/shell/PanelDock.tsx` + `modules/resume/ResumePanel`、`modules/jobs/{JobsPanel,JobPanel}`、`modules/companies/{CompaniesPanel,CompanyPanel}` |
 
 ## 8. 分期任务

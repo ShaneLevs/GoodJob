@@ -431,7 +431,11 @@ const api: GoodjobApi = {
     openDir: () => ipcRenderer.invoke(IPC.logsOpenDir) as Promise<void>,
   },
   usageStats: {
-    get: () => ipcRenderer.invoke(IPC.usageStatsGet) as Promise<TokenUsageStats>,
+    get: (workspaceId?: string) =>
+      ipcRenderer.invoke(IPC.usageStatsGet, workspaceId) as Promise<TokenUsageStats>,
+  },
+  activity: {
+    days: () => ipcRenderer.invoke(IPC.activityDays) as Promise<string[]>,
   },
   voice: {
     getSettings: () => ipcRenderer.invoke(IPC.voiceSettingsGet) as Promise<VoiceSettings>,

@@ -43,6 +43,7 @@ import { CorpusPage } from "@/components/modules/corpus/CorpusPage";
 import { InterviewPage } from "@/components/modules/interview/InterviewPage";
 import { JobSearchPage } from "@/components/modules/job-search/JobSearchPage";
 import { MemoryPage } from "@/components/modules/memory/MemoryPage";
+import { StatsPage } from "@/components/modules/stats/StatsPage";
 import { AgentPage } from "@/components/modules/orchestrator/AgentPage";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -131,7 +132,7 @@ export function App() {
   const uiRef = useRef(ui);
   uiRef.current = ui;
 
-  /** 当前模块：`agent`（唯一对话入口）/ `interview` / `jobSearch` / `corpus` / `memory`。 */
+  /** 当前模块：`agent`（唯一对话入口）/ `interview` / `jobSearch` / `corpus` / `memory` / `stats`。 */
   const [activeModule, setActiveModule] = useState<ModuleKey>("agent");
   /*
    * 模块页常驻（懒挂载一次，之后只切可见性）：会话状态住在页面里的 useChat 实例上，
@@ -610,6 +611,8 @@ export function App() {
         return <CorpusPage key={workspaceVersion} />;
       case "memory":
         return <MemoryPage key={workspaceVersion} />;
+      case "stats":
+        return <StatsPage key={workspaceVersion} />;
       case "interview":
         return (
           <InterviewPage

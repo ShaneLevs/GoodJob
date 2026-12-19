@@ -29,6 +29,11 @@ export class WorkspaceActivity {
     return this.load(workspaceId).has(date);
   }
 
+  /** 当前工作空间记录的有改动日期（`YYYY-MM-DD` 升序，最多保留 KEEP_DAYS 天）。 */
+  list(workspaceId: string): string[] {
+    return [...this.load(workspaceId)].sort();
+  }
+
   /** 工作空间里发生了真实改动：记下本地日期。 */
   touch(workspaceId: string): void {
     const days = this.load(workspaceId);

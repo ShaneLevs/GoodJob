@@ -8,7 +8,7 @@
 - **打包实例 / 特殊环境 / 真实 EGO E2E**：需要打包产物、macOS 辅助功能或真实模型与 EGO LITE，见下。
 
 UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(dataDir)` 写完成标记，或连上已有实例后用
-`dismissOnboarding(evaluate, sleep)` 关掉引导。`./start-test.command` 启动的隔离实例默认已标记看过
+`dismissOnboarding(evaluate, sleep)` 关掉引导。`./start-test.command --isolated` 启动的隔离实例默认已标记看过
 （需要看引导时加 `GOODJOB_TEST_ONBOARDING=1`）。界面改动必须浅色 + 深色各看一眼。
 改 IPC 同步 `src/shared/types/` 与 `src/preload/index.ts`；新增持久化目录同步 `docs/ARCHITECTURE.md §3` 与
 `src/main/workspace/paths.ts`。
@@ -61,6 +61,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p34-usage-stats-smoke.mjs` | Token 用量统计 | usage 归一化（嵌套 / 数字形态）、按工作空间落盘 `usage.json` 0600 与多空间合并、日期筛选 / 顶部 4 项汇总 / 缓存命中率 / 热力图分档与月份标签 / 趋势补 0 |
 | `p35-map-smoke.mjs` | 地图与通勤（高德 Web 服务） | 岗位地址顺序 / 外部搜索链接、高德地理编码与驾车·骑行·公交路线解析（含步行/地铁/公交分段与站点、假 fetch）、未配置 Key 与错误码中文提示、限流自动重试、`map.json` 密文落盘与 `commute.json` 0600 多地址历史 / 旧文件迁移 / 跨城判断、距离耗时文案 |
 | `p36-skills-smoke.mjs` | 用户 Skill 库 / 主对话 `/` | 工作空间 `skills/` 增删改查与 frontmatter 解析、导入文件夹与路径校验、选择框含预制 skill-creator、未选中不可读 / 选中后 `skill_read` 与系统提示注入、主 Agent `skill_list/get/create/update/delete` 闭环 |
+| `p37-dashboard-stats-smoke.mjs` | 求职面板纯聚合 | 时间范围与日期判断、求职漏斗 / 阶段分布 / 岗位来源、匹配度分段与材料覆盖、面试四维均分 / 逐题判定 / 趋势、语料库、公司调研覆盖与分布、活动热力图与连续天数、Token 汇总与趋势 |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 
@@ -91,6 +92,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p29-job-eval-ui-smoke.mjs` | — | 岗位评估单按钮（预筛跳过优先、评估中转圈禁用、说明文案） |
 | `p31-voice-composer-ui-smoke.mjs` | — | 语音面试单输入卡片、interim 转写、完成回答防重入、点击/键入/粘贴接管、中文输入法首字、草稿续说、浅深色截图 |
 | `p32-corpus-ui-smoke.mjs` | — | 面试语料库隔离 UI |
+| `p37-stats-ui-smoke.mjs` | `light|dark` | 求职面板：左栏入口、12 张统计卡片渲染与聚合数值、时间范围切换（近 7 天 / 全部）、浅深色截图到 `.tmp/p37-stats-ui-shots/` |
 
 ## 打包实例 / 特殊环境 / 真实 EGO E2E
 

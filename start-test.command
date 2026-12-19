@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 #
-# 启动一个「隔离的」测试实例：校验 → 构建 → 用独立的 userData 与数据目录运行。
+# 启动测试实例：校验 → 构建 → 用开发构建运行。
 #
-#   ./start-test.command             # 校验 + 构建 + 启动（数据在 .tmp/test-home）
-#   ./start-test.command --fresh     # 先清空 .tmp/test-home 再启动
+#   ./start-test.command             # 校验 + 构建 + 启动（直接使用正式数据 ~/.goodjob）
+#   ./start-test.command --isolated  # 隔离实例：数据在 .tmp/test-home（自动化 / 冒烟用）
+#   ./start-test.command --fresh     # 先清空 .tmp/test-home 再启动（配合 --isolated）
 #   ./start-test.command --no-build  # 跳过校验与构建，直接启动（改前端后用）
 #   ./start-test.command --check     # 只做校验与构建，不启动
 #
-# 为什么需要这个脚本：正常启动会读写真实的 ~/.goodjob。测试实例通过
-# GOODJOB_HOME / GOODJOB_DATA_DIR 把 Electron profile 和配置都挪到仓库内，
-# 既不会污染真实配置，也不会和正在运行的真实应用抢单实例锁。
+# 为什么需要这个脚本：默认模式直接读写真实的 ~/.goodjob 正式数据，便于手动走查；
+# Electron profile 仍放在仓库内（通过 GOODJOB_HOME），单实例锁与 Chromium 缓存不和正式安装冲突。
+# 自动化测试用 --isolated 把 GOODJOB_DATA_DIR 指向 .tmp/test-home/data，完全不碰正式数据。
+# 正式数据目录可用 GOODJOB_REAL_DATA_DIR 覆盖。
 #
 # macOS 上可以直接双击运行（.command 会用「终端」打开）。
 
@@ -19,29 +21,40 @@ cd "$(dirname "$0")"
 FRESH=0
 BUILD=1
 CHECK_ONLY=0
+ISOLATED=0
 
 usage() {
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR >= 2 { if ($0 ~ /^[[:space:]]*$/) exit; sub(/^# ?/, ""); print }' "$0"
 }
 
 for arg in "$@"; do
   case "$arg" in
     --fresh) FRESH=1 ;;
     --no-build) BUILD=0 ;;
+    --isolated) ISOLATED=1 ;;
     --check) CHECK_ONLY=1 ;;
     -h | --help)
       usage
       exit 0
       ;;
     *)
-      echo "未知参数：$arg（用 --help 查看用法）" >&2
+      echo "未知参数：${arg}（用 --help 查看用法）" >&2
       exit 1
       ;;
   esac
 done
 
+if [ "$FRESH" = 1 ] && [ "$ISOLATED" != 1 ]; then
+  echo "--fresh 只用于 --isolated 隔离实例；默认模式直接使用正式数据，不会清空它。" >&2
+  exit 1
+fi
+
 TEST_HOME="$PWD/.tmp/test-home"
-DATA_DIR="$TEST_HOME/data"
+if [ "$ISOLATED" = 1 ]; then
+  DATA_DIR="$TEST_HOME/data"
+else
+  DATA_DIR="${GOODJOB_REAL_DATA_DIR:-$HOME/.goodjob}"
+fi
 PID_FILE="$TEST_HOME/app.pid"
 LOG_DIR="$PWD/logs"
 
@@ -96,7 +109,7 @@ ensure_electron() {
   if electron_ready; then return 0; fi
   step "准备 Electron 运行时"
   local mirror="${ELECTRON_MIRROR:-https://npmmirror.com/mirrors/electron/}"
-  echo "  本地缺少 Electron 二进制，正在下载（镜像：$mirror）"
+  echo "  本地缺少 Electron 二进制，正在下载（镜像：${mirror}）"
   echo "  首次下载完成后才会打开测试窗口"
   local installer
   installer="$(node -p 'require("node:path").join(require("node:path").dirname(require.resolve("electron/package.json")),"install.js")')"
@@ -126,12 +139,20 @@ if [ "$CHECK_ONLY" = 1 ]; then
   exit 0
 fi
 
-mkdir -p "$TEST_HOME" "$DATA_DIR" "$LOG_DIR"
+mkdir -p "$TEST_HOME" "$LOG_DIR"
+if [ "$ISOLATED" = 1 ]; then
+  mkdir -p "$DATA_DIR"
+else
+  if [ ! -d "$DATA_DIR" ]; then
+    echo "  提示：正式数据目录 $DATA_DIR 还不存在，应用启动时会自动创建。" >&2
+  fi
+fi
 LOG_FILE="$LOG_DIR/test-$(date +%Y%m%d-%H%M%S).log"
 
-# 测试实例默认不弹新手引导：引导弹窗会盖住冒烟脚本的截图与点击。
+# 隔离实例默认不弹新手引导：引导弹窗会盖住冒烟脚本的截图与点击。
 # 想在这个实例里手动走一遍引导，启动前设 GOODJOB_TEST_ONBOARDING=1。
-if [ "${GOODJOB_TEST_ONBOARDING:-0}" != "1" ]; then
+# 正式数据模式不改写正式 preferences.json。
+if [ "$ISOLATED" = 1 ] && [ "${GOODJOB_TEST_ONBOARDING:-0}" != "1" ]; then
   node - "$DATA_DIR/preferences.json" <<'SEED'
 const fs = require("node:fs");
 const file = process.argv[2];
@@ -154,13 +175,18 @@ SEED
   echo "  新手引导        : 已标记为看过（冒烟脚本不受遮挡）"
 fi
 
-step "启动测试实例"
-echo "  Electron profile : $TEST_HOME/electron-profile"
+if [ "$ISOLATED" = 1 ]; then
+  step "启动隔离测试实例"
+else
+  step "启动手动测试实例（直接使用正式数据）"
+  echo "  ⚠ 将直接读写 ${DATA_DIR}；请先关闭正在运行的正式版应用，避免同时写同一批文件。"
+fi
+echo "  Electron profile : $TEST_HOME/electron-profile（独立，不影响正式安装）"
 echo "  数据目录         : $DATA_DIR"
 echo "  日志             : $LOG_FILE"
 echo "  退出应用（Cmd+Q）后回到这里"
 
-# 用独立 HOME 启动：单实例锁、缓存、配置都与真实安装互不干扰。
+# 独立 GOODJOB_HOME 只隔离 Electron profile（单实例锁 / Chromium 缓存）；数据目录按模式选择。
 GOODJOB_HOME="$TEST_HOME" \
   GOODJOB_DATA_DIR="$DATA_DIR" \
   ./node_modules/.bin/electron . >"$LOG_FILE" 2>&1 &

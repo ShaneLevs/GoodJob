@@ -162,8 +162,12 @@ export function registerSettingsIpc(deps: IpcDeps): void {
     preferences.saveMarkdown(patch),
   );
 
-  // —— Token 用量统计（设置 → 用量统计）：跨工作空间合并，渲染层做日期筛选与汇总 ——
-  ipcMain.handle(IPC.usageStatsGet, () =>
-    readUsageStats(deps.workspaces.state().items.map((item) => item.id)),
-  );
+  // Token 用量统计（设置 → 用量统计）：不传 workspaceId 时跨工作空间合并；
+  // 数据统计页传当前工作空间 id，只看这个空间的用量。
+  ipcMain.handle(IPC.usageStatsGet, (_event, workspaceId?: unknown) => {
+    const all = deps.workspaces.state().items.map((item) => item.id);
+    const target =
+      typeof workspaceId === "string" && all.includes(workspaceId) ? [workspaceId] : all;
+    return readUsageStats(target);
+  });
 }

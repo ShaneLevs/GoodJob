@@ -14,6 +14,7 @@ import type { ExportSettingsStore } from "../stores/export-settings";
 import type { PreferencesStore } from "../stores/preferences";
 import type { VoiceSettingsStore } from "../stores/voice";
 import type { WorkspacesStore } from "../stores/workspaces";
+import type { WorkspaceActivity } from "../workspace/activity";
 import type { WorkspaceManager } from "../workspace/manager";
 import type { RootPaths } from "../workspace/paths";
 
@@ -42,6 +43,8 @@ export interface IpcDeps {
   /** 浏览器自动化（P4）：审计日志 / 中止 / 重放 + 设置读写。 */
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
+  /** 当前活动工作空间的有改动日期（数据统计页活动热力图）。 */
+  activity: WorkspaceActivity;
   /** 用户授权的导出目录（全局设置，Agent 导出与设置页共用）。 */
   exportSettings: ExportSettingsStore;
   updates: UpdateService;
