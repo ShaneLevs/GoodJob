@@ -7,6 +7,7 @@ import type { MessageMeta as MessageMetaData } from "@shared/types";
 import { MessageFooter } from "@/components/ui/ai-elements/message";
 import { Button } from "@/components/ui/button";
 import { formatClock, formatClockTitle } from "@/lib/format";
+import { pickStreamingPhrase } from "@/lib/streaming-phrases";
 import { cn } from "@/lib/utils";
 
 export type MessageOutcome = NonNullable<MessageMetaData["outcome"]>;
@@ -50,16 +51,7 @@ export function MessageMeta({
   className,
 }: MessageMetaProps) {
   if (streaming) {
-    return (
-      <MessageFooter
-        data-slot="message-meta"
-        data-role={role}
-        data-state="streaming"
-        className={cn("gap-1 px-0", className)}
-      >
-        <span className="text-xs text-muted-foreground">生成中</span>
-      </MessageFooter>
-    );
+    return <StreamingMeta role={role} className={className} />;
   }
 
   const clock = formatClock(at);
@@ -91,6 +83,40 @@ export function MessageMeta({
         {label}
       </span>
       {text !== "" && <CopyButton text={text} />}
+    </MessageFooter>
+  );
+}
+
+/** 流式生成态：固定「生成中」，右侧随机短语每 5 秒切换一次并带淡入上移动画。 */
+function StreamingMeta({ role, className }: { role: "user" | "assistant"; className?: string }) {
+  const [phrase, setPhrase] = useState(() => pickStreamingPhrase());
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setPhrase((previous) => pickStreamingPhrase(previous));
+    }, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return (
+    <MessageFooter
+      data-slot="message-meta"
+      data-role={role}
+      data-state="streaming"
+      className={cn("gap-1 px-0", className)}
+    >
+      <span className="shrink-0 text-xs text-muted-foreground">生成中</span>
+      <span aria-hidden className="shrink-0 text-xs text-muted-foreground/40">
+        ｜
+      </span>
+      <span
+        key={phrase}
+        data-slot="streaming-phrase"
+        aria-live="off"
+        className="min-w-0 truncate text-xs text-muted-foreground/80 animate-in fade-in-0 slide-in-from-bottom-1 duration-300 ease-out motion-reduce:animate-none"
+      >
+        {phrase}
+      </span>
     </MessageFooter>
   );
 }

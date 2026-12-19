@@ -40,9 +40,17 @@ export function hardenRendererSession(isDev: boolean): void {
     });
   });
 
-  // The UI needs no device permissions at all.
-  uiSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  uiSession.setPermissionCheckHandler(() => false);
+  // The UI needs no device permissions at all；唯一例外是用户点击复制按钮时的
+  // 剪贴板写入（消息 / 代码块 / 表格复制都走 navigator.clipboard），
+  // 读剪贴板与其它设备权限继续全拒。
+  const allowPermission = (permission: string): boolean =>
+    permission === "clipboard-sanitized-write";
+  uiSession.setPermissionRequestHandler((_contents, permission, callback) =>
+    callback(allowPermission(permission)),
+  );
+  uiSession.setPermissionCheckHandler((_contents, permission) =>
+    allowPermission(permission),
+  );
 }
 
 /** Applied to the app window only. */
