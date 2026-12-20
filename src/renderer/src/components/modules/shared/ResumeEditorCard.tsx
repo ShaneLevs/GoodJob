@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { CircleAlert, FileDown, Gauge, Save } from "lucide-react";
+import { CircleAlert, FileDown, Save } from "lucide-react";
 
 import type { ResumeDocTarget, ResumeFileEvent, ResumePdfSettings } from "@shared/types";
 import { useMarkdownTheme } from "@/components/document/MarkdownTheme";
@@ -44,8 +44,14 @@ interface ResumeEditorCardProps {
   emptyText: string;
   /** 导出 PDF 的预填文件名（不含扩展名）；缺省用简历名。 */
   exportFileName?: string;
-  /** 提供了才显示「评测」按钮（打开主简历的评分报告弹窗）；只有主简历有报告。 */
-  onOpenReport?: () => void;
+  /** 卡片头的左侧插槽（主简历页放主简历选择器）。 */
+  headerLeading?: React.ReactNode;
+  /** 卡片头的右侧插槽（主简历页放写入在线简历 / 评测 / 报告）。 */
+  headerActions?: React.ReactNode;
+  /** 卡片头下方的提示条（例如后台任务的错误）。 */
+  banner?: React.ReactNode;
+  /** 外壳样式覆盖（主简历页直接铺满面板时去掉圆角与阴影）。 */
+  className?: string;
 }
 
 /**
@@ -54,12 +60,16 @@ interface ResumeEditorCardProps {
  * 共编协议：磁盘是唯一事实——Agent 写入经 onFileChanged 广播，非脏时热更新；
  * 有未保存修改时弹冲突条让用户二选一。用户保存前 main 会自动快照旧版。
  * 工具条右侧的「PDF」把当前内容（含未保存修改）交给 main 的导出管线。
+ * 主简历页通过插槽把选择器与它专属的动作并进同一行卡片头。
  */
 export function ResumeEditorCard({
   target,
   emptyText,
   exportFileName,
-  onOpenReport,
+  headerLeading,
+  headerActions,
+  banner,
+  className,
 }: ResumeEditorCardProps) {
   const [mode, setMode] = useState<EditorMode>("preview");
   /** 磁盘上的内容；null = 还没加载。 */
@@ -191,18 +201,26 @@ export function ResumeEditorCard({
   }, [save]);
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
-      {/* 卡片头：左边编辑/预览切换，右边保存与导出（切换 / 上传 / 浏览都不在这里）。 */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5">
-        <div className="flex items-center rounded-xl bg-foreground/[0.06] p-0.5" role="group" aria-label="简历视图">
-          <ModeButton active={mode === "edit"} onClick={() => setMode("edit")}>
-            编辑
-          </ModeButton>
-          <ModeButton active={mode === "preview"} onClick={() => setMode("preview")}>
-            预览
-          </ModeButton>
+    <div
+      className={cn(
+        "flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm",
+        className,
+      )}
+    >
+      {/* 卡片头：左边选择器 / 编辑预览切换，右边状态 + 专属动作 + 保存 / 导出。 */}
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-2 py-1.5">
+        <div className="flex min-w-0 items-center gap-1">
+          {headerLeading}
+          <div className="flex items-center rounded-xl bg-foreground/[0.06] p-0.5" role="group" aria-label="简历视图">
+            <ModeButton active={mode === "edit"} onClick={() => setMode("edit")}>
+              编辑
+            </ModeButton>
+            <ModeButton active={mode === "preview"} onClick={() => setMode("preview")}>
+              预览
+            </ModeButton>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           {(error !== null || notice !== null) && (
             <span
               className={cn(
@@ -214,7 +232,7 @@ export function ResumeEditorCard({
               {error ?? notice}
             </span>
           )}
-          <span className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1 px-0.5 text-xs text-muted-foreground">
             <span
               className={cn(
                 "size-1.5 rounded-full",
@@ -223,28 +241,31 @@ export function ResumeEditorCard({
             />
             {dirty ? "未保存" : "已保存"}
           </span>
-          {onOpenReport !== undefined && (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onOpenReport}>
-              <Gauge />
-              评测
-            </Button>
-          )}
+          {headerActions}
           <Button
             variant="ghost"
-            size="sm"
-            className="text-muted-foreground"
+            size="xs"
+            className="gap-1 px-1 text-xs text-muted-foreground"
             disabled={draft.trim() === ""}
             onClick={openExportDialog}
           >
-            <FileDown />
+            <FileDown className="size-3.5" />
             PDF
           </Button>
-          <Button variant="secondary" size="sm" disabled={!dirty} onClick={save}>
-            <Save />
+          <Button
+            variant="secondary"
+            size="xs"
+            className="gap-1 px-1 text-xs"
+            disabled={!dirty}
+            onClick={save}
+          >
+            <Save className="size-3.5" />
             保存
           </Button>
         </div>
       </div>
+
+      {banner}
 
       {/* 冲突条：Agent 改了文件而本地有未保存修改 */}
       {conflict !== null && (
@@ -313,7 +334,7 @@ function ModeButton({
     <Button
       variant="ghost"
       size="xs"
-      className={cn("rounded-lg px-2.5", active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}
+      className={cn("rounded-lg px-1.5", active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}
       aria-pressed={active}
       onClick={onClick}
     >

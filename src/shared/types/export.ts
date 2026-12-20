@@ -35,7 +35,7 @@ export const RESUME_PDF_RANGES = {
   fontSize: { min: 12, max: 16, step: 0.5 },
   lineHeight: { min: 1.2, max: 1.8, step: 0.05 },
   blockGap: { min: 0, max: 12, step: 1 },
-  marginMm: { min: 10, max: 30, step: 1 },
+  marginMm: { min: 1, max: 30, step: 1 },
 } as const;
 
 /** 纸张尺寸（mm）。顺序即界面下拉顺序，A4 在最前。 */

@@ -107,115 +107,126 @@ export function ResumePanel({
     evaluateTask.launch(() => window.goodjob.tasks.run("resume-integrity", resumeId));
   };
 
+  const resumeSelector = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-w-0 max-w-36 justify-between gap-1 px-1.5 font-normal"
+          aria-label="切换主简历"
+          disabled={state === null}
+        >
+          <span className="truncate">{current?.name ?? "主简历"}</span>
+          <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">主简历</DropdownMenuLabel>
+        {(state?.items ?? []).map((item) => {
+          const active = item.id === state?.currentId;
+          return (
+            <DropdownMenuItem
+              key={item.id}
+              onSelect={() => {
+                if (active) return;
+                void window.goodjob.resume.select(item.id).then(apply);
+              }}
+            >
+              <span className="truncate">{item.name}</span>
+              <Check className={cn("ml-auto size-4", active ? "opacity-100" : "opacity-0")} />
+            </DropdownMenuItem>
+          );
+        })}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => setNaming("new")}>
+          <Plus />
+          新建简历
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={current === null} onSelect={() => setNaming("rename")}>
+          重命名当前简历
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={(state?.items.length ?? 0) <= 1}
+          variant="destructive"
+          onSelect={() => setDeleting(true)}
+        >
+          删除当前简历
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <div className="flex h-full min-w-0 flex-col">
-      {/* 面板头：简历选择器 + 这一页专属动作（评测在编辑器头上，那里也有一个入口）。 */}
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/60 px-3 py-2">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="min-w-0 max-w-56 justify-between gap-2 px-2 font-normal"
-              aria-label="切换主简历"
-              disabled={state === null}
-            >
-              <span className="truncate">{current?.name ?? "主简历"}</span>
-              <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-64">
-            <DropdownMenuLabel className="text-xs text-muted-foreground">主简历</DropdownMenuLabel>
-            {(state?.items ?? []).map((item) => {
-              const active = item.id === state?.currentId;
-              return (
-                <DropdownMenuItem
-                  key={item.id}
-                  onSelect={() => {
-                    if (active) return;
-                    void window.goodjob.resume.select(item.id).then(apply);
-                  }}
-                >
-                  <span className="truncate">{item.name}</span>
-                  <Check className={cn("ml-auto size-4", active ? "opacity-100" : "opacity-0")} />
-                </DropdownMenuItem>
-              );
-            })}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setNaming("new")}>
-              <Plus />
-              新建简历
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={current === null} onSelect={() => setNaming("rename")}>
-              重命名当前简历
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={(state?.items.length ?? 0) <= 1}
-              variant="destructive"
-              onSelect={() => setDeleting(true)}
-            >
-              删除当前简历
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <div className="ml-auto flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={resumeId === null || state?.started !== true}
-            title={
-              state?.started === true ? undefined : "主简历还没有内容，填上之后再写入在线简历"
-            }
-            onClick={() => {
-              if (resumeId === null) return;
-              // 没有可用模型就没法让 Agent 干活：走统一的模型门禁，不伪造结果。
-              if (!host.modelReady) {
-                setGateOpen(true);
-                return;
-              }
-              // 只填输入框，不自动发送：目标招聘网站由用户自己补充。
-              host.onPromptDraft(ONLINE_RESUME_PROMPT);
-            }}
-          >
-            <Globe />
-            写入在线简历
-          </Button>
-          <Button
-            ref={evaluateTask.buttonRef}
-            variant="ghost"
-            size="sm"
-            disabled={resumeId === null || evaluateTask.busy}
-            aria-busy={evaluateTask.busy}
-            onClick={evaluate}
-          >
-            {evaluateTask.busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
-            {evaluateTask.busy ? "评测中…" : "评测"}
-          </Button>
-          {resumeId !== null && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setReport({ kind: "integrity", resumeId })}
-            >
-              <Gauge />
-              报告
-            </Button>
-          )}
-        </div>
-      </div>
-      {evaluateTask.error !== null && (
-        <p className="shrink-0 px-3 pt-2 text-[11px] leading-relaxed text-destructive" role="alert">
-          {evaluateTask.error}
-        </p>
-      )}
-
-      <div className="min-h-0 flex-1 p-2">
+      <div className="min-h-0 flex-1">
         <ResumeEditorCard
+          className="rounded-none shadow-none"
           target={{ kind: "main" }}
           emptyText="简历还是空的：在左边对话里上传旧简历、或直接描述你的经历，Agent 整理写入后就能在这里看到排版效果。"
-          onOpenReport={
-            resumeId === null ? undefined : () => setReport({ kind: "integrity", resumeId })
+          headerLeading={resumeSelector}
+          headerActions={
+            <>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="gap-1 px-1 text-xs text-muted-foreground"
+                disabled={resumeId === null || state?.started !== true}
+                title={
+                  state?.started === true ? undefined : "主简历还没有内容，填上之后再写入在线简历"
+                }
+                onClick={() => {
+                  if (resumeId === null) return;
+                  // 没有可用模型就没法让 Agent 干活：走统一的模型门禁，不伪造结果。
+                  if (!host.modelReady) {
+                    setGateOpen(true);
+                    return;
+                  }
+                  // 只填输入框，不自动发送：目标招聘网站由用户自己补充。
+                  host.onPromptDraft(ONLINE_RESUME_PROMPT);
+                }}
+              >
+                <Globe className="size-3.5" />
+                写入在线简历
+              </Button>
+              <Button
+                ref={evaluateTask.buttonRef}
+                variant="ghost"
+                size="xs"
+                className="gap-1 px-1 text-xs text-muted-foreground"
+                disabled={resumeId === null || evaluateTask.busy}
+                aria-busy={evaluateTask.busy}
+                onClick={evaluate}
+              >
+                {evaluateTask.busy ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="size-3.5" />
+                )}
+                {evaluateTask.busy ? "评测中…" : "评测"}
+              </Button>
+              {resumeId !== null && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="gap-1 px-1 text-xs text-muted-foreground"
+                  onClick={() => setReport({ kind: "integrity", resumeId })}
+                >
+                  <Gauge className="size-3.5" />
+                  报告
+                </Button>
+              )}
+            </>
+          }
+          banner={
+            evaluateTask.error === null ? null : (
+              <p
+                className="shrink-0 border-b border-border/60 bg-destructive/5 px-3 py-2 text-[11px] leading-relaxed text-destructive"
+                role="alert"
+              >
+                {evaluateTask.error}
+              </p>
+            )
           }
         />
       </div>

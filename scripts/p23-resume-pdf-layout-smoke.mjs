@@ -81,7 +81,7 @@ await check("参数范围钳制与非法值回落", () => {
     lineHeight: 0.1,
     blockGap: -3,
     fontFamily: "  Source Han Sans SC  ",
-    margins: { top: 1, right: 99, bottom: "x", left: 18 },
+    margins: { top: 0, right: 99, bottom: "x", left: 1 },
     paper: "B7",
   });
   assert.equal(clean.customized, true);
@@ -89,7 +89,7 @@ await check("参数范围钳制与非法值回落", () => {
   assert.equal(clean.lineHeight, 1.2);
   assert.equal(clean.blockGap, 0);
   assert.equal(clean.fontFamily, "Source Han Sans SC");
-  assert.deepEqual(clean.margins, { top: 10, right: 30, bottom: 10, left: 18 });
+  assert.deepEqual(clean.margins, { top: 1, right: 30, bottom: 10, left: 1 });
   assert.equal(clean.paper, "A4");
 
   const partial = shared.normalizeResumePdfSettings({ fontSize: 15 }, "navy");

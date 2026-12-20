@@ -90,7 +90,7 @@ async function shrinkNumeric(
   return { settings: withValue(values[best]!), pages: 1 };
 }
 
-/** 页边距按「向 10mm 收敛的比例」压缩：0 = 四边都是下界，1 = 原样。 */
+/** 页边距按「向下界收敛的比例」压缩：0 = 四边都是下界，1 = 原样。 */
 async function shrinkMargins(
   current: ResumePdfSettings,
   measure: (settings: ResumePdfSettings) => Promise<number>,
