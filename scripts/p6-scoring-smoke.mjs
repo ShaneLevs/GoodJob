@@ -24,7 +24,9 @@ const {
   COMPONENT_LIMITS,
   COMPONENT_LABELS,
   CAP_LIMITS,
+  MATCH_REPORT_TOOL,
   reportSchema,
+  matchReportIssues,
   matchPrompt,
   correctionPrompt,
   reviewPrompt,
@@ -112,6 +114,25 @@ const legacyBug = reportSchema.safeParse({
   practicalFit: { evidence: "满分 10 却写 20", score: 20 },
 });
 assert.equal(legacyBug.success, false, "practicalFit=20 必须被拒绝，不能被夹成 10");
+
+// 回归（2026-12）：deepseek-flash 的 evidence 常写到 250–450 字、summaryReason 到 260 多字，
+// 旧 schema 用 160/240 字硬拒导致 job-match 每次都以 NoObjectGeneratedError 失败；
+// 没有封顶/缺口/缺失时模型也常直接返回 null。这些正常输出不能再把整份评分作废。
+{
+  const verbose = reportSchema.safeParse({
+    ...sample(),
+    roleSummary: "岗".repeat(180),
+    coreDuties: { evidence: "证".repeat(460), score: 30 },
+    summaryReason: "结".repeat(270),
+    caps: null,
+    hardGaps: null,
+    missing: null,
+  });
+  assert.equal(verbose.success, true, "偏长文字与 null 空字段应被接受");
+  assert.deepEqual(verbose.data?.caps, [], "null caps 归一为空数组");
+  assert.deepEqual(verbose.data?.hardGaps, [], "null hardGaps 归一为空数组");
+  assert.equal(verbose.data?.missing, "", "null missing 归一为空字符串");
+}
 
 // ———————————————— 总分：程序求和 + 封顶 ————————————————
 
@@ -244,8 +265,10 @@ assert.equal(legacyBug.success, false, "practicalFit=20 必须被拒绝，不能
   assert.match(prompt, /"roleSummary"/);
   assert.match(prompt, /"summaryReason"/);
   assert.match(prompt, /"missing"/);
+  assert.ok(prompt.includes(MATCH_REPORT_TOOL), "提示词明确要求调用评分提交工具");
+  assert.match(prompt, /ok=false/, "提示词告知工具校验失败后如何重试");
   // 结构示例要是合法 JSON：模型照着写，示例本身漏逗号就会把它带歪。
-  const shapeText = prompt.slice(prompt.indexOf("只输出一个 JSON 对象"));
+  const shapeText = prompt.slice(prompt.indexOf(`请调用 ${MATCH_REPORT_TOOL}`));
   const block = shapeText.slice(shapeText.indexOf("{"), shapeText.lastIndexOf("}") + 1);
   const shape = JSON.parse(block);
   assert.deepEqual(
@@ -257,6 +280,29 @@ assert.equal(legacyBug.success, false, "practicalFit=20 必须被拒绝，不能
   const retry = correctionPrompt(prompt);
   assert.match(retry, /没有通过校验/);
   assert.match(retry, /transferableEvidence ≤ 25/);
+  assert.match(retry, new RegExp(MATCH_REPORT_TOOL));
+}
+
+// ———————————————— 工具侧完整性校验 ————————————————
+
+{
+  assert.deepEqual(matchReportIssues(sample()), [], "完整合法的输出没有问题");
+  const blank = matchReportIssues({
+    ...sample(),
+    roleSummary: "   ",
+    coreDuties: { evidence: " ", score: 30 },
+    caps: [{ kind: "technical_required", reason: " " }],
+    hardGaps: [" "],
+    summaryReason: "\n",
+  });
+  assert.ok(blank.some((issue) => /roleSummary/.test(issue)), "空 roleSummary 被指出来");
+  assert.ok(blank.some((issue) => /coreDuties\.evidence/.test(issue)), "空 evidence 被指出来");
+  assert.ok(blank.some((issue) => /caps\[0\]\.reason/.test(issue)), "空 caps reason 被指出来");
+  assert.ok(blank.some((issue) => /hardGaps\[0\]/.test(issue)), "空 hardGaps 被指出来");
+  assert.ok(blank.some((issue) => /summaryReason/.test(issue)), "空 summaryReason 被指出来");
+  // 绕过 schema 的越界分数也要在工具侧拦住。
+  const over = matchReportIssues({ ...sample(), practicalFit: { evidence: "有证据", score: 11 } });
+  assert.ok(over.some((issue) => /practicalFit/.test(issue)), "越界分数被指出来");
 }
 
 // ———————————————— P6-D：二次复核合并 ————————————————

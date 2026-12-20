@@ -50,7 +50,48 @@ const VALID_REPORT = {
 };
 
 let modelMode = "ok";
+/** script 模式：逐次模型调用消费队列，用于验证「工具报错后模型修正重提」。 */
+let modelQueue = [];
 let modelCalls = 0;
+
+/** 组装一次 OpenAI 兼容的模型响应。 */
+function respondChat(res, { content = null, toolCalls = [], finishReason = "stop" }) {
+  res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+  res.end(
+    JSON.stringify({
+      id: `chatcmpl-job-eval-${Date.now()}`,
+      object: "chat.completion",
+      created: Math.floor(Date.now() / 1000),
+      model: "job-eval-smoke-model",
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: "assistant",
+            content,
+            ...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
+          },
+          finish_reason: finishReason,
+        },
+      ],
+      usage: { prompt_tokens: 120, completion_tokens: 180, total_tokens: 300 },
+    }),
+  );
+}
+
+function respondReportToolCall(res, report = VALID_REPORT) {
+  respondChat(res, {
+    toolCalls: [
+      {
+        id: `call_${Date.now()}_${modelCalls}`,
+        type: "function",
+        function: { name: "submit_match_report", arguments: JSON.stringify(report) },
+      },
+    ],
+    finishReason: "tool_calls",
+  });
+}
+
 const server = http.createServer((req, res) => {
   if (req.method !== "POST" || !req.url?.includes("/chat/completions")) {
     res.writeHead(404).end();
@@ -67,23 +108,32 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ error: { message: "模拟模型调用失败", type: "invalid_request_error" } }));
       return;
     }
-    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-    res.end(
-      JSON.stringify({
-        id: `chatcmpl-job-eval-${Date.now()}`,
-        object: "chat.completion",
-        created: Math.floor(Date.now() / 1000),
-        model: "job-eval-smoke-model",
-        choices: [
-          {
-            index: 0,
-            message: { role: "assistant", content: JSON.stringify(VALID_REPORT) },
-            finish_reason: "stop",
-          },
-        ],
-        usage: { prompt_tokens: 120, completion_tokens: 180, total_tokens: 300 },
-      }),
-    );
+    if (modelMode === "bad_tool") {
+      // schema 不合法（缺 summaryReason、分数越界）：会被工具 schema 校验挡回。
+      respondReportToolCall(res, {
+        ...VALID_REPORT,
+        summaryReason: undefined,
+        practicalFit: { evidence: "越界", score: 20 },
+      });
+      return;
+    }
+    if (modelMode === "text_only") {
+      respondChat(res, { content: "纯文本结论：这位候选人整体匹配度中等偏上。", finishReason: "stop" });
+      return;
+    }
+    if (modelMode === "script") {
+      const action = modelQueue.shift() ?? "ok";
+      if (action === "invalid") {
+        respondReportToolCall(res, {
+          ...VALID_REPORT,
+          practicalFit: { evidence: "越界", score: 20 },
+        });
+      } else {
+        respondReportToolCall(res);
+      }
+      return;
+    }
+    respondReportToolCall(res);
   });
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -101,12 +151,13 @@ const makeJob = (id, patch = {}) => ({
   baseLocation: "",
   hrActive: "",
   matchReport: null,
+  matchFallback: null,
   prefilterSkip: null,
   ...patch,
 });
 
 const state = new Map();
-const writes = { report: 0, skip: 0 };
+const writes = { report: 0, skip: 0, fallback: 0 };
 const jobs = {
   get(id) {
     return state.get(id) ?? null;
@@ -114,10 +165,25 @@ const jobs = {
   setMatchReport(id, report) {
     const current = state.get(id);
     if (!current) throw new Error(`岗位不存在：${id}`);
-    // 与真实 JobsStore 一致：成功写回报告时在同一次落盘清掉 prefilterSkip。
-    const next = { ...current, matchReport: report, prefilterSkip: null, updatedAt: now() };
+    // 与真实 JobsStore 一致：成功写回报告时在同一次落盘清掉 prefilterSkip 与旧纯文本兜底。
+    const next = {
+      ...current,
+      matchReport: report,
+      matchFallback: null,
+      prefilterSkip: null,
+      updatedAt: now(),
+    };
     state.set(id, next);
     writes.report += 1;
+    return next;
+  },
+  setMatchFallback(id, fallback) {
+    const current = state.get(id);
+    if (!current) throw new Error(`岗位不存在：${id}`);
+    // 与真实 JobsStore 一致：没有生成分数，保留原 prefilterSkip 标记与原因。
+    const next = { ...current, matchFallback: fallback, updatedAt: now() };
+    state.set(id, next);
+    writes.fallback += 1;
     return next;
   },
   setPrefilterSkip(id, skip) {
@@ -290,7 +356,70 @@ console.log("岗位评估强制重跑 / 失败保留跳过态冒烟");
   });
 }
 
+// ———————————————— 6. 工具校验失败后模型按错误修正并重提 ————————————————
+
+{
+  modelMode = "script";
+  modelQueue = ["invalid", "ok"];
+  state.set("job_retry", makeJob("job_retry"));
+  const callsBefore = modelCalls;
+  const task = await finish(await manager.run("job-match", "job_retry"));
+  check("工具报错后模型修正重提：同一次任务内通过校验并落库", () => {
+    assert.equal(task.status, "done");
+    assert.match(task.result ?? "", /^匹配度 88\/100/);
+    assert.equal(modelCalls - callsBefore, 2, "首次工具参数越界 → 工具报错 → 模型修正重提");
+    const job = state.get("job_retry");
+    assert.equal(job.matchReport.score, 88);
+    assert.equal(job.matchFallback, null);
+  });
+  modelMode = "ok";
+}
+
+// ———————————————— 7. 多次不通过工具校验 → 纯文本兜底，不伪造分数 ————————————————
+
+{
+  modelMode = "bad_tool";
+  const skip = { reason: "上次被硬筛跳过", at: "2026-12-16T00:00:00.000Z" };
+  state.set("job_fallback", makeJob("job_fallback", { prefilterSkip: skip }));
+  const task = await finish(await manager.run("job-match", "job_fallback"));
+  check("连续 3 次工具校验失败：任务 done，保留纯文本兜底与原跳过标记，不写假分数", () => {
+    assert.equal(task.status, "done");
+    assert.match(task.result ?? "", /未生成匹配度分数/);
+    const job = state.get("job_fallback");
+    assert.equal(job.matchReport, null);
+    assert.ok(job.matchFallback !== null && job.matchFallback.text.includes("summaryReason") === false);
+    assert.ok(job.matchFallback.text.includes("roleSummary"), "纯文本兜底保留最后一次尝试的原文");
+    assert.match(job.matchFallback.reason, /校验|schema|invalid|Too|expected|must contain/i);
+    assert.deepEqual(job.prefilterSkip, skip, "没有生成分数时应保留原跳过标记与原因");
+  });
+
+  modelMode = "ok";
+  const retried = await finish(await manager.run("job-match", "job_fallback", { force: true }));
+  check("兜底后强制重跑成功：清掉旧纯文本兜底并写新报告", () => {
+    assert.equal(retried.status, "done");
+    const job = state.get("job_fallback");
+    assert.equal(job.matchReport.score, 88);
+    assert.equal(job.matchFallback, null);
+  });
+}
+
+// ———————————————— 8. 模型无视强制工具调用只回文本 → 也按纯文本兜底 ————————————————
+
+{
+  modelMode = "text_only";
+  state.set("job_text", makeJob("job_text"));
+  const task = await finish(await manager.run("job-match", "job_text"));
+  check("模型只回纯文本不调工具：任务 done，原文保存为纯文本兜底", () => {
+    assert.equal(task.status, "done");
+    const job = state.get("job_text");
+    assert.equal(job.matchReport, null);
+    assert.ok(job.matchFallback !== null);
+    assert.match(job.matchFallback.text, /整体匹配度中等偏上/);
+  });
+  modelMode = "ok";
+}
+
 server.close();
 console.log(
-  `p29-job-eval-force-smoke: ok（${passed} 项断言；报告写回 ${writes.report} 次 / 跳过标记写入 ${writes.skip} 次 / 模型调用 ${modelCalls} 次）`,
+  `p29-job-eval-force-smoke: ok（${passed} 项断言；报告写回 ${writes.report} 次 / 纯文本兜底 ${writes.fallback} 次 / 跳过标记写入 ${writes.skip} 次 / 模型调用 ${modelCalls} 次）`,
 );

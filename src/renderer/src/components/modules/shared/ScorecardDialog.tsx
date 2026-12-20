@@ -6,6 +6,7 @@ import type {
   IntegrityReport,
   JobMatchCapKind,
   JobMatchComponent,
+  JobMatchFallback,
   JobMatchReport,
   JobMatchTrace,
   ScorecardTarget,
@@ -24,7 +25,15 @@ import { cn } from "@/lib/utils";
 import { formatTime } from "@/lib/format";
 
 type Loaded =
-  | { kind: "job"; title: string; subtitle: string; report: JobMatchReport }
+  | {
+      kind: "job";
+      title: string;
+      subtitle: string;
+      report: JobMatchReport;
+      /** 最近一次评估退回纯文本时的原文（旧报告仍保留）。 */
+      fallback: JobMatchFallback | null;
+    }
+  | { kind: "job-text"; title: string; subtitle: string; fallback: JobMatchFallback }
   | { kind: "integrity"; title: string; subtitle: string; report: IntegrityReport }
   | { kind: "missing"; message: string };
 
@@ -57,7 +66,7 @@ export function ScorecardDialog({
         setReport({ kind: "missing", message: "这个岗位已被删除，报告找不到了。" });
         return;
       }
-      if (job.matchReport === null) {
+      if (job.matchReport === null && job.matchFallback == null) {
         setReport({
           kind: "missing",
           message: `「${job.title}」还没有匹配度报告：在岗位详情里点「简历评估」。`,
@@ -65,11 +74,22 @@ export function ScorecardDialog({
         return;
       }
       const companyName = companies.find((item) => item.id === job.companyId)?.name ?? "";
+      const subtitle = companyName === "" ? "简历匹配度" : `${companyName} · 简历匹配度`;
+      if (job.matchReport === null) {
+        setReport({
+          kind: "job-text",
+          title: job.title,
+          subtitle,
+          fallback: job.matchFallback!,
+        });
+        return;
+      }
       setReport({
         kind: "job",
         title: job.title,
-        subtitle: companyName === "" ? "简历匹配度" : `${companyName} · 简历匹配度`,
+        subtitle,
         report: job.matchReport,
+        fallback: job.matchFallback ?? null,
       });
       return;
     }
@@ -117,8 +137,10 @@ export function ScorecardDialog({
           "flex max-h-[86vh] flex-col gap-4 overflow-hidden",
           target?.kind === "integrity"
             ? "sm:max-w-3xl"
-            : report?.kind === "job" && report.report.trace !== null &&
-                report.report.trace !== undefined
+            : (report?.kind === "job" &&
+                  report.report.trace !== null &&
+                  report.report.trace !== undefined) ||
+                report?.kind === "job-text"
               ? "sm:max-w-2xl"
               : "sm:max-w-lg",
         )}
@@ -135,6 +157,8 @@ export function ScorecardDialog({
           <ReportShell title={report.title} subtitle={report.subtitle}>
             {report.kind === "integrity" && report.report.html !== undefined ? (
               <HtmlReport html={report.report.html} />
+            ) : report.kind === "job-text" ? (
+              <FallbackReport fallback={report.fallback} />
             ) : (
               <ReportBody report={report} />
             )}
@@ -327,7 +351,46 @@ function ReportBody({
           ? `评估于 ${formatTime(report.report.evaluatedAt)}${trace === null ? "" : ` · 基于${trace.resumeSource === "tailored" ? "岗位定制简历" : "主简历"}`}`
           : `报告生成于 ${formatTime(report.report.createdAt)}`}
       </p>
+      {report.kind === "job" && report.fallback !== null && (
+        <FallbackTextBlock fallback={report.fallback} />
+      )}
     </>
+  );
+}
+
+/** 纯文本兜底报告：模型输出未通过评分结构校验时，保留原文并按纯文本展示（不伪造分数）。 */
+function FallbackReport({ fallback }: { fallback: JobMatchFallback }) {
+  return (
+    <>
+      <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
+        <p className="text-sm font-medium">本次评估未生成匹配度分数</p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          模型输出没有通过评分结构或数据完整性校验，已按纯文本保留原文供参考
+          {fallback.reason !== "" ? `（${fallback.reason}）` : ""}。需要分数可以点「重新评估」。
+        </p>
+      </div>
+      <pre className="max-h-[56vh] overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-3 text-xs leading-relaxed break-words whitespace-pre-wrap">
+        {fallback.text.trim() === "" ? "（模型没有返回可展示的文本）" : fallback.text}
+      </pre>
+      <p className="mt-4 pb-1 text-[11px] text-muted-foreground">
+        评估于 {formatTime(fallback.evaluatedAt)} · 基于{fallback.resumeSource === "tailored" ? "岗位定制简历" : "主简历"}
+      </p>
+    </>
+  );
+}
+
+function FallbackTextBlock({ fallback }: { fallback: JobMatchFallback }) {
+  return (
+    <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+      <p className="text-xs font-medium">最近一次评估仅返回纯文本</p>
+      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+        没有通过评分结构或数据完整性校验，未生成新分数
+        {fallback.reason !== "" ? `（${fallback.reason}）` : ""} · 评估于 {formatTime(fallback.evaluatedAt)}
+      </p>
+      <pre className="mt-2 max-h-64 overflow-y-auto rounded-lg bg-background/60 p-2 text-xs leading-relaxed break-words whitespace-pre-wrap">
+        {fallback.text.trim() === "" ? "（模型没有返回可展示的文本）" : fallback.text}
+      </pre>
+    </div>
   );
 }
 

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import {
   CircleAlert,
+  FileText,
   LoaderCircle,
   MessageSquareText,
   Pencil,
@@ -180,6 +181,18 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
               >
                 <MatchBadge score={job.matchReport.score} belowMin={false} showLabel />
               </button>
+            ) : job.matchFallback != null ? (
+              <button
+                type="button"
+                className="rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                aria-label="查看纯文本评估"
+                onClick={() => setScorecard({ kind: "job", jobId: job.id })}
+              >
+                <Badge variant="outline" className="gap-1">
+                  <FileText className="size-3" />
+                  文本报告
+                </Badge>
+              </button>
             ) : (
               <span className="text-[11px] text-muted-foreground">未评估</span>
             )}
@@ -224,7 +237,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
               ? "评估中…"
               : forced
                 ? "强制重跑"
-                : job.matchReport === null
+                : job.matchReport === null && job.matchFallback == null
                   ? "简历评估"
                   : "重新评估"}
           </Button>

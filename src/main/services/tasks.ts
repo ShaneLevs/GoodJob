@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { generateText, NoObjectGeneratedError, Output, type LanguageModel } from "ai";
+import {
+  generateText,
+  NoObjectGeneratedError,
+  Output,
+  ToolChoiceViolationError,
+  tool,
+  type LanguageModel,
+} from "ai";
 import { z } from "zod";
 
-import type { ConversationKey, Job, TaskEvent, TaskRunOptions, TaskState, TaskType } from "@shared/types";
+import type { ConversationKey, TaskEvent, TaskRunOptions, TaskState, TaskType } from "@shared/types";
 
 import { createLanguageModel, requireActiveModel } from "../agent/model-provider";
 import { RESUME_REVIEW_RUBRIC } from "../agent/skills/resume-review";
@@ -21,8 +28,9 @@ import { mergeReviewOutputs, shouldSecondReview } from "./scoring/merge";
 import { prefilter, prefilterInput, prefilterSkip } from "./scoring/prefilter";
 import {
   buildMatchReport,
-  correctionPrompt,
+  MATCH_REPORT_TOOL,
   matchPrompt,
+  matchReportIssues,
   reportSchema,
   reviewPrompt,
   type ReportOutput,
@@ -90,6 +98,43 @@ const integrityReportSchema = z.object({
 
 /** 结构化输出的重试预算：截断时放宽到这个上限（P6-D 的「输出被截断」分支）。 */
 const MAX_OUTPUT_TOKENS_CEILING = 65_536;
+
+/**
+ * 岗位评分工具循环：首次调用 + 最多两次根据工具错误自我纠正。
+ * 每次工具调用失败都会作为 tool-error / ok=false 回到模型上下文里，由模型修正后重提。
+ */
+const MATCH_REPORT_MAX_STEPS = 3;
+
+type MatchReportPromptResult =
+  | { kind: "report"; output: ReportOutput }
+  | { kind: "fallback"; text: string; reason: string };
+
+type MatchReportPromptInput = {
+  model: LanguageModel;
+  signal: AbortSignal;
+  prompt: string;
+  maxOutputTokens: number;
+  resumeSource: "main" | "tailored";
+};
+
+/** 工具参数 / 模型原始输出 → 纯文本兜底展示（对象做缩进，方便直接阅读）。 */
+function formatRawAttempt(input: unknown): string {
+  if (typeof input === "string") return input.trim();
+  try {
+    return JSON.stringify(input, null, 2);
+  } catch {
+    return String(input);
+  }
+}
+
+/** 强制工具调用被模型无视时，从响应内容里捞回它实际写的文本。 */
+function toolChoiceViolationText(error: ToolChoiceViolationError): string {
+  const texts: string[] = [];
+  for (const part of error.content) {
+    if (part.type === "text") texts.push(part.text);
+  }
+  return texts.join("\n").trim();
+}
 
 export class TaskManager {
   private readonly registry = new Map<string, TaskState>();
@@ -351,20 +396,29 @@ export class TaskManager {
     if (job.jd.trim() === "") throw new Error("这个岗位还没有填 JD，先在岗位表里补上再评估。");
 
     const resumeLabel = tailored === null ? "主简历" : "该岗位的定制简历";
+    const resumeSource = tailored === null ? ("main" as const) : ("tailored" as const);
     const facts = [salaryFitPromptSection(job.salaryBand, filters.job.salary)];
 
     this.patch(task, { progress: "正在逐项核对 JD 与简历证据…" });
-    const first = await this.generateMatchReport({
+    const first = await this.generateMatchReportFromPrompt({
       model,
       signal,
-      job,
-      resumeText,
-      resumeLabel,
-      facts,
+      prompt: matchPrompt(job, resumeText, resumeLabel, facts),
       maxOutputTokens: resolved.maxOutputTokens,
+      resumeSource,
     });
+    if (first.kind === "fallback") {
+      this.patch(task, { progress: "正在保存纯文本评估结果…" });
+      this.deps.jobs.setMatchFallback(job.id, {
+        text: first.text,
+        evaluatedAt: new Date().toISOString(),
+        resumeSource,
+        reason: first.reason,
+      });
+      return `未生成匹配度分数：${first.reason}。已按纯文本保存模型输出，可在岗位详情点「文本报告」查看；也可以重新评估。`;
+    }
 
-    const firstReport = buildMatchReport(first.output, tailored === null ? "main" : "tailored");
+    const firstReport = buildMatchReport(first.output, resumeSource);
     let output = first.output;
     let reviewed = false;
     /** 复核失败的说明（保留首次结果时追加到回执，不留「静默未复核」）。 */
@@ -378,15 +432,19 @@ export class TaskManager {
     ) {
       this.patch(task, { progress: "临界分，正在二次复核…" });
       try {
-        const second = await generateText({
+        const second = await this.generateMatchReportFromPrompt({
           model,
-          output: Output.object({ schema: reportSchema }),
-          abortSignal: signal,
-          maxRetries: 2,
+          signal,
           prompt: reviewPrompt(job, resumeText, resumeLabel, facts),
+          maxOutputTokens: resolved.maxOutputTokens,
+          resumeSource,
         });
-        output = mergeReviewOutputs(first.output, second.output);
-        reviewed = true;
+        if (second.kind === "report") {
+          output = mergeReviewOutputs(first.output, second.output);
+          reviewed = true;
+        } else {
+          reviewNote = `（二次复核未完成：${second.reason}）`;
+        }
       } catch (error) {
         // 复核失败不毁掉首次结果：保留分数，把复核没做完的原因写进进度，最后在结果里说明。
         if (signal.aborted) throw error;
@@ -394,12 +452,7 @@ export class TaskManager {
       }
     }
 
-    const report = buildMatchReport(
-      output,
-      tailored === null ? "main" : "tailored",
-      Date.now(),
-      reviewed,
-    );
+    const report = buildMatchReport(output, resumeSource, Date.now(), reviewed);
     this.patch(task, { progress: "正在写回匹配度报告…" });
     // setMatchReport 同步清空 prefilterSkip：报告成功写回才离开跳过态；失败不会走到这里。
     this.deps.jobs.setMatchReport(job.id, {
@@ -417,48 +470,139 @@ export class TaskManager {
   }
 
   /**
-   * 五维评分的模型调用 + 一次纠正重试（P6 第 0 批 + P6-D 的截断分支）。
+   * 岗位匹配度的模型调用：模型必须通过 `submit_match_report` 工具提交结果，
+   * 工具侧校验结构与数据完整性，校验错误会回传给模型让它自己修正（最多 3 步）。
    *
-   * 结构不合法（某维分数超过自己的上限）时 AI SDK 抛 `NoObjectGeneratedError`：
-   * - `finishReason === "length"`：输出被截断，把输出上限翻倍（封顶 65536）重试一次；
-   * - 其余：把上限写进提示词纠正重试一次。
-   * 第二次仍失败才把错误抛给任务（如实报告，不伪造结果）。
+   * - 工具通过校验：返回结构化 `output` 供 `buildMatchReport` 落库；
+   * - 输出被截断（finishReason=length）：把输出上限翻倍再跑一次；
+   * - 多次仍未通过 / 模型无视工具返回文本：不再让任务失败，收集最后尝试的原始内容
+   *   作为 `fallback` 纯文本，由调用方写进岗位的 `matchFallback` 供用户查看（不伪造分数）。
+   * - 网络 / 鉴权 / 中止等非结构问题照旧抛给任务失败分类处理。
    */
-  private async generateMatchReport(input: {
-    model: LanguageModel;
-    signal: AbortSignal;
-    job: Job;
-    resumeText: string;
-    resumeLabel: string;
-    facts: string[];
-    maxOutputTokens: number;
-  }): Promise<{ output: ReportOutput }> {
-    const basePrompt = matchPrompt(input.job, input.resumeText, input.resumeLabel, input.facts);
-    // maxRetries 显式写 2（AI SDK 的默认值也是 2）：只覆盖请求失败，
-    // 不覆盖结构化输出不合法——后者由下面的纠正重试处理。
+  private async generateMatchReportFromPrompt(
+    input: MatchReportPromptInput,
+  ): Promise<MatchReportPromptResult> {
+    const first = await this.runMatchReportTool(input);
+    if (first.kind === "report") return first;
+    if (!first.truncated) {
+      return { kind: "fallback", text: first.text, reason: first.reason };
+    }
+
+    // 截断：放宽输出上限重试一次（不把已经很大的上限再压小）。
+    const retryMax =
+      input.maxOutputTokens >= MAX_OUTPUT_TOKENS_CEILING
+        ? input.maxOutputTokens
+        : Math.min(MAX_OUTPUT_TOKENS_CEILING, input.maxOutputTokens * 2);
+    const retry = await this.runMatchReportTool({
+      ...input,
+      maxOutputTokens: retryMax,
+    });
+    if (retry.kind === "report") return retry;
+    const text = retry.kind === "fallback" && retry.text !== "" ? retry.text : first.text;
+    return {
+      kind: "fallback",
+      text,
+      reason: retry.kind === "fallback" ? retry.reason : "模型输出多次被截断",
+    };
+  }
+
+  /** 跑一次「工具循环」：强制模型调用 submit_match_report，并捕获首个通过校验的结果。 */
+  private async runMatchReportTool(
+    input: MatchReportPromptInput,
+  ): Promise<
+    | { kind: "report"; output: ReportOutput }
+    | { kind: "fallback"; text: string; reason: string; truncated: boolean }
+  > {
+    const state: {
+      accepted: ReportOutput | null;
+      lastAttempt: string;
+      lastReason: string;
+    } = { accepted: null, lastAttempt: "", lastReason: "" };
+
+    const submitTool = tool({
+      description:
+        "提交岗位匹配度评估的结构化结果。工具会校验五维结构、字段完整性与分数上限；返回 ok=false 时按 errors 修正后再次调用本工具。",
+      inputSchema: reportSchema,
+      execute: async (report) => {
+        state.lastAttempt = formatRawAttempt(report);
+        const issues = matchReportIssues(report);
+        if (issues.length > 0) {
+          state.lastReason = `工具校验未通过：${issues.join("；")}`;
+          return {
+            ok: false,
+            errors: issues,
+            message: `未通过结构与完整性校验，请按 errors 修正后再次调用 ${MATCH_REPORT_TOOL}。`,
+          };
+        }
+        state.accepted = report;
+        return { ok: true, message: "已通过结构与数据完整性校验，不要重复提交。" };
+      },
+    });
+
     try {
-      return await generateText({
+      const result = await generateText({
         model: input.model,
-        output: Output.object({ schema: reportSchema }),
+        tools: { [MATCH_REPORT_TOOL]: submitTool },
+        toolChoice: { type: "tool", toolName: MATCH_REPORT_TOOL },
+        stopWhen: ({ steps }) => state.accepted !== null || steps.length >= MATCH_REPORT_MAX_STEPS,
         abortSignal: input.signal,
         maxRetries: 2,
         maxOutputTokens: input.maxOutputTokens,
-        prompt: basePrompt,
+        prompt: input.prompt,
       });
-    } catch (error) {
-      if (!NoObjectGeneratedError.isInstance(error) || input.signal.aborted) throw error;
 
-      const truncated = error.finishReason === "length";
-      return await generateText({
-        model: input.model,
-        output: Output.object({ schema: reportSchema }),
-        abortSignal: input.signal,
-        maxRetries: 2,
-        maxOutputTokens: truncated
-          ? Math.min(MAX_OUTPUT_TOKENS_CEILING, input.maxOutputTokens * 2)
-          : input.maxOutputTokens,
-        prompt: truncated ? basePrompt : correctionPrompt(basePrompt),
-      });
+      if (state.accepted !== null) {
+        return { kind: "report", output: state.accepted };
+      }
+
+      // 没拿到通过校验的结果：收集最后一次工具调用尝试（含 schema 不合法被 SDK 判为
+      // invalid 的 dynamic tool call）或模型普通文本，作为纯文本兜底。
+      let dynamicAttempt = "";
+      for (const step of result.steps) {
+        for (const call of step.dynamicToolCalls) {
+          if (call.toolName !== MATCH_REPORT_TOOL) continue;
+          const candidate = formatRawAttempt(call.input);
+          if (candidate !== "") dynamicAttempt = candidate;
+        }
+      }
+      const fallbackText = dynamicAttempt || state.lastAttempt || result.text.trim();
+      const lastStepFinish = result.steps.at(-1)?.finishReason ?? result.finishReason;
+      const truncated = lastStepFinish === "length";
+      const reason =
+        state.lastReason !== ""
+          ? state.lastReason
+          : truncated
+            ? "模型输出被截断"
+            : "模型连续多次未通过评分工具的结构与完整性校验";
+      return {
+        kind: "fallback",
+        text: fallbackText,
+        reason: reason.slice(0, 300),
+        truncated,
+      };
+    } catch (error) {
+      if (input.signal.aborted) throw error;
+      if (ToolChoiceViolationError.isInstance(error)) {
+        const text = toolChoiceViolationText(error);
+        return {
+          kind: "fallback",
+          text,
+          reason:
+            error.finishReason === "length"
+              ? "模型输出被截断，没有完成任务工具调用"
+              : "模型没有按要求调用评分工具",
+          truncated: error.finishReason === "length",
+        };
+      }
+      if (NoObjectGeneratedError.isInstance(error) && error.finishReason !== "length") {
+        return {
+          kind: "fallback",
+          text: error.text ?? "",
+          reason: "模型输出无法解析",
+          truncated: false,
+        };
+      }
+      throw error;
     }
   }
 

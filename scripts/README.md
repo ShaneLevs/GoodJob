@@ -54,7 +54,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p26-prerelease-update-smoke.mjs` | 预览版更新 | preferences 归一化、allowPrerelease、立即检查、并发保护、CI prerelease 判定 |
 | `p27-updater-cache-smoke.mjs` | 在线更新缓存清理 | `app-update.yml` 解析拒绝路径穿越、下载完成写版本标记、版本一致才清缓存、无标记/损坏保留 |
 | `p28-interview-review-smoke.mjs` | 模拟面试复盘评估 | 输出解析、归一化校验、失败重试一次、并发幂等、取消晚到不写回、重启中断、旧记录读取 |
-| `p29-job-eval-force-smoke.mjs` | 岗位评估强制重跑 | 普通评估命中硬筛写 prefilterSkip 不调模型、强制评估成功清跳过标记、强制/普通失败保留原跳过标记与原因，成功后清 |
+| `p29-job-eval-force-smoke.mjs` | 岗位评估强制重跑 | 普通评估命中硬筛写 prefilterSkip 不调模型、强制评估成功清跳过标记、强制/普通失败保留原跳过标记与原因；模型通过 `submit_match_report` 工具提交结果、工具报错后模型自我修正重提、连续不合法退回纯文本兜底（不伪造分数且保留跳过标记）、兜底后成功重跑清兜底 |
 | `p30-application-copy-smoke.mjs` | 投递文案后端 | 招呼语 + 自我介绍独立字段、CAS、确认锁定、后台任务 |
 | `p32-corpus-smoke.mjs` | 面试语料库后端 | CorpusStore 持久化 / 旧空间为空 / 工作空间隔离 / 手动 CRUD 与 CAS 建议、导入面试 finished 校验与去重、零问答/失败/取消不写、优化选材上限、提示词约束、失败不写回、同卡去重与不同卡并行、删卡取消且不复活 |
 | `p33-tool-guide-smoke.mjs` | 工具手册 / 工具面 | 主 Agent / 面试官 / 四种子 Agent 角色 / 工作日志任务的工具手册与真实工具集一一对应（浏览器停用时去掉 `browser_read`/`browser_tab`）、每份系统提示只出现一份「工具调用手册（按类别）」 |
@@ -89,7 +89,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p24-resume-pdf-dialog-smoke.mjs` | — | 导出弹层 / 真实分页预览 / 纸张与字体进 PDF / 压页收敛；截图到 `.tmp/p24-resume-pdf-shots/` |
 | `p25-work-summary-ui-smoke.mjs` | — | 聊天工作过程摘要界面（假模型流式 + reasoning_content） |
 | `p28-interview-review-ui-smoke.mjs` | — | 复盘生成中 / 失败重试 / 结构化复盘卡 / 旧记录 / 未评分 / 追问 / 拖拽不溢出；截图到 `.tmp/p28-review-ui-shots/` |
-| `p29-job-eval-ui-smoke.mjs` | — | 岗位评估单按钮（预筛跳过优先、评估中转圈禁用、说明文案） |
+| `p29-job-eval-ui-smoke.mjs` | — | 岗位评估单按钮（预筛跳过优先、评估中转圈禁用、说明文案）、纯文本兜底「文本报告」入口与弹窗（浅深色） |
 | `p31-voice-composer-ui-smoke.mjs` | — | 语音面试单输入卡片、interim 转写、完成回答防重入、点击/键入/粘贴接管、中文输入法首字、草稿续说、浅深色截图 |
 | `p32-corpus-ui-smoke.mjs` | — | 面试语料库隔离 UI |
 | `p37-stats-ui-smoke.mjs` | `light|dark` | 求职面板：左栏入口、12 张统计卡片渲染与聚合数值、时间范围切换（近 7 天 / 全部）、浅深色截图到 `.tmp/p37-stats-ui-shots/` |

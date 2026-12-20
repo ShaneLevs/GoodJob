@@ -84,7 +84,8 @@ main       app/context.ts（store / service 装配）
       companies/                          0700  一个公司一个 <id>.json（工商信息 registration / 外部链接 links /
                                                 劳动争议摘要 legal / 调研快照 research + researchedAt）
       jobs/                               0700  一个岗位一个 <id>.json（JD + 工作地点（Base地 / 详细地址 /
-                                                地图链接）+ 招聘者活跃度原文 + 匹配度报告 + 预筛跳过标记 +
+                                                地图链接）+ 招聘者活跃度原文 + 匹配度报告 + 纯文本兜底
+                                                matchFallback + 预筛跳过标记 +
                                                 招呼语 greeting / 自我介绍 selfIntro + 投递时间线 + Offer +
                                                 备注，含来源平台与平台内 id）
       pipeline.json                       0600  投递状态流水线（工作空间级：有序阶段 + 终态，可增删改名）
@@ -465,8 +466,11 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   「杭州」），没配的城市走默认方案。
 - **二次复核与失败分级（D）**：总分落 68–79 且用户开启时再独立评一次，
   `scoring/merge.ts` 按「逐维 floor 平均 + 余数补给奇数维」合并（总和守恒，cap 取并集）。
-  `scoring/errors.ts` 按 AI SDK 错误类型分流：结构不合法走纠正重试、`finishReason=length`
-  放宽输出上限重试、401/403 直接失败并指向设置、429 提示稍后、其余网络错重试一次。
+  评分任务让模型通过 `submit_match_report` 工具提交结果（zod schema 经工具下发给供应商），
+  工具侧校验结构 / 完整性 / 分数上限并把错误回传，模型在同一工具循环内自我修正（最多 3 步）；
+  多次仍未通过时保留最后尝试原文为 `Job.matchFallback`（纯文本兜底，不伪造分数、不清跳过标记），
+  `finishReason=length` 放宽输出上限重试。`scoring/errors.ts` 按 AI SDK 错误类型分流：
+  401/403 直接失败并指向设置、429 提示稍后、其余网络错重试一次。
 - **招呼语（E）**：`task` 类型 `job-greeting` 只出草稿（不发送）。`Job.greeting` 存正文 /
   来源 / 确认时间 / 质量提醒；已确认的正文不会被重生成覆盖，编辑走 CAS
   （`expectedText` + `expectedConfirmedAt`）。最近 8 条已确认招呼语的首个分句注入提示词，

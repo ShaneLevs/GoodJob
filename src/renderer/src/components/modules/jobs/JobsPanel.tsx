@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 
-import { CircleAlert, Download, LoaderCircle, Plus, Settings2, Star, TrendingUp } from "lucide-react";
+import { CircleAlert, Download, FileText, LoaderCircle, Plus, Settings2, Star, TrendingUp } from "lucide-react";
 
 import {
   defaultJobsPanelFilter,
@@ -465,6 +465,15 @@ export function JobsPanel({
                           belowMin={belowMin}
                           showLabel
                         />
+                      ) : job.matchFallback != null ? (
+                        <Badge
+                          variant="outline"
+                          className="gap-1 text-[11px]"
+                          title="纯文本评估（未生成匹配度分数，点开岗位详情查看）"
+                        >
+                          <FileText className="size-3" />
+                          文本报告
+                        </Badge>
                       ) : job.prefilterSkip !== null ? (
                         <Tooltip>
                           <TooltipTrigger asChild>

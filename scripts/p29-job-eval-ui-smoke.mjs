@@ -87,8 +87,21 @@ function startModelServer() {
                 choices: [
                   {
                     index: 0,
-                    message: { role: "assistant", content: JSON.stringify(VALID_REPORT) },
-                    finish_reason: "stop",
+                    message: {
+                      role: "assistant",
+                      content: null,
+                      tool_calls: [
+                        {
+                          id: `call_p29ui_${Date.now()}`,
+                          type: "function",
+                          function: {
+                            name: "submit_match_report",
+                            arguments: JSON.stringify(VALID_REPORT),
+                          },
+                        },
+                      ],
+                    },
+                    finish_reason: "tool_calls",
                   },
                 ],
                 usage: { prompt_tokens: 120, completion_tokens: 180, total_tokens: 300 },
@@ -223,6 +236,7 @@ const baseJob = (id, title, patch = {}) => ({
   baseLocation: "",
   hrActive: "",
   matchReport: null,
+  matchFallback: null,
   prefilterSkip: null,
   greeting: null,
   timeline: [],
@@ -251,6 +265,18 @@ const SEED = {
     id: "job_aaaaaaaa0004",
     title: "普通岗位｜有报告",
     patch: { matchReport: oldReport(82, "旧报告：匹配度不错。") },
+  },
+  textFallback: {
+    id: "job_aaaaaaaa0005",
+    title: "普通岗位｜纯文本兜底",
+    patch: {
+      matchFallback: {
+        text: '{\n  "roleSummary": "纯文本兜底原文",\n  "coreDuties": { "evidence": "负责性能优化" }\n}',
+        evaluatedAt: "2026-12-16T02:00:00.000Z",
+        resumeSource: "main",
+        reason: "模型连续多次未通过评分工具的结构与完整性校验",
+      },
+    },
   },
 };
 for (const item of Object.values(SEED)) {
@@ -339,11 +365,13 @@ const TAP_SETUP = `(() => {
     const hint = [...root.querySelectorAll("p")].find((node) =>
       (node.textContent ?? "").includes("上次评估已跳过"));
     const scoreBtn = root.querySelector('button[aria-label="查看评分卡"]');
+    const fallbackBtn = root.querySelector('button[aria-label="查看纯文本评估"]');
     return {
       evalButtons,
       hintVisible: hint !== undefined && visible(hint),
       hintText: hint === null || hint === undefined ? "" : hint.textContent ?? "",
       scoreText: scoreBtn === null ? null : (scoreBtn.textContent ?? "").trim(),
+      fallbackText: fallbackBtn === null ? null : (fallbackBtn.textContent ?? "").trim(),
       text: root.innerText,
     };
   };
@@ -574,6 +602,42 @@ try {
   assert(state.scoreText !== null && state.scoreText.includes("82"), "普通有报告：旧报告 82 分徽标可见");
   await shot("light-normal-old.png");
 
+  // 纯文本兜底：无分数徽标、显示「文本报告」，点开弹窗按纯文本展示原文。
+  const openFallbackDialog = async () => {
+    const clicked = await evaluate(`(() => {
+      const button = window.__panel.root()?.querySelector('button[aria-label="查看纯文本评估"]');
+      if (button === null || button === undefined) return false;
+      window.__tap(button);
+      return true;
+    })()`);
+    assert(clicked, "点击「文本报告」打开纯文本弹窗");
+    await waitFor(
+      `(document.querySelector('[data-slot="dialog-content"]')?.innerText ?? "").includes("本次评估未生成匹配度分数")`,
+      5000,
+      "纯文本兜底弹窗出现",
+    );
+    const text = await evaluate(`document.querySelector('[data-slot="dialog-content"]')?.innerText ?? ""`);
+    assert(text.includes("纯文本兜底原文") && text.includes("模型连续多次未通过评分工具"), "纯文本弹窗展示原文与兜底原因");
+  };
+  const closeDialog = async () => {
+    await evaluate(`document.querySelector('[data-slot="dialog-close"]')?.click()`);
+    await waitFor(
+      `document.querySelector('[data-slot="dialog-content"]') === null`,
+      3000,
+      "弹窗关闭",
+    );
+  };
+
+  await openJobRow(SEED.textFallback.title);
+  state = await detail();
+  button = assertOnlyButton(state, "重新评估", "纯文本兜底岗位");
+  assert(button.disabled === false && !state.hintVisible, "纯文本兜底岗位：「重新评估」可点、无跳过提示");
+  assert(state.scoreText === null && state.fallbackText !== null && state.fallbackText.includes("文本报告"), "纯文本兜底岗位：没有分数徽标，显示「文本报告」入口");
+  await shot("light-text-fallback.png");
+  await openFallbackDialog();
+  await shot("light-text-fallback-dialog.png");
+  await closeDialog();
+
   // ———————————————— 2. 深色静态状态 ————————————————
   console.log("② 深色：四种岗位的静态按钮 / 提示 / 徽标");
   await evaluate(`document.documentElement.classList.add("dark")`);
@@ -605,6 +669,14 @@ try {
   assert(button.disabled === false && !state.hintVisible, "深色普通有报告：「重新评估」、无提示");
   assert(state.scoreText !== null && state.scoreText.includes("82"), "深色普通有报告：旧报告 82 分徽标可见");
   await shot("dark-normal-old.png");
+
+  await openJobRow(SEED.textFallback.title);
+  state = await detail();
+  button = assertOnlyButton(state, "重新评估", "深色纯文本兜底岗位");
+  assert(state.scoreText === null && state.fallbackText !== null && state.fallbackText.includes("文本报告"), "深色纯文本兜底岗位：无分数徽标、显示「文本报告」");
+  await openFallbackDialog();
+  await shot("dark-text-fallback-dialog.png");
+  await closeDialog();
 
   await evaluate(`document.documentElement.classList.remove("dark")`);
   await sleep(400);

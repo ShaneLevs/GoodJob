@@ -108,6 +108,19 @@ export interface JobMatchReport {
   trace?: JobMatchTrace | null;
 }
 
+/**
+ * 岗位匹配度的纯文本兜底结果：模型通过工具提交的结果两次都没通过结构与完整性校验时，
+ * 保留最后一次尝试的原始内容供用户查看（不伪造分数、不写 matchReport）。
+ */
+export interface JobMatchFallback {
+  /** 最后一次提交 / 输出的原文，界面按纯文本展示。 */
+  text: string;
+  evaluatedAt: string;
+  resumeSource: "tailored" | "main";
+  /** 为什么退回纯文本（给人看的一句话，如校验未通过的具体字段）。 */
+  reason: string;
+}
+
 export interface JobMatchDimension {
   name: string;
   /** 0–100。 */
@@ -265,6 +278,8 @@ export interface Job {
   hrActive: string;
   /** 匹配度报告；从未评估过为 null。 */
   matchReport: JobMatchReport | null;
+  /** 结构化评分失败时保留的纯文本兜底；有新的结构化报告时清空。 */
+  matchFallback: JobMatchFallback | null;
   /** 预筛跳过（P6-C）；null = 没有跳过记录。 */
   prefilterSkip: JobPrefilterSkip | null;
   /** 招呼语（P6-E）；还没生成过为 null。 */

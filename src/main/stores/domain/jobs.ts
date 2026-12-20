@@ -1,6 +1,7 @@
 import type {
   Job,
   JobCreateResult,
+  JobMatchFallback,
   JobMatchReport,
   JobMatchTrace,
   JobPatch,
@@ -101,6 +102,7 @@ export class JobsStore {
       sourceJobId: (patch.sourceJobId ?? "").trim() || derived.sourceJobId,
       hrActive: normalizeHrActive(patch.hrActive),
       matchReport: null,
+      matchFallback: null,
       prefilterSkip: null,
       greeting: null,
       selfIntro: null,
@@ -193,9 +195,28 @@ export class JobsStore {
     const next: Job = {
       ...current,
       matchReport: report,
+      // 新的结构化报告落地后，旧的纯文本兜底不再需要保留。
+      matchFallback: null,
       // 只有成功写回匹配度报告才清掉上一次的预筛跳过标记，免得表上同时出现「已跳过」和分数；
       // 失败时不动标记，岗位详情仍保持「强制重跑」入口，可以直接重试。
       prefilterSkip: null,
+      updatedAt: nowIso(),
+    };
+    this.store.put(next);
+    return next;
+  }
+
+  /**
+   * 后台任务专用：保存纯文本兜底评估（模型结果未通过评分结构校验）。
+   * 没有生成结构化分数，因此和失败一样保留原来的预筛跳过标记（不抹掉跳过原因，
+   * 已跳过岗位仍保留「强制重跑」入口）；不清旧的结构化报告（如果原来有），界面会
+   * 同时展示报告与最新的纯文本结果，下次成功写报告时一起清掉。
+   */
+  setMatchFallback(id: string, fallback: JobMatchFallback): Job {
+    const current = this.mustGet(id);
+    const next: Job = {
+      ...current,
+      matchFallback: fallback,
       updatedAt: nowIso(),
     };
     this.store.put(next);
@@ -323,6 +344,7 @@ function reviveJob(raw: unknown, file: string): Job | null {
     sourceJobId: str(raw.sourceJobId).trim() || derived.sourceJobId,
     hrActive: normalizeHrActive(raw.hrActive),
     matchReport: report,
+    matchFallback: isRecord(raw.matchFallback) ? reviveMatchFallback(raw.matchFallback) : null,
     prefilterSkip: isRecord(raw.prefilterSkip) ? revivePrefilterSkip(raw.prefilterSkip) : null,
     greeting: isRecord(raw.greeting) ? reviveGreeting(raw.greeting) : null,
     selfIntro: isRecord(raw.selfIntro) ? reviveGreeting(raw.selfIntro) : null,
@@ -422,6 +444,17 @@ function reviveMatchReport(raw: Record<string, unknown>): JobMatchReport | null 
     conclusion: str(raw.conclusion),
     evaluatedAt: str(raw.evaluatedAt) || nowIso(),
     trace: reviveMatchTrace(raw.trace),
+  };
+}
+
+function reviveMatchFallback(raw: Record<string, unknown>): JobMatchFallback | null {
+  const text = str(raw.text);
+  if (text.trim() === "") return null;
+  return {
+    text,
+    evaluatedAt: str(raw.evaluatedAt) || nowIso(),
+    resumeSource: raw.resumeSource === "tailored" ? "tailored" : "main",
+    reason: str(raw.reason),
   };
 }
 
