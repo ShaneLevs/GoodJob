@@ -451,6 +451,7 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.voiceStopListening) as Promise<VoiceListenResult>,
     stop: () => ipcRenderer.invoke(IPC.voiceStop) as Promise<void>,
     onState: (listener: (state: VoiceState) => void) => subscribe(IPC.voiceState, listener),
+    onLevel: (listener: (level: number) => void) => subscribe(IPC.voiceLevel, listener),
   },
   workspace: {
     get: () => ipcRenderer.invoke(IPC.workspaceGet) as Promise<WorkspacesState>,

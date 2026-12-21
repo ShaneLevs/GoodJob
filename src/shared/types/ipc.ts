@@ -278,6 +278,8 @@ export const IPC = {
   voiceRequestMic: "voice:request-mic",
   voiceGetState: "voice:get-state",
   voiceState: "voice:state",
+  /** 实时音频电平（0–1，节流推送；用于语音面试状态球的动效）。 */
+  voiceLevel: "voice:level",
   voicePreview: "voice:preview",
   voiceSpeak: "voice:speak",
   voiceStopSpeaking: "voice:stop-speaking",
@@ -728,6 +730,8 @@ export interface GoodjobApi {
     /** 立刻停采集 / 停止朗读 / 断开连接（切换面试、结束面试、关窗时调）。 */
     stop: () => Promise<void>;
     onState: (listener: (state: VoiceState) => void) => () => void;
+    /** 实时音频电平（0–1，约 20Hz 节流；采集 / 播放时推送）。 */
+    onLevel: (listener: (level: number) => void) => () => void;
   };
   workspace: {
     get: () => Promise<WorkspacesState>;

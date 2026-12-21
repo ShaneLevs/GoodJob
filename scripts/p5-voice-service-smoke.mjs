@@ -118,7 +118,7 @@ function fakeSdk(fake) {
       AoqConnectionStatusConnected: 2,
       AoqConnectionStatusFailed: 3,
     },
-    AoqAudioSource: { AoqAudioSourcePlayback: 3 },
+    AoqAudioSource: { AoqAudioSourcePlayback: 3, AoqAudioSourceCaptured: 4 },
     AoqAudioDeviceStateCode: {
       AoqAudioDeviceRecordStarted: 2,
       AoqAudioDeviceRecordFail: 5,
@@ -407,6 +407,83 @@ await check("TTS：解码器 / 播放器 / 订阅 Audio，continue-task 按句�
   assert.ok(ttsFake.calls.some((call) => call.name === "disconnect"));
   assert.equal(ttsService.getState().phase, "idle");
   assert.ok(ttsElapsed >= 300, `应等播放排空（实际 ${ttsElapsed}ms）`);
+});
+
+// —— 2a. 实时音频电平：采集 / 播放帧算 RMS，经 emitLevel 节流推送 ——
+
+const levelFake = createFakeEngine();
+const levels = [];
+const levelService = new VoiceService({
+  settings,
+  workDir: () => path.join(tmp, "cache", "voice"),
+  emit: () => {},
+  emitLevel: (level) => levels.push({ level, phase: levelService.getState().phase }),
+  sdk: () => fakeSdk(levelFake),
+});
+const voicedPcm = (amplitude) => {
+  const samples = new Int16Array(1600);
+  for (let i = 0; i < samples.length; i += 1) {
+    samples[i] = Math.round(Math.sin(i / 4) * amplitude * 32767);
+  }
+  return new Uint8Array(samples.buffer);
+};
+levelFake.setSendHandler((event) => {
+  if (event.header.action === "run-task") {
+    levelFake.emit(
+      "onDataMsg",
+      Buffer.from(JSON.stringify({ header: { task_id: event.header.task_id, event: "task-started" } })),
+    );
+    if (event.payload.task === "tts") {
+      queueMicrotask(() =>
+        levelFake.emit("onPlaybackAudioFrame", {
+          numOfSamples: 2400,
+          samplesPerSec: 24000,
+          autoGenMute: false,
+          buffer: voicedPcm(0.3),
+          bytesPerSample: 2,
+          numOfChannels: 1,
+        }),
+      );
+    }
+  }
+  if (event.header.action === "finish-task") {
+    levelFake.emit(
+      "onDataMsg",
+      Buffer.from(JSON.stringify({ header: { task_id: event.header.task_id, event: "task-finished" } })),
+    );
+    if (event.payload.task === "tts") {
+      queueMicrotask(() =>
+        levelFake.emit("onPlaybackAudioFrame", {
+          numOfSamples: 240,
+          samplesPerSec: 24000,
+          autoGenMute: true,
+        }),
+      );
+    }
+  }
+});
+await levelService.startListening();
+levelFake.emit("onCapturedAudioFrame", {
+  buffer: voicedPcm(0.25),
+  bytesPerSample: 2,
+  numOfChannels: 1,
+  samplesPerSec: 16000,
+});
+await sleep(30);
+await levelService.stopListening();
+await levelService.speak("你好，我是面试官。");
+await check("实时电平：采集帧与播放帧都经 emitLevel 推送，停采集时归零", () => {
+  const listeningLevels = levels.filter((item) => item.phase === "listening");
+  const speakingLevels = levels.filter((item) => item.phase === "speaking");
+  assert.ok(
+    listeningLevels.some((item) => item.level > 0.4),
+    `采集电平应大于 0.4：${JSON.stringify(listeningLevels)}`,
+  );
+  assert.ok(
+    speakingLevels.some((item) => item.level > 0.4),
+    `播放电平应大于 0.4：${JSON.stringify(speakingLevels)}`,
+  );
+  assert.ok(levels.some((item) => item.level === 0), "停采集 / 切相位时电平归零");
 });
 
 // —— 2b. 真实引擎会持续回调播放帧：音频放完后的自动静音帧不能拖到 20 秒兜底 ——

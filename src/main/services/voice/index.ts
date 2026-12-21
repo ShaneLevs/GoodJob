@@ -62,6 +62,8 @@ const PLAYBACK_GUARD_MARGIN_MS = 5000;
 const PLAYBACK_GUARD_MAX_MS = 10 * 60_000;
 /** 真实音频转成自动静音后再等一小段，确认不是缓冲抖动造成的空隙。 */
 const PLAYBACK_TAIL_MS = 250;
+/** 实时音频电平推给渲染层的节流间隔（ms）。 */
+const LEVEL_EMIT_MS = 50;
 
 /**
  * 播放排空的兜底上限：按实际音频时长（毫秒）留出余量。
@@ -79,6 +81,8 @@ interface VoiceServiceDeps {
   workDir: () => string;
   /** 状态推给渲染层（main → 窗口）。 */
   emit: (state: VoiceState) => void;
+  /** 实时音频电平（0–1）推给渲染层；不参与状态快照。 */
+  emitLevel?: (level: number) => void;
   /** 原生 SDK 加载器（冒烟脚本注入假引擎；生产走 loadAoqSdk）。 */
   sdk?: () => AoqSdk;
   /** 麦克风权限读取 / 申请（冒烟脚本可注入；生产走 systemPreferences）。 */
@@ -135,6 +139,9 @@ export class VoiceService {
   private frameObserverReady = false;
   /** 当前帧观察者观察的是播放还是采集（两条链路复用同一个回调开关）。 */
   private observerSource: "playback" | "capture" | null = null;
+  /** 实时电平节流状态。 */
+  private levelAt = 0;
+  private levelValue = 0;
 
   /** 火山引擎 TTS / ASR 的当前会话（与 AOQ 的 connect 互斥使用）。 */
   private volcTts: VolcTtsSession | null = null;
@@ -336,6 +343,7 @@ export class VoiceService {
     this.accumulator.reset();
     this.closeVolcSessions();
     this.volcAsrAccumulator.reset();
+    this.resetAudioLevel();
     await this.teardown(true);
     this.state = createIdleVoiceState();
     this.publish();
@@ -394,6 +402,7 @@ export class VoiceService {
     this.currentKind = null;
     this.accumulator.reset();
     this.volcAsrAccumulator.reset();
+    this.resetAudioLevel();
     this.state = createIdleVoiceState();
     this.publish();
     this.rejectAll(new VoiceError("voice_task_failed", "语音会话已结束。"));
@@ -510,6 +519,8 @@ export class VoiceService {
       throw new VoiceError("voice_task_failed", `音频编码器初始化失败（错误码 ${encoder}）。`);
     }
 
+    // 舞台球体要跟着说话动：观察采集帧算实时电平；失败不影响识别主链路。
+    this.enableObserver("capture");
     this.captureStarted = false;
     const capture = engine.startAudioCapture({
       channel: VOICE_AUDIO.channels,
@@ -692,10 +703,33 @@ export class VoiceService {
     numOfChannels?: number;
     samplesPerSec?: number;
   }): void {
+    if (this.capturing && this.state.phase === "listening") {
+      const level = frameAudioLevel(frame);
+      if (level !== null) this.emitAudioLevel(level);
+    }
     if (this.volcAsr === null || !this.capturing) return;
     const pcm = frameToPcm16(frame);
     if (pcm === null || pcm.length === 0) return;
     this.volcAsr.append(pcm);
+  }
+
+  /** 节流推送音频电平（约 20Hz）；没有订阅者 / 没有 emitLevel 时直接跳过。 */
+  private emitAudioLevel(level: number): void {
+    const emit = this.deps.emitLevel;
+    if (emit === undefined) return;
+    const now = Date.now();
+    if (now - this.levelAt < LEVEL_EMIT_MS) return;
+    const next = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0));
+    this.levelAt = now;
+    if (Math.abs(next - this.levelValue) < 0.005) return;
+    this.levelValue = next;
+    emit(next);
+  }
+
+  private resetAudioLevel(): void {
+    this.levelAt = 0;
+    this.levelValue = 0;
+    this.deps.emitLevel?.(0);
   }
 
   private pushVolcAudio(pcm: Uint8Array): void {
@@ -941,20 +975,34 @@ export class VoiceService {
           samplesPerSec?: number;
         }) => this.onCapturedAudioFrame(frame),
       );
-      engine.on("onPlaybackAudioFrame", (frame: { numOfSamples: number; autoGenMute?: boolean }) => {
-        if (frame === null || typeof frame !== "object") return;
-        if (frame.autoGenMute === true) {
-          // 引擎补的静音帧：真实音频放完后会一直回调。记下转静音的时间点即可。
-          if (this.playout.sawAudible) this.playout.endedAt ||= Date.now();
-          return;
-        }
-        // 真实音频（或测试桩帧）：有声音就说明还没排空，清掉转静音的时间点。
-        this.playout.sawAudible = true;
-        this.playout.endedAt = 0;
-        this.playout.lastAudibleAt = Date.now();
-        if (this.playout.startedAt === 0) this.playout.startedAt = this.playout.lastAudibleAt;
-        this.playout.samples += Math.max(0, Number(frame.numOfSamples) || 0);
-      });
+      engine.on(
+        "onPlaybackAudioFrame",
+        (frame: {
+          numOfSamples: number;
+          autoGenMute?: boolean;
+          buffer?: Uint8Array;
+          bytesPerSample?: number;
+          numOfChannels?: number;
+          samplesPerSec?: number;
+        }) => {
+          if (frame === null || typeof frame !== "object") return;
+          if (frame.autoGenMute === true) {
+            // 引擎补的静音帧：真实音频放完后会一直回调。记下转静音的时间点即可。
+            if (this.playout.sawAudible) this.playout.endedAt ||= Date.now();
+            return;
+          }
+          // 真实音频（或测试桩帧）：有声音就说明还没排空，清掉转静音的时间点。
+          this.playout.sawAudible = true;
+          this.playout.endedAt = 0;
+          this.playout.lastAudibleAt = Date.now();
+          if (this.playout.startedAt === 0) this.playout.startedAt = this.playout.lastAudibleAt;
+          this.playout.samples += Math.max(0, Number(frame.numOfSamples) || 0);
+          if (this.state.phase === "speaking") {
+            const level = frameAudioLevel(frame);
+            if (level !== null) this.emitAudioLevel(level);
+          }
+        },
+      );
       this.listenerEngine = engine;
     }
 
@@ -1319,7 +1367,11 @@ export class VoiceService {
   }
 
   private setPhase(phase: VoiceState["phase"], speech?: string | null): void {
+    const previous = this.state.phase;
     this.state = reduceVoiceState(this.state, { type: "phase", phase, speech });
+    if (previous !== phase && (previous === "listening" || previous === "speaking")) {
+      this.resetAudioLevel();
+    }
     this.publish();
   }
 
@@ -1365,6 +1417,33 @@ function notConfigured(label: string): VoiceError {
     "voice_not_configured",
     `还没有配置${label}：去 设置 → Agent 设置 → 语音模型 选好供应商、模型与 API Key。`,
   );
+}
+
+/** 音频帧 → 0–1 实时电平（RMS，放大到正常说话能明显驱动舞台球体）。 */
+function frameAudioLevel(frame: {
+  buffer?: Uint8Array;
+  bytesPerSample?: number;
+  numOfChannels?: number;
+}): number | null {
+  const buffer = frame.buffer;
+  if (!(buffer instanceof Uint8Array) || buffer.byteLength === 0) return null;
+  const samples = readMonoSamples(
+    buffer,
+    frame.bytesPerSample ?? 2,
+    Math.max(1, frame.numOfChannels ?? 1),
+  );
+  if (samples === null || samples.length === 0) return null;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = samples[i] ?? 0;
+    sum += sample * sample;
+  }
+  const rms = Math.sqrt(sum / samples.length);
+  if (rms <= 1e-6) return 0;
+  // 按 dB 映射：-48 dB（安静环境底噪）→ 0，-12 dB（响亮说话）→ 1，
+  // 正常说话大约落在 0.4–0.75，球体起伏明显；纯线性 RMS 对普通麦克风太迟钝。
+  const db = 20 * Math.log10(rms);
+  return Math.max(0, Math.min(1, (db + 48) / 36));
 }
 
 /**

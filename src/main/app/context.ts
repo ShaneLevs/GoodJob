@@ -199,6 +199,7 @@ export function createAppContext({
     settings: voiceSettings,
     workDir: () => path.join(manager.active().paths.cache, "voice"),
     emit: (state) => sendToUi(IPC.voiceState, state),
+    emitLevel: (level) => sendToUi(IPC.voiceLevel, level),
   });
 
   // 每日工作日志：调度全局一条，按工作空间遍历（见 services/worklog 与 activity）。

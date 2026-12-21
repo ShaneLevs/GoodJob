@@ -277,6 +277,9 @@ const TAP_SETUP = `(() => {
     const groups = [...document.querySelectorAll('[data-slot="input-group"]')].filter(window.__visible);
     const group = groups[0] ?? null;
     const bar = group === null ? null : [...group.children].find((child) => (child.getAttribute("class") ?? "").includes("rounded-t-2xl")) ?? null;
+    const orb = bar === null ? null : bar.querySelector('[data-slot="voice-orb-status"]');
+    const orbNode = orb === null ? null : orb.querySelector("div");
+    const orbCanvas = orb === null ? null : orb.querySelector("canvas");
     const visibleButtons = [...document.querySelectorAll("button")].filter(window.__visible);
     const active = window.__activeModule();
     const activeButtons = active === null ? [] : [...active.querySelectorAll("button")].filter(window.__visible);
@@ -303,6 +306,12 @@ const TAP_SETUP = `(() => {
       groupRadius: group === null ? null : getComputedStyle(group).borderTopLeftRadius,
       barRadiusTop: bar === null ? null : getComputedStyle(bar).borderTopLeftRadius,
       barRadiusBottom: bar === null ? null : getComputedStyle(bar).borderBottomLeftRadius,
+      orbState: orb === null ? null : orb.getAttribute("data-state"),
+      orbCanvas: orbCanvas !== null,
+      orbReady: orbCanvas !== null && orbCanvas.dataset.ready !== undefined,
+      orbSize: orb === null ? null : Math.round(orb.getBoundingClientRect().width),
+      orbBg: orbNode === null ? null : getComputedStyle(orbNode).backgroundColor,
+      orbColorVar: orbNode === null ? null : orbNode.style.getPropertyValue("--so-low").trim(),
       activeFinish: finish === null ? null : { disabled: finish.disabled },
       activeRecognizing: recognizing === null ? null : { disabled: recognizing.disabled },
       activeStart: start === null ? null : { disabled: start.disabled, title: start.getAttribute("title") ?? "" },
@@ -414,6 +423,12 @@ const INSTALL_VOICE_MOCK = `(() => {
       if (!item.isDestroyed()) item.webContents.send("voice:state", mock.state);
     }
     return mock.state;
+  };
+  mock.emitLevel = (level) => {
+    for (const item of BrowserWindow.getAllWindows()) {
+      if (!item.isDestroyed()) item.webContents.send("voice:level", Number(level));
+    }
+    return Number(level);
   };
   mock.setState = (patch) => {
     mock.state = { ...idle(), ...patch, updatedAt: Date.now() };
@@ -689,6 +704,10 @@ try {
   assert(info.value === "" && info.readOnly === false, "空闲时输入框可编辑、为空");
   assert(info.activeSend === true && info.activeSendDisabled === true, "空闲且无草稿时右下是禁用的纸飞机发送按钮");
   assert(info.groupRadius !== null && info.groupRadius === info.barRadiusTop && info.barRadiusBottom === "0px", "状态行只圆顶部、与输入卡片顶部圆角一致（底部贴住输入区）");
+  assert(info.orbState === "idle" && info.orbCanvas === true && info.orbReady === true, "就绪态左侧是 Signal Orb（WebGL 已就绪，idle）");
+  assert(info.orbSize === 36, "Signal Orb 放大到 36px");
+  assert(info.orbBg === "rgba(0, 0, 0, 0)", "Signal Orb 透明背景、没有额外底色");
+  assert(info.orbColorVar === "var(--primary)", "Signal Orb 主色绑定主题变量 --primary");
 
   // ———————————————— 1b. 顶部只读预览：岗位 JD / 简历 ————————————————
   console.log("①b 聊天框顶部「查看岗位JD」「查看简历」：弹窗只有只读预览");
@@ -752,6 +771,13 @@ try {
   assert(await closePreview(), "关闭简历预览弹窗");
   await sleepUntil(async () => (await dialogInfo()) === null, "简历弹窗关闭");
 
+  const hasOnLevel = await evaluate(`(() => {
+    window.__voiceLevels = [];
+    if (typeof window.__voiceLevelOff === "function") window.__voiceLevelOff();
+    window.__voiceLevelOff = window.goodjob.voice.onLevel((level) => window.__voiceLevels.push(level));
+    return typeof window.goodjob.voice.onLevel === "function";
+  })()`);
+  assert(hasOnLevel, "preload 暴露语音实时电平订阅");
   // ———————————————— 2. listening：实时转写进输入框、可滚动、防重入 ————————————————
   console.log("② listening → recognizing：实时转写、完成回答防重入、收尾中禁用、只发送一次");
   let clicked = await evaluate(`window.__clickButton("开始回答")`);
@@ -760,6 +786,12 @@ try {
   const longInterim = "我主导过搜索首屏优化，把加载时间从 2 秒降到 800 毫秒。\n" + "具体做了服务端渲染、缓存分层和图片懒加载，还补了线上真实用户监控。\n".repeat(8);
   await pushState({ phase: "listening", interim: longInterim });
   await sleepUntil(async () => (await evaluate(`window.__composer().value`)) === longInterim, "输入框显示 listening.interim 完整转写");
+  await main.evaluate(`globalThis.__voiceMock.emitLevel(0.8)`);
+  await sleepUntil(
+    async () => await evaluate(`window.__voiceLevels.includes(0.8)`),
+    "实时音频电平送达渲染层",
+    4000,
+  );
   info = await evaluate(`window.__composer()`);
   assert(info.value === longInterim, "聆听时输入框主区域直接显示完整 state.interim（多行不截断）");
   assert(info.readOnly === true, "聆听时输入框只读，由实时转写接管");
@@ -768,6 +800,7 @@ try {
   assert(info.overflowY === "auto" && info.scrollable === true, "多行实时转写可滚动");
   assert(info.activeSend === false && info.activeRecognizing === null, "聆听时不再显示发送箭头或收尾按钮");
   assert(info.activeText.includes("正在聆听你的回答"), "状态行显示「正在聆听你的回答」");
+  assert(info.orbState === "listening" && info.orbCanvas === true, "聆听态左侧 Signal Orb 切到 listening");
   await shot("light-listening.png");
   await darkOn();
   await shot("dark-listening.png");
@@ -783,6 +816,7 @@ try {
   assert(info.activeRecognizing !== null && info.activeRecognizing.disabled === true, "识别中主按钮禁用并显示「收尾中」");
   assert(info.activeText.includes("正在识别最后一句…"), "状态行显示「正在识别最后一句…」");
   assert(info.activeFinish === null, "识别中不再显示「完成回答」");
+  assert(info.orbState === "listening", "识别收尾态 Signal Orb 仍保持 listening");
   // 连点禁用按钮不应再次触发 stopListening。
   await evaluate(`(() => {
     const button = [...(window.__activeModule()?.querySelectorAll("button") ?? [])].find((item) => (item.textContent ?? "").trim() === "收尾中");
@@ -801,6 +835,7 @@ try {
   await sleepUntil(async () => (await evaluate(`window.__composer().activeText`)).includes("等待面试官回复…"), "发送后进入等待面试官回复");
   info = await evaluate(`window.__composer()`);
   assert(info.activeStart === null && info.activeText.includes("等待面试官回复…"), "等待回复/生成时只有停止按钮，不提供可点的「开始回答」");
+  assert(info.orbState === "thinking" && info.orbCanvas === true, "等待面试官回复时 Signal Orb 切到 thinking");
   assert((await evaluate(`window.__composer().activeSend`)) === false, "等待回复时右下是停止按钮，不显示发送箭头");
 
   // ———————————————— 3. 新助手消息自动朗读 → speaking → 跳过朗读 ————————————————
@@ -812,6 +847,7 @@ try {
   info = await evaluate(`window.__composer()`);
   assert(info.activeText.includes("面试官正在说话"), "状态行显示「面试官正在说话」");
   assert(info.activeSkip === true || info.activeText.includes("跳过朗读"), "朗读中提供「跳过朗读」");
+  assert(info.orbState === "speaking" && info.orbCanvas === true, "朗读时 Signal Orb 切到 speaking");
   assert(info.value === "", "朗读时不会把问题正文塞进输入框");
   assert(await evaluate(`window.__clickButton("跳过朗读")`), "点击「跳过朗读」");
   await sleepUntil(async () => (await evaluate(`window.__composer().activeText`)).includes("已跳过朗读"), "跳过朗读后显示提示");
@@ -820,6 +856,7 @@ try {
   await sleepUntil(async () => (await evaluate(`window.__composer().activeStart`)) !== null, "跳过朗读后回到就绪态并出现「开始回答」");
   info = await evaluate(`window.__composer()`);
   assert(info.activeStart !== null && info.activeStart.disabled === false, "跳过朗读后「开始回答」可点");
+  assert(info.orbState === "idle" && info.orbCanvas === true, "跳过朗读回到就绪态时 Signal Orb 回到 idle");
   assert(info.activeText.includes("已跳过朗读，点「开始回答」继续，或直接在输入框里打字。"), "提示文案完整");
 
   // ———————————————— 4. 识别为空：回到 idle、提示没听清、不发送 ————————————————
@@ -907,6 +944,7 @@ try {
   assert(info.activeRetry !== null && info.activeRetry.disabled === false, "错误态提供可点的「重试」");
   assert(info.activeText.includes("去设置"), "配置类错误提供「去设置」");
   assert(info.activeFinish === null && info.activeRecognizing === null && info.activeSend === true && info.activeSendDisabled === true, "错误态不显示「完成回答」/「收尾中」，输入区恢复普通发送按钮（空草稿时禁用）");
+  assert(info.orbState === null, "错误态保留警示图标，不显示 Signal Orb");
   assert(await evaluate(`window.__clickButton("重试")`), "点击「重试」");
   await sleepUntil(async () => (await getCalls()).startListening === 5, "重试调用 startListening");
   await sleepUntil(async () => (await evaluate(`window.__composer().activeText`)).includes("正在聆听你的回答"), "重试后回到聆听态");

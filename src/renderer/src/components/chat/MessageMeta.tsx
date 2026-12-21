@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { formatClock, formatClockTitle } from "@/lib/format";
 import { pickStreamingPhrase } from "@/lib/streaming-phrases";
 import { cn } from "@/lib/utils";
+import { ThinkingOrb } from "./ThinkingOrb";
 
 export type MessageOutcome = NonNullable<MessageMetaData["outcome"]>;
 
@@ -89,6 +90,30 @@ export function MessageMeta({
 
 /** 流式生成态：固定「生成中」，右侧随机短语每 5 秒切换一次并带淡入上移动画。 */
 function StreamingMeta({ role, className }: { role: "user" | "assistant"; className?: string }) {
+  return (
+    <MessageFooter
+      data-slot="message-meta"
+      data-role={role}
+      data-state="streaming"
+      className={cn("gap-1 px-0", className)}
+    >
+      <StreamingStatus />
+    </MessageFooter>
+  );
+}
+
+/**
+ * 流式状态条（ThinkingOrb + 「生成中」+ 随机短语）：助手消息页脚和首字节之前的
+ * 占位共用同一套渲染，发送后立刻有状态提示，不会在「正在思考…」阶段缺席。
+ */
+export function StreamingStatus({
+  extra,
+  className,
+}: {
+  /** 同一行右侧的附加信息（等待占位的秒数 / 超长提示）。 */
+  extra?: ReactNode;
+  className?: string;
+}) {
   const [phrase, setPhrase] = useState(() => pickStreamingPhrase());
 
   useEffect(() => {
@@ -99,12 +124,11 @@ function StreamingMeta({ role, className }: { role: "user" | "assistant"; classN
   }, []);
 
   return (
-    <MessageFooter
-      data-slot="message-meta"
-      data-role={role}
-      data-state="streaming"
-      className={cn("gap-1 px-0", className)}
+    <span
+      data-slot="streaming-status"
+      className={cn("flex min-w-0 items-center gap-1", className)}
     >
+      <ThinkingOrb size={16} />
       <span className="shrink-0 text-xs text-muted-foreground">生成中</span>
       <span aria-hidden className="shrink-0 text-xs text-muted-foreground/40">
         ｜
@@ -117,7 +141,8 @@ function StreamingMeta({ role, className }: { role: "user" | "assistant"; classN
       >
         {phrase}
       </span>
-    </MessageFooter>
+      {extra}
+    </span>
   );
 }
 

@@ -298,8 +298,8 @@ export function WorkBlock({
 }) {
   const [open, setOpen] = useState<boolean>();
   const active = streaming || pending;
-  // 默认收起（包括 streaming 运行中与等待批准）；用户手动点开的 open 状态
-  // 在流式期间继续被尊重，不要按 streaming 覆盖回默认收起。
+  // 默认收起（包括首轮思考、streaming 运行中与等待批准）；收到第一段思考内容就
+  // 显示摘要行，用户点标题手动展开 / 收起，open 状态在流式期间持续被尊重。
   const openState = open ?? false;
   // 读者已经离开实时位置（往上翻着读）才由这里保位置；贴着底时让自动跟随去贴底，
   // 两边都改 scrollTop 会在收起那一帧互相拉扯，反而闪一下。

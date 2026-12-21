@@ -42,6 +42,11 @@ export function useVoiceInterview({
   notice: string | null;
   /** 最近一次失败是「语音模型没配好」：状态条上要直接给「去设置」。 */
   needsSettings: boolean;
+  /**
+   * 实时音频电平 getter（0–1；null = 当前还没收到真实电平，让状态球用内置节奏）。
+   * 用 getter 让 Signal Orb 每帧直接读取，不因电平推送触发 React 重渲染。
+   */
+  level: () => number | null;
   startListening: () => void;
   /** 完成回答；baseDraft 是聆听前输入框已有的草稿，会与识别文本空行拼接。 */
   finishAnswer: (baseDraft?: string, onSent?: () => void) => void;
@@ -53,6 +58,8 @@ export function useVoiceInterview({
   const [state, setState] = useState<VoiceState>(createIdleVoiceState);
   const [notice, setNotice] = useState<string | null>(null);
   const [needsSettings, setNeedsSettings] = useState(false);
+  /** 实时电平：null 表示还没收到真实电平（回退到状态球内置节奏）。 */
+  const levelRef = useRef<number | null>(null);
   const phaseRef = useRef<VoiceState["phase"]>("idle");
   phaseRef.current = state.phase;
 
@@ -86,11 +93,17 @@ export function useVoiceInterview({
     aliveRef.current = true;
     const unsubscribe = window.goodjob.voice.onState((next) => {
       if (!aliveRef.current) return;
+      if (next.phase !== phaseRef.current) levelRef.current = null;
       if (ignoreCaptureEventsRef.current) {
         if (next.phase === "listening" || next.phase === "recognizing") return;
         ignoreCaptureEventsRef.current = false;
       }
       setState(next);
+    });
+    const unsubscribeLevel = window.goodjob.voice.onLevel((next) => {
+      if (!aliveRef.current) return;
+      levelRef.current =
+        typeof next === "number" && Number.isFinite(next) ? Math.max(0, Math.min(1, next)) : 0;
     });
     void window.goodjob.voice.getState().then((snapshot) => {
       if (aliveRef.current) setState(snapshot);
@@ -98,6 +111,7 @@ export function useVoiceInterview({
     return () => {
       aliveRef.current = false;
       unsubscribe();
+      unsubscribeLevel();
     };
   }, []);
 
@@ -105,6 +119,7 @@ export function useVoiceInterview({
     generationRef.current += 1;
     finishingRef.current = false;
     ignoreCaptureEventsRef.current = false;
+    levelRef.current = null;
     void window.goodjob.voice.stop();
   }, []);
 
@@ -184,6 +199,7 @@ export function useVoiceInterview({
     generationRef.current += 1;
     finishingRef.current = false;
     ignoreCaptureEventsRef.current = false;
+    levelRef.current = null;
     setNotice(null);
     setNeedsSettings(false);
     void window.goodjob.voice.startListening().catch((cause: unknown) => {
@@ -242,16 +258,20 @@ export function useVoiceInterview({
     generationRef.current += 1;
     finishingRef.current = false;
     ignoreCaptureEventsRef.current = true;
+    levelRef.current = null;
     setNotice(null);
     setNeedsSettings(false);
     setState(createIdleVoiceState());
     void window.goodjob.voice.stop();
   }, []);
 
+  const getLevel = useCallback((): number | null => levelRef.current, []);
+
   return {
     state,
     notice,
     needsSettings,
+    level: getLevel,
     startListening,
     finishAnswer,
     stopSpeaking,

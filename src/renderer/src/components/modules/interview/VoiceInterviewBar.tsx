@@ -1,8 +1,9 @@
-import { CircleAlert, LoaderCircle, Mic, Volume2 } from "lucide-react";
+import { CircleAlert, Mic } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+import { VoiceOrbStatus } from "./VoiceOrbStatus";
 import type { useVoiceInterview } from "./use-voice-interview";
 
 const CONFIG_ERRORS = new Set([
@@ -42,7 +43,7 @@ export function VoiceInterviewBar({
   return (
     <div className={cn("w-full rounded-t-2xl border-b px-3 py-2 text-xs", tone)}>
       <div className="flex items-center gap-2">
-        <StatusIcon phase={phase} />
+        <StatusIcon phase={phase} busy={busy} level={voice.level} />
         <p
           className={cn(
             "min-w-0 flex-1 truncate font-medium",
@@ -117,14 +118,14 @@ export function VoiceInterviewBar({
       </div>
 
       {phase === "idle" && !busy && (
-        <p className="mt-0.5 pl-6 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="mt-0.5 pl-11 text-[11px] leading-relaxed text-muted-foreground">
           {hasDraft
             ? "点「继续说」会把后面的语音接在输入框草稿后面，中间空一行。"
             : "面试官的提问会自动朗读；也可以直接在输入框里打字。"}
         </p>
       )}
       {phase === "error" && state.error !== null && (
-        <p className="mt-1 pl-6 text-[11px] leading-relaxed break-words text-destructive">
+        <p className="mt-1 pl-11 text-[11px] leading-relaxed break-words text-destructive">
           {state.error}
         </p>
       )}
@@ -137,20 +138,23 @@ export function VoiceInterviewBar({
   );
 }
 
-function StatusIcon({ phase }: { phase: ReturnType<typeof useVoiceInterview>["state"]["phase"] }) {
-  if (phase === "connecting" || phase === "recognizing") {
-    return <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground" />;
-  }
+function StatusIcon({
+  phase,
+  busy,
+  level,
+}: {
+  phase: ReturnType<typeof useVoiceInterview>["state"]["phase"];
+  busy: boolean;
+  level: () => number | null;
+}) {
   if (phase === "error") {
-    return <CircleAlert className="size-4 shrink-0 text-destructive" />;
+    return (
+      <span className="inline-flex size-9 shrink-0 items-center justify-center">
+        <CircleAlert className="size-4 text-destructive" />
+      </span>
+    );
   }
-  if (phase === "speaking") {
-    return <Volume2 className="size-4 shrink-0 text-muted-foreground" />;
-  }
-  if (phase === "listening") {
-    return <Mic className="size-4 shrink-0 animate-pulse text-primary" />;
-  }
-  return <Mic className="size-4 shrink-0 text-muted-foreground" />;
+  return <VoiceOrbStatus phase={phase} busy={busy} level={level} size={36} />;
 }
 
 function statusTitle(phase: ReturnType<typeof useVoiceInterview>["state"]["phase"]): string {

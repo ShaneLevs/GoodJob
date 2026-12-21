@@ -90,7 +90,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p25-work-summary-ui-smoke.mjs` | — | 聊天工作过程摘要界面（假模型流式 + reasoning_content） |
 | `p28-interview-review-ui-smoke.mjs` | — | 复盘生成中 / 失败重试 / 结构化复盘卡 / 旧记录 / 未评分 / 追问 / 拖拽不溢出；截图到 `.tmp/p28-review-ui-shots/` |
 | `p29-job-eval-ui-smoke.mjs` | — | 岗位评估单按钮（预筛跳过优先、评估中转圈禁用、说明文案）、纯文本兜底「文本报告」入口与弹窗（浅深色） |
-| `p31-voice-composer-ui-smoke.mjs` | — | 语音面试单输入卡片、interim 转写、完成回答防重入、点击/键入/粘贴接管、中文输入法首字、草稿续说、浅深色截图 |
+| `p31-voice-composer-ui-smoke.mjs` | — | 语音面试单输入卡片、Signal Orb 状态图标（idle/listening/speaking/thinking、36px 透明背景）、interim 转写、完成回答防重入、点击/键入/粘贴接管、中文输入法首字、草稿续说、浅深色截图 |
 | `p32-corpus-ui-smoke.mjs` | — | 面试语料库隔离 UI |
 | `p37-stats-ui-smoke.mjs` | `light|dark` | 求职面板：左栏入口、12 张统计卡片渲染与聚合数值、时间范围切换（近 7 天 / 全部）、浅深色截图到 `.tmp/p37-stats-ui-shots/` |
 

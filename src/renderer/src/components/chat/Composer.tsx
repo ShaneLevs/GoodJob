@@ -1028,15 +1028,23 @@ export function Composer({
 
           {busy ? (
             <InputGroupButton
+              key="stop"
               size="icon-sm"
               variant="secondary"
               aria-label="停止生成"
-              onClick={onStop}
+              // key 让停止 / 发送两个分支不共用同一个 DOM 节点：否则点击停止时
+              // React 会把节点的 type 从 button 改成 submit，浏览器接着走表单
+              // 默认提交，把输入框里的草稿一并发出去。
+              onClick={(event) => {
+                event.preventDefault();
+                onStop();
+              }}
             >
               <Square className="size-3.5 fill-current" />
             </InputGroupButton>
           ) : voicePhase === "listening" && voice !== undefined ? (
             <InputGroupButton
+              key="voice-finish"
               type="button"
               size="sm"
               variant="default"
@@ -1047,6 +1055,7 @@ export function Composer({
             </InputGroupButton>
           ) : voicePhase === "recognizing" ? (
             <InputGroupButton
+              key="voice-recognizing"
               type="button"
               size="sm"
               variant="default"
@@ -1058,6 +1067,7 @@ export function Composer({
             </InputGroupButton>
           ) : (
             <InputGroupButton
+              key="send"
               type="submit"
               size="icon-sm"
               variant="default"

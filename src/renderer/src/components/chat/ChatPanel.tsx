@@ -35,7 +35,7 @@ import { Composer } from "./Composer";
 import { ConversationToolbar } from "./conversation-toolbar";
 import type { ConversationControl } from "./conversation-pane";
 import { DispatchBar } from "./DispatchBar";
-import { MessageMeta } from "./MessageMeta";
+import { MessageMeta, StreamingStatus } from "./MessageMeta";
 import { SubagentLiveDialog } from "./SubagentLiveDialog";
 import { groupTraceParts, WorkBlock, type ToolPartView } from "./ToolTrace";
 import { SkillChip } from "./SkillChip";
@@ -319,18 +319,18 @@ export function ChatPanel({
       .filter((notice) => notice.at === at)
       .map((notice) => <CompactNoticeRow key={notice.id} />);
 
-  // 发出后到首段文本出现前的空窗：流光占位，否则用户不知道 Agent 是否在动。
+  // 发出后到首段可见内容出现前的空窗：用和助手页脚同一套「生成中」状态条，
+  // 思考 / 首字节之前的等待期也有明确提示，而不是只有一句「正在思考…」。
   const lastMessage = messages.at(-1);
-  const lastHasText =
-    lastMessage !== undefined &&
-    lastMessage.role === "assistant" &&
-    lastMessage.parts.some((part) => part.type === "text" && part.text.trim() !== "");
-  // 只有「既没正文、也没思考内容」才是真的空窗：思考型模型在思考时已经有区块可看。
-  const lastHasReasoning =
-    lastMessage !== undefined &&
-    lastMessage.role === "assistant" &&
-    lastMessage.parts.some((part) => part.type === "reasoning" && part.text.trim() !== "");
-  const waiting = busy && !lastHasText && !lastHasReasoning;
+  const lastIsAssistant = lastMessage !== undefined && lastMessage.role === "assistant";
+  const hasVisiblePart = (part: UIMessage["parts"][number]): boolean => {
+    if (part.type === "text" || part.type === "reasoning") {
+      return part.text.trim() !== "";
+    }
+    return part.type.startsWith("tool-");
+  };
+  const lastHasVisible = lastIsAssistant && lastMessage.parts.some(hasVisiblePart);
+  const waiting = busy && !lastHasVisible;
   const busySeconds = useBusySeconds(busy);
   /*
    * 只有最后一条助手消息里的审批会被 AI SDK 执行（下一轮请求只重放这条消息里的
@@ -504,12 +504,15 @@ export function ChatPanel({
                   const answer = last !== undefined && last.kind === "text" ? last : null;
                   const work = answer === null ? groups : groups.slice(0, -1);
                   // 等批准的这轮不算「完成」：整块页脚都不出现，免得读成已经收尾。
-                  // 流式中的最后一条只在它真的开始产出内容后显示「生成中」——首字节之前
-                  // 由下面的「正在思考…」占位负责，两条提示不该同时出现。
+                  // 流式中的最后一条只在它真的开始产出内容后显示「生成中」——首段可见内容之前
+                  // 由下面的「生成中」占位负责，两条提示不该同时出现。
                   const hasContent =
                     fullText !== "" ||
                     message.parts.some(
-                      (part) => part.type === "reasoning" || part.type.startsWith("tool-"),
+                      (part) =>
+                        ((part.type === "reasoning" || part.type === "text") &&
+                          part.text.trim() !== "") ||
+                        part.type.startsWith("tool-"),
                     );
                   const showFooter =
                     pendingParts.length === 0 &&
@@ -592,14 +595,19 @@ export function ChatPanel({
                 })}
 
                 {waiting && (
-                  <div className="flex items-baseline gap-2 text-sm text-muted-foreground">
-                    <span className="shimmer">正在思考…</span>
-                    {busySeconds >= 3 && (
-                      <span className="text-xs tabular-nums text-muted-foreground/70">
-                        {busySeconds}s
-                        {busySeconds >= 30 ? "（网关迟迟不回数据，90 秒没动静会自动中断）" : ""}
-                      </span>
-                    )}
+                  <div data-slot="streaming-placeholder" className="min-w-0">
+                    <StreamingStatus
+                      extra={
+                        busySeconds >= 3 ? (
+                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">
+                            {busySeconds}s
+                            {busySeconds >= 30
+                              ? "（网关迟迟不回数据，90 秒没动静会自动中断）"
+                              : ""}
+                          </span>
+                        ) : undefined
+                      }
+                    />
                   </div>
                 )}
 
