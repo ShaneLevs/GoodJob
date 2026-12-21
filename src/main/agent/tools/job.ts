@@ -18,9 +18,24 @@ export function jobWorkbenchTools(deps: AgentDeps, jobId: string): ToolSet {
       },
     }),
     resume_read: tool({
-      description: "读取当前主简历 resume.md 的完整内容（定制稿的底稿）。",
-      inputSchema: z.object({}),
-      execute: () => resumes.read({ kind: "main" })?.content ?? "",
+      description:
+        "读取主简历基准（最新定稿版本，还没有定稿时回退当前工作稿；定制稿的底稿）。传 version 可读指定定稿版本。",
+      inputSchema: z.object({
+        version: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("定稿版本号；不传读最新定稿基准"),
+      }),
+      execute: ({ version }) => {
+        if (version !== undefined) {
+          const content = resumes.readVersion(version);
+          if (content === null) throw new Error(`定稿 v${version} 不存在。`);
+          return content;
+        }
+        return resumes.readBaseline()?.content ?? "";
+      },
     }),
     job_tailored_read: tool({
       description: "读取当前岗位的定制简历；还没有定制稿时返回空字符串。",

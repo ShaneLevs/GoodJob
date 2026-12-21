@@ -37,7 +37,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p6-inbox-dispatch-smoke.mjs` | 子任务收件箱 / hooks | 收件箱落盘、原子认领、hooks 收尾（失败也写回执） |
 | `p6-prefilter-smoke.mjs` | 求职偏好 | 预筛 + 薪资 + 城市方案覆盖与按岗位 Base 地匹配 |
 | `p6-scoring-smoke.mjs` | 评分规则 | `scoring/rules.ts` 三件事 |
-| `p8-acceptance-smoke.mjs` | 上传落点 / 配图 / 派发上限 | 上传只有工作空间 `uploads/` 一个落点、12000 字符 `instruction` 上限、`readPhotoDataUrl` 两级查找与越界拒绝、旧模块页下线 |
+| `p8-acceptance-smoke.mjs` | 上传落点 / 配图 / 派发上限 / 主简历定稿 | 上传只有工作空间 `uploads/` 一个落点、12000 字符 `instruction` 上限、`readPhotoDataUrl` 两级查找与越界拒绝、旧模块页下线；主简历名字跟随正文姓名、PDF 默认名 = 姓名 + 导出日期、定稿 v1/v2 不可变且对外基准取最新定稿、旧多简历索引收敛为单主简历 |
 | `p9-step-limit-smoke.mjs` | Agent 工具循环 | mock 模型验证长任务不撞默认 20 步、接近预算裁剪旧工具结果、裁剪后 steering 回执仍投递 |
 | `p10-log-smoke.mjs` | 运行日志 | 正文截断与 data URL 占位、key / authorization 脱敏、按天目录 7 天保留边界、按日期/来源/关键词查询 |
 | `p11-model-timeout-smoke.mjs` | 单次 AI 调用超时 / 重试 | 超时换连接重试、重试用尽报错、用户主动中止不重试 |
@@ -47,7 +47,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p18-worklog-activity-smoke.mjs` | 工作日志调度 | 活动标记 0600 落盘、没有改动不调模型、调度遍历全部工作空间、只补有改动的那一天 |
 | `p19-export-smoke.mjs` | Agent 导出 | `..`/绝对路径/层级过深/软链接越界被拒、同名不覆盖、目录 0700 文件 0600、CSV 带 BOM 且公式注入被转义、XLSX 可被 exceljs 回读、DOCX 是合法 OOXML、`exports.json` 新增去重与默认目录回落 |
 | `p20-tool-history-smoke.mjs` | 工具审批 / 历史修复 | 较早消息里的 `approval-responded` 会让 AI SDK 报 `Tool result is missing`、`repairStaleToolParts` 后能正常请求、修复幂等且不动最后一条助手消息里的等待审批、`input-available` 收成中断、「永久允许浏览器操作」落盘与关闭 |
-| `p21-job-cascade-smoke.mjs` | 删除岗位级联 | `removeJobCascade` 清掉主简历定制稿 / 话术（含历史快照与定稿 sidecar）、绑定模拟面试与 `interview:<id>` 会话；其他岗位不受影响、后台任务先停、岗位不存在无副作用 |
+| `p21-job-cascade-smoke.mjs` | 删除岗位级联 | `removeJobCascade` 清掉当前主简历与旧版遗留简历文件夹里的定制稿 / 话术（含历史快照与定稿 sidecar）、绑定模拟面试与 `interview:<id>` 会话；其他岗位不受影响、后台任务先停、岗位不存在无副作用 |
 | `p22-workflow-core-smoke.mjs` | 工作流核心 | 图校验、波次调度、同角色串行、跳过传播、中断收尾、超时预算（到点 failed / 依赖 blocked、90 分钟预算耗尽停任务并 blocked pending，毫秒注入） |
 | `p23-resume-pdf-layout-smoke.mjs` | 简历 PDF 排版 | 参数归一化、纸张与毫米转换、工作空间 store、页数解析、压到一页的顺序与回落 |
 | `p25-work-summary-smoke.mjs` | 聊天工作过程摘要 | 工具数/思考次数/用时/0 计数省略、正文块不参与计数（jiti 直跑 renderer 源码） |

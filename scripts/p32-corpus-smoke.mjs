@@ -114,6 +114,29 @@ check("批量新增 createMany：原子校验、保持传入顺序、source manu
   store.remove(created[1].id);
   assert.equal(store.list().length, before, "清理后恢复原数量，后续用例不受影响");
 });
+check("标签：trim / 忽略大小写去重、更新可增删、列表拷贝隔离", () => {
+  const created = store.create({
+    question: "带标签的问题",
+    answer: "",
+    tags: [" Java ", "java", "", "项目  经历"],
+  });
+  assert.deepEqual(created.tags, ["Java", "项目 经历"]);
+  const updated = store.update(created.id, {
+    question: created.question,
+    answer: created.answer,
+    tags: ["项目经历", "java", "行为题"],
+  });
+  assert.deepEqual(updated.tags, ["项目经历", "java", "行为题"]);
+  const kept = store.update(created.id, { question: created.question, answer: created.answer });
+  assert.deepEqual(kept.tags, ["项目经历", "java", "行为题"], "不传 tags 时保留原标签");
+  const listed = store.list().find((entry) => entry.id === created.id);
+  listed.tags.push("改动副本");
+  assert.deepEqual(store.get(created.id).tags, ["项目经历", "java", "行为题"]);
+  const raw = readJson(paths.corpus).items.find((entry) => entry.id === created.id);
+  assert.deepEqual(raw.tags, ["项目经历", "java", "行为题"]);
+  store.remove(created.id);
+  assert.equal(store.list().length, 2);
+});
 check("更新只改 question / answer / updatedAt，createdAt 与 id 不变", async () => {
   const before = store.list().length;
   assert.throws(() => store.update("ci_missing", { question: "x", answer: "" }), /不存在或已被删除/);
@@ -506,6 +529,7 @@ const jobNoJd = jobs.create({ title: "无JD隐藏岗位", jd: "" });
 let resumeText = "# 主简历\n\n- 5 年前端经验，在星野科技把搜索首屏从 2s 优化到 800ms。\n- 主导过 3 个 B 端系统。";
 const resumes = {
   read: ({ kind }) => (kind === "main" && resumeText.trim() !== "" ? { content: resumeText } : null),
+  readBaseline: () => (resumeText.trim() !== "" ? { content: resumeText, version: null } : null),
   readTailored: () => null,
 };
 const interviews = new InterviewsStore(paths, jobs, resumes, () => {});

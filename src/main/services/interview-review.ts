@@ -817,14 +817,18 @@ export class InterviewReviewService {
     this.fail(interviewId, reason, trace);
   }
 
-  /** 基准简历：有非空定制稿优先定制稿，否则主简历。 */
+  /** 基准简历：有非空定制稿优先定制稿，否则主简历（最新定稿，没有定稿时当前稿）。 */
   private readBaselineResume(jobId: string): { label: string; text: string } {
     const tailored = this.deps.resumes.readTailored(jobId);
     if (tailored !== null && tailored.trim() !== "") {
       return { label: `该岗位定制简历（tailored/${jobId}.md）`, text: tailored };
     }
-    const main = this.deps.resumes.read({ kind: "main" })?.content ?? "";
-    return { label: "主简历（main/resume.md）", text: main };
+    const baseline = this.deps.resumes.readBaseline();
+    const label =
+      baseline?.version != null
+        ? `主简历（最新定稿 v${baseline.version}）`
+        : "主简历（main/resume.md）";
+    return { label, text: baseline?.content ?? "" };
   }
 
   /**

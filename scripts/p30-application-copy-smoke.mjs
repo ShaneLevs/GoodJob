@@ -267,6 +267,7 @@ const manager = new TaskManager({
     readTailored: () => null,
     read: ({ kind }) =>
       kind === "main" && resumeText.trim() !== "" ? { content: resumeText } : null,
+    readBaseline: () => (resumeText.trim() !== "" ? { content: resumeText, version: null } : null),
   },
   emit: (event) => taskEvents.push({ type: event.type, task: { ...event.task } }),
 });

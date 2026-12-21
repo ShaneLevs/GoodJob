@@ -72,6 +72,7 @@ import type {
   ResumeDoc,
   ResumeDocTarget,
   ResumeFileEvent,
+  ResumeFinalizeResult,
   ResumeListState,
   ScriptDoc,
   SkillInfo,
@@ -188,14 +189,8 @@ const api: GoodjobApi = {
   },
   resume: {
     list: () => ipcRenderer.invoke(IPC.resumeList) as Promise<ResumeListState>,
-    create: (name: string) =>
-      ipcRenderer.invoke(IPC.resumeCreate, name) as Promise<ResumeListState>,
-    rename: (id: string, name: string) =>
-      ipcRenderer.invoke(IPC.resumeRename, id, name) as Promise<ResumeListState>,
-    remove: (id: string) =>
-      ipcRenderer.invoke(IPC.resumeDelete, id) as Promise<ResumeListState>,
-    select: (id: string) =>
-      ipcRenderer.invoke(IPC.resumeSelect, id) as Promise<ResumeListState>,
+    finalize: (draft?: string) =>
+      ipcRenderer.invoke(IPC.resumeFinalize, draft) as Promise<ResumeFinalizeResult>,
     read: (target: ResumeDocTarget) =>
       ipcRenderer.invoke(IPC.resumeRead, target) as Promise<ResumeDoc | null>,
     save: (target: ResumeDocTarget, content: string) =>

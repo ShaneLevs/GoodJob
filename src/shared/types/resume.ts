@@ -1,10 +1,20 @@
 import type { JobMatchDimension } from "./domain";
 
-/** 一份主简历 = resumes/ 下一个文件夹；这里是索引里的元数据。 */
+/** 一份主简历 = resumes/ 下唯一的文件夹；这里是索引里的元数据。 */
 export interface ResumeMeta {
   id: string;
+  /** 显示名默认跟随正文顶部信息表里的姓名；取不到时回退「我的简历」。 */
   name: string;
   createdAt: string;
+}
+
+/** 一次「定稿」抽出的不可变快照（resumes/<id>/versions/vN.md）。 */
+export interface ResumeVersionMeta {
+  /** 从 1 递增的定稿序号。 */
+  version: number;
+  finalizedAt: string;
+  /** 定稿正文的 sha256，用来判断当前稿在定稿后有没有再改过。 */
+  sha256: string;
 }
 
 export interface ResumeListState {
@@ -16,16 +26,29 @@ export interface ResumeListState {
    * 「上传第一份简历」与设置里的进度都用这个字段。
    */
   started: boolean;
+  /** 全部定稿版本，按版本号从旧到新。 */
+  versions: ResumeVersionMeta[];
+  /** 最新定稿之后当前工作稿是否又被改过（从未定稿时也是 false）。 */
+  modifiedSinceFinal: boolean;
 }
 
-/** 编辑器当前打开的文件：主简历正文，或某份岗位定制稿。 */
+/** 定稿操作的回执：是否真的生成了新版本（内容与最新定稿一致时不重复生成）。 */
+export interface ResumeFinalizeResult {
+  state: ResumeListState;
+  created: boolean;
+  version: ResumeVersionMeta | null;
+}
+
+/** 编辑器当前打开的文件：当前主简历 / 最新定稿基准 / 某个定稿版本 / 某份岗位定制稿。 */
 export type ResumeDocTarget =
   | { kind: "main" }
+  | { kind: "baseline" }
+  | { kind: "finalized"; version: number }
   | { kind: "tailored"; name: string };
 
 export interface ResumeDoc {
   resumeId: string;
-  /** 简历名称（索引里的人类可读名字）。 */
+  /** 简历名称（索引里的人类可读名字，默认是姓名）。 */
   name: string;
   target: ResumeDocTarget;
   content: string;

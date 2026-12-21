@@ -262,6 +262,7 @@ const manager = new TaskManager({
   resumes: {
     readTailored: () => null,
     read: ({ kind }) => (kind === "main" && resumeText.trim() !== "" ? { content: resumeText } : null),
+    readBaseline: () => (resumeText.trim() !== "" ? { content: resumeText, version: null } : null),
     list: () => ({ items: [{ id: "rs_integrity" }], currentId: "rs_integrity" }),
     readMainById: (id) => (id === "rs_integrity" && resumeText.trim() !== "" ? resumeText : null),
     saveIntegrityReport: (id, report) => {

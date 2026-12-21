@@ -9,22 +9,11 @@ export function registerResumeIpc(deps: IpcDeps): void {
   const mark = () => deps.manager.active().markActivity();
 
   ipcMain.handle(IPC.resumeList, () => resumes().list());
-  ipcMain.handle(IPC.resumeCreate, (_event, name: string) => {
-    const state = resumes().create(name);
+  ipcMain.handle(IPC.resumeFinalize, (_event, draft?: string) => {
+    const result = resumes().finalizeMain(typeof draft === "string" ? draft : undefined);
     mark();
-    return state;
+    return result;
   });
-  ipcMain.handle(IPC.resumeRename, (_event, id: string, name: string) => {
-    const state = resumes().rename(id, name);
-    mark();
-    return state;
-  });
-  ipcMain.handle(IPC.resumeDelete, (_event, id: string) => {
-    const state = resumes().remove(id);
-    mark();
-    return state;
-  });
-  ipcMain.handle(IPC.resumeSelect, (_event, id: string) => resumes().select(id));
   ipcMain.handle(IPC.resumeRead, (_event, target: ResumeDocTarget) => resumes().read(target));
   ipcMain.handle(IPC.resumeSave, (_event, target: ResumeDocTarget, content: string) => {
     const state = resumes().save(target, content);

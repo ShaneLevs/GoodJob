@@ -40,6 +40,7 @@ export function corpusTools(deps: AgentDeps): ToolSet {
           id: item.id,
           question: item.question,
           answerPreview: answerPreview(item),
+          tags: item.tags,
           hasAnswer: item.answer.trim() !== "",
           source: item.source,
           sourceInterviewId: item.sourceInterviewId,

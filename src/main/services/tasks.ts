@@ -397,7 +397,7 @@ export class TaskManager {
     // 「强制重跑」，用户可以直接一键重试。
 
     const tailored = this.deps.resumes.readTailored(job.id);
-    const resumeText = tailored ?? this.deps.resumes.read({ kind: "main" })?.content ?? "";
+    const resumeText = tailored ?? this.deps.resumes.readBaseline()?.content ?? "";
     if (resumeText.trim() === "") throw new Error("简历还是空的，先在简历页写一份再评估。");
     if (job.jd.trim() === "") throw new Error("这个岗位还没有填 JD，先在岗位表里补上再评估。");
 
@@ -626,7 +626,7 @@ export class TaskManager {
       throw new Error("这个岗位的招呼语已经人工确认过，不会被重新生成覆盖；要改请直接编辑。");
     }
 
-    const resumeText = this.deps.resumes.read({ kind: "main" })?.content ?? "";
+    const resumeText = this.deps.resumes.readBaseline()?.content ?? "";
     if (resumeText.trim() === "") throw new Error("简历还是空的，先写一份再生成招呼语。");
     const companyName = job.companyId === null ? null : this.deps.companies.get(job.companyId)?.name ?? "";
     const preferences = this.deps.jobSearch.get();
@@ -690,7 +690,7 @@ export class TaskManager {
       throw new Error("这个岗位的自我介绍已经人工确认过，不会被重新生成覆盖；要改请直接编辑。");
     }
 
-    const resumeText = this.deps.resumes.read({ kind: "main" })?.content ?? "";
+    const resumeText = this.deps.resumes.readBaseline()?.content ?? "";
     if (resumeText.trim() === "") throw new Error("简历还是空的，先写一份再生成自我介绍。");
     const companyName = job.companyId === null ? null : this.deps.companies.get(job.companyId)?.name ?? "";
     const preferences = this.deps.jobSearch.get();
@@ -800,7 +800,7 @@ export class TaskManager {
     if (item.suggestion !== null) {
       throw new Error("这张卡片已有一条待确认的优化建议，先查看并处理后再重新优化。");
     }
-    const resumeText = this.deps.resumes.read({ kind: "main" })?.content ?? "";
+    const resumeText = this.deps.resumes.readBaseline()?.content ?? "";
     if (resumeText.trim() === "") {
       throw new Error("简历还是空的，先写一份再优化回答。");
     }

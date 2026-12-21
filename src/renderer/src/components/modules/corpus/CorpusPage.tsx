@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
+  ChevronDown,
   CircleAlert,
   LibraryBig,
   LoaderCircle,
   Pencil,
   Plus,
+  Search,
   Sparkles,
+  Tag,
   Trash2,
+  X,
 } from "lucide-react";
 
 import type {
@@ -30,6 +34,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -39,6 +44,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -65,6 +72,21 @@ interface ReviewingState {
   suggestionId: string;
   suggestionText: string;
   source: CorpusSuggestionSource;
+}
+
+/** 标签归一化：去首尾与多余空白、忽略大小写去重（保留第一次出现的写法），与 main 侧一致。 */
+function normalizeTags(values: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const tag = raw.replace(/\s+/g, " ").trim();
+    if (tag === "") continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(tag);
+  }
+  return result;
 }
 
 /** IPC 拒绝信息去掉 Electron 的前缀，给用户看人话。 */
@@ -106,6 +128,11 @@ export function CorpusPage() {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const loadTimerRef = useRef<number | null>(null);
   const totalRef = useRef(0);
+
+  // 顶部筛选：关键词（匹配问题 / 回答 / 标签）与多选标签下拉（匹配任一选中标签）。
+  const [query, setQuery] = useState("");
+  const [selectedTagKeys, setSelectedTagKeys] = useState<string[]>([]);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
 
   const [editor, setEditor] = useState<EditorState>(null);
   const [optimizing, setOptimizing] = useState<OptimizingState | null>(null);
@@ -158,7 +185,78 @@ export function CorpusPage() {
   }, [snapshot]);
 
   const total = items.length;
-  totalRef.current = total;
+  const tagOptions = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; count: number }>();
+    for (const item of items) {
+      for (const tag of item.tags) {
+        const key = tag.toLowerCase();
+        const entry = map.get(key);
+        if (entry !== undefined) {
+          entry.count += 1;
+        } else {
+          map.set(key, { key, name: tag, count: 1 });
+        }
+      }
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+  }, [items]);
+
+  // 卡片被删或标签改名后，清掉已经不存在于任何卡片上的筛选条件。
+  const tagOptionsKey = useMemo(() => tagOptions.map((entry) => entry.key).join("\u0001"), [tagOptions]);
+  useEffect(() => {
+    const available = new Set(tagOptionsKey === "" ? [] : tagOptionsKey.split("\u0001"));
+    setSelectedTagKeys((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.filter((key) => available.has(key));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [tagOptionsKey]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const queryTokens = useMemo(
+    () => (normalizedQuery === "" ? [] : normalizedQuery.split(/\s+/).filter((token) => token !== "")),
+    [normalizedQuery],
+  );
+  const selectedTagSet = useMemo(() => new Set(selectedTagKeys), [selectedTagKeys]);
+  const filtering = normalizedQuery !== "" || selectedTagKeys.length > 0;
+  const filteredItems = useMemo(() => {
+    if (!filtering) return items;
+    return items.filter((item) => {
+      if (selectedTagSet.size > 0 && !item.tags.some((tag) => selectedTagSet.has(tag.toLowerCase()))) {
+        return false;
+      }
+      if (queryTokens.length === 0) return true;
+      const haystack = [item.question, item.answer, ...item.tags].join("\n").toLowerCase();
+      return queryTokens.every((token) => haystack.includes(token));
+    });
+  }, [items, filtering, selectedTagSet, queryTokens]);
+
+  const filteredTotal = filteredItems.length;
+  totalRef.current = filteredTotal;
+
+  const setTagKey = (key: string, checked: boolean): void => {
+    setSelectedTagKeys((prev) => {
+      if (checked) return prev.includes(key) ? prev : [...prev, key];
+      return prev.includes(key) ? prev.filter((entry) => entry !== key) : prev;
+    });
+  };
+
+  const clearFilters = (): void => {
+    setQuery("");
+    setSelectedTagKeys([]);
+  };
+
+  const filterKey = `${normalizedQuery}\u0000${selectedTagKeys.join("\u0001")}`;
+  // 搜索词或标签筛选变化后重置分页与滚动位置，避免停在旧批次底部导致结果看起来被截断。
+  useEffect(() => {
+    if (loadTimerRef.current !== null) {
+      window.clearTimeout(loadTimerRef.current);
+      loadTimerRef.current = null;
+    }
+    setLoadingMore(false);
+    setVisibleCount(PAGE_SIZE);
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [filterKey]);
 
   // 详情弹窗按 id 取最新卡片：后台刷新（建议到达 / 覆盖回答）后弹窗内容跟着更新。
   const viewing = useMemo(
@@ -167,8 +265,8 @@ export function CorpusPage() {
   );
 
   // 新增 / 导入 / 删除后总数会变：可见窗口至少覆盖前 PAGE_SIZE 张；清单变短时自然截断。
-  const hasMore = visibleCount < total;
-  const visibleItems = useMemo(() => items.slice(0, visibleCount), [items, visibleCount]);
+  const hasMore = visibleCount < filteredTotal;
+  const visibleItems = useMemo(() => filteredItems.slice(0, visibleCount), [filteredItems, visibleCount]);
 
   useEffect(
     () => () => {
@@ -330,6 +428,116 @@ export function CorpusPage() {
     </div>
   );
 
+  const toolbar =
+    snapshot !== null && total > 0 ? (
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2.5">
+        <div className="relative min-w-0 flex-1 sm:max-w-sm">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            data-testid="corpus-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="搜索问题、回答或标签…"
+            aria-label="搜索面试语料"
+            className="h-8 pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
+          />
+          {query !== "" && (
+            <button
+              type="button"
+              aria-label="清空搜索"
+              data-testid="corpus-search-clear"
+              onClick={() => setQuery("")}
+              className="absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+
+        <Popover open={tagPickerOpen} onOpenChange={setTagPickerOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="corpus-tag-filter"
+              className="gap-1.5"
+              aria-label={selectedTagKeys.length > 0 ? `标签筛选（已选 ${selectedTagKeys.length} 个）` : "标签筛选"}
+            >
+              <Tag />
+              标签
+              {selectedTagKeys.length > 0 && (
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] tabular-nums">
+                  {selectedTagKeys.length}
+                </Badge>
+              )}
+              <ChevronDown className="opacity-60" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-64 gap-2 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium">按标签筛选</span>
+              {selectedTagKeys.length > 0 && (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => setSelectedTagKeys([])}
+                >
+                  清除已选
+                </button>
+              )}
+            </div>
+            {tagOptions.length === 0 ? (
+              <p className="py-2 text-xs leading-relaxed text-muted-foreground">
+                还没有标签。编辑任意卡片即可添加，添加后会出现在这里。
+              </p>
+            ) : (
+              <div className="grid max-h-64 gap-0.5 overflow-y-auto" data-testid="corpus-tag-options">
+                {tagOptions.map((option, index) => {
+                  const inputId = `corpus-tag-option-${index}`;
+                  return (
+                    <label
+                      key={option.key}
+                      htmlFor={inputId}
+                      data-testid={`corpus-tag-option-${option.name}`}
+                      className="flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-muted/60"
+                    >
+                      <Checkbox
+                        id={inputId}
+                        checked={selectedTagKeys.includes(option.key)}
+                        onCheckedChange={(checked) => setTagKey(option.key, checked === true)}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{option.name}</span>
+                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                        {option.count}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              可多选；选中多个标签时显示含任一标签的卡片。
+            </p>
+          </PopoverContent>
+        </Popover>
+
+        {filtering && (
+          <>
+            <span
+              data-testid="corpus-filtered-count"
+              className="text-xs text-muted-foreground tabular-nums"
+            >
+              筛选出 {filteredTotal} / {total}
+            </span>
+            <Button size="sm" variant="ghost" className="px-2" onClick={clearFilters}>
+              清除筛选
+            </Button>
+          </>
+        )}
+      </div>
+    ) : null;
+
   const body = (() => {
     if (snapshot === null) {
       if (loadError !== null) {
@@ -374,6 +582,30 @@ export function CorpusPage() {
             <Button size="sm" onClick={() => setEditor({ mode: "create" })}>
               <Plus />
               新增问题
+            </Button>
+          </Empty>
+        </div>
+      );
+    }
+
+    if (filteredTotal === 0) {
+      return (
+        <div
+          className="grid min-h-0 flex-1 place-items-center overflow-y-auto p-6"
+          data-testid="corpus-filter-empty"
+        >
+          <Empty className="max-w-md">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Search />
+              </EmptyMedia>
+              <EmptyTitle>没有符合条件的卡片</EmptyTitle>
+              <EmptyDescription>
+                换个关键词试试，或者清除当前搜索和标签筛选查看全部问答。
+              </EmptyDescription>
+            </EmptyHeader>
+            <Button size="sm" variant="outline" onClick={clearFilters}>
+              清除筛选
             </Button>
           </Empty>
         </div>
@@ -464,6 +696,7 @@ export function CorpusPage() {
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
       {header}
+      {toolbar}
       {body}
 
       <CardEditorDialog
@@ -736,6 +969,16 @@ function CorpusCard({
         <span className="truncate">{sourceLabel}</span>
       </Badge>
 
+      {item.tags.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1" data-testid="corpus-card-tags">
+          {item.tags.map((tag) => (
+            <Badge key={tag} variant="secondary" className="max-w-full font-normal">
+              <span className="truncate">{tag}</span>
+            </Badge>
+          ))}
+        </div>
+      )}
+
       <h2 className="mt-2.5 text-sm font-semibold leading-relaxed break-words whitespace-pre-wrap">
         {item.question}
       </h2>
@@ -854,6 +1097,15 @@ function CorpusDetailDialog({
                   <span className="tabular-nums">更新于 {formatTime(item.updatedAt)}</span>
                 </DialogDescription>
               </DialogHeader>
+              {item.tags.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1" data-testid="corpus-detail-tags">
+                  {item.tags.map((tag) => (
+                    <Badge key={tag} variant="secondary" className="max-w-full font-normal">
+                      <span className="truncate">{tag}</span>
+                    </Badge>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div
@@ -924,8 +1176,27 @@ function CardEditorDialog({
   const editing = editor?.mode === "edit" ? editor.item : null;
   const [question, setQuestion] = useState(editing?.question ?? "");
   const [answer, setAnswer] = useState(editing?.answer ?? "");
+  const [tags, setTags] = useState<string[]>(editing?.tags ?? []);
+  const [tagInput, setTagInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const addTagsFromInput = (raw: string): void => {
+    const pieces = raw
+      .split(/[,，]/)
+      .map((piece) => piece.trim())
+      .filter((piece) => piece !== "");
+    if (pieces.length === 0) {
+      setTagInput("");
+      return;
+    }
+    setTags((prev) => normalizeTags([...prev, ...pieces]));
+    setTagInput("");
+  };
+
+  const removeTag = (tag: string): void => {
+    setTags((prev) => prev.filter((entry) => entry.toLowerCase() !== tag.toLowerCase()));
+  };
 
   const submit = (): void => {
     if (saving) return;
@@ -934,12 +1205,18 @@ function CardEditorDialog({
       setError("问题不能为空。");
       return;
     }
+    // 输入框里还没回车确认的标签也一起保存，避免用户输入后直接点保存丢失。
+    const finalTags = normalizeTags([...tags, ...tagInput.split(/[,，]/)]);
     setSaving(true);
     setError(null);
     const request =
       editing === null
-        ? window.goodjob.corpus.create({ question: trimmedQuestion, answer })
-        : window.goodjob.corpus.update(editing.id, { question: trimmedQuestion, answer });
+        ? window.goodjob.corpus.create({ question: trimmedQuestion, answer, tags: finalTags })
+        : window.goodjob.corpus.update(editing.id, {
+            question: trimmedQuestion,
+            answer,
+            tags: finalTags,
+          });
     void request
       .then(() => {
         onSaved();
@@ -968,7 +1245,7 @@ function CardEditorDialog({
           <DialogHeader className="shrink-0 border-b border-border/60 p-6 pr-14">
             <DialogTitle>{editing === null ? "新增问题" : "编辑问答"}</DialogTitle>
             <DialogDescription>
-              问题必填；回答可以留空，之后再补充。保存后会把更新时间记为现在。
+              问题必填；回答可以留空，之后再补充。标签可用于顶部筛选和搜索。保存后会把更新时间记为现在。
             </DialogDescription>
           </DialogHeader>
           <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-6" data-testid="corpus-editor-body">
@@ -999,6 +1276,64 @@ function CardEditorDialog({
               placeholder="可以留空；也可以按真实经历分点写。"
               className="h-64 resize-none overflow-y-auto field-sizing-fixed"
             />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="corpus-editor-tags" className="text-xs font-medium">
+              标签（可选）
+            </label>
+            <div className="flex min-h-8 flex-wrap items-center gap-1.5 rounded-2xl border border-transparent bg-input/50 px-2 py-1.5 transition-[color,box-shadow] duration-200 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30">
+              {tags.map((tag) => (
+                <Badge key={tag} variant="secondary" className="gap-1 pr-1 font-normal">
+                  <span className="max-w-40 truncate">{tag}</span>
+                  <button
+                    type="button"
+                    aria-label={`移除标签 ${tag}`}
+                    data-testid={`corpus-editor-tag-remove-${tag}`}
+                    onClick={() => removeTag(tag)}
+                    className="grid size-4 place-items-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              ))}
+              <input
+                id="corpus-editor-tags"
+                data-testid="corpus-editor-tags"
+                value={tagInput}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (/[,，]/.test(value)) {
+                    addTagsFromInput(value);
+                  } else {
+                    setTagInput(value);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addTagsFromInput(tagInput);
+                  } else if (event.key === "," || event.key === "，") {
+                    event.preventDefault();
+                    addTagsFromInput(tagInput);
+                  } else if (event.key === "Backspace" && tagInput === "" && tags.length > 0) {
+                    event.preventDefault();
+                    setTags((prev) => prev.slice(0, -1));
+                  }
+                }}
+                onBlur={() => {
+                  if (tagInput.trim() !== "") addTagsFromInput(tagInput);
+                }}
+                placeholder={
+                  tags.length === 0
+                    ? "输入标签后按回车或逗号添加，例如：项目经历"
+                    : "继续添加标签…"
+                }
+                className="h-5 min-w-32 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              />
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              按回车、逗号或离开输入框确认添加，点标签上的 × 可删除。
+            </p>
           </div>
           {error !== null && (
             <p className="text-xs text-destructive" role="alert">

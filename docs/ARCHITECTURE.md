@@ -76,8 +76,9 @@ main       app/context.ts（store / service 装配）
                                                 标题）+ threads.json 索引（标题 / 时间 / 条数 / 归档时间；
                                                 普通列表只显示未归档，永久删除只在设置 → 归档记录）+
                                                 <key>.inbox.json 子任务回执
-      resumes/                            0700  主简历们：一份一个文件夹
-        <resumeId>/                       0700  index.json / resume.md / history/（覆盖前快照）/
+      resumes/                            0700  唯一主简历：一个文件夹 + 索引（旧版多份启动时收敛，多余文件夹保留不展示）
+        <resumeId>/                       0700  index.json / resume.md（当前工作稿）/ history/（覆盖前自动快照）/
+                                                versions/vN.md + index.json（定稿不可变版本）/
                                                 tailored/<jobId>.md (+ history/) / scripts/<jobId>.md
                                                 (+ 定稿 sidecar .json + history/) / reports/<ts>-integrity.json
                                                 评分报告 / upload/ 参考文件

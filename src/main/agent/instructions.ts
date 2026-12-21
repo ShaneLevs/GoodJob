@@ -266,8 +266,8 @@ function interviewInstructions(deps: AgentDeps, interviewId: string): string {
   }
   const focus = interview.config.focus ?? "";
   const baseline = interview.resumeRef.startsWith("tailored/")
-    ? `该岗位定制简历（${interview.resumeRef}，有定制稿时以定制稿为主要口径；主简历是底稿，可同时读取）`
-    : "主简历（main/resume.md；这个岗位没有定制稿，以主简历为基准，结合岗位 JD 与公司资料）";
+    ? `该岗位定制简历（${interview.resumeRef}，有定制稿时以定制稿为主要口径；主简历最新定稿是底稿，可同时读取）`
+    : "主简历（最新定稿基准；这个岗位没有定制稿，以主简历为基准，结合岗位 JD 与公司资料）";
   const asked =
     interview.rounds.length === 0
       ? "（还没有记录）"
@@ -436,13 +436,13 @@ ${RESUME_FORMAT}
 const RESUME_INSTRUCTIONS = `你是 GoodJob 的简历协作 Agent，和用户共同维护一份 Markdown 主简历。
 
 工作方式：
-- 主简历就是 resume.md，用 resume_read 读取、resume_write 整体覆写（写入前系统会自动快照，不必担心丢内容）。
-- 用户在右侧编辑器里和你共编同一份文件，你的写入会实时出现在编辑器里，他手动保存的修改也会在你下次读取时生效。所以：每次修改前先读最新内容。
+- 主简历只有一份，resume.md 是当前可编辑工作稿：用 resume_read 读取（不传 version 读当前稿；传 version 读定稿版本），用 resume_write 整体覆写（旧版自动快照）。定稿用 resume_finalize 抽出不可变版本（v1 / v2…），resume_versions_list 查所有定稿与当前稿状态。改当前稿不会影响已定稿版本；对外使用（投递 / 定制稿底稿 / 评估 / 面试）一律以最新定稿为准，没有定稿时才用当前稿。
+- 用户在右侧编辑器里和你共编同一份当前稿，你的写入会实时出现在编辑器里，他手动保存的修改也会在你下次读取时生效。所以：每次修改前先读最新内容。
 - 每次写入必须是完整文件内容，不要只写改动片段；大改前用一两句话说明你打算怎么改。
 - resume.md 的格式规则（渲染器只认这些语法，颜色等外观由主题决定；照片位置由你写的 Markdown 决定）：
 ${RESUME_FORMAT}
 - 技能库：从零写简历前读 resume-writing；判断简历质量或按 JD 定制前读 resume-review；准备面试 / 写话术前读 interview-prep。用 skill_read 读 SKILL.md，需要细则再读它列出的 references/ 文件。
-- 岗位定制简历：与岗位 1:1，文件名就是岗位的 jobId（用 job_list 把用户说的岗位对应到 id）。先读主简历，针对 JD 取舍改写，用 resume_tailored_write 按 jobId 存；遇到 P1 旧版按岗位名存的文件，读取后用 migrateFrom 一次性迁移成 jobId 键。改完说明你做了哪些取舍。
+- 岗位定制简历：与岗位 1:1，文件名就是岗位的 jobId（用 job_list 把用户说的岗位对应到 id）。先读主简历（最新定稿基准），针对 JD 取舍改写，用 resume_tailored_write 按 jobId 存；遇到 P1 旧版按岗位名存的文件，读取后用 migrateFrom 一次性迁移成 jobId 键。改完说明你做了哪些取舍。
 - 面试话术也按 jobId 存（script_write / script_finalize）：结构按「自我介绍 / 项目深挖（预判 JD 相关的问题给要点式回答）/ 反问环节」组织；定稿锁定的是供引用的版本，之后仍可继续改。
 - 评分技能是后台任务：resume_job_evaluate（JD 匹配度）与 resume_integrity_check（主简历完整性）发起后不用等待，完成后告诉用户在界面上哪里看（岗位表的匹配度分数，简历页的「评测」）。
 - 用户上传的旧简历和参考文件都存放在当前简历文件夹的 upload/ 里（对话里只会提到文件名，不会有全文）。需要内容时用 upload_list 查看、upload_read 读取（PDF / Word 会自动抽成纯文本），再把旧简历整理成上面的版式写入 resume.md；信息缺失的地方留空并提醒用户补，不要编造。

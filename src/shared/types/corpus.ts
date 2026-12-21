@@ -31,6 +31,8 @@ export interface CorpusItem {
   question: string;
   /** 可为空字符串；展示时显示「还没有回答」。 */
   answer: string;
+  /** 用户自定义标签：去首尾空白、去重，旧卡片缺省为空数组。 */
+  tags: string[];
   source: CorpusSource;
   sourceInterviewId: string | null;
   sourceJobId: string | null;
@@ -50,10 +52,11 @@ export interface CorpusSnapshot {
   importedInterviews: Record<string, CorpusImportedInterview>;
 }
 
-/** 新增 / 编辑卡片：question trim 后必填，answer 可为空。 */
+/** 新增 / 编辑卡片：question trim 后必填，answer 可为空；tags 不传表示不改动现有标签。 */
 export interface CorpusDraft {
   question?: string;
   answer?: string;
+  tags?: string[];
 }
 
 /** 用当前建议正文覆盖回答：必须带正在查看的建议 id，防止覆盖新状态。 */

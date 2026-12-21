@@ -10,7 +10,10 @@
  * 3. **简历配图两级查找**：`ResumeStore.readPhotoDataUrl` 先找 `resumes/<id>/upload/`，
  *    再找工作区 `uploads/`；两级都做 realpath 越界校验，正文写法的 `upload/<name>`
  *    一个字符不改。图片解码由 `p3-smoke-electron-stub.mjs` 的 `nativeImage` 桩代替
- *    （同步读文件、判空、走 320px 收缩分支），断言到 data URL 的字节来源。
+ *    （同步读文件、判空、走 320px 收缩分支），断言到 data URL 的字节来源；
+ * 4. **主简历单份 + 定稿版本**：旧版多简历索引启动时收敛为一条（其余文件夹留在磁盘不展示）；
+ *    定稿生成不可变 v1/v2、重复定稿不新增、定稿后改当前稿不影响最新定稿、对外基准取最新定稿；
+ *    简历显示名与 PDF 默认文件名跟随正文姓名 + 导出日期。
  *
  * 运行：node scripts/p8-acceptance-smoke.mjs
  */
@@ -48,6 +51,7 @@ const check = (label, fn) => {
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-p8-accept-"));
 const { workspacePaths } = await jiti.import("../src/main/workspace/paths.ts");
+const resumeNameModule = await jiti.import("../src/shared/resume-name.ts");
 const { saveUploadFile, saveUploadBytes, listUploadFiles, readUploadFile } = await jiti.import(
   "../src/main/workspace/uploads.ts",
 );
@@ -226,8 +230,7 @@ console.log("③ 简历配图两级查找");
   const store = new ResumeStore(paths, () => {});
   store.useWorkspace(paths);
 
-  // 新建一份主简历，拿到它的 id 与目录。
-  store.create("走查简历");
+  // 拿到当前唯一主简历的 id 与目录。
   const currentId = store.list().currentId;
   check("拿到当前主简历 id", () => assert(typeof currentId === "string" && currentId !== ""));
 
@@ -280,6 +283,121 @@ console.log("③ 简历配图两级查找");
     fs.symlinkSync(outside, link);
     assert.equal(store.readPhotoDataUrl("upload/外链.png"), null);
   });
+
+  check("主简历名字默认跟随正文姓名，PDF 默认名 = 姓名 + 导出日期", () => {
+    const resumeA = `<table>
+<tr><td style="font-size: 1.8em;"><strong>张三</strong></td><td>求职意向：前端</td></tr>
+</table>
+
+- 第一版经历`;
+    store.save({ kind: "main" }, resumeA);
+    assert.equal(store.list().items[0]?.name, "张三", "索引显示名取正文姓名");
+    const { resumePdfBaseName } = resumeNameModule;
+    assert.equal(
+      resumePdfBaseName(resumeA, "我的简历", null, new Date("2026-12-21T08:00:00")),
+      "张三-2026-12-21",
+    );
+    assert.equal(
+      resumePdfBaseName(resumeA, "我的简历", 2, new Date("2026-12-21T08:00:00")),
+      "张三-v2-2026-12-21",
+    );
+  });
+}
+
+// ———————————————— 3b. 主简历定稿版本 ————————————————
+
+console.log("③b 主简历定稿版本");
+{
+  const { ResumeStore } = await jiti.import("../src/main/stores/resumes.ts");
+  const store = new ResumeStore(paths, () => {});
+  store.useWorkspace(paths);
+  const resumeA = `<table>
+<tr><td style="font-size: 1.8em;"><strong>张三</strong></td><td>求职意向：前端</td></tr>
+</table>
+
+- 第一版经历`;
+  const resumeB = resumeA.replace("第一版经历", "第二版经历");
+  store.save({ kind: "main" }, resumeA);
+
+  check("定稿抽出不可变 v1", () => {
+    const result = store.finalizeMain();
+    assert.equal(result.created, true);
+    assert.equal(result.version?.version, 1);
+    assert.equal(store.list().versions.length, 1);
+    assert.equal(store.list().modifiedSinceFinal, false);
+    assert.equal(store.readVersion(1), resumeA);
+  });
+  check("内容与最新定稿一致时不重复生成", () => {
+    const result = store.finalizeMain();
+    assert.equal(result.created, false);
+    assert.equal(result.version?.version, 1);
+    assert.equal(store.list().versions.length, 1);
+  });
+  check("定稿后修改只改当前稿，基准仍是最新定稿", () => {
+    store.save({ kind: "main" }, resumeB);
+    const state = store.list();
+    assert.equal(state.modifiedSinceFinal, true);
+    assert.equal(store.read({ kind: "main" })?.content, resumeB, "当前稿是新的");
+    assert.deepEqual(store.readBaseline(), { content: resumeA, version: 1 }, "对外基准是 v1");
+    assert.equal(store.read({ kind: "baseline" })?.content, resumeA);
+    assert.equal(store.readVersion(1), resumeA, "v1 没被改");
+  });
+  check("再次定稿生成 v2 并切换对外基准", () => {
+    const result = store.finalizeMain();
+    assert.equal(result.created, true);
+    assert.equal(result.version?.version, 2);
+    const state = store.list();
+    assert.equal(state.versions.length, 2);
+    assert.equal(state.modifiedSinceFinal, false);
+    assert.deepEqual(store.readBaseline(), { content: resumeB, version: 2 });
+    assert.equal(store.readVersion(1), resumeA, "旧定稿保留");
+  });
+  check("定稿版本只读，且定稿透传未保存草稿", () => {
+    assert.throws(() => store.save({ kind: "finalized", version: 1 }, "x"), /只读/);
+    const resumeC = resumeB.replace("第二版经历", "第三版草稿");
+    const result = store.finalizeMain(resumeC);
+    assert.equal(result.created, true);
+    assert.equal(result.version?.version, 3);
+    assert.equal(store.read({ kind: "main" })?.content, resumeC);
+    assert.equal(store.readVersion(3), resumeC);
+  });
+  store.dispose();
+}
+
+// ———————————————— 3c. 旧多简历索引收敛为单主简历 ————————————————
+
+console.log("③c 旧多简历索引收敛");
+{
+  const { ResumeStore } = await jiti.import("../src/main/stores/resumes.ts");
+  const legacyPaths = workspacePaths(tmp, "ws_p8legacy000");
+  fs.mkdirSync(legacyPaths.resumes, { recursive: true });
+  const keepId = "rs_keep00000001";
+  const hiddenId = "rs_hidden000001";
+  for (const id of [keepId, hiddenId]) {
+    fs.mkdirSync(path.join(legacyPaths.resumes, id), { recursive: true });
+    fs.writeFileSync(path.join(legacyPaths.resumes, id, "resume.md"), `# ${id}\n`, { mode: 0o600 });
+  }
+  fs.writeFileSync(
+    path.join(legacyPaths.resumes, "index.json"),
+    JSON.stringify({
+      items: [
+        { id: keepId, name: "保留", createdAt: new Date().toISOString() },
+        { id: hiddenId, name: "隐藏", createdAt: new Date().toISOString() },
+      ],
+      currentId: keepId,
+    }),
+    { mode: 0o600 },
+  );
+  const store = new ResumeStore(legacyPaths, () => {});
+  const state = store.list();
+  check("启动只保留当前主简历，隐藏旧文件夹且不删磁盘数据", () => {
+    assert.deepEqual(state.items.map((item) => item.id), [keepId]);
+    assert.equal(state.currentId, keepId);
+    assert.equal(fs.existsSync(path.join(legacyPaths.resumes, hiddenId, "resume.md")), true);
+    const persisted = JSON.parse(fs.readFileSync(path.join(legacyPaths.resumes, "index.json"), "utf8"));
+    assert.deepEqual(persisted.items.map((item) => item.id), [keepId]);
+  });
+  store.dispose();
 }
 
 // ———————————————— 4. 旧模块页已下线 ————————————————

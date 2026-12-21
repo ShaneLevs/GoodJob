@@ -174,7 +174,7 @@ function withSource(deps: AgentDeps, input: ExportWriteInput): ExportRequest {
   switch (source.kind) {
     case "resume": {
       requireDocumentFormat(input.format, "主简历");
-      const markdown = deps.resumes.read({ kind: "main" })?.content ?? "";
+      const markdown = deps.resumes.readBaseline()?.content ?? "";
       if (markdown.trim() === "") throw new Error("主简历还是空的，先写一份再导出。");
       return {
         ...base,

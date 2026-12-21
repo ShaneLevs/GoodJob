@@ -21,9 +21,9 @@ import {
 const PREVIEW_DIALOG_CLASS =
   "flex h-[80vh] max-h-[86vh] flex-col gap-4 overflow-hidden sm:max-w-4xl";
 
-/** 面试基准简历的读取目标：发起时固化的 resumeRef 决定用主简历还是定制稿。 */
+/** 面试基准简历的读取目标：发起时固化的 resumeRef 决定用主简历（最新定稿基准）还是定制稿。 */
 function resumeTargetOf(interview: Interview): ResumeDocTarget {
-  if (!interview.resumeRef.startsWith("tailored/")) return { kind: "main" };
+  if (!interview.resumeRef.startsWith("tailored/")) return { kind: "baseline" };
   const name = interview.resumeRef.slice("tailored/".length).replace(/\.md$/, "");
   return { kind: "tailored", name: name === "" ? interview.jobId : name };
 }

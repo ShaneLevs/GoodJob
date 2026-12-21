@@ -219,22 +219,39 @@ const CATEGORIES: readonly ToolCategory[] = [
   {
     title: "简历、定制稿与面试话术",
     notes: [
-      "主简历就是 resume.md：resume_read 读、resume_write 整体覆写（写入前系统自动快照）。用户可能在右侧编辑器同时改同一份文件：**每次修改前先读最新内容**；写入必须是完整文件，不要只写片段；大改前用一两句话说明打算怎么改。",
-      "岗位定制简历与岗位 1:1，文件名就是岗位 jobId：先读主简历，针对 JD 取舍改写，用 resume_tailored_write 按 jobId 存（旧版按岗位名存的文件用 migrateFrom 一次性迁移）。改完说明你做了哪些取舍。",
+      "主简历只有一份：resume.md 是当前工作稿（resume_read / resume_write，写入前系统自动快照）；定稿版本是定稿抽出的不可变快照（v1、v2…）。resume_read 不传 version 读当前工作稿，传 version 读指定定稿；修改前先读最新当前稿，每次写入必须是完整文件、不要只写片段，大改前用一两句话说明打算怎么改。",
+      "对外使用（投递附件、岗位定制、招呼语 / 自我介绍 / 匹配度评估 / 语料优化 / 面试基准）一律以最新定稿为准，没有定稿时才回退当前工作稿。需要取最新定稿时：先 resume_versions_list 查 latestVersion，再 resume_read({ version })；没有任何定稿版本时才用 resume_read() 读当前稿。定稿后继续修改只改当前工作稿，不影响已定稿版本；需要生成新定稿时调用 resume_finalize（内容与最新定稿一致不会重复生成）。",
+      "岗位定制简历与岗位 1:1，文件名就是岗位 jobId：先读主简历（最新定稿基准），针对 JD 取舍改写，用 resume_tailored_write 按 jobId 存（旧版按岗位名存的文件用 migrateFrom 一次性迁移）。改完说明你做了哪些取舍。",
       "面试话术也按 jobId 存（结构固定「自我介绍 / 项目深挖 / 反问环节」）；定稿锁定供面试 / 投递引用的版本。定稿后仍可编辑，改过会提示重新定稿。",
-      "**写入在线简历**：用户要把简历写到招聘网站的在线简历时，先确认目标网站（BOSS 直聘 / 智联招聘 / 猎聘 / 前程无忧 / 拉勾等）。用户没指定就只问「要写到哪个招聘网站的在线简历」，不要默认 BOSS 直聘，也不要先打开浏览器。确认后按该站的「我的简历 → 在线简历」入口处理：只改正文，主简历里没有的信息留空不编造，每段保存前给摘要，不改隐私 / 公开状态、不上传站内附件。",
+      "**写入在线简历**：用户要把简历写到招聘网站的在线简历时，先确认目标网站（BOSS 直聘 / 智联招聘 / 猎聘 / 前程无忧 / 拉勾等）。用户没指定就只问「要写到哪个招聘网站的在线简历」，不要默认 BOSS 直聘，也不要先打开浏览器。确认后按该站的「我的简历 → 在线简历」入口处理：先读最新定稿主简历（resume_versions_list / resume_read；没有定稿时读当前稿），只改正文，主简历里没有的信息留空不编造，每段保存前给摘要，不改隐私 / 公开状态、不上传站内附件。",
     ],
     tools: [
       {
         name: "resume_read",
-        call: "resume_read()",
-        usage: "读取当前主简历 resume.md 的完整内容。修改前务必先读最新版。",
+        call: "resume_read({ version? })",
+        usage:
+          "读取主简历正文：不传 version 读当前工作稿（修改前务必先读）；传 version 读对应定稿版本。岗位 / 面试会话默认读最新定稿基准（没有定稿时当前稿）。",
         scopes: ["agent", "resume", "job", "interview"],
+      },
+      {
+        name: "resume_versions_list",
+        call: "resume_versions_list()",
+        usage:
+          "列出主简历全部定稿版本（version / finalizedAt / sha256）与当前工作稿状态（started / modifiedSinceFinal / latestVersion）。",
+        scopes: ["agent", "resume"],
       },
       {
         name: "resume_write",
         call: "resume_write({ content })",
-        usage: "整体覆写主简历 resume.md（写入前系统自动快照旧版）。content 必须是完整 Markdown。",
+        usage:
+          "整体覆写主简历当前工作稿 resume.md（写入前系统自动快照旧版）；不改已定稿版本，content 必须是完整 Markdown。",
+        scopes: ["agent", "resume"],
+      },
+      {
+        name: "resume_finalize",
+        call: "resume_finalize()",
+        usage:
+          "把主简历当前工作稿定稿成不可变版本（v1 / v2…）；内容与最新定稿一致时不重复生成。定稿后继续修改只改当前稿。",
         scopes: ["agent", "resume"],
       },
       {
@@ -252,13 +269,13 @@ const CATEGORIES: readonly ToolCategory[] = [
       {
         name: "resume_tailored_write",
         call: "resume_tailored_write({ jobId, content, migrateFrom? })",
-        usage: "按岗位 jobId 整体覆写定制简历（旧版自动快照）；先读主简历，migrateFrom 传旧文件名可一次性迁移并清掉旧文件。",
+        usage: "按岗位 jobId 整体覆写定制简历（旧版自动快照）；先读主简历（最新定稿基准），migrateFrom 传旧文件名可一次性迁移并清掉旧文件。",
         scopes: ["agent", "resume"],
       },
       {
         name: "resume_pdf_export",
         call: "resume_pdf_export({ jobId? })",
-        usage: "把主简历（不传 jobId）或某个岗位定制简历渲染成 PDF，返回 { file, path }；在 ego_run 上传附件时直接用返回的绝对路径，不要猜旧文件名。",
+        usage: "把主简历（不传 jobId，取最新定稿基准，没有定稿时当前稿）或某个岗位定制简历渲染成 PDF，返回 { file, path }；在 ego_run 上传附件时直接用返回的绝对路径，不要猜旧文件名。",
         scopes: ["agent", "resume"],
       },
       {
@@ -480,7 +497,7 @@ const CATEGORIES: readonly ToolCategory[] = [
     title: "面试语料库（你可以完整读写）",
     notes: [
       "面试语料库是工作空间级 `corpus.json`，左栏「面试语料库」页就是它。读用 corpus_list / corpus_get，新增用 corpus_create / corpus_create_many，改用 corpus_update，删用 corpus_delete（删除前先和用户确认）。你有完整编辑权限，不用派子 Agent。",
-      "用户说「根据岗位 JD 和简历生成一批面试题 / 补充到面试语料库 / 整理这个岗位的常见问题」时，自己在这一轮做完：① 先用 job_list / job_get 确认岗位 id 与完整 JD（没说哪个岗位就按当前视图 / 岗位列表判断，多个又没指定就简短确认），用 resume_read 读主简历，有该岗位定制稿时再用 resume_tailored_read 读定制稿；② 先 corpus_list 看已有题目避免重复；③ 根据 JD 关键要求、匹配度空白点与简历真实经历生成问答：问题用面试官口吻、具体到岗位要求与候选人经历（覆盖专业 / 项目深挖 / 行为 / 情境 / 动机等），回答用第一人称、先结论再证据与结果，**只使用主简历、定制稿或用户提供的真实经历与数字，不得编造任何经历、职责或数字**，用户只要题目时 answer 留空；④ 用 corpus_create_many 一次性写入（单次最多 30 条，建议 5–15 条；与已有问题重复会自动跳过），写入后告诉用户生成了多少条、覆盖哪些方面，并提示到左栏「面试语料库」查看，不要只把题目贴在对话里不落库。",
+      "用户说「根据岗位 JD 和简历生成一批面试题 / 补充到面试语料库 / 整理这个岗位的常见问题」时，自己在这一轮做完：① 先用 job_list / job_get 确认岗位 id 与完整 JD（没说哪个岗位就按当前视图 / 岗位列表判断，多个又没指定就简短确认），用主简历最新定稿基准（resume_versions_list 查版本后 resume_read({ version })；没有定稿时 resume_read() 读当前稿），有该岗位定制稿时再用 resume_tailored_read 读定制稿；② 先 corpus_list 看已有题目避免重复；③ 根据 JD 关键要求、匹配度空白点与简历真实经历生成问答：问题用面试官口吻、具体到岗位要求与候选人经历（覆盖专业 / 项目深挖 / 行为 / 情境 / 动机等），回答用第一人称、先结论再证据与结果，**只使用主简历、定制稿或用户提供的真实经历与数字，不得编造任何经历、职责或数字**，用户只要题目时 answer 留空；④ 用 corpus_create_many 一次性写入（单次最多 30 条，建议 5–15 条；与已有问题重复会自动跳过），写入后告诉用户生成了多少条、覆盖哪些方面，并提示到左栏「面试语料库」查看，不要只把题目贴在对话里不落库。",
       "修改或删除单张卡片：先用 corpus_list / corpus_get 找到真实 id，只改用户指定的字段，不顺手改写其它卡片。",
     ],
     tools: [
@@ -611,7 +628,7 @@ const CATEGORIES: readonly ToolCategory[] = [
     notes: [
       "主 Agent 的浏览器只走 EGO LITE 原始脚本模式：ego_skill 读当前安装版本的官方指南，ego_run 执行模型写的 JS。开始任务先 skill_read 读 ego-browser 技能，再 ego_skill 拿版本指南，按指南写脚本调 ego_run。任务空间名以 process.env.GOODJOB_EGO_SPACE_PREFIX 开头；后续轮次用 useTaskSpace 恢复同一个空间。**任务收尾必须在最后一次 ego_run 里执行 task.finish({ keep: [] })**（成功 / 失败 / 放弃都要关，只有用户明确要留结果页看才 keep）。",
       "脚本只做页面操作：不读本机其他文件、不发网络请求、不跑 shell、不写文件；招聘站不限于 BOSS 直聘（猎聘 / 智联 / 前程无忧 / 拉勾等按实际平台处理）。提交 / 投递这类对外副作用必须在本会话做：提交前先把「将要提交的内容摘要」给用户看，再执行，每次 ego_run 都会弹审批；用户拒绝就停下说明，登录 / 扫码 / 验证码 / 实名认证一律交回用户。",
-      "**附件简历投递**：先用 resume_pdf_export（传岗位 id 取定制稿，不传就是主简历）生成 PDF，再用 process.env.GOODJOB_EXPORTS_DIR 拼绝对路径上传到平台的附件管理；用户传的文件在 process.env.GOODJOB_UPLOADS_DIR。只传这两个目录里的文件。",
+      "**附件简历投递**：先用 resume_pdf_export（传岗位 id 取定制稿，不传就是最新定稿主简历，没有定稿时当前稿）生成 PDF，再用 process.env.GOODJOB_EXPORTS_DIR 拼绝对路径上传到平台的附件管理；用户传的文件在 process.env.GOODJOB_UPLOADS_DIR。只传这两个目录里的文件。",
       "子 Agent 只有只读的 browser_read / browser_tab：它们能抓 JD、查公开信息，写动作与提交由你在本会话带审批执行（它们没有 browser_act / browser_submit）。",
       "邮件工具要先在设置 → 邮箱配置里配好邮箱：notify 把一段摘要发到用户自己的邮箱（发出前弹界面审批）；用户不在场、明确说稍后再确认时用 request_confirmation 走邮件确认门——返回 \"approved\" 才继续，返回 \"timeout\" 就取消，不要重试或换别的方式执行。",
     ],

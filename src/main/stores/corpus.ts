@@ -59,6 +59,21 @@ function strList(value: unknown): string[] {
   });
 }
 
+/** 标签归一化：去首尾与多余空白、忽略大小写去重（保留第一次出现的写法）。 */
+function normalizeTags(value: unknown): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of strList(value)) {
+    const tag = raw.replace(/\s+/g, " ").trim();
+    if (tag === "") continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(tag);
+  }
+  return result;
+}
+
 function reviveSuggestion(raw: unknown): CorpusSuggestion | null {
   if (!isRecord(raw)) return null;
   const text = str(raw.text).trim();
@@ -94,6 +109,7 @@ function reviveItem(raw: unknown, file: string): CorpusItem | null {
     id,
     question,
     answer: str(raw.answer),
+    tags: normalizeTags(raw.tags),
     source: raw.source === "interview" ? "interview" : "manual",
     sourceInterviewId: nullableStr(raw.sourceInterviewId),
     sourceJobId: nullableStr(raw.sourceJobId),
@@ -176,6 +192,7 @@ export class CorpusStore {
   list(): CorpusItem[] {
     return this.doc.items.map((item) => ({
       ...item,
+      tags: [...item.tags],
       suggestion: item.suggestion === null ? null : { ...item.suggestion, source: { ...item.suggestion.source } },
     }));
   }
@@ -223,6 +240,7 @@ export class CorpusStore {
       id: newCorpusId(),
       question,
       answer: str(draft.answer),
+      tags: normalizeTags(draft.tags),
       source: "manual",
       sourceInterviewId: null,
       sourceJobId: null,
@@ -243,7 +261,7 @@ export class CorpusStore {
     const cleaned = drafts.map((draft, index) => {
       const question = str(draft.question).trim();
       if (question === "") throw new Error(`第 ${index + 1} 条的问题不能为空。`);
-      return { question, answer: str(draft.answer) };
+      return { question, answer: str(draft.answer), tags: normalizeTags(draft.tags) };
     });
     const base = Date.now();
     const created: CorpusItem[] = cleaned.map((entry, index) => {
@@ -252,6 +270,7 @@ export class CorpusStore {
         id: newCorpusId(),
         question: entry.question,
         answer: entry.answer,
+        tags: entry.tags,
         source: "manual",
         sourceInterviewId: null,
         sourceJobId: null,
@@ -272,6 +291,7 @@ export class CorpusStore {
       ...current,
       question,
       answer: draft.answer === undefined ? current.answer : str(draft.answer),
+      tags: draft.tags === undefined ? [...current.tags] : normalizeTags(draft.tags),
       updatedAt: nowIso(),
     };
     this.commit(this.nextDocWith((items) => items.map((item) => (item.id === id ? next : item))));
@@ -366,6 +386,7 @@ export class CorpusStore {
         id: newCorpusId(),
         question: entry.question,
         answer: entry.answer,
+        tags: [],
         source: "interview",
         sourceInterviewId: key,
         sourceJobId,

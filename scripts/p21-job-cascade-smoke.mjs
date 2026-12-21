@@ -86,7 +86,7 @@ const scriptSidecar = (resumeId, jobId) =>
 const scriptHistory = (resumeId) => path.join(paths.resumes, resumeId, "scripts", "history");
 const historyFiles = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 
-// —— 准备：两个岗位、两份主简历，各自都有定制稿 / 话术 ——
+// —— 准备：两个岗位、当前主简历 + 一份旧版遗留的多余简历文件夹，各自都有定制稿 / 话术 ——
 
 const doomed = jobs.create({ title: "要删的岗位", jd: "# JD\n\n- 前端" });
 const kept = jobs.create({ title: "保留的岗位", jd: "# JD\n\n- 后端" });
@@ -95,18 +95,24 @@ const firstResumeId = resumes.list().currentId;
 resumes.writeTailored(doomed.id, "# 旧稿");
 resumes.writeTailored(doomed.id, "# 新稿"); // 覆盖一次，产生 tailored/history 快照
 resumes.writeTailored(kept.id, "# 另一个岗位的定制稿");
-
-const second = resumes.create("第二份主简历");
-const secondResumeId = second.items.find((item) => item.name === "第二份主简历").id;
-resumes.select(secondResumeId);
-resumes.writeTailored(doomed.id, "# 第二份简历里的定制稿");
 resumes.writeScript(doomed.id, "# 话术 v1");
 resumes.writeScript(doomed.id, "# 话术 v2"); // 产生 scripts/history 快照
 resumes.finalizeScript(doomed.id); // 产生定稿 sidecar
 resumes.writeScript(kept.id, "# 另一个岗位的话术");
 
-// 发起面试需要当前简历里有该岗位的定制稿：切回第一份再发起。
-resumes.select(firstResumeId);
+// 旧版多主简历工作空间可能还留着不再展示的孤儿文件夹：手工造一份，级联删除也应清掉它的产物。
+const secondResumeId = "rs_legacy0000001";
+const secondDir = path.join(paths.resumes, secondResumeId);
+fs.mkdirSync(path.join(secondDir, "tailored", "history"), { recursive: true });
+fs.mkdirSync(path.join(secondDir, "scripts", "history"), { recursive: true });
+fs.writeFileSync(tailoredFile(secondResumeId, doomed.id), "# 第二份简历里的定制稿");
+fs.writeFileSync(tailoredFile(secondResumeId, kept.id), "# 第二份简历保留岗位定制稿");
+fs.writeFileSync(path.join(paths.resumes, secondResumeId, "tailored", "history", `${doomed.id}-old.md`), "# 旧");
+fs.writeFileSync(scriptFile(secondResumeId, doomed.id), "# 第二份简历话术");
+fs.writeFileSync(scriptSidecar(secondResumeId, doomed.id), "{}");
+fs.writeFileSync(path.join(paths.resumes, secondResumeId, "scripts", "history", `${doomed.id}-old.md`), "# 旧");
+fs.writeFileSync(scriptFile(secondResumeId, kept.id), "# 第二份简历保留岗位话术");
+
 const interview = interviews.create({ jobId: doomed.id, mode: "text" });
 
 assert.ok(historyFiles(tailoredHistory(firstResumeId)).some((name) => name.startsWith(`${doomed.id}-`)));

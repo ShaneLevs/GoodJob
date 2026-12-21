@@ -29,8 +29,9 @@ import { app } from "electron";
  *       activity.json         0600  最近 35 天有改动的日期（工作日志只在有改动时生成）
  *       usage.json            0600  Token 用量统计：按本地日期 + 模型累加 input / output / cache / requests
  *       conversations/        0700  滚动会话（一条对话一个 <key>.json + threads.json 索引）
- *       resumes/              0700  主简历们：一份一个文件夹（resume.md/history/tailored/
- *                                   scripts 话术/reports 评分报告/upload 上传的参考文件）
+ *       resumes/              0700  唯一主简历：当前工作稿 resume.md + history 快照 + versions/
+ *                                   定稿版本 + tailored/scripts/reports/upload；旧版多余主简历
+ *                                   文件夹启动时收敛为当前一份（其余保留不展示）
  *       companies/            0700  公司档案：一个公司一个 <id>.json（含调研快照）
  *       jobs/                 0700  岗位档案：一个岗位一个 <id>.json（含投递状态时间线 /
  *                                   Offer / 备注）
@@ -107,7 +108,7 @@ export interface WorkspacePaths {
   usage: string;
   /** 滚动会话：一个对话一个 `<key>.json`；同目录还有 `<key>.inbox.json`（子任务回执）。 */
   conversations: string;
-  /** 主简历们：一份一个文件夹（resume.md / history / tailored / scripts / reports / upload）。 */
+  /** 唯一主简历：当前工作稿 + history 快照 + versions 定稿版本 + tailored/scripts/reports/upload。 */
   resumes: string;
   /** 公司档案集合：一个公司一个 `<id>.json`（stores/domain）。 */
   companies: string;

@@ -91,6 +91,7 @@ import type {
   ResumeDoc,
   ResumeDocTarget,
   ResumeFileEvent,
+  ResumeFinalizeResult,
   ResumeListState,
   ScriptDoc,
   TailoredDoc,
@@ -145,10 +146,7 @@ export const IPC = {
   conversationsStatuses: "conversations:statuses",
   conversationsChanged: "conversations:changed",
   resumeList: "resume:list",
-  resumeCreate: "resume:create",
-  resumeRename: "resume:rename",
-  resumeDelete: "resume:delete",
-  resumeSelect: "resume:select",
+  resumeFinalize: "resume:finalize",
   resumeRead: "resume:read",
   resumeSave: "resume:save",
   resumePhoto: "resume:photo",
@@ -405,12 +403,11 @@ export interface GoodjobApi {
   };
   resume: {
     list: () => Promise<ResumeListState>;
-    create: (name: string) => Promise<ResumeListState>;
-    rename: (id: string, name: string) => Promise<ResumeListState>;
-    remove: (id: string) => Promise<ResumeListState>;
-    select: (id: string) => Promise<ResumeListState>;
-    /** 读取当前简历的正文或定制稿；还没有简历时返回 null。 */
+    /** 定稿当前主简历（可带编辑器未保存草稿）；内容与最新定稿一致时不重复生成版本。 */
+    finalize: (draft?: string) => Promise<ResumeFinalizeResult>;
+    /** 读取当前工作稿 / 最新定稿基准 / 某个定稿版本 / 岗位定制稿；还没有简历时返回 null。 */
     read: (target: ResumeDocTarget) => Promise<ResumeDoc | null>;
+    /** 保存当前工作稿或岗位定制稿；定稿版本只读，不可写入。 */
     save: (target: ResumeDocTarget, content: string) => Promise<ResumeDoc | null>;
     /**
      * 正文引用的 upload/ 图片 → data URL（只允许当前简历 upload/ 下的

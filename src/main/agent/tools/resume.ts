@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { AgentDeps } from "../deps";
 import { jobSummaries } from "../instructions";
+import { resumePdfBaseName } from "@shared/resume-name";
 import { uploadImageUrls } from "./upload-images";
 
 export function resumeTools(deps: AgentDeps): ToolSet {
@@ -13,17 +14,69 @@ export function resumeTools(deps: AgentDeps): ToolSet {
 
   return {
     resume_read: tool({
-      description: "读取当前主简历 resume.md 的完整内容。修改前务必先读最新版。",
+      description:
+        "读取主简历正文：不传 version 读当前可编辑工作稿（修改前务必先读最新内容）；传 version 读对应定稿版本（先用 resume_versions_list 查版本号）。" +
+        "对外使用 / 投递 / 定制 / 面试的基准是最新定稿，没有定稿时才回退当前工作稿。",
+      inputSchema: z.object({
+        version: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("定稿版本号；不传就读当前工作稿"),
+      }),
+      execute: ({ version }) => {
+        if (version === undefined) return resumes.read({ kind: "main" })?.content ?? "";
+        const content = resumes.readVersion(version);
+        if (content === null) {
+          throw new Error(`定稿 v${version} 不存在，先用 resume_versions_list 查看可用版本。`);
+        }
+        return content;
+      },
+    }),
+    resume_versions_list: tool({
+      description:
+        "列出主简历的全部定稿版本（版本号 / 定稿时间 / 内容指纹）与当前工作稿状态（是否已填内容、是否在最新定稿后改过）。" +
+        "改稿或引用简历前可先查：当前工作稿用 resume_read()，某个定稿版本用 resume_read({ version })。",
       inputSchema: z.object({}),
-      execute: () => resumes.read({ kind: "main" })?.content ?? "",
+      execute: () => {
+        const state = resumes.list();
+        return {
+          current: {
+            name: state.items[0]?.name ?? null,
+            started: state.started,
+            modifiedSinceFinal: state.modifiedSinceFinal,
+            latestVersion: state.versions.at(-1)?.version ?? null,
+          },
+          versions: state.versions.map(({ version, finalizedAt, sha256 }) => ({
+            version,
+            finalizedAt,
+            sha256,
+          })),
+        };
+      },
     }),
     resume_write: tool({
       description:
-        "整体覆写主简历 resume.md（写入前系统会自动快照旧版）。请写入完整 Markdown，不要只写改动片段。",
+        "整体覆写主简历当前工作稿 resume.md（写入前系统自动快照旧版）。只改当前稿，不会改变任何已定稿版本；要生成新的定稿版本请再调用 resume_finalize。请写入完整 Markdown，不要只写改动片段。",
       inputSchema: z.object({ content: z.string() }),
       execute: ({ content }) => {
         resumes.save({ kind: "main" }, content);
-        return "已写入主简历。";
+        return "已写入当前主简历工作稿（未定稿；要生成定稿版本请调用 resume_finalize）。";
+      },
+    }),
+    resume_finalize: tool({
+      description:
+        "把主简历当前工作稿定稿：抽成一个不可变的定稿版本（v1 / v2…），后续修改只改当前稿、不影响已定稿版本。" +
+        "内容与最新定稿完全相同时不重复生成。完成后告诉用户新版本号。",
+      inputSchema: z.object({}),
+      execute: () => {
+        const result = resumes.finalizeMain();
+        if (!result.created && result.version !== null) {
+          return `当前主简历内容与最新定稿 v${result.version.version} 一致，没有生成新版本。`;
+        }
+        const version = result.version;
+        return `已定稿主简历 v${version?.version ?? ""}（${version?.finalizedAt ?? ""}）。之后只改当前工作稿，不会改动这个定稿版本。`;
       },
     }),
     resume_tailored_list: tool({
@@ -58,10 +111,11 @@ export function resumeTools(deps: AgentDeps): ToolSet {
         jobId: z.string().optional().describe("岗位 jobId；不传就是主简历"),
       }),
       execute: async ({ jobId }) => {
-        // 定制稿与主简历走同一套渲染管线，区别只是读哪个文件。
+        // 定制稿与主简历走同一套渲染管线：主简历取最新定稿基准（没有定稿时回退当前稿）。
+        const baseline = jobId === undefined ? resumes.readBaseline() : null;
         const markdown =
           jobId === undefined
-            ? resumes.read({ kind: "main" })?.content ?? ""
+            ? baseline?.content ?? ""
             : resumes.readTailored(jobId) ?? "";
         if (markdown.trim() === "") {
           throw new Error(
@@ -73,8 +127,15 @@ export function resumeTools(deps: AgentDeps): ToolSet {
         const dir = deps.exportsDir();
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-        const base = jobId === undefined ? "主简历" : `定制简历-${jobId}`;
-        const fileName = `${base.replace(/[^\w\u4e00-\u9fa5-]/g, "_")}-${stamp}.pdf`;
+        const base =
+          jobId === undefined
+            ? resumePdfBaseName(
+                markdown,
+                resumes.list().items[0]?.name ?? "我的简历",
+                baseline?.version ?? null,
+              )
+            : `定制简历-${jobId}-${stamp}`;
+        const fileName = `${base.replace(/[^\w\u4e00-\u9fa5-]/g, "_")}.pdf`;
         const target = path.join(dir, fileName);
         await deps.writeResumePdf(
           { markdown, fileName, imageUrls: uploadImageUrls(deps, markdown) },

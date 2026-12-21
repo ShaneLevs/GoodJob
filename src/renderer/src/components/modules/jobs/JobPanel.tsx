@@ -44,13 +44,13 @@ import { DetailGrid, DetailItem, DetailSection, ExternalLink, MapLink } from "..
 
 /** 无定制稿时让主 Agent 起草的指令（填进对话输入框，不自动发送）。 */
 const TAILORED_DRAFT_PROMPT =
-  "请基于主简历（resume_read）和这个岗位的 JD，生成一份定制简历初稿：针对 JD 取舍改写，用 resume_tailored_write 写入。写完简述你做了哪些取舍。";
+  "请基于主简历的最新定稿基准（先用 resume_versions_list 查最新定稿版本，再用 resume_read({ version }) 读取；还没有定稿时用 resume_read() 读当前稿）和这个岗位的 JD，生成一份定制简历初稿：针对 JD 取舍改写，用 resume_tailored_write 写入。写完简述你做了哪些取舍。";
 /** 已有定制稿时只把优化提示词填进输入框。 */
 const TAILORED_OPTIMIZE_PROMPT =
-  "请先读一遍这个岗位的定制简历（resume_tailored_read）和主简历，对照 JD 找出最该优化的 2–3 处；然后直接改写并用 resume_tailored_write 整体覆写，写完说明这次改了什么。";
+  "请先读一遍这个岗位的定制简历（resume_tailored_read），再用 resume_versions_list / resume_read({ version }) 读主简历的最新定稿基准（还没有定稿时读当前稿），对照 JD 找出最该优化的 2–3 处；然后直接改写并用 resume_tailored_write 整体覆写，写完说明这次改了什么。";
 /** 无话术时让主 Agent 起草的指令。 */
 const SCRIPT_DRAFT_PROMPT =
-  "请为这个岗位生成面试话术初稿：先看 JD（workspace_overview）和主简历（resume_read）；按「自我介绍 / 项目深挖 / 反问环节」组织，用 script_write 写入。";
+  "请为这个岗位生成面试话术初稿：先看 JD（workspace_overview）和主简历最新定稿基准（用 resume_versions_list 查版本后 resume_read({ version })；还没有定稿时读当前稿）；按「自我介绍 / 项目深挖 / 反问环节」组织，用 script_write 写入。";
 
 /** 面板与主对话 / 其它面板之间的钩子（父级 App 提供）。 */
 export interface PanelHostActions {

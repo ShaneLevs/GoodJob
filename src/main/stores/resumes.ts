@@ -10,11 +10,14 @@ import type {
   ResumeDoc,
   ResumeDocTarget,
   ResumeFileEvent,
+  ResumeFinalizeResult,
   ResumeListState,
   ResumeMeta,
+  ResumeVersionMeta,
   ScriptDoc,
   TailoredDoc,
 } from "@shared/types";
+import { resumeDisplayName } from "@shared/resume-name";
 
 import { ensureDir, writeJsonFile, type WorkspacePaths } from "../workspace/paths";
 import { RESUME_STARTER } from "../agent/prompts/resume-format";
@@ -32,14 +35,16 @@ interface ResumeIndex {
 }
 
 /**
- * 简历模块的持久化：`<workspace>/resumes/` 下一份主简历一个文件夹。
+ * 简历模块的持久化：每个工作空间只有一份主简历，文件夹固定是 `resumes/<resumeId>/`。
  *
  * ```
  * resumes/
- *   index.json                 名字等元数据（目录名一律 ID，改名不动磁盘）
+ *   index.json                 当前唯一主简历的元数据（旧版可能有多条，启动时收敛为一条，
+ *                              其余旧文件夹留在磁盘上不再使用）
  *   <resumeId>/
- *     resume.md                主简历正文（唯一源，人与 Agent 共编）
- *     history/                 每次覆盖写入前的快照
+ *     resume.md                当前主简历工作稿（唯一可编辑源，人与 Agent 共编）
+ *     history/                 每次覆盖写入前的自动快照（防丢底稿，不曝光为正式版本）
+ *     versions/                定稿版本：v1.md / v2.md…（不可变快照）+ index.json 元数据
  *     tailored/<jobId>.md      岗位定制简历（与岗位 1:1，key = jobId；
  *                              P1 的旧 name 版文件仍可按文件名读取）
  *     tailored/history/        定制稿覆盖写入前的快照
@@ -49,6 +54,9 @@ interface ResumeIndex {
  *     upload/                  只读兼容位：上传现在统一落工作空间的 uploads/，
  *                              这里留给老数据；正文里的 `upload/x.png` 先找这里
  * ```
+ *
+ * 定稿生成不可变版本；之后继续编辑只改 resume.md（当前工作稿），不会影响已定稿版本。
+ * 对外取用统一走 `readBaseline()`：有定稿取最新定稿，没有才回退当前工作稿。
  *
  * 文件写入会通过 watcher + 直接回调两条路径广播 `ResumeFileEvent`，
  * 编辑器据此热更新；两条路径可能重复触发，渲染层按内容幂等处理。
@@ -85,89 +93,87 @@ export class ResumeStore {
 
   list(): ResumeListState {
     const current = this.current();
-    let started = false;
-    if (current !== null) {
-      try {
-        const file = path.join(this.resumeDir(current.id), "resume.md");
-        // 工作空间刚建时会自动生成一份 starter（ensureDefault）。只有正文被改过
-        // （上传后 Agent 写入 / 手动编辑）才算「第一份简历」已经完成。
-        started = fs.readFileSync(file, "utf8").trim() !== RESUME_STARTER.trim();
-      } catch {
-        started = false;
-      }
+    if (current === null) {
+      return {
+        items: [],
+        currentId: null,
+        started: false,
+        versions: [],
+        modifiedSinceFinal: false,
+      };
     }
-    return { items: this.doc.items, currentId: this.doc.currentId, started };
-  }
-
-  create(name: string): ResumeListState {
-    const trimmed = name.trim() === "" ? "未命名简历" : name.trim();
-    const id = `rs_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    const dir = this.resumeDir(id);
-    ensureDir(dir);
-    this.ensureResumeSubdirs(dir);
-    this.writeMainFile(dir, RESUME_STARTER);
-
-    this.doc.items.push({ id, name: trimmed, createdAt: new Date().toISOString() });
-    if (this.doc.currentId === null) this.doc.currentId = id;
-    this.persistIndex();
-    this.restartWatchIfCurrent(id);
-    return this.list();
-  }
-
-  rename(id: string, name: string): ResumeListState {
-    const item = this.doc.items.find((entry) => entry.id === id);
-    const trimmed = name.trim();
-    if (item !== undefined && trimmed !== "") item.name = trimmed;
-    this.persistIndex();
-    return this.list();
-  }
-
-  remove(id: string): ResumeListState {
-    if (this.doc.items.length <= 1 && this.doc.items.some((item) => item.id === id)) {
-      throw new Error("至少保留一份简历");
-    }
-    this.doc.items = this.doc.items.filter((item) => item.id !== id);
-    if (this.doc.currentId === id) this.doc.currentId = this.doc.items[0]?.id ?? null;
-
+    const mainPath = path.join(this.resumeDir(current.id), "resume.md");
+    let content = "";
     try {
-      fs.rmSync(this.resumeDir(id), { recursive: true, force: true });
+      content = fs.readFileSync(mainPath, "utf8");
     } catch {
-      // 目录已被手动删掉之类的情况：索引才是事实，忽略磁盘错误。
+      content = "";
     }
-    this.persistIndex();
-    this.startWatch();
-    return this.list();
-  }
-
-  select(id: string): ResumeListState {
-    if (this.doc.items.some((item) => item.id === id)) {
-      this.doc.currentId = id;
-      this.persistIndex();
-      this.startWatch();
-    }
-    return this.list();
+    this.syncName(current, content);
+    // 工作空间刚建时会自动生成一份 starter（ensureDefault）。只有正文被改过
+    // （上传后 Agent 写入 / 手动编辑）才算「第一份简历」已经完成。
+    const started = content.trim() !== "" && content.trim() !== RESUME_STARTER.trim();
+    const versions = this.readVersions(current.id);
+    const latest = versions.at(-1);
+    const modifiedSinceFinal =
+      latest !== undefined && content.trim() !== "" && sha256(content) !== latest.sha256;
+    return {
+      items: [{ ...current }],
+      currentId: current.id,
+      started,
+      versions,
+      modifiedSinceFinal,
+    };
   }
 
   read(target: ResumeDocTarget): ResumeDoc | null {
     const current = this.current();
     if (current === null) return null;
+    if (target.kind === "baseline") {
+      const baseline = this.readBaseline();
+      if (baseline === null) return null;
+      this.syncNameFromDisk(current);
+      return {
+        resumeId: current.id,
+        name: current.name,
+        target,
+        content: baseline.content,
+      };
+    }
+    if (target.kind === "finalized") {
+      const content = this.readVersion(target.version);
+      if (content === null) return null;
+      this.syncNameFromDisk(current);
+      return {
+        resumeId: current.id,
+        name: current.name,
+        target,
+        content,
+      };
+    }
     const file = this.targetFile(current.id, target);
     if (!fs.existsSync(file)) return null;
+    const content = fs.readFileSync(file, "utf8");
+    if (target.kind === "main") this.syncName(current, content);
     return {
       resumeId: current.id,
       name: current.name,
       target,
-      content: fs.readFileSync(file, "utf8"),
+      content,
     };
   }
 
   save(target: ResumeDocTarget, content: string): ResumeDoc | null {
+    if (target.kind !== "main" && target.kind !== "tailored") {
+      throw new Error("定稿版本只读，不能直接修改；请切回当前稿继续编辑。");
+    }
     const current = this.current();
     if (current === null) return null;
     const file = this.targetFile(current.id, target);
     if (target.kind === "main") {
       this.snapshotMain(this.resumeDir(current.id));
       this.writeMainFile(this.resumeDir(current.id), content);
+      this.syncName(current, content);
     } else {
       fs.writeFileSync(file, content, { mode: 0o600 });
       fs.chmodSync(file, 0o600);
@@ -178,6 +184,153 @@ export class ResumeStore {
       file: targetFileLabel(target),
     });
     return this.read(target);
+  }
+
+  /* ————————— 主简历定稿版本：versions/vN.md + versions/index.json ————————— */
+
+  /**
+   * 主简历定稿：把当前内容抽成一个不可变版本（v1 / v2…）。
+   *
+   * `draft` 可由界面传当前编辑器里的未保存内容：先保存进 resume.md（自动快照旧版），
+   * 再生成定稿，保证定稿的就是用户眼前这一版。内容与最新定稿完全一致时不重复生成。
+   */
+  finalizeMain(draft?: string): ResumeFinalizeResult {
+    const current = this.current();
+    if (current === null) throw new Error("还没有简历");
+    const dir = this.resumeDir(current.id);
+    const mainPath = path.join(dir, "resume.md");
+    if (draft !== undefined) {
+      if (draft.trim() === "" || draft.trim() === RESUME_STARTER.trim()) {
+        throw new Error("主简历还没有填写内容，先补充内容再定稿。");
+      }
+      const existing = fs.existsSync(mainPath) ? fs.readFileSync(mainPath, "utf8") : "";
+      if (draft !== existing) {
+        this.snapshotMain(dir);
+        this.writeMainFile(dir, draft);
+        this.syncName(current, draft);
+        this.emitFileChanged({ resumeId: current.id, kind: "main", file: "main" });
+      }
+    }
+    const content = fs.existsSync(mainPath) ? fs.readFileSync(mainPath, "utf8") : "";
+    if (content.trim() === "" || content.trim() === RESUME_STARTER.trim()) {
+      throw new Error("主简历还没有填写内容，先补充内容再定稿。");
+    }
+    this.syncName(current, content);
+    const sha = sha256(content);
+    const versions = this.readVersions(current.id);
+    const latest = versions.at(-1) ?? null;
+    if (latest !== null && latest.sha256 === sha) {
+      return { state: this.list(), created: false, version: latest };
+    }
+    const version = this.nextVersionNumber(current.id, versions);
+    const finalizedAt = new Date().toISOString();
+    const meta: ResumeVersionMeta = { version, finalizedAt, sha256: sha };
+    const versionsDir = this.versionsDir(current.id);
+    ensureDir(versionsDir);
+    const versionFile = path.join(versionsDir, `v${version}.md`);
+    fs.writeFileSync(versionFile, content, { mode: 0o600 });
+    fs.chmodSync(versionFile, 0o600);
+    writeJsonFile(this.versionsIndexFile(current.id), { versions: [...versions, meta] });
+    this.emitFileChanged({ resumeId: current.id, kind: "main", file: "main" });
+    return { state: this.list(), created: true, version: meta };
+  }
+
+  /** 读取某个定稿版本的正文；不存在返回 null。 */
+  readVersion(version: number): string | null {
+    const current = this.current();
+    if (current === null) return null;
+    if (!Number.isInteger(version) || version <= 0) return null;
+    const meta = this.readVersions(current.id).find((item) => item.version === version);
+    if (meta === undefined) return null;
+    const file = path.join(this.versionsDir(current.id), `v${version}.md`);
+    if (!fs.existsSync(file)) return null;
+    return fs.readFileSync(file, "utf8");
+  }
+
+  /**
+   * 对外取用的简历基准：有定稿取最新定稿，没有任何定稿时回退当前工作稿。
+   * 岗位匹配 / 招呼语 / 自我介绍 / 语料优化 / 面试基准 / 导出等都走这里，
+   * 保证「后面再改当前稿只是改副本」，不会影响已定稿投递口径。
+   */
+  readBaseline(): { content: string; version: number | null } | null {
+    const current = this.current();
+    if (current === null) return null;
+    const versions = this.readVersions(current.id);
+    const latest = versions.at(-1);
+    if (latest !== undefined) {
+      const content = this.readVersion(latest.version);
+      if (content !== null) return { content, version: latest.version };
+    }
+    const file = path.join(this.resumeDir(current.id), "resume.md");
+    if (!fs.existsSync(file)) return null;
+    return { content: fs.readFileSync(file, "utf8"), version: null };
+  }
+
+  private readVersions(resumeId: string): ResumeVersionMeta[] {
+    try {
+      const raw: unknown = JSON.parse(
+        fs.readFileSync(this.versionsIndexFile(resumeId), "utf8"),
+      );
+      if (typeof raw !== "object" || raw === null) return [];
+      const record = raw as Record<string, unknown>;
+      if (!Array.isArray(record.versions)) return [];
+      const versions: ResumeVersionMeta[] = [];
+      for (const entry of record.versions) {
+        if (typeof entry !== "object" || entry === null) continue;
+        const item = entry as Record<string, unknown>;
+        const version = typeof item.version === "number" ? item.version : 0;
+        if (!Number.isInteger(version) || version <= 0) continue;
+        if (versions.some((existing) => existing.version === version)) continue;
+        const finalizedAt = typeof item.finalizedAt === "string" ? item.finalizedAt : "";
+        const sha256Value = typeof item.sha256 === "string" ? item.sha256 : "";
+        if (finalizedAt === "" || sha256Value === "") continue;
+        if (!fs.existsSync(path.join(this.versionsDir(resumeId), `v${version}.md`))) continue;
+        versions.push({ version, finalizedAt, sha256: sha256Value });
+      }
+      return versions.sort((a, b) => a.version - b.version);
+    } catch {
+      return [];
+    }
+  }
+
+  private nextVersionNumber(resumeId: string, versions: readonly ResumeVersionMeta[]): number {
+    let max = versions.at(-1)?.version ?? 0;
+    try {
+      const entries = fs.readdirSync(this.versionsDir(resumeId));
+      for (const name of entries) {
+        const match = name.match(/^v(\d+)\.md$/);
+        if (match === null) continue;
+        const value = Number(match[1]);
+        if (Number.isInteger(value) && value > max) max = value;
+      }
+    } catch {
+      // versions/ 还不存在时按索引里的最大版本号递增即可。
+    }
+    return max + 1;
+  }
+
+  private versionsDir(resumeId: string): string {
+    return path.join(this.resumeDir(resumeId), "versions");
+  }
+
+  private versionsIndexFile(resumeId: string): string {
+    return path.join(this.versionsDir(resumeId), "index.json");
+  }
+
+  private syncName(meta: ResumeMeta, content: string): void {
+    const next = resumeDisplayName(content);
+    if (meta.name === next) return;
+    meta.name = next;
+    this.persistIndex();
+  }
+
+  private syncNameFromDisk(meta: ResumeMeta): void {
+    try {
+      const file = path.join(this.resumeDir(meta.id), "resume.md");
+      if (fs.existsSync(file)) this.syncName(meta, fs.readFileSync(file, "utf8"));
+    } catch {
+      // 读不到正文时保留索引里的名字。
+    }
   }
 
   listTailored(): TailoredDoc[] {
@@ -248,12 +401,10 @@ export class ResumeStore {
   }
 
   /**
-   * 删除岗位时清理与它 1:1 的简历副产物：所有主简历文件夹里的
-   * `tailored/<jobId>.md`、`scripts/<jobId>.md` / `.json`，连同对应的历史快照。
-   *
-   * 定制稿与话术按「当前简历」写入，但工作空间里可能有多份主简历——
-   * 用户换过主简历后，老简历文件夹里的同名岗位产物同样属于这个岗位，一并清掉。
-   * 当前简历被改动时广播事件，打开着的编辑器 / 列表会跟着刷新。
+   * 删除岗位时清理与它 1:1 的简历副产物：定制稿与话术按当前主简历文件夹写入，
+   * 但旧版工作空间里可能还留着不再展示的多余主简历文件夹——当前与旧文件夹里的
+   * `tailored/<jobId>.md`、`scripts/<jobId>.md` / `.json` 连同历史快照一并清掉，
+   * 避免磁盘上留下悬空的定制稿 / 话术（当前简历改动时广播事件刷新界面）。
    */
   removeJobArtifacts(jobId: string): void {
     let key: string;
@@ -265,9 +416,11 @@ export class ResumeStore {
     const currentId = this.doc.currentId;
     let currentTailored = false;
     let currentScript = false;
-    for (const meta of this.doc.items) {
-      const tailoredDir = path.join(this.resumeDir(meta.id), "tailored");
-      const scriptsDir = path.join(this.resumeDir(meta.id), "scripts");
+    // 旧版工作空间可能还留着多份主简历的孤儿文件夹（已不展示）；删除岗位时
+    // 连同这些旧文件夹里的同名产物一起清掉，避免磁盘上留下悬空定制稿 / 话术。
+    for (const resumeId of this.resumeDirIds()) {
+      const tailoredDir = path.join(this.resumeDir(resumeId), "tailored");
+      const scriptsDir = path.join(this.resumeDir(resumeId), "scripts");
       const tailoredFile = removeFileIfExists(path.join(tailoredDir, `${key}.md`));
       const tailoredHistory = removePrefixedFiles(path.join(tailoredDir, "history"), key);
       const scriptFile = removeFileIfExists(path.join(scriptsDir, `${key}.md`));
@@ -275,7 +428,7 @@ export class ResumeStore {
       const scriptHistory = removePrefixedFiles(path.join(scriptsDir, "history"), key);
       const tailored = tailoredFile || tailoredHistory;
       const script = scriptFile || scriptSidecar || scriptHistory;
-      if (meta.id !== currentId) continue;
+      if (resumeId !== currentId) continue;
       currentTailored = currentTailored || tailored;
       currentScript = currentScript || script;
     }
@@ -544,16 +697,32 @@ export class ResumeStore {
 
   private ensureResumeSubdirs(dir: string): void {
     ensureDir(path.join(dir, "history"));
+    ensureDir(path.join(dir, "versions"));
     ensureDir(path.join(dir, "tailored"));
     ensureDir(path.join(dir, "scripts"));
     ensureDir(path.join(dir, "reports"));
     ensureDir(path.join(dir, "upload"));
   }
 
+  private resumeDirIds(): string[] {
+    try {
+      return fs
+        .readdirSync(this.workspace.resumes, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name);
+    } catch {
+      return [];
+    }
+  }
+
   private targetFile(id: string, target: ResumeDocTarget): string {
-    return target.kind === "main"
-      ? path.join(this.resumeDir(id), "resume.md")
-      : path.join(this.resumeDir(id), "tailored", `${normalizeTailoredName(target.name)}.md`);
+    if (target.kind === "main") {
+      return path.join(this.resumeDir(id), "resume.md");
+    }
+    if (target.kind === "tailored") {
+      return path.join(this.resumeDir(id), "tailored", `${normalizeTailoredName(target.name)}.md`);
+    }
+    throw new Error("这个读取目标不是可编辑文件。");
   }
 
   private writeMainFile(dir: string, content: string): void {
@@ -616,10 +785,6 @@ export class ResumeStore {
     );
   }
 
-  private restartWatchIfCurrent(id: string): void {
-    if (this.doc.currentId === id) this.startWatch();
-  }
-
   private startWatch(): void {
     this.stopWatch();
     const current = this.current();
@@ -677,16 +842,25 @@ export class ResumeStore {
       this.ensureResumeSubdirs(dir);
       this.writeMainFile(dir, RESUME_STARTER);
       this.doc = {
-        items: [{ id, name: "我的简历", createdAt: new Date().toISOString() }],
+        items: [{ id, name: resumeDisplayName(RESUME_STARTER), createdAt: new Date().toISOString() }],
         currentId: id,
       };
       this.persistIndex();
       return;
     }
-    if (this.doc.currentId === null || !this.doc.items.some((item) => item.id === this.doc.currentId)) {
-      this.doc.currentId = this.doc.items[0]?.id ?? null;
-      this.persistIndex();
-    }
+    // 单主简历迁移：旧版索引可能有多条。保留当前选中的那份，其余文件夹留在磁盘
+    // 但不再出现在索引里（不删除用户数据）；索引立即收敛为一条。
+    const chosen =
+      this.doc.items.find((item) => item.id === this.doc.currentId) ?? this.doc.items[0]!;
+    const changed =
+      this.doc.items.length !== 1 ||
+      this.doc.currentId !== chosen.id ||
+      this.doc.items[0]?.id !== chosen.id;
+    this.doc = { items: [chosen], currentId: chosen.id };
+    const dir = this.resumeDir(chosen.id);
+    ensureDir(dir);
+    this.ensureResumeSubdirs(dir);
+    if (changed) this.persistIndex();
   }
 
   private persistIndex(): void {
@@ -726,7 +900,7 @@ export class ResumeStore {
 }
 
 function targetFileLabel(target: ResumeDocTarget): string {
-  return target.kind === "main" ? "main" : normalizeTailoredName(target.name);
+  return target.kind === "main" ? "main" : target.kind === "tailored" ? normalizeTailoredName(target.name) : target.kind;
 }
 
 /** 删文件（不存在算成功）；返回是否真的删掉了。 */

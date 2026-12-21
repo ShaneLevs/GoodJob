@@ -153,9 +153,9 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
     }),
     resume_read: tool({
       description:
-        "读取主简历 resume.md 的完整内容（定制稿的底稿；这个岗位没有定制稿时，本场以主简历为基准）。开场准备时一次性读取，后续只在需核对事实或读新资料时再读。",
+        "读取主简历基准（最新定稿版本，还没有定稿时回退当前工作稿；定制稿的底稿；这个岗位没有定制稿时，本场以主简历为基准）。开场准备时一次性读取，后续只在需核对事实或读新资料时再读。",
       inputSchema: z.object({}),
-      execute: () => resumes.read({ kind: "main" })?.content ?? "",
+      execute: () => resumes.readBaseline()?.content ?? "",
     }),
     job_tailored_read: tool({
       description:
