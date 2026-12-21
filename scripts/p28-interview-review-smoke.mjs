@@ -170,7 +170,10 @@ function promptText(options) {
   return parts.join("\n");
 }
 
-/** 按队列返回响应的 mock 模型：元素可以是对象（JSON 输出）、字符串（原样文本）或 Error（抛错）。 */
+/**
+ * 按队列返回响应的 mock 模型：元素可以是对象（JSON 输出）、字符串（原样文本）、
+ * Error（抛错）或 { __tool, input }（一次工具调用，用于验证 Agent 工具路径）。
+ */
 function mockQueue(responses) {
   let index = 0;
   const prompts = [];
@@ -180,6 +183,24 @@ function mockQueue(responses) {
       const next = responses[Math.min(index, responses.length - 1)];
       index += 1;
       if (next instanceof Error) throw next;
+      if (next !== null && typeof next === "object" && typeof next.__tool === "string") {
+        return {
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: `call_${index}`,
+              toolName: next.__tool,
+              input: JSON.stringify(next.input ?? {}),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: undefined },
+          usage: {
+            inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 10, text: 10, reasoning: 0 },
+          },
+          warnings: [],
+        };
+      }
       const text = typeof next === "string" ? next : JSON.stringify(next);
       return result(text);
     },
@@ -732,6 +753,45 @@ try {
     passed += 1;
     assert.match(mock.prompts[0], /本场没有记录的题目/, "空白场次提示词说明没有题目记录");
     ok(!mock.prompts[0].includes("候选人："), "空白场次提示词没有候选人回答");
+  }
+
+  // 工具路径：读原文 → 首次提交被校验挡回 → 按错误修正再次提交成功后落库。
+  {
+    const env = await createHarness();
+    const { interview } = seedInterview(env);
+    const badSubmission = makeOutput({ dimensions: makeOutput().dimensions.slice(0, 3) });
+    const mock = mockQueue([
+      { __tool: "interview_transcript_read", input: {} },
+      { __tool: "submit_interview_review", input: badSubmission },
+      { __tool: "submit_interview_review", input: makeOutput() },
+    ]);
+    const service = makeService(env, () => mock.model);
+    env.interviews.finish(interview.id);
+    await service.start(interview.id);
+    const stored = env.interviews.get(interview.id);
+    equal(stored.reviewStatus, "ready", "工具路径：校验挡回后自我修正提交成功");
+    equal(stored.review.score, 80, "工具路径落库 score");
+    equal(stored.review.dimensions.length, 4, "工具路径落库四维");
+    equal(mock.calls, 3, "工具路径调用次数 = 读原文 + 两次提交");
+  }
+  // 工具路径：只读工具能读最新材料，提交工具拒绝越界证据并允许模型改正。
+  {
+    const env = await createHarness();
+    const { job, interview } = seedInterview(env);
+    const badEvidence = makeOutput();
+    badEvidence.dimensions[0].evidence = [{ roundNo: 99, quote: "编造的题号" }];
+    const mock = mockQueue([
+      { __tool: "interview_job_read", input: {} },
+      { __tool: "submit_interview_review", input: badEvidence },
+      { __tool: "submit_interview_review", input: makeOutput() },
+    ]);
+    const service = makeService(env, () => mock.model);
+    env.interviews.finish(interview.id);
+    await service.start(interview.id);
+    const stored = env.interviews.get(interview.id);
+    equal(stored.reviewStatus, "ready", "工具路径：越界证据被挡回后改正成功");
+    equal(stored.review.dimensions[0].evidence[0].roundNo, 1, "落库证据为改正后的题号");
+    ok(job.id !== undefined && mock.calls === 3, "读岗位 + 两次提交共 3 次模型调用");
   }
 
   // ———————————————— 3. 失败重试 / 人话原因 / 模型不可用 ————————————————

@@ -264,7 +264,9 @@ main       app/context.ts（store / service 装配）
   key 是 `subagentBrowserKey(...)`，与模块会话分开。
 - 后台 `resume-integrity` 任务直接复用 `resume-review` 的 `references/scoring-rubric.md`
   作为评分规则，输出 `score` + 整页 HTML；评分卡在 sandbox iframe 里渲染，
-  渲染前经 DOMPurify 清洗并注入 CSP。
+  渲染前经 DOMPurify 清洗并注入 CSP。评分本身是服务内 `ToolLoopAgent`：
+  `resume_read` 读最新主简历 + `submit_integrity_report` 工具提交，工具侧校验分数范围与
+  报告正文、校验错误回传模型自纠（最多 4 步）；模型只回正文 JSON 时按兜底解析落库。
 - 审批分级：只读自动放行；工作空间内写文件自动放行但先快照到 `history/`；
   邮件外发、浏览器脚本 `ego_run` 走 `toolApproval` 界面审批（每次弹，展示 purpose
   与代码片段）；导出始终审批。
@@ -471,6 +473,9 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   多次仍未通过时保留最后尝试原文为 `Job.matchFallback`（纯文本兜底，不伪造分数、不清跳过标记），
   `finishReason=length` 放宽输出上限重试。`scoring/errors.ts` 按 AI SDK 错误类型分流：
   401/403 直接失败并指向设置、429 提示稍后、其余网络错重试一次。
+  `resume-integrity` 与独立复盘评估器同属服务内 `ToolLoopAgent` 模式，分别经
+  `submit_integrity_report` / `submit_interview_review` 工具提交结构化结果，不再走单次
+  `generateText + Output.object`。
 - **招呼语（E）**：`task` 类型 `job-greeting` 只出草稿（不发送）。`Job.greeting` 存正文 /
   来源 / 确认时间 / 质量提醒；已确认的正文不会被重生成覆盖，编辑走 CAS
   （`expectedText` + `expectedConfirmedAt`）。最近 8 条已确认招呼语的首个分句注入提示词，

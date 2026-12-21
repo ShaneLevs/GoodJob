@@ -1,9 +1,9 @@
 import {
   APICallError,
   NoObjectGeneratedError,
-  Output,
   RetryError,
-  generateText,
+  ToolLoopAgent,
+  tool,
   type LanguageModel,
 } from "ai";
 import { z } from "zod";
@@ -43,9 +43,10 @@ import type { ResumeStore } from "../stores/resumes";
  *
  * 面试官结束面试（interview_finish）后由 main 自动启动一次：只读本场完整对话原文、
  * 轮次记录、岗位 / JD、基准简历、公司档案与调研快照、形式与侧重点，用当前已配置的
- * 文本模型 / 该面试会话模型做一次结构化输出（generateText + Output.object），
- * 归一化校验后落库 InterviewsStore。不走聊天工具、不联网、不改工作空间其它数据；
- * 请求 / 解析失败自动重试一次，仍失败写入人话失败态供界面重试。
+ * 文本模型 / 该面试会话模型跑服务内 ToolLoopAgent（只读材料工具 + submit_interview_review
+ * 工具提交结构化结果，校验错误回传给模型自我修正），归一化校验后落库 InterviewsStore。
+ * 不走主 Agent 的会话工具面、不联网、不改工作空间其它数据；模型仍可直接输出 JSON 文本时
+ * 按旧路径解析兜底。请求 / 解析失败自动重试一次，仍失败写入人话失败态供界面重试。
  *
  * 并发与幂等：
  * - 同一场面试同时只允许一个 run（active map）；
@@ -60,10 +61,15 @@ const CONTROL_PREFIXES = ["（面试开始", "（我选择提前结束", "（面
 const CONTROL_PATTERN = /^（(?:面试开始|我选择提前结束|面试结束|系统)/;
 
 const REVIEW_RETRY_REMINDER =
-  "\n\n【重试提醒】上一次输出未通过校验或请求失败。请严格按上面的 JSON 结构完整输出：" +
+  "\n\n【重试提醒】上一次输出未通过校验或请求失败。请严格按上面的 JSON 结构完整输出（优先调用 submit_interview_review 提交）：" +
   "四维必须齐全且按 expression / depth / structure / match 顺序；roundAssessments 必须与轮次记录一一对应；" +
   "有分数的维度必须提供本场原话证据；证据不足的维度 score 写 null 并在 comment 写明「本场未考察到 / 证据不足」；" +
   "不要输出 JSON 以外的解释文字。";
+
+/** 复盘 Agent 的步数上限：读材料 + 校验提交 + 至多两次按校验错误自我修正。 */
+const REVIEW_AGENT_MAX_STEPS = 5;
+/** 结构化提交工具名（服务内部工具，不挂到主 Agent / 子 Agent 工具面）。 */
+const REVIEW_SUBMIT_TOOL = "submit_interview_review";
 
 const reviewOutputSchema = z.object({
   score: z.number().nullable(),
@@ -100,6 +106,30 @@ const reviewOutputSchema = z.object({
 });
 
 export type ReviewOutput = z.infer<typeof reviewOutputSchema>;
+
+/** 兜底解析：模型不接受工具调用时，按旧行为从正文 JSON 解析结构化复盘。 */
+function parseReviewOutputText(text: string): ReviewOutput | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const fenced = trimmed.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i);
+  const unfenced = fenced ? fenced[1]!.trim() : trimmed;
+  const candidates = [unfenced];
+  const start = unfenced.indexOf("{");
+  const end = unfenced.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    const sliced = unfenced.slice(start, end + 1);
+    if (sliced !== unfenced) candidates.push(sliced);
+  }
+  for (const candidate of candidates) {
+    try {
+      const parsed = reviewOutputSchema.safeParse(JSON.parse(candidate));
+      if (parsed.success) return parsed.data;
+    } catch {
+      // 继续尝试下一个候选片段
+    }
+  }
+  return null;
+}
 
 /** 复盘输出校验错误（归类为「返回结果不完整」）。 */
 export class InterviewReviewValidationError extends Error {
@@ -222,6 +252,20 @@ function describeTurns(turns: TranscriptTurn[]): string {
     .join("\n\n");
 }
 
+function describeJob(job: Job | null): string {
+  if (job === null) {
+    return "（岗位档案不存在或已删除：只基于本场对话与简历资料复盘，不要编造岗位要求。）";
+  }
+  return [
+    `岗位标题：${job.title}`,
+    job.salaryBand.trim() === "" ? "" : `薪资：${job.salaryBand.trim()}`,
+    job.baseLocation.trim() === "" ? "" : `Base 地：${job.baseLocation.trim()}`,
+    `JD：\n${job.jd.trim() === "" ? "（JD 为空）" : job.jd.trim()}`,
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
 /** 组织独立复盘评估器的完整输入提示词（只读材料 + 评分 / 证据 / 输出要求）。 */
 export function buildInterviewReviewPrompt(input: {
   interview: Interview;
@@ -233,21 +277,19 @@ export function buildInterviewReviewPrompt(input: {
 }): string {
   const { interview, job, company, resumeLabel, resumeText, turns } = input;
   const focus = interview.config.focus.trim();
-  const jobBlock =
-    job === null
-      ? "（岗位档案不存在或已删除：只基于本场对话与简历资料复盘，不要编造岗位要求。）"
-      : [
-          `岗位标题：${job.title}`,
-          job.salaryBand.trim() === "" ? "" : `薪资：${job.salaryBand.trim()}`,
-          job.baseLocation.trim() === "" ? "" : `Base 地：${job.baseLocation.trim()}`,
-          `JD：\n${job.jd.trim() === "" ? "（JD 为空）" : job.jd.trim()}`,
-        ]
-          .filter((line) => line !== "")
-          .join("\n");
+  const jobBlock = describeJob(job);
 
   return [
     "你是 GoodJob 的独立复盘评估器。一名候选人刚完成一场模拟面试，被绑定岗位的面试官已经结束面试（interview_finish），现在由你只读地复盘本场问答并输出结构化总评。",
-    "你只能输出本场复盘结果，不提问、不改工作空间数据、不调用任何工具、不联网。不要输出 JSON 以外的文字。",
+    "你是只读的：可以用工具重新查看本场材料，并通过 submit_interview_review 提交结构化复盘结果；不提问、不改工作空间数据、不联网。优先用 submit_interview_review 提交结果；工具返回 ok=false 时按 errors 修正后重新提交；只有无法调用工具时才直接输出 JSON 文本，不要输出 JSON 以外的文字。",
+    "",
+    "【可用工具】",
+    "- interview_transcript_read：读取本场完整对话原文（候选人真实回答的权威依据）",
+    "- interview_rounds_read：读取本场结构化题号 / 题目 / 追问 / 回答要点",
+    "- interview_job_read：读取岗位档案与 JD",
+    "- interview_company_read：读取公司档案与调研快照",
+    "- interview_resume_read：读取基准简历（有定制稿时优先定制稿）",
+    "- submit_interview_review：提交结构化复盘结果（工具侧校验四维 / 证据 / 逐题对齐，未通过时按返回错误修正后再提交）",
     "",
     "【岗位档案与 JD】",
     jobBlock,
@@ -283,7 +325,7 @@ export function buildInterviewReviewPrompt(input: {
     "7. referenceAnswer：可选，只给关键失分题（建议至多 2–3 题）。内容是「参考回答思路 / 改写示范」：基于候选人真实的简历经历与本场回答重新组织（例如用 STAR 排结构、指出该补哪类真实数字、先结论后展开）；不得变更或编造公司 / 项目 / 职责 / 数字，缺真实数据的地方提示补充真实数据，不替候选人造数；正文开头必须标注「参考回答思路（不是标准答案）」。",
     "8. overall：总体结论（2–4 句或一小段 Markdown），说清整体表现与最值得改进的一点；新流程不再把四维分数表写进 overall。",
     "9. strengths（亮点）、weaknesses（风险与不足）、suggestions（改进建议）：保留数组字段；每条尽量对应具体轮次或原话（引用或概述候选人原话）；suggestions 必须是可执行动作，且至少一条落在本场具体失分点 / 具体回答上。",
-    "10. 只输出一个符合下面结构的 JSON 对象（不要 Markdown 代码块、不要解释）：",
+    "10. 调用 submit_interview_review 提交一个符合下面结构的对象（不要 Markdown 代码块、不要额外解释）；若无法调用工具，就直接输出同一结构的 JSON 对象：",
     "{",
     '  "score": 0-100 的整数或 null,',
     '  "overall": "总体结论",',
@@ -681,14 +723,7 @@ export class InterviewReviewService {
     const job = this.deps.jobs.get(latest.jobId);
     const company =
       job === null || job.companyId === null ? null : this.deps.companies.get(job.companyId);
-    const tailored = this.deps.resumes.readTailored(latest.jobId);
-    const useTailored = tailored !== null && tailored.trim() !== "";
-    const resumeText = useTailored
-      ? tailored
-      : (this.deps.resumes.read({ kind: "main" })?.content ?? "");
-    const resumeLabel = useTailored
-      ? `该岗位定制简历（tailored/${latest.jobId}.md）`
-      : "主简历（main/resume.md）";
+    const baseline = this.readBaselineResume(latest.jobId);
     const messages = this.deps.conversations.get(`interview:${interviewId}`).messages;
     const turns = extractTranscriptTurns(messages);
     const effective = hasEffectiveAnswer(latest, turns);
@@ -696,28 +731,50 @@ export class InterviewReviewService {
       interview: latest,
       job,
       company,
-      resumeLabel,
-      resumeText,
+      resumeLabel: baseline.label,
+      resumeText: baseline.text,
       turns,
     });
 
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       if (controller.signal.aborted || !this.isCurrentRun(interviewId, token)) return;
+      // 每次尝试独立状态：模型可通过 submit_interview_review 自纠提交，直到通过校验或步数用尽。
+      const state: { accepted: InterviewReview | null; lastReason: string } = {
+        accepted: null,
+        lastReason: "",
+      };
       try {
-        const result = await generateText({
+        const agent = new ToolLoopAgent({
           model,
-          output: Output.object({ schema: reviewOutputSchema }),
-          abortSignal: controller.signal,
+          tools: this.buildReviewTools(interviewId, state),
+          stopWhen: ({ steps }) =>
+            state.accepted !== null || steps.length >= REVIEW_AGENT_MAX_STEPS,
           maxRetries: 0,
           maxOutputTokens: target.maxOutputTokens,
+        });
+        const result = await agent.generate({
           prompt: attempt === 1 ? basePrompt : `${basePrompt}${REVIEW_RETRY_REMINDER}`,
+          abortSignal: controller.signal,
         });
         if (controller.signal.aborted || !this.isCurrentRun(interviewId, token)) return;
-        const normalized = normalizeInterviewReview(result.output, {
-          rounds: latest.rounds,
-          hasEffectiveAnswer: effective,
-        });
+
+        let normalized = state.accepted;
+        if (normalized === null) {
+          // 兜底：模型未调用提交工具时，按旧行为解析正文 JSON（仍是同一套归一化校验）。
+          const parsed = parseReviewOutputText(result.text);
+          if (parsed === null) {
+            throw new InterviewReviewValidationError(
+              state.lastReason !== ""
+                ? state.lastReason
+                : "模型没有通过 submit_interview_review 提交有效的复盘结果。",
+            );
+          }
+          normalized = normalizeInterviewReview(parsed, {
+            rounds: latest.rounds,
+            hasEffectiveAnswer: effective,
+          });
+        }
         if (controller.signal.aborted || !this.isCurrentRun(interviewId, token)) return;
         const existing = this.deps.interviews.get(interviewId);
         if (
@@ -734,6 +791,8 @@ export class InterviewReviewService {
           model: `${target.providerName}/${target.modelName}`,
           score: normalized.score,
           attempts: attempt,
+          steps: result.steps.length,
+          submittedViaTool: state.accepted !== null,
         });
         return;
       } catch (error) {
@@ -756,6 +815,117 @@ export class InterviewReviewService {
         ? DEFAULT_REVIEW_ERROR
         : humanizeInterviewReviewError(lastError);
     this.fail(interviewId, reason, trace);
+  }
+
+  /** 基准简历：有非空定制稿优先定制稿，否则主简历。 */
+  private readBaselineResume(jobId: string): { label: string; text: string } {
+    const tailored = this.deps.resumes.readTailored(jobId);
+    if (tailored !== null && tailored.trim() !== "") {
+      return { label: `该岗位定制简历（tailored/${jobId}.md）`, text: tailored };
+    }
+    const main = this.deps.resumes.read({ kind: "main" })?.content ?? "";
+    return { label: "主简历（main/resume.md）", text: main };
+  }
+
+  /**
+   * 复盘评估 Agent 的工具面：只读材料 + 结构化提交。
+   * 所有读取都绑定当前 interviewId 且每次重新读最新记录；提交只登记结果，落库仍由 run() 的
+   * 状态机在确认面试未删除 / 仍为生成中后完成（晚到结果不写回）。
+   */
+  private buildReviewTools(
+    interviewId: string,
+    state: { accepted: InterviewReview | null; lastReason: string },
+  ) {
+    const interactionKey = `interview:${interviewId}` as const;
+    const roundsTool = tool({
+      description: "读取本场面试的结构化题目记录（题号 / 题目 / 追问 / 面试官记录的回答要点）。",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const latest = this.deps.interviews.get(interviewId);
+        if (latest === null) return "（面试记录不存在或已被删除）";
+        return describeRounds(latest.rounds);
+      },
+    });
+    const transcriptTool = tool({
+      description:
+        "读取本场完整对话原文（候选人真实回答的唯一权威依据，已排除系统控制消息与工具调用）。",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const doc = this.deps.conversations.get(interactionKey);
+        return describeTurns(extractTranscriptTurns(doc.messages));
+      },
+    });
+    const jobTool = tool({
+      description: "读取本场绑定岗位的档案与 JD。",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const latest = this.deps.interviews.get(interviewId);
+        return describeJob(latest === null ? null : this.deps.jobs.get(latest.jobId));
+      },
+    });
+    const companyTool = tool({
+      description: "读取本场绑定岗位关联的公司档案与调研快照。",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const latest = this.deps.interviews.get(interviewId);
+        const job = latest === null ? null : this.deps.jobs.get(latest.jobId);
+        const company =
+          job === null || job.companyId === null ? null : this.deps.companies.get(job.companyId);
+        return describeCompany(company);
+      },
+    });
+    const resumeTool = tool({
+      description: "读取本场复盘用的基准简历（该岗位有非空定制稿时优先定制稿，否则主简历）。",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const latest = this.deps.interviews.get(interviewId);
+        if (latest === null) return "（面试记录不存在或已被删除）";
+        const baseline = this.readBaselineResume(latest.jobId);
+        const text = baseline.text.trim();
+        return `【基准简历】（${baseline.label}）\n${text === "" ? "（基准简历内容为空）" : text}`;
+      },
+    });
+    const submitTool = tool({
+      description:
+        "提交本场模拟面试复盘的结构化结果。工具会校验四维结构、分数口径、原话证据与逐题对齐；返回 ok=false 时按 errors 修正后再次调用本工具。",
+      inputSchema: reviewOutputSchema,
+      execute: async (raw) => {
+        const latest = this.deps.interviews.get(interviewId);
+        if (latest === null) {
+          return {
+            ok: false,
+            errors: ["面试记录不存在或已被删除，无法提交。"],
+            message: "面试记录不存在或已被删除。",
+          };
+        }
+        const turns = extractTranscriptTurns(this.deps.conversations.get(interactionKey).messages);
+        try {
+          const normalized = normalizeInterviewReview(raw, {
+            rounds: latest.rounds,
+            hasEffectiveAnswer: hasEffectiveAnswer(latest, turns),
+          });
+          state.accepted = normalized;
+          return { ok: true, message: "已通过结构与证据校验，不要重复提交。" };
+        } catch (error) {
+          const reason =
+            error instanceof InterviewReviewValidationError ? error.message : "复盘结构校验失败。";
+          state.lastReason = reason;
+          return {
+            ok: false,
+            errors: [reason],
+            message: `未通过结构与证据校验，请按 errors 修正后再次调用 ${REVIEW_SUBMIT_TOOL}。`,
+          };
+        }
+      },
+    });
+    return {
+      interview_rounds_read: roundsTool,
+      interview_transcript_read: transcriptTool,
+      interview_job_read: jobTool,
+      interview_company_read: companyTool,
+      interview_resume_read: resumeTool,
+      [REVIEW_SUBMIT_TOOL]: submitTool,
+    };
   }
 
   private fail(interviewId: string, reason: string, trace: string): void {

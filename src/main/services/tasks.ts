@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  ToolLoopAgent,
   generateText,
   NoObjectGeneratedError,
   Output,
@@ -104,6 +105,11 @@ const MAX_OUTPUT_TOKENS_CEILING = 65_536;
  * 每次工具调用失败都会作为 tool-error / ok=false 回到模型上下文里，由模型修正后重提。
  */
 const MATCH_REPORT_MAX_STEPS = 3;
+
+/** 完整性评估 Agent：读简历 + 提交工具自纠，最多步数。 */
+const INTEGRITY_AGENT_MAX_STEPS = 4;
+/** 完整性评估的结构化提交工具名（服务内部工具，不挂到主 Agent / 子 Agent 工具面）。 */
+const INTEGRITY_SUBMIT_TOOL = "submit_integrity_report";
 
 type MatchReportPromptResult =
   | { kind: "report"; output: ReportOutput }
@@ -839,27 +845,66 @@ export class TaskManager {
     return `优化建议已生成（${text.length} 字）。打开卡片查看并确认后才会覆盖当前回答。`;
   }
 
-  /** 主简历完整性评分：报告落 resumes/<id>/reports/<ts>-integrity.json（保留历史）。 */
+  /**
+   * 主简历完整性评分：报告落 resumes/<id>/reports/<ts>-integrity.json（保留历史）。
+   *
+   * 服务内 ToolLoopAgent：resume_read 读最新简历 + submit_integrity_report 提交结构化结果，
+   * 工具侧校验分数范围与报告正文，校验错误回传模型自我修正；模型不调用工具时按正文 JSON 兜底。
+   */
   private async runIntegrity(task: TaskState, model: LanguageModel, signal: AbortSignal): Promise<string> {
     this.patch(task, { progress: "正在读取简历…" });
     const resume = this.deps.resumes.readMainById(task.target);
     if (resume === null || resume.trim() === "") throw new Error("这份简历还是空的，先写点内容再评估。");
 
     this.patch(task, { progress: "正在评估完整性…" });
-    const { output } = await generateText({
+    const state: {
+      accepted: { score: number; html: string } | null;
+      lastReason: string;
+    } = { accepted: null, lastReason: "" };
+    const submitTool = tool({
+      description:
+        "提交主简历完整性评估的结构化结果（score 0–100 整数 + 完整 HTML 报告）。工具会校验分数范围与报告正文；返回 ok=false 时按 errors 修正后再次调用。",
+      inputSchema: integrityReportSchema,
+      execute: async (report) => {
+        const normalized = normalizeIntegrityReport(report);
+        if (normalized === null) {
+          state.lastReason = "工具校验未通过：HTML 报告正文为空或分数越界。";
+          return {
+            ok: false,
+            errors: ["html 必须是完整的 HTML 报告正文（不能为空）", "score 必须是 0–100 的整数"],
+            message: `未通过校验，请修正后再次调用 ${INTEGRITY_SUBMIT_TOOL}。`,
+          };
+        }
+        state.accepted = normalized;
+        return { ok: true, message: "已通过校验并登记，不要重复提交。" };
+      },
+    });
+    const resumeReadTool = tool({
+      description: "读取当前这份主简历的最新正文（核对评分依据 / 引用原句时可用）。",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const latest = this.deps.resumes.readMainById(task.target);
+        return latest === null || latest.trim() === "" ? "（简历不存在或为空）" : latest.trim();
+      },
+    });
+    const agent = new ToolLoopAgent({
       model,
-      output: Output.object({ schema: integrityReportSchema }),
-      abortSignal: signal,
+      tools: { resume_read: resumeReadTool, [INTEGRITY_SUBMIT_TOOL]: submitTool },
+      stopWhen: ({ steps }) => state.accepted !== null || steps.length >= INTEGRITY_AGENT_MAX_STEPS,
+      maxRetries: 0,
+    });
+    const result = await agent.generate({
       prompt: [
         "你是简历顾问，请严格按下面的评分细则审查这份求职简历，找出最影响投递效果的问题。",
         "",
         "【评分细则】",
         RESUME_REVIEW_RUBRIC.trim(),
         "",
-        "【简历】",
+        "【简历】（可用 resume_read 工具重新读取最新正文核对原句）",
         resume.trim(),
         "",
         [
+          `使用工具：完成审查后调用 ${INTEGRITY_SUBMIT_TOOL} 提交 { score, html }；工具返回 ok=false 时按 errors 修正后再次调用；不要重复提交。只有在无法调用工具时才直接输出一个包含 score 与 html 字段的 JSON 对象（不要 Markdown 代码块或额外解释）。`,
           "输出要求：",
           "- score：按评分细则的七个维度与权重算出的总分（0-100 整数），必须与 HTML 报告里的总分一致。",
           "- html：一份完整、可直接在浏览器打开的 HTML 报告（包含 <!doctype html>、<head>、<style>、<body>），简体中文。",
@@ -874,13 +919,21 @@ export class TaskManager {
           "只评论已有内容的完整度与说服力，不要替用户编造经历；分数克制，证据不足的维度给低分。",
         ].join("\n"),
       ].join("\n"),
+      abortSignal: signal,
     });
 
-    const report = {
-      score: Math.round(output.score),
-      html: stripCodeFence(output.html),
-    };
-    if (report.html === "") throw new Error("模型没有返回报告正文，请重试。");
+    let report = state.accepted;
+    if (report === null) {
+      const parsed = parseIntegrityReportText(result.text);
+      if (parsed === null) {
+        throw new Error(
+          state.lastReason !== ""
+            ? state.lastReason
+            : "模型没有通过 submit_integrity_report 提交有效的完整性报告，请重试。",
+        );
+      }
+      report = parsed;
+    }
     this.patch(task, { progress: "正在保存报告…" });
     const saved = this.deps.resumes.saveIntegrityReport(task.target, report);
     return `完整性 ${saved.score}/100。报告在简历页的「评测」里可以看。`;
@@ -911,6 +964,47 @@ export class TaskManager {
       error: current.error,
     });
   }
+}
+
+/** 完整性报告落库前归一化：分数取整夹查 0–100、剥掉 HTML 代码围栏并拒绝空正文。 */
+function normalizeIntegrityReport(report: {
+  score: number;
+  html: string;
+}): { score: number; html: string } | null {
+  const score = Math.round(report.score);
+  if (!Number.isFinite(score) || score < 0 || score > 100) return null;
+  const html = stripCodeFence(report.html);
+  if (html === "") return null;
+  return { score, html };
+}
+
+/** 兜底解析：模型不调用提交工具时，从正文 JSON 解析 { score, html }（同一套归一化校验）。 */
+function parseIntegrityReportText(text: string): { score: number; html: string } | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const unfenced = trimmed
+    .replace(/^```(?:json)?\s*\n?/i, "")
+    .replace(/\n?```$/, "")
+    .trim();
+  const candidates = [unfenced];
+  const start = unfenced.indexOf("{");
+  const end = unfenced.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    const sliced = unfenced.slice(start, end + 1);
+    if (sliced !== unfenced) candidates.push(sliced);
+  }
+  for (const candidate of candidates) {
+    try {
+      const parsed = integrityReportSchema.safeParse(JSON.parse(candidate));
+      if (parsed.success) {
+        const normalized = normalizeIntegrityReport(parsed.data);
+        if (normalized !== null) return normalized;
+      }
+    } catch {
+      // 继续尝试下一个候选片段
+    }
+  }
+  return null;
 }
 
 /** 有些模型会把整页 HTML 包进 ```html 代码块；落库前剥掉围栏。 */

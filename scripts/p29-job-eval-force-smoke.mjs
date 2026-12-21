@@ -92,6 +92,20 @@ function respondReportToolCall(res, report = VALID_REPORT) {
   });
 }
 
+const VALID_INTEGRITY_HTML = "<!doctype html>\n<html><body><h1>简历完整性报告</h1></body></html>";
+function respondIntegrityToolCall(res, report = { score: 88, html: VALID_INTEGRITY_HTML }) {
+  respondChat(res, {
+    toolCalls: [
+      {
+        id: `call_${Date.now()}_${modelCalls}`,
+        type: "function",
+        function: { name: "submit_integrity_report", arguments: JSON.stringify(report) },
+      },
+    ],
+    finishReason: "tool_calls",
+  });
+}
+
 const server = http.createServer((req, res) => {
   if (req.method !== "POST" || !req.url?.includes("/chat/completions")) {
     res.writeHead(404).end();
@@ -115,6 +129,23 @@ const server = http.createServer((req, res) => {
         summaryReason: undefined,
         practicalFit: { evidence: "越界", score: 20 },
       });
+      return;
+    }
+    if (raw.includes("submit_integrity_report")) {
+      // 简历完整性评估 Agent：按 mode / 队列返回完整性提交工具调用或纯文本兜底。
+      if (modelMode === "text_only") {
+        respondChat(res, {
+          content: JSON.stringify({ score: 86, html: VALID_INTEGRITY_HTML }),
+          finishReason: "stop",
+        });
+        return;
+      }
+      const action = modelMode === "script" ? (modelQueue.shift() ?? "ok") : "ok";
+      if (action === "invalid") {
+        respondIntegrityToolCall(res, { score: 88, html: "" });
+      } else {
+        respondIntegrityToolCall(res);
+      }
       return;
     }
     if (modelMode === "text_only") {
@@ -201,6 +232,7 @@ preferences.filters.job.excludeTitleWords = ["测试岗"];
 preferences.scoring.secondReview = false;
 
 let resumeText = "# 主简历\n\n- 负责编辑器性能优化，首屏从 2s 降到 800ms。";
+const integrityReports = [];
 const taskEvents = [];
 const models = {
   async resolveActive() {
@@ -230,6 +262,12 @@ const manager = new TaskManager({
   resumes: {
     readTailored: () => null,
     read: ({ kind }) => (kind === "main" && resumeText.trim() !== "" ? { content: resumeText } : null),
+    list: () => ({ items: [{ id: "rs_integrity" }], currentId: "rs_integrity" }),
+    readMainById: (id) => (id === "rs_integrity" && resumeText.trim() !== "" ? resumeText : null),
+    saveIntegrityReport: (id, report) => {
+      integrityReports.push({ id, ...report });
+      return report;
+    },
   },
   emit: (event) => taskEvents.push(event),
 });
@@ -419,7 +457,47 @@ console.log("岗位评估强制重跑 / 失败保留跳过态冒烟");
   modelMode = "ok";
 }
 
+// ———————————————— 9. 简历完整性评估：服务内 ToolLoopAgent 工具提交流程 ————————————————
+
+{
+  resumeText = "# 主简历\n\n- 负责编辑器性能优化，首屏从 2s 降到 800ms。";
+  modelMode = "ok";
+  const before = modelCalls;
+  const task = await finish(await manager.run("resume-integrity", "rs_integrity"));
+  check("完整性评估：submit_integrity_report 通过校验后落库报告", () => {
+    assert.equal(task.status, "done");
+    assert.match(task.result ?? "", /^完整性 88\/100/);
+    assert.equal(integrityReports.length, 1);
+    assert.equal(integrityReports[0].score, 88);
+    assert.match(integrityReports[0].html, /<!doctype html>/);
+    assert.equal(modelCalls - before, 1, "工具提交一次成功只调用一次模型");
+  });
+
+  modelMode = "script";
+  modelQueue = ["invalid", "ok"];
+  const before2 = modelCalls;
+  const task2 = await finish(await manager.run("resume-integrity", "rs_integrity"));
+  check("完整性评估：首次提交被工具校验挡回 → 模型同一次任务内修正重提", () => {
+    assert.equal(task2.status, "done");
+    assert.equal(integrityReports.length, 2);
+    assert.equal(integrityReports[1].score, 88);
+    assert.equal(modelCalls - before2, 2, "工具报错后模型修正重提");
+  });
+
+  modelMode = "text_only";
+  const before3 = modelCalls;
+  const task3 = await finish(await manager.run("resume-integrity", "rs_integrity"));
+  check("完整性评估：模型不调工具只回正文 JSON 时按兜底解析落库", () => {
+    assert.equal(task3.status, "done");
+    assert.match(task3.result ?? "", /^完整性 86\/100/);
+    assert.equal(integrityReports.length, 3);
+    assert.equal(integrityReports[2].score, 86);
+    assert.equal(modelCalls - before3, 1);
+  });
+  modelMode = "ok";
+}
+
 server.close();
 console.log(
-  `p29-job-eval-force-smoke: ok（${passed} 项断言；报告写回 ${writes.report} 次 / 纯文本兜底 ${writes.fallback} 次 / 跳过标记写入 ${writes.skip} 次 / 模型调用 ${modelCalls} 次）`,
+  `p29-job-eval-force-smoke: ok（${passed} 项断言；报告写回 ${writes.report} 次 / 纯文本兜底 ${writes.fallback} 次 / 跳过标记写入 ${writes.skip} 次 / 完整性报告 ${integrityReports.length} 份 / 模型调用 ${modelCalls} 次）`,
 );

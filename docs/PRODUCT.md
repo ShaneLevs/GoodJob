@@ -54,8 +54,12 @@ pipeline.json ── 投递状态流水线（工作空间级：有序阶段 + �
   面试一结束（`status: finished`、`review: null`），main 侧自动启动一次独立复盘评估器：
   只读本场完整对话原文、结构化题目记录、岗位档案与 JD、基准简历（该岗位定制稿优先，
   否则主简历）、公司档案与调研快照、模式与侧重点，不读面试官评语、不联网、不改工作空间
-  其它数据；只产出本场复盘并落库 `InterviewsStore`（`generateText + Output.object`），
-  不经过聊天工具、不新增模型设置，复用当前文本模型 / 该面试会话模型。对话原文是候选人
+  其它数据；只产出本场复盘并落库 `InterviewsStore`（服务内 `ToolLoopAgent`：只读材料工具
+  `interview_transcript_read` / `interview_rounds_read` / `interview_job_read` /
+  `interview_company_read` / `interview_resume_read` + `submit_interview_review` 提交工具；
+  工具侧校验四维 / 分数口径 / 原话证据 / 逐题对齐，未通过时把错误回传模型同一次任务内自我修正；
+  模型不调用工具时按正文 JSON 兜底解析），不经过主 Agent 聊天工具面、不新增模型设置，
+  复用当前文本模型 / 该面试会话模型。对话原文是候选人
   真实回答的权威依据，题目记录只用来对齐题号与题目，系统控制消息 / 工具调用 / 语音状态
   不计入回答。同一场面试同时只能生成一次，成功后不可覆盖，失败才能重试；模型不可用 /
   服务异常或超时 / 返回结果不完整均给出人话原因，请求与解析失败自动重试一次；删除面试或

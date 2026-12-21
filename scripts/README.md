@@ -53,8 +53,8 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p25-work-summary-smoke.mjs` | 聊天工作过程摘要 | 工具数/思考次数/用时/0 计数省略、正文块不参与计数（jiti 直跑 renderer 源码） |
 | `p26-prerelease-update-smoke.mjs` | 预览版更新 | preferences 归一化、allowPrerelease、立即检查、并发保护、CI prerelease 判定 |
 | `p27-updater-cache-smoke.mjs` | 在线更新缓存清理 | `app-update.yml` 解析拒绝路径穿越、下载完成写版本标记、版本一致才清缓存、无标记/损坏保留 |
-| `p28-interview-review-smoke.mjs` | 模拟面试复盘评估 | 输出解析、归一化校验、失败重试一次、并发幂等、取消晚到不写回、重启中断、旧记录读取 |
-| `p29-job-eval-force-smoke.mjs` | 岗位评估强制重跑 | 普通评估命中硬筛写 prefilterSkip 不调模型、强制评估成功清跳过标记、强制/普通失败保留原跳过标记与原因；模型通过 `submit_match_report` 工具提交结果、工具报错后模型自我修正重提、连续不合法退回纯文本兜底（不伪造分数且保留跳过标记）、兜底后成功重跑清兜底 |
+| `p28-interview-review-smoke.mjs` | 模拟面试复盘评估 | 输出解析、归一化校验、失败重试一次、并发幂等、取消晚到不写回、重启中断、旧记录读取；服务内 ToolLoopAgent 只读工具 + `submit_interview_review` 工具校验挡回后自我修正提交、正文 JSON 兜底 |
+| `p29-job-eval-force-smoke.mjs` | 岗位评估强制重跑 | 普通评估命中硬筛写 prefilterSkip 不调模型、强制评估成功清跳过标记、强制/普通失败保留原跳过标记与原因；模型通过 `submit_match_report` 工具提交结果、工具报错后模型自我修正重提、连续不合法退回纯文本兜底（不伪造分数且保留跳过标记）、兜底后成功重跑清兜底；`resume-integrity` 服务内 ToolLoopAgent 经 `submit_integrity_report` 提交流程（校验挡回自我修正 / 正文 JSON 兜底） |
 | `p30-application-copy-smoke.mjs` | 投递文案后端 | 招呼语 + 自我介绍独立字段、CAS、确认锁定、后台任务 |
 | `p32-corpus-smoke.mjs` | 面试语料库后端 | CorpusStore 持久化 / 旧空间为空 / 工作空间隔离 / 手动 CRUD 与 CAS 建议、导入面试 finished 校验与去重、零问答/失败/取消不写、优化选材上限、提示词约束、失败不写回、同卡去重与不同卡并行、删卡取消且不复活 |
 | `p33-tool-guide-smoke.mjs` | 工具手册 / 工具面 | 主 Agent / 面试官 / 四种子 Agent 角色 / 工作日志任务的工具手册与真实工具集一一对应（浏览器停用时去掉 `browser_read`/`browser_tab`）、每份系统提示只出现一份「工具调用手册（按类别）」 |
