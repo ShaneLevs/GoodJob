@@ -1,5 +1,5 @@
 import type { VoiceErrorCode, VoicePhase, VoiceState } from "@shared/types";
-import { createIdleVoiceState } from "@shared/types";
+import { VOICE_SPEED, createIdleVoiceState } from "@shared/types";
 
 import { GOODJOB_USER_AGENT } from "../../user-agent";
 
@@ -194,6 +194,8 @@ export function buildRunTask(input: {
   kind: VoiceTaskKind;
   model: string;
   voice?: string;
+  /** TTS 语速倍率（0.5–2.0），发给百炼 run-task 的 `rate`。 */
+  speed?: number;
 }): WireTaskEvent {
   const model = input.model.trim();
   if (model === "") throw new VoiceError("voice_not_configured", "语音模型还没有填模型名称。");
@@ -226,10 +228,17 @@ export function buildRunTask(input: {
         voice,
         format: "pcm",
         sample_rate: VOICE_AUDIO.ttsSampleRate,
+        rate: normalizeSpeed(input.speed),
       },
       input: {},
     },
   };
+}
+
+function normalizeSpeed(value: number | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return VOICE_SPEED.default;
+  const clamped = Math.min(VOICE_SPEED.max, Math.max(VOICE_SPEED.min, value));
+  return Math.round(clamped * 100) / 100;
 }
 
 export function buildContinueTask(taskId: string, text: string): WireTaskEvent {
@@ -491,17 +500,27 @@ export interface VolcTtsInitEvent {
   event: "init";
   model_id: string;
   output_format: { format: "pcm"; sample_rate: number };
+  voice_settings: { speed: number };
   enable_markdown_filter: boolean;
   enable_inline_tag: boolean;
 }
 
-export function buildVolcTtsInit(model: string): VolcTtsInitEvent {
+export function buildVolcTtsInit(
+  model: string,
+  speed: number = VOICE_SPEED.default,
+): VolcTtsInitEvent {
   const id = model.trim();
   if (id === "") throw new VoiceError("voice_not_configured", "语音合成模型还没有填模型名称。");
+  const normalized = Number.isFinite(speed)
+    ? Math.round(
+        Math.min(VOICE_SPEED.max, Math.max(VOICE_SPEED.min, speed)) * 100,
+      ) / 100
+    : VOICE_SPEED.default;
   return {
     event: "init",
     model_id: id,
     output_format: { format: "pcm", sample_rate: VOLC_AUDIO.ttsSampleRate },
+    voice_settings: { speed: normalized },
     // 文本已经由 toSpeechText 清洗过，不需要服务端再解析 Markdown / 情绪标签。
     enable_markdown_filter: false,
     enable_inline_tag: false,

@@ -240,8 +240,8 @@ export class VolcTtsSession {
   }
 
   /** 发送 init 并等服务端 ready。 */
-  async start(model: string, timeoutMs: number): Promise<void> {
-    this.socket.send(buildVolcTtsInit(model));
+  async start(model: string, timeoutMs: number, speed?: number): Promise<void> {
+    this.socket.send(buildVolcTtsInit(model, speed));
     await withTimeout(
       this.ready.promise,
       timeoutMs,

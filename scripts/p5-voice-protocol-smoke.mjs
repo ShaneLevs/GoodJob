@@ -167,7 +167,24 @@ check("TTS run-task：SpeechSynthesizer + 音色 + 24k", () => {
     voice: "longanlingxi",
     format: "pcm",
     sample_rate: 24000,
+    rate: 1,
   });
+  const faster = protocol.buildRunTask({
+    taskId: "task-2b",
+    kind: "tts",
+    model: "qwen-audio-3.0-tts-flash",
+    voice: "longanlingxi",
+    speed: 1.5,
+  });
+  assert.equal(faster.payload.parameters.rate, 1.5);
+  const clamped = protocol.buildRunTask({
+    taskId: "task-2c",
+    kind: "tts",
+    model: "m",
+    voice: "v",
+    speed: 9,
+  });
+  assert.equal(clamped.payload.parameters.rate, 2);
   assert.throws(
     () => protocol.buildRunTask({ taskId: "t", kind: "tts", model: "m", voice: "" }),
     (error) => error.code === "voice_not_configured",

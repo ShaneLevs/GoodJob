@@ -5,7 +5,15 @@
  * 渲染层只看得到 `hasApiKey`。语音会话本身不落盘——音频只在 main 里进出 AOQ 引擎。
  */
 
-export type VoiceProvider = "bailian" | "volcengine";
+export type VoiceProvider = "bailian" | "volcengine" | "assemblyai";
+
+/** 语速倍率的统一取值范围（百炼 `rate` 与火山引擎 `voice_settings.speed` 一致）。 */
+export const VOICE_SPEED = {
+  min: 0.5,
+  max: 2,
+  default: 1,
+  step: 0.05,
+} as const;
 
 /** 两个方向：识别（ASR）与合成（TTS）。 */
 export type VoiceKind = "tts" | "asr";
@@ -50,6 +58,8 @@ export interface VoiceModelConfig {
 export interface VoiceTtsSettings extends VoiceModelConfig {
   /** 音色 id，例如 `longanlingxi`。 */
   voice: string;
+  /** 语速倍率 0.5–2.0，默认 1.0；AssemblyAI 不支持，固定 1.0。 */
+  speed: number;
   hasApiKey: boolean;
 }
 
@@ -91,6 +101,8 @@ export interface VoiceModelDraft {
   endpoint?: string;
   model?: string;
   voice?: string;
+  /** TTS 语速倍率 0.5–2.0（百炼 / 火山引擎）；AssemblyAI 忽略。 */
+  speed?: number;
   /** undefined = 保持原 Key；null / 空串 = 清除；其它 = 换成新的。 */
   apiKey?: string | null;
 }

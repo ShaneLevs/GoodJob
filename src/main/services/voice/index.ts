@@ -25,6 +25,12 @@ import {
   reduceVoiceState,
   toSpeechText,
 } from "./protocol";
+import {
+  AAI_AUDIO,
+  AaiAsrAccumulator,
+  AaiAsrSession,
+  AaiTtsSession,
+} from "./assemblyai";
 import { loadAoqSdk, type AoqEngine, type AoqSdk } from "./sdk";
 import { VolcAsrSession, VolcTtsSession } from "./volcengine";
 
@@ -32,7 +38,7 @@ import { VolcAsrSession, VolcTtsSession } from "./volcengine";
  * 语音服务（main）：把「朗读 / 聆听」编成对外的两步动作。
  *
  * - 百炼：换凭证 → AOQ 建连 → 发任务事件 → 收识别/播放。
- * - 火山引擎：官方 WebSocket（TTS 收 PCM / ASR 传 PCM），音频设备仍复用 AOQ：
+ * - 火山引擎 / AssemblyAI：官方 WebSocket，音频设备仍复用 AOQ：
  *   TTS 通过外部音频流播放，ASR 通过采集帧观察者取 PCM。
  *
  * 两条链路互斥使用同一个 AOQ 引擎：一轮问答先朗读（播放），再聆听（采集）。
@@ -143,12 +149,16 @@ export class VoiceService {
   private levelAt = 0;
   private levelValue = 0;
 
-  /** 火山引擎 TTS / ASR 的当前会话（与 AOQ 的 connect 互斥使用）。 */
+  /** 火山引擎 / AssemblyAI TTS 的外部播放流（同一个 AOQ 播放器）。 */
   private volcTts: VolcTtsSession | null = null;
+  private assemblyTts: AaiTtsSession | null = null;
   private volcAsr: VolcAsrSession | null = null;
-  /** 正在收尾（等 session.closed）时挡住重复的 stopListening。 */
+  private assemblyAsr: AaiAsrSession | null = null;
+  /** 正在收尾（等 session.closed / Termination）时挡住重复的 stopListening。 */
   private volcStopping = false;
+  private assemblyStopping = false;
   private readonly volcAsrAccumulator = new VolcAsrAccumulator();
+  private readonly assemblyAsrAccumulator = new AaiAsrAccumulator();
   private volcAudio = {
     streamId: "",
     receivedBytes: 0,
@@ -219,6 +229,8 @@ export class VoiceService {
     try {
       if (target.provider === "volcengine") {
         await this.runSpeakVolc(target, trimmed, token);
+      } else if (target.provider === "assemblyai") {
+        await this.runSpeakAssembly(target, trimmed, token);
       } else {
         await this.runSpeak(target, trimmed, token);
       }
@@ -240,6 +252,12 @@ export class VoiceService {
     if (this.volcTts !== null) {
       const session = this.volcTts;
       this.volcTts = null;
+      session.interrupt();
+      this.stopVolcAudio();
+    }
+    if (this.assemblyTts !== null) {
+      const session = this.assemblyTts;
+      this.assemblyTts = null;
       session.interrupt();
       this.stopVolcAudio();
     }
@@ -273,6 +291,8 @@ export class VoiceService {
       this.check(token);
       if (target.provider === "volcengine") {
         await this.runListenVolc(target, token);
+      } else if (target.provider === "assemblyai") {
+        await this.runListenAssembly(target, token);
       } else {
         await this.runListen(target, token);
       }
@@ -289,6 +309,9 @@ export class VoiceService {
 
   /** 结束这一轮聆听：等最后一批识别结果回来，返回定稿文本。 */
   async stopListening(): Promise<VoiceListenResult> {
+    if (this.assemblyAsr !== null) {
+      return await this.stopAssemblyListening();
+    }
     if (this.volcAsr !== null) {
       return await this.stopVolcListening();
     }
@@ -341,8 +364,9 @@ export class VoiceService {
     this.token += 1;
     this.taskId = null;
     this.accumulator.reset();
-    this.closeVolcSessions();
+    this.closeSessions();
     this.volcAsrAccumulator.reset();
+    this.assemblyAsrAccumulator.reset();
     this.resetAudioLevel();
     await this.teardown(true);
     this.state = createIdleVoiceState();
@@ -359,7 +383,7 @@ export class VoiceService {
   dispose(): void {
     this.token += 1;
     this.taskId = null;
-    this.closeVolcSessions();
+    this.closeSessions();
     const engine = this.engine;
     if (engine !== null) {
       // 采集卡在 RecordStarting（权限未答复）时 destroy 会阻塞主线程；这时保留引擎，
@@ -402,6 +426,7 @@ export class VoiceService {
     this.currentKind = null;
     this.accumulator.reset();
     this.volcAsrAccumulator.reset();
+    this.assemblyAsrAccumulator.reset();
     this.resetAudioLevel();
     this.state = createIdleVoiceState();
     this.publish();
@@ -458,7 +483,13 @@ export class VoiceService {
     const taskId = randomUUID();
     this.taskId = taskId;
     this.send(
-      buildRunTask({ taskId, kind: "tts", model: target.model, voice: target.voice }),
+      buildRunTask({
+        taskId,
+        kind: "tts",
+        model: target.model,
+        voice: target.voice,
+        speed: target.speed,
+      }),
     );
     await this.waitTask("task-started", TIMEOUTS.taskStarted, taskId);
     this.setPhase("speaking", truncate(text));
@@ -559,6 +590,135 @@ export class VoiceService {
     engine.enableSendMediaStream(audio, true);
   }
 
+  // —— AssemblyAI 编排 ——
+
+  /**
+   * AssemblyAI 合成：WebSocket 收 Base64 PCM，经 AOQ 外部音频流播放。
+   * 与火山引擎共用同一个外部播放流和排空逻辑，只是协议帧不同。
+   */
+  private async runSpeakAssembly(
+    target: ResolvedVoiceModel,
+    text: string,
+    token: number,
+  ): Promise<void> {
+    const { engine, sdk } = this.ensureEngine();
+    this.enableObserver("playback");
+    const streamId = `aai-tts-${randomUUID()}`;
+    this.playout = { samples: 0, startedAt: 0, endedAt: 0, lastAudibleAt: 0, sawAudible: false };
+    this.volcAudio = {
+      streamId,
+      receivedBytes: 0,
+      pushedBytes: 0,
+      sequence: 0,
+      queue: [],
+      pumping: false,
+    };
+
+    const session = new AaiTtsSession(target, {
+      onAudio: (pcm) => this.pushVolcAudio(pcm),
+      onFailure: (error) => this.fail(error),
+    });
+    this.assemblyTts = session;
+
+    let playerStarted = false;
+    let streamAdded = false;
+    try {
+      await session.connect(TIMEOUTS.connect);
+      this.check(token);
+
+      const player = engine.startAudioPlayer({
+        channel: AAI_AUDIO.channels,
+        isExternal: true,
+      });
+      if (player !== 0) {
+        throw new VoiceError("voice_task_failed", `音频播放器启动失败（错误码 ${player}）。`);
+      }
+      playerStarted = true;
+
+      const added = engine.addAudioExternalStream({
+        streamId,
+        trackType: sdk.AoqTrackType.AoqTrackTypeAudio,
+        codecType: sdk.AoqEncoderType.AoqEncoderTypeAudioPCM,
+        channels: AAI_AUDIO.channels,
+        sampleRate: AAI_AUDIO.ttsSampleRate,
+        playoutVolume: 100,
+        publishVolume: 0,
+        maxBufferDuration: 120_000,
+        enable3A: false,
+      });
+      if (added !== 0) {
+        throw new VoiceError("voice_task_failed", `外部音频流初始化失败（错误码 ${added}）。`);
+      }
+      streamAdded = true;
+
+      this.setPhase("speaking", truncate(text));
+      await session.speak(text, TIMEOUTS.ttsFinished);
+      this.check(token);
+      if (this.volcAudio.receivedBytes === 0) {
+        throw new VoiceError(
+          "voice_task_failed",
+          "语音服务没有返回音频数据：确认合成模型与音色匹配，或换一个音色再试。",
+        );
+      }
+      await this.drainVolcPlayback(token);
+    } finally {
+      if (this.assemblyTts === session) this.assemblyTts = null;
+      session.close();
+      this.stopVolcAudio(streamId, streamAdded, playerStarted);
+    }
+  }
+
+  /** AssemblyAI 识别：AOQ 采集帧 → 16k PCM 二进制帧上行，服务端回临时 / 定稿 Turn。 */
+  private async runListenAssembly(target: ResolvedVoiceModel, token: number): Promise<void> {
+    const { engine } = this.ensureEngine();
+    const session = new AaiAsrSession(target, {
+      onTurn: (turnOrder, text, endOfTurn) =>
+        this.onAssemblyTranscript(turnOrder, text, endOfTurn),
+      onFailure: (error) => this.fail(error),
+    });
+    this.assemblyAsr = session;
+    this.assemblyAsrAccumulator.reset();
+    try {
+      await session.connect(TIMEOUTS.connect);
+      this.check(token);
+
+      if (!this.enableObserver("capture")) {
+        throw new VoiceError(
+          "voice_task_failed",
+          "录音帧初始化失败：检查系统麦克风权限后重试。",
+        );
+      }
+      this.captureStarted = false;
+      const capture = engine.startAudioCapture({
+        channel: AAI_AUDIO.channels,
+        isExternal: false,
+      });
+      if (capture !== 0) {
+        throw new VoiceError(
+          "voice_microphone_failed",
+          `麦克风启动失败（错误码 ${capture}）：检查系统麦克风权限后重试。`,
+        );
+      }
+      this.capturing = true;
+      this.currentKind = "asr";
+    } catch (cause) {
+      if (this.assemblyAsr === session) this.assemblyAsr = null;
+      session.abort();
+      throw cause;
+    }
+  }
+
+  private onAssemblyTranscript(turnOrder: number, text: string, endOfTurn: boolean): void {
+    if (this.assemblyAsr === null) return;
+    const update = this.assemblyAsrAccumulator.apply(turnOrder, text, endOfTurn);
+    this.state = reduceVoiceState(this.state, {
+      type: "transcript",
+      interim: update.interim,
+      transcript: update.transcript,
+    });
+    this.publish();
+  }
+
   // —— 火山引擎编排 ——
 
   /**
@@ -620,7 +780,7 @@ export class VoiceService {
       }
       streamAdded = true;
 
-      await session.start(target.model, TIMEOUTS.taskStarted);
+      await session.start(target.model, TIMEOUTS.taskStarted, target.speed);
       this.check(token);
       this.setPhase("speaking", truncate(text));
       session.sendText(text);
@@ -707,10 +867,11 @@ export class VoiceService {
       const level = frameAudioLevel(frame);
       if (level !== null) this.emitAudioLevel(level);
     }
-    if (this.volcAsr === null || !this.capturing) return;
+    if (this.volcAsr === null && this.assemblyAsr === null) return;
     const pcm = frameToPcm16(frame);
     if (pcm === null || pcm.length === 0) return;
-    this.volcAsr.append(pcm);
+    if (this.volcAsr !== null) this.volcAsr.append(pcm);
+    if (this.assemblyAsr !== null) this.assemblyAsr.append(pcm);
   }
 
   /** 节流推送音频电平（约 20Hz）；没有订阅者 / 没有 emitLevel 时直接跳过。 */
@@ -871,16 +1032,63 @@ export class VoiceService {
     return { text };
   }
 
-  private closeVolcSessions(): void {
+  private async stopAssemblyListening(): Promise<VoiceListenResult> {
+    const session = this.assemblyAsr;
+    if (session === null || this.assemblyStopping) {
+      return { text: this.assemblyAsrAccumulator.transcript };
+    }
+    this.assemblyStopping = true;
+    const token = ++this.token;
+    this.setPhase("recognizing");
+    this.stopCapture();
+    try {
+      await session.finish(TIMEOUTS.asrFinished);
+    } catch (cause) {
+      if (!(cause instanceof VoiceCancelled)) {
+        const error = asVoiceError(cause, "voice_timeout");
+        const text = this.assemblyAsrAccumulator.transcript.trim();
+        if (text === "") {
+          this.setError(error);
+          await this.teardown(false);
+          throw error;
+        }
+        // 已有定稿文本：超时也交出去，别让用户白说一遍。
+      }
+    } finally {
+      this.assemblyStopping = false;
+      if (this.assemblyAsr === session) this.assemblyAsr = null;
+      session.close();
+      await this.teardown(false);
+    }
+    // 用户可能在句子中途点「完成回答」：没等到 end_of_turn 的半句也要算数。
+    this.assemblyAsrAccumulator.finalizeAll();
+    const text = this.assemblyAsrAccumulator.transcript.trim();
+    this.assemblyAsrAccumulator.reset();
+    if (token === this.token) {
+      this.state = { ...this.state, interim: "", transcript: "" };
+      this.setPhase("idle");
+    }
+    return { text };
+  }
+
+  private closeSessions(): void {
     const tts = this.volcTts;
     this.volcTts = null;
     tts?.interrupt();
+    const assemblyTts = this.assemblyTts;
+    this.assemblyTts = null;
+    assemblyTts?.interrupt();
     const asr = this.volcAsr;
     this.volcAsr = null;
     this.volcStopping = false;
     asr?.abort();
+    const assemblyAsr = this.assemblyAsr;
+    this.assemblyAsr = null;
+    this.assemblyStopping = false;
+    assemblyAsr?.abort();
     this.stopVolcAudio();
     this.volcAsrAccumulator.reset();
+    this.assemblyAsrAccumulator.reset();
   }
 
   private stopCapture(): void {
@@ -1447,7 +1655,7 @@ function frameAudioLevel(frame: {
 }
 
 /**
- * 帧观察者给的 PCM 统一成火山识别要求的 16kHz / 单声道 / 16-bit little-endian。
+ * 帧观察者给的 PCM 统一成火山识别 / AssemblyAI 识别要求的 16kHz / 单声道 / 16-bit little-endian。
  * 观察者配置只是「期望值」，原生层可能仍按设备采样率 / 双声道回调，所以这里按
  * 每帧自带的 `samplesPerSec` / `numOfChannels` 再做一次转换，避免把 48k 当成 16k。
  */

@@ -19,6 +19,7 @@ import { VoiceError } from "./protocol";
  *   所以这里读文档页；取不到时回落到内置快照，设置页会注明。
  *
  * 纯解析函数（`parseModelList` / `parseVoiceDoc`）单独导出，冒烟脚本直接喂样例。
+ * 火山引擎与 AssemblyAI 没有模型 / 音色列表接口，清单按官方文档内置（见各自小节）。
  */
 
 const MODELS_PATH = "/api/v1/models";
@@ -361,6 +362,132 @@ export function volcengineVoiceCatalog(model: string): VoiceVoiceCatalog {
   return {
     model,
     voices: VOLCENGINE_VOICES.map((voice) => ({ ...voice })),
+    source: "static",
+    warning: null,
+  };
+}
+
+// —— AssemblyAI ——
+
+/*
+ * AssemblyAI 的模型与音色也没有可直接读取的完整列表接口：
+ * - 实时 STT 模型固定三种（assemblyai-stt-3-7-realtime-agent / -realtime /
+ *   universal-3-6-pro），默认推荐 agent。
+ * - TTS 模型两种（assemblyai-tts-1-1 支持 25 种语言，assemblyai-tts-1 仅 6 种），
+ *   默认 1.1。
+ * - 音色目录在控制台里有数千个（大多只能通过控制台复制 voice_id），这里按官方
+ *   文档整理常用项，设置页仍支持手动输入其它音色 ID（例如声音复刻音色）。
+ *
+ * 实时 STT 走 wss://streaming.assemblyai.com/v3/ws（JSON Realtime 事件），
+ * TTS 走 wss://tts.us.assemblyai.com/v1/ws（Generate / Flush / Audio 帧）。
+ */
+
+export const ASSEMBLYAI_TTS_MODELS: VoiceModelOption[] = [
+  {
+    id: "assemblyai-tts-1-1",
+    name: "AssemblyAI TTS 1.1",
+    description: "25 种语言 · 默认模型",
+  },
+  {
+    id: "assemblyai-tts-1",
+    name: "AssemblyAI TTS 1.0",
+    description: "英 / 西 / 德 / 法 / 意 / 葡 6 种语言",
+  },
+];
+
+export const ASSEMBLYAI_ASR_MODELS: VoiceModelOption[] = [
+  {
+    id: "assemblyai-stt-3-7-realtime-agent",
+    name: "AssemblyAI STT 3.7 Realtime Agent",
+    description: "32 种语言 · 面向实时语音对话 · 推荐",
+  },
+  {
+    id: "assemblyai-stt-3-7-realtime",
+    name: "AssemblyAI STT 3.7 Realtime",
+    description: "32 种语言 · 会议记录 / 环境转写",
+  },
+  {
+    id: "universal-3-6-pro",
+    name: "Universal 3.6 Pro Realtime",
+    description: "上一代流式旗舰模型",
+  },
+];
+
+export const ASSEMBLYAI_DEFAULT_TTS_MODEL = ASSEMBLYAI_TTS_MODELS[0]!.id;
+export const ASSEMBLYAI_DEFAULT_ASR_MODEL = ASSEMBLYAI_ASR_MODELS[0]!.id;
+/** 默认音色：普通话默认男声 Hongbin，适合中文面试官。 */
+export const ASSEMBLYAI_DEFAULT_TTS_VOICE = "aai-hongbin";
+
+/** 六种基础语言（tts-1 也支持）；其它语言只有 tts-1-1 支持。 */
+const ASSEMBLYAI_BASE_LANGUAGES = new Set([
+  "english",
+  "spanish",
+  "german",
+  "italian",
+  "portuguese",
+  "french",
+]);
+
+interface AssemblyAiVoice extends VoiceVoiceOption {
+  /** 小写英文语言名，与 TTS 接口的 `language` 一致；用来按模型过滤。 */
+  language: string;
+}
+
+const ASSEMBLYAI_VOICES: AssemblyAiVoice[] = [
+  { id: "aai-hongbin", name: "Hongbin", description: "中文（普通话）· 沉稳男声", language: "chinese" },
+  { id: "aai-heitung", name: "Hei-tung", description: "粤语 · 自然女声", language: "cantonese" },
+  { id: "aai-montgomery", name: "Montgomery", description: "英语（美式）· 低沉沧桑男声", language: "english" },
+  { id: "aai-selena", name: "Selena", description: "英语（美式）· 温暖清晰女声", language: "english" },
+  { id: "aai-wallace", name: "Wallace", description: "英语 · 平静克制男声", language: "english" },
+  { id: "aai-charlotte", name: "Charlotte", description: "英语（美式）· 成熟叙事女声", language: "english" },
+  { id: "aai-arno", name: "Arno", description: "英语（美式）· 节奏明快男声", language: "english" },
+  { id: "aai-hoyt", name: "Hoyt", description: "英语（英式）· 戏剧感男声", language: "english" },
+  { id: "aai-nancy", name: "Nancy", description: "英语（英式）· 沉稳女声", language: "english" },
+  { id: "aai-peter", name: "Peter", description: "英语（美式）· 通用男声", language: "english" },
+  { id: "aai-darla", name: "Darla", description: "英语（美式）· 温暖女声", language: "english" },
+  { id: "aai-kendra", name: "Kendra", description: "英语（美式）· 低沉从容女声", language: "english" },
+  { id: "aai-antonioluis", name: "Antonio Luis", description: "西班牙语（墨西哥）· 低沉男声", language: "spanish" },
+  { id: "aai-malvina", name: "Malvina", description: "西班牙语（墨西哥）· 清晰女声", language: "spanish" },
+  { id: "aai-gunther", name: "Günther", description: "德语 · 流畅男声", language: "german" },
+  { id: "aai-horstpeter", name: "Horst-Peter", description: "德语 · 温暖男声", language: "german" },
+  { id: "aai-magdalena", name: "Magdalena", description: "德语 · 默认女声", language: "german" },
+  { id: "aai-giada", name: "Giada", description: "意大利语 · 默认女声", language: "italian" },
+  { id: "aai-nelson", name: "Nelson", description: "葡萄牙语 · 默认男声", language: "portuguese" },
+  { id: "aai-leonce", name: "Léonce", description: "法语 · 沉稳男声", language: "french" },
+  { id: "aai-donatien", name: "Donatien", description: "法语 · 默认男声", language: "french" },
+  { id: "aai-kanon", name: "Kanon", description: "日语 · 默认女声", language: "japanese" },
+  { id: "aai-hyerim", name: "Hyerim", description: "韩语 · 默认女声", language: "korean" },
+  { id: "aai-shubham", name: "Shubham", description: "印地语 · 默认男声", language: "hindi" },
+  { id: "aai-yasser", name: "Yasser", description: "阿拉伯语 · 默认男声", language: "arabic" },
+  { id: "aai-tuan", name: "Tuấn", description: "越南语 · 默认男声", language: "vietnamese" },
+  { id: "aai-kliment", name: "Kliment", description: "俄语 · 默认男声", language: "russian" },
+  { id: "aai-egemen", name: "Egemen", description: "土耳其语 · 默认男声", language: "turkish" },
+  { id: "aai-corne", name: "Corné", description: "荷兰语 · 默认男声", language: "dutch" },
+  { id: "aai-mauritz", name: "Mauritz", description: "瑞典语 · 默认男声", language: "swedish" },
+  { id: "aai-orla", name: "Orla", description: "丹麦语 · 默认男声", language: "danish" },
+  { id: "aai-soile", name: "Soile", description: "芬兰语 · 默认女声", language: "finnish" },
+  { id: "aai-oz", name: "Oz", description: "希伯来语 · 默认男声", language: "hebrew" },
+  { id: "aai-espen", name: "Espen", description: "挪威语 · 默认男声", language: "norwegian" },
+  { id: "aai-ina", name: "Ina", description: "罗马尼亚语 · 默认女声", language: "romanian" },
+  { id: "aai-dua", name: "Dua", description: "乌尔都语 · 默认女声", language: "urdu" },
+  { id: "aai-javierfernando", name: "Javier Fernando", description: "加泰罗尼亚语 · 默认男声", language: "catalan" },
+  { id: "aai-marlize", name: "Marlize", description: "南非荷兰语 · 默认女声", language: "afrikaans" },
+];
+
+export function assemblyaiModels(kind: VoiceKind): VoiceModelOption[] {
+  return (kind === "tts" ? ASSEMBLYAI_TTS_MODELS : ASSEMBLYAI_ASR_MODELS).map((model) => ({
+    ...model,
+  }));
+}
+
+/** `assemblyai-tts-1` 只列它支持的 6 种语言音色；1.1 列全部。 */
+export function assemblyaiVoiceCatalog(model: string): VoiceVoiceCatalog {
+  const baseOnly = model === "assemblyai-tts-1";
+  return {
+    model,
+    voices: ASSEMBLYAI_VOICES.filter(
+      (voice) => !baseOnly || ASSEMBLYAI_BASE_LANGUAGES.has(voice.language),
+    ).map(({ language: _language, ...voice }) => ({ ...voice })),
     source: "static",
     warning: null,
   };

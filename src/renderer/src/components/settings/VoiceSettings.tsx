@@ -20,7 +20,9 @@ import type {
   VoiceVoiceOption,
   VoiceState,
 } from "@shared/types";
+import { VOICE_SPEED } from "@shared/types";
 
+import assemblyaiLogo from "@/assets/assemblyai.svg";
 import bailianLogo from "@/assets/bailian.svg";
 import volcengineLogo from "@/assets/volcengine.svg";
 
@@ -36,6 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Slider } from "@/components/ui/slider";
 import { Favicon } from "@/components/shared/Favicon";
 import { cn, ipcErrorMessage } from "@/lib/utils";
 
@@ -48,6 +51,8 @@ interface VoiceForm {
     endpoint: string;
     model: string;
     voice: string;
+    /** TTS 语速倍率 0.5–2.0；AssemblyAI 固定 1.0。 */
+    speed: number;
     hasApiKey: boolean;
   };
   asr: {
@@ -107,6 +112,10 @@ const VOLC_ACTIVATE =
 const VOLC_TTS_DOCS = "https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-websocket?lang=zh";
 const VOLC_ASR_DOCS =
   "https://docs.volcengine.com/docs/doubao-voice/real-time-speech-recognition?lang=zh";
+const AAI_CONSOLE = "https://www.assemblyai.com/dashboard";
+const AAI_ASR_DOCS =
+  "https://www.assemblyai.com/docs/streaming/getting-started/transcribe-streaming-audio";
+const AAI_TTS_DOCS = "https://www.assemblyai.com/docs/tts/api-reference/websocket-api";
 
 const PROVIDER_META: Record<VoiceProvider, { name: string; logo: string }> = {
   bailian: {
@@ -116,6 +125,10 @@ const PROVIDER_META: Record<VoiceProvider, { name: string; logo: string }> = {
   volcengine: {
     name: "火山引擎（豆包语音）",
     logo: volcengineLogo,
+  },
+  assemblyai: {
+    name: "AssemblyAI",
+    logo: assemblyaiLogo,
   },
 };
 
@@ -216,6 +229,7 @@ export function VoiceSettings() {
         endpoint: snapshot.tts.endpoint,
         model: snapshot.tts.model,
         voice: snapshot.tts.voice,
+        speed: snapshot.tts.speed,
         // 只把用户新敲的 Key 发过去；留空表示保持已存值。
         ...(snapshot.ttsKey.trim() === "" ? {} : { apiKey: snapshot.ttsKey.trim() }),
       },
@@ -901,6 +915,72 @@ export function VoiceSettings() {
                   )}
                 </div>
               </ConfigRow>
+
+              <ConfigRow
+                label="语速"
+                htmlFor="voice-tts-speed"
+                hint={
+                  form.tts.provider === "assemblyai"
+                    ? "AssemblyAI Streaming TTS 没有语速参数，固定按 1.00x 朗读；需要调速请切换百炼或火山引擎。"
+                    : form.tts.provider === "volcengine"
+                      ? "范围 0.5–2.0，默认 1.00x；通过火山引擎 init 的 voice_settings.speed 生效。"
+                      : "范围 0.5–2.0，默认 1.00x；通过百炼 run-task 的 rate 生效。"
+                }
+              >
+                {form.tts.provider === "assemblyai" ? (
+                  <div
+                    id="voice-tts-speed"
+                    className="flex min-h-9 items-center gap-2"
+                  >
+                    <Badge variant="outline" className="shrink-0">
+                      不支持
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">固定 1.00x</span>
+                  </div>
+                ) : (
+                  <div
+                    id="voice-tts-speed"
+                    className="flex min-w-0 items-center gap-3"
+                  >
+                    <Slider
+                      className="min-w-0 flex-1"
+                      min={VOICE_SPEED.min}
+                      max={VOICE_SPEED.max}
+                      step={VOICE_SPEED.step}
+                      value={[form.tts.speed]}
+                      onValueChange={([next]) => {
+                        if (typeof next !== "number") return;
+                        update((prev) => ({
+                          ...prev,
+                          tts: { ...prev.tts, speed: normalizeUiSpeed(next) },
+                        }));
+                      }}
+                      aria-label="语速"
+                    />
+                    <Badge
+                      variant="secondary"
+                      className="w-14 shrink-0 justify-center tabular-nums"
+                    >
+                      {form.tts.speed.toFixed(2)}x
+                    </Badge>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0"
+                      disabled={Math.abs(form.tts.speed - VOICE_SPEED.default) < 0.001}
+                      onClick={() =>
+                        update((prev) => ({
+                          ...prev,
+                          tts: { ...prev.tts, speed: VOICE_SPEED.default },
+                        }))
+                      }
+                    >
+                      恢复 1.00x
+                    </Button>
+                  </div>
+                )}
+              </ConfigRow>
             </div>
           </section>
 
@@ -943,6 +1023,11 @@ export function VoiceSettings() {
   );
 }
 
+function normalizeUiSpeed(value: number): number {
+  const clamped = Math.min(VOICE_SPEED.max, Math.max(VOICE_SPEED.min, value));
+  return Math.round(clamped * 100) / 100;
+}
+
 function fromSettings(settings: VoiceSettingsState): VoiceForm {
   return {
     tts: {
@@ -950,6 +1035,10 @@ function fromSettings(settings: VoiceSettingsState): VoiceForm {
       endpoint: settings.tts.endpoint,
       model: settings.tts.model,
       voice: settings.tts.voice,
+      speed:
+        typeof settings.tts.speed === "number" && Number.isFinite(settings.tts.speed)
+          ? normalizeUiSpeed(settings.tts.speed)
+          : VOICE_SPEED.default,
       hasApiKey: settings.tts.hasApiKey,
     },
     asr: {
@@ -968,6 +1057,11 @@ function apiKeyHint(provider: VoiceProvider, hasKey: boolean): string {
     return hasKey
       ? "已加密保存；留空保持不变。火山引擎的语音服务用这把 Key 鉴权。"
       : "在火山引擎语音控制台创建 API Key；只需要这一项，接入地址由官方固定提供。";
+  }
+  if (provider === "assemblyai") {
+    return hasKey
+      ? "已加密保存；留空保持不变。AssemblyAI 的实时识别与语音合成共用这把 Key。"
+      : "在 AssemblyAI 控制台创建 API Key；只需要这一项，实时 STT / TTS 地址由官方固定提供。";
   }
   return hasKey
     ? "已加密保存；留空保持不变。模型列表用这把 Key 读取。"
@@ -989,6 +1083,16 @@ function modelHint(
         : `当前实时识别接口固定使用豆包 2.0（共 ${catalog.models.length} 个模型）；1.0 等旧模型走另一套协议。`;
     }
     return "火山引擎的模型清单来自官方接口约定；已开通情况见控制台「开通管理」。";
+  }
+  if (provider === "assemblyai") {
+    if (catalog.status === "loading") return "正在读取内置模型清单…";
+    if (catalog.status === "error") return catalog.error ?? "读取模型清单失败。";
+    if (catalog.status === "ready") {
+      return kind === "tts"
+        ? `AssemblyAI 流式语音合成（共 ${catalog.models.length} 个模型）；默认 assemblyai-tts-1-1，覆盖 25 种语言。`
+        : `AssemblyAI 实时语音识别（共 ${catalog.models.length} 个模型）；默认推荐 assemblyai-stt-3-7-realtime-agent。`;
+    }
+    return "AssemblyAI 的模型清单来自官方文档；也可以手动输入模型 ID。";
   }
   if (catalog.status === "loading") return "正在从百炼读取模型列表…";
   if (catalog.status === "error") return catalog.error ?? "读取模型列表失败。";
@@ -1017,14 +1121,16 @@ function voiceHint(
   if (catalog.status === "error") return catalog.error ?? "读取音色列表失败。";
   if (catalog.status === "ready") {
     if (catalog.voices.length === 0) {
-      return provider === "volcengine"
+      return provider === "volcengine" || provider === "assemblyai"
         ? "内置清单里没有这个模型的音色，可手动输入音色 ID。"
         : "官方音色列表里没有这个模型的系统音色，可手动输入音色 ID。";
     }
     const known = catalog.voices.some((voice) => voice.id === current);
     const source =
       catalog.source === "static"
-        ? "火山引擎 3.0 音色内置清单（官方文档整理），可手动输入其它音色 ID。"
+        ? provider === "volcengine"
+          ? "火山引擎 3.0 音色内置清单（官方文档整理），可手动输入其它音色 ID。"
+          : "AssemblyAI 常用音色内置清单（官方文档整理），完整目录见控制台，可手动输入其它音色 ID。"
         : catalog.warning === null
           ? "来自百炼官方音色列表。"
           : catalog.warning;
@@ -1032,7 +1138,9 @@ function voiceHint(
       current !== "" && !known
         ? provider === "volcengine"
           ? " 当前音色不在内置清单里，仍可能是有效的 3.0 音色，试听验证一下。"
-          : ` 当前音色不在 ${model} 的列表里，试听会失败，建议换一个。`
+          : provider === "assemblyai"
+            ? " 当前音色不在内置清单里，仍可能是有效的音色 ID（例如声音复刻音色），试听验证一下。"
+            : ` 当前音色不在 ${model} 的列表里，试听会失败，建议换一个。`
         : "";
     return `共 ${catalog.voices.length} 个音色 · ${source}${mismatch}`;
   }
@@ -1044,6 +1152,11 @@ function manualModelHint(kind: VoiceKind, provider: VoiceProvider): string {
     return kind === "tts"
       ? "手动填写的模型 ID 会原样发给火山引擎；当前双向流式合成使用 doubao-seed-tts-3.0。"
       : "手动填写的模型 ID 会原样发给火山引擎；实时识别模型为 seed-asr-realtime-2.0。";
+  }
+  if (provider === "assemblyai") {
+    return kind === "tts"
+      ? "手动填写的模型 ID 会原样发给 AssemblyAI；可用 assemblyai-tts-1-1 / assemblyai-tts-1。"
+      : "手动填写的模型 ID 会原样发给 AssemblyAI；实时模型可用 assemblyai-stt-3-7-realtime-agent 等。";
   }
   return kind === "tts"
     ? "手动填写的模型 ID 会原样发给百炼；AOQ 可用的是 qwen-audio-3.1 / 3.0 的 tts-plus / tts-flash。"
@@ -1141,6 +1254,7 @@ function ProviderHeading({
 }) {
   const meta = PROVIDER_META[provider];
   const volc = provider === "volcengine";
+  const aai = provider === "assemblyai";
   return (
     <div className="flex items-start gap-3">
       <img src={meta.logo} alt={meta.name} className="size-10 shrink-0" />
@@ -1164,9 +1278,17 @@ function ProviderHeading({
         <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
           <span>{kind === "asr" ? "语音识别 · 边说边出字" : "语音合成 · 面试官开口说话"}</span>
           <span className="opacity-50">·</span>
-          <span>{volc ? "官方 WebSocket 双向流式" : "接入 AOQ 实时语音"}</span>
+          <span>
+            {volc
+              ? "官方 WebSocket 双向流式"
+              : aai
+                ? "AssemblyAI 官方 WebSocket 实时"
+                : "接入 AOQ 实时语音"}
+          </span>
           <span className="opacity-50">·</span>
-          <ExternalLink href={volc ? VOLC_CONSOLE : BAILIAN_API_KEYS}>API Key 获取</ExternalLink>
+          <ExternalLink href={volc ? VOLC_CONSOLE : aai ? AAI_CONSOLE : BAILIAN_API_KEYS}>
+            API Key 获取
+          </ExternalLink>
           {volc && (
             <>
               <span className="opacity-50">·</span>
@@ -1180,10 +1302,14 @@ function ProviderHeading({
                 ? kind === "tts"
                   ? VOLC_TTS_DOCS
                   : VOLC_ASR_DOCS
-                : BAILIAN_CONSOLE
+                : aai
+                  ? kind === "tts"
+                    ? AAI_TTS_DOCS
+                    : AAI_ASR_DOCS
+                  : BAILIAN_CONSOLE
             }
           >
-            {volc ? "官方文档" : "百炼控制台"}
+            {volc || aai ? "官方文档" : "百炼控制台"}
           </ExternalLink>
         </p>
       </div>
@@ -1270,7 +1396,8 @@ function ModelSelect({
   onRefresh: () => void;
 }) {
   const options = catalog.models;
-  const canSelect = provider === "volcengine" || hasApiKey;
+  const isStatic = provider === "volcengine" || provider === "assemblyai";
+  const canSelect = isStatic || hasApiKey;
   const missing = value.trim() !== "" && !options.some((model) => model.id === value);
   const refresh = (
     <Button
@@ -1279,8 +1406,8 @@ function ModelSelect({
       size="icon"
       aria-label="刷新模型列表"
       title={
-        provider === "volcengine"
-          ? "重新读取火山引擎内置模型清单"
+        provider === "volcengine" || provider === "assemblyai"
+          ? "重新读取内置模型清单"
           : "从百炼官方接口读取模型列表"
       }
       disabled={!canSelect || catalog.status === "loading"}
@@ -1389,7 +1516,8 @@ function EngineInfo({ settings }: { settings: VoiceSettingsState }) {
         {settings.sdkError !== null && <span className="text-destructive"> · {settings.sdkError}</span>}
       </p>
       <p className="mt-0.5">
-        百炼走 AOQ 实时语音；火山引擎走官方 WebSocket，音频仍由本机 AOQ 采集与播放。
+        百炼走 AOQ 实时语音；火山引擎与 AssemblyAI 走官方 WebSocket，音频仍由本机 AOQ
+        采集与播放。
       </p>
       <p className="mt-0.5">录音不会被保存；识别出的文字随面试对话一起留在记录里。</p>
     </div>

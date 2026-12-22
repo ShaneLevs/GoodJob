@@ -18,6 +18,8 @@ interface DeleteDialogProps {
   onClose: () => void;
   /** 删除成功后再关闭；失败时弹窗保持打开。 */
   onConfirm: () => Promise<void>;
+  /** 确认按钮文案；默认「删除」。 */
+  confirmLabel?: string;
 }
 
 /** 三个模块共用的删除确认：等删除成功再收弹窗，失败保持打开。 */
@@ -27,6 +29,7 @@ export function DeleteDialog({
   description,
   onClose,
   onConfirm,
+  confirmLabel = "删除",
 }: DeleteDialogProps) {
   const [saving, setSaving] = useState(false);
 
@@ -65,7 +68,7 @@ export function DeleteDialog({
               remove();
             }}
           >
-            删除
+            {confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

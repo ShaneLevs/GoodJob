@@ -142,6 +142,7 @@ export const IPC = {
   conversationsArchived: "conversations:archived",
   conversationsRestore: "conversations:restore",
   conversationsDeleteArchived: "conversations:delete-archived",
+  conversationsDeleteAllArchived: "conversations:delete-all-archived",
   // 对话列表的状态提示（run / 工作流）+ 元数据变更推送。
   conversationsStatuses: "conversations:statuses",
   conversationsChanged: "conversations:changed",
@@ -400,6 +401,8 @@ export interface GoodjobApi {
     restore: (key: ConversationKey, workspaceId: string) => Promise<void>;
     /** 永久删除归档对话（只在设置 → 归档记录里允许）。 */
     removeArchived: (key: ConversationKey, workspaceId: string) => Promise<void>;
+    /** 永久删除所有工作空间里的全部归档对话；返回实际删除的条数。 */
+    removeAllArchived: () => Promise<number>;
     /** 对话元数据变化（归档 / 恢复 / 自动标题），列表与状态提示据此刷新。 */
     onChanged: (listener: (event: ConversationChangedEvent) => void) => () => void;
   };

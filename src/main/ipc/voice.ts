@@ -2,7 +2,14 @@ import { ipcMain } from "electron";
 
 import { IPC, type VoiceSettingsDraft } from "@shared/types";
 
-import { fetchVoiceCatalog, fetchVoiceModels, volcengineModels, volcengineVoiceCatalog } from "../services/voice/catalog";
+import {
+  assemblyaiModels,
+  assemblyaiVoiceCatalog,
+  fetchVoiceCatalog,
+  fetchVoiceModels,
+  volcengineModels,
+  volcengineVoiceCatalog,
+} from "../services/voice/catalog";
 import { VoiceError } from "../services/voice/protocol";
 import type { IpcDeps } from "./deps";
 
@@ -27,9 +34,13 @@ export function registerVoiceIpc(deps: IpcDeps): void {
     if (target === null) {
       throw new VoiceError("voice_task_failed", "未知的语音模型类型。");
     }
-    // 火山引擎没有模型列表接口：直接返回内置清单（不用等 Key）。
-    if (deps.voiceSettings.providerFor(target) === "volcengine") {
+    // 火山引擎 / AssemblyAI 没有模型列表接口：直接返回内置清单（不用等 Key）。
+    const provider = deps.voiceSettings.providerFor(target);
+    if (provider === "volcengine") {
       return volcengineModels(target);
+    }
+    if (provider === "assemblyai") {
+      return assemblyaiModels(target);
     }
     const resolved =
       target === "tts"
@@ -49,9 +60,13 @@ export function registerVoiceIpc(deps: IpcDeps): void {
     if (id === "") {
       throw new VoiceError("voice_task_failed", "先选一个模型，再读音色列表。");
     }
-    // 火山引擎 3.0 音色是官方文档整理的内置清单。
-    if (deps.voiceSettings.providerFor("tts") === "volcengine") {
+    // 火山引擎与 AssemblyAI 的音色是官方文档整理的内置清单。
+    const provider = deps.voiceSettings.providerFor("tts");
+    if (provider === "volcengine") {
       return volcengineVoiceCatalog(id);
+    }
+    if (provider === "assemblyai") {
+      return assemblyaiVoiceCatalog(id);
     }
     return fetchVoiceCatalog(id);
   });

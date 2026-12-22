@@ -12,8 +12,12 @@ import type {
   VoiceSettingsDraft,
   VoiceTtsSettings,
 } from "@shared/types";
+import { VOICE_SPEED } from "@shared/types";
 
 import {
+  ASSEMBLYAI_DEFAULT_ASR_MODEL,
+  ASSEMBLYAI_DEFAULT_TTS_MODEL,
+  ASSEMBLYAI_DEFAULT_TTS_VOICE,
   VOLCENGINE_DEFAULT_ASR_MODEL,
   VOLCENGINE_DEFAULT_TTS_MODEL,
   VOLCENGINE_DEFAULT_VOICE,
@@ -34,11 +38,13 @@ const DEFAULT_TTS_MODEL = "qwen-audio-3.0-tts-flash";
 const DEFAULT_TTS_VOICE = "longanlingxi";
 const DEFAULT_ASR_MODEL = "qwen-audio-3.1-asr-flash-streaming";
 
-const PROVIDERS: readonly VoiceProvider[] = ["bailian", "volcengine"];
+const PROVIDERS: readonly VoiceProvider[] = ["bailian", "volcengine", "assemblyai"];
 
 /** 一份语音配置的落盘形态：Key 密文单独存，公开结构里只有 hasApiKey。 */
 interface StoredVoiceModel extends VoiceModelConfig {
   voice: string;
+  /** TTS 语速倍率；ASR 恒为 1。 */
+  speed: number;
   apiKeyEncrypted: string | null;
   /** 每个供应商各自的 Key：来回切换供应商时不必重填。 */
   keys: Partial<Record<VoiceProvider, string | null>>;
@@ -53,6 +59,7 @@ interface StoredVoice {
 /** 解析后的语音配置（Key 明文只在 main 里出现，不进日志、不回渲染层）。 */
 export interface ResolvedVoiceModel extends VoiceModelConfig {
   voice: string;
+  speed: number;
   apiKey: string;
 }
 
@@ -148,8 +155,8 @@ export class VoiceSettingsStore {
 
   private async resolve(model: StoredVoiceModel): Promise<ResolvedVoiceModel | null> {
     if (model.model === "" || model.apiKeyEncrypted === null) return null;
-    // 火山引擎的接入地址是固定的，不需要用户填域名。
-    if (model.provider !== "volcengine" && model.endpoint === "") return null;
+    // 只有百炼需要用户填接入域名；火山引擎与 AssemblyAI 的地址由协议固定。
+    if (model.provider === "bailian" && model.endpoint === "") return null;
     const apiKey = await this.decrypt(model.apiKeyEncrypted);
     if (apiKey === null) return null;
     return {
@@ -157,6 +164,7 @@ export class VoiceSettingsStore {
       endpoint: model.endpoint,
       model: model.model,
       voice: model.voice,
+      speed: model.speed,
       apiKey,
     };
   }
@@ -192,6 +200,14 @@ export class VoiceSettingsStore {
             ? fallback.voice
             : resolveVoice(draft.voice, current.voice)
           : "",
+      speed:
+        kind === "tts"
+          ? provider === "assemblyai"
+            ? VOICE_SPEED.default
+            : switching
+              ? fallback.speed
+              : normalizeSpeed(draft.speed, current.speed)
+          : VOICE_SPEED.default,
       apiKeyEncrypted: keys[provider] ?? null,
       keys,
     };
@@ -272,8 +288,23 @@ function defaultModel(kind: "tts" | "asr", provider: VoiceProvider): StoredVoice
       endpoint: "",
       model: kind === "tts" ? VOLCENGINE_DEFAULT_TTS_MODEL : VOLCENGINE_DEFAULT_ASR_MODEL,
       voice: kind === "tts" ? VOLCENGINE_DEFAULT_VOICE : "",
+      speed: VOICE_SPEED.default,
       apiKeyEncrypted: null,
-      keys: { bailian: null, volcengine: null },
+      keys: { bailian: null, volcengine: null, assemblyai: null },
+    };
+  }
+  if (provider === "assemblyai") {
+    return {
+      provider,
+      // AssemblyAI 的实时 STT / TTS 域名固定，不需要用户填接入域名。
+      endpoint: "",
+      model:
+        kind === "tts" ? ASSEMBLYAI_DEFAULT_TTS_MODEL : ASSEMBLYAI_DEFAULT_ASR_MODEL,
+      voice: kind === "tts" ? ASSEMBLYAI_DEFAULT_TTS_VOICE : "",
+      // AssemblyAI Streaming TTS 没有语速参数。
+      speed: VOICE_SPEED.default,
+      apiKeyEncrypted: null,
+      keys: { bailian: null, volcengine: null, assemblyai: null },
     };
   }
   return {
@@ -281,8 +312,9 @@ function defaultModel(kind: "tts" | "asr", provider: VoiceProvider): StoredVoice
     endpoint: DEFAULT_ENDPOINT,
     model: kind === "tts" ? DEFAULT_TTS_MODEL : DEFAULT_ASR_MODEL,
     voice: kind === "tts" ? DEFAULT_TTS_VOICE : "",
+    speed: VOICE_SPEED.default,
     apiKeyEncrypted: null,
-    keys: { bailian: null, volcengine: null },
+    keys: { bailian: null, volcengine: null, assemblyai: null },
   };
 }
 
@@ -301,16 +333,21 @@ function readModel(input: unknown, kind: "tts" | "asr"): StoredVoiceModel {
       ? input.apiKeyEncrypted
       : null;
   const keys = readKeys(input.keys, provider, encrypted);
+  const speechSpeed =
+    kind === "tts" && provider !== "assemblyai"
+      ? normalizeSpeed(input.speed, fallback.speed)
+      : VOICE_SPEED.default;
   return {
     provider,
     endpoint:
-      provider === "volcengine"
-        ? ""
-        : typeof input.endpoint === "string"
+      provider === "bailian"
+        ? typeof input.endpoint === "string"
           ? normalizeEndpoint(input.endpoint)
-          : fallback.endpoint,
+          : fallback.endpoint
+        : "",
     model: typeof input.model === "string" ? normalizeText(input.model) : fallback.model,
     voice,
+    speed: speechSpeed,
     apiKeyEncrypted: keys[provider] ?? null,
     keys,
   };
@@ -325,6 +362,7 @@ function readKeys(
   const keys: Partial<Record<VoiceProvider, string | null>> = {
     bailian: null,
     volcengine: null,
+    assemblyai: null,
   };
   if (isRecord(input)) {
     for (const item of PROVIDERS) {
@@ -340,7 +378,7 @@ function readKeys(
 
 function isReady(model: StoredVoiceModel): boolean {
   if (model.model === "" || model.apiKeyEncrypted === null) return false;
-  return model.provider === "volcengine" || model.endpoint !== "";
+  return model.provider === "bailian" ? model.endpoint !== "" : true;
 }
 
 function toTtsPublic(model: StoredVoiceModel): VoiceTtsSettings {
@@ -349,6 +387,7 @@ function toTtsPublic(model: StoredVoiceModel): VoiceTtsSettings {
     endpoint: model.endpoint,
     model: model.model,
     voice: model.voice,
+    speed: model.speed,
     hasApiKey: model.apiKeyEncrypted !== null,
   };
 }
@@ -364,7 +403,9 @@ function toAsrPublic(model: StoredVoiceModel): VoiceAsrSettings {
 }
 
 function normalizeProvider(input: unknown): VoiceProvider {
-  return input === "volcengine" ? "volcengine" : "bailian";
+  if (input === "volcengine") return "volcengine";
+  if (input === "assemblyai") return "assemblyai";
+  return "bailian";
 }
 
 /** 只存域名：用户把 `https://...` 整段贴进来也能用。 */
@@ -385,16 +426,31 @@ function resolveVoice(patch: string | undefined, current: string): string {
   return voice === "" ? current : voice;
 }
 
+/** 语速倍率按统一范围夹到 0.5–2.0，保留两位小数。 */
+function normalizeSpeed(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  const clamped = Math.min(VOICE_SPEED.max, Math.max(VOICE_SPEED.min, value));
+  return Math.round(clamped * 100) / 100;
+}
+
 /** 给冒烟脚本用的默认值（不在公开结构里暴露，只用来对齐断言）。 */
 export const VOICE_DEFAULTS = {
   endpoint: DEFAULT_ENDPOINT,
   ttsModel: DEFAULT_TTS_MODEL,
   ttsVoice: DEFAULT_TTS_VOICE,
+  ttsSpeed: VOICE_SPEED.default,
   asrModel: DEFAULT_ASR_MODEL,
   volcengine: {
     ttsModel: VOLCENGINE_DEFAULT_TTS_MODEL,
     ttsVoice: VOLCENGINE_DEFAULT_VOICE,
+    ttsSpeed: VOICE_SPEED.default,
     asrModel: VOLCENGINE_DEFAULT_ASR_MODEL,
+  },
+  assemblyai: {
+    ttsModel: ASSEMBLYAI_DEFAULT_TTS_MODEL,
+    ttsVoice: ASSEMBLYAI_DEFAULT_TTS_VOICE,
+    ttsSpeed: VOICE_SPEED.default,
+    asrModel: ASSEMBLYAI_DEFAULT_ASR_MODEL,
   },
 } as const;
 

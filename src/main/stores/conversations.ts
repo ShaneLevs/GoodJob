@@ -245,6 +245,26 @@ export class ConversationsStore {
     if (this.index!.threads.length !== before) this.persistIndex();
   }
 
+  /** 永久删除当前工作空间里的全部归档对话：内存、索引与磁盘文件一起清。 */
+  removeArchived(): number {
+    this.ensureIndex();
+    const archived = this.index!.threads.filter((thread) => (thread.archivedAt ?? null) !== null);
+    if (archived.length === 0) return 0;
+    for (const thread of archived) {
+      this.deleted.add(thread.key);
+      this.cache.delete(thread.key);
+      try {
+        fs.rmSync(this.file(thread.key), { force: true });
+      } catch {
+        // 文件已经不在之类：索引与内存清掉即可。
+      }
+    }
+    const keys = new Set(archived.map((thread) => thread.key));
+    this.index!.threads = this.index!.threads.filter((thread) => !keys.has(thread.key));
+    this.persistIndex();
+    return keys.size;
+  }
+
   /** 删除一个场景下的全部对话（如删除面试时连带 `interview:<id>` 的所有线程）。 */
   removeScope(scope: ConversationScope): void {
     this.ensureIndex();

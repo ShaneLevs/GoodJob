@@ -180,6 +180,18 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
       session.modelSessions.reset(key);
     },
   );
+  ipcMain.handle(IPC.conversationsDeleteAllArchived, () => {
+    let removed = 0;
+    for (const item of deps.manager.state().items) {
+      const session = deps.manager.ensure(item.id);
+      for (const thread of session.conversations.listArchived()) {
+        stopConversation(session, thread.key);
+        session.modelSessions.reset(thread.key);
+      }
+      removed += session.conversations.removeArchived();
+    }
+    return removed;
+  });
   // 保留旧的永久删除通道（内部 / 兼容），普通界面已经不再调用。
   ipcMain.handle(IPC.conversationsRemove, (_event, key: ConversationKey) => {
     if (!isConversationScope(conversationScope(key))) return;

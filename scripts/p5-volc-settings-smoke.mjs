@@ -54,6 +54,7 @@ await check("百炼 Key 落盘后切到火山引擎：默认模型 / 音色预�
   assert.equal(settings.tts.endpoint, "");
   assert.equal(settings.tts.model, VOICE_DEFAULTS.volcengine.ttsModel);
   assert.equal(settings.tts.voice, VOICE_DEFAULTS.volcengine.ttsVoice);
+  assert.equal(settings.tts.speed, VOICE_DEFAULTS.volcengine.ttsSpeed);
   // 切到火山引擎时没有 Key，不能直接用。
   assert.equal(settings.tts.hasApiKey, false);
   assert.equal(settings.ready.tts, false);
@@ -82,6 +83,7 @@ await check("切回百炼：恢复原来的模型 / 音色与 Key", async () => 
   assert.equal(settings.tts.endpoint, VOICE_DEFAULTS.endpoint);
   assert.equal(settings.tts.model, VOICE_DEFAULTS.ttsModel);
   assert.equal(settings.tts.voice, VOICE_DEFAULTS.ttsVoice);
+  assert.equal(settings.tts.speed, VOICE_DEFAULTS.ttsSpeed);
   assert.equal(settings.tts.hasApiKey, true);
   assert.equal((await store.resolveTts()).apiKey, "sk-bailian-tts");
 });

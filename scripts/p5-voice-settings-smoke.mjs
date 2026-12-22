@@ -55,6 +55,8 @@ await check("默认值：百炼 + 默认域名 / 模型 / 音色，未配 Key �
   assert.equal(settings.tts.endpoint, VOICE_DEFAULTS.endpoint);
   assert.equal(settings.tts.model, VOICE_DEFAULTS.ttsModel);
   assert.equal(settings.tts.voice, VOICE_DEFAULTS.ttsVoice);
+  assert.equal(settings.tts.speed, VOICE_DEFAULTS.ttsSpeed);
+  assert.equal(settings.tts.speed, 1);
   assert.equal(settings.asr.model, VOICE_DEFAULTS.asrModel);
   assert.equal(settings.tts.hasApiKey, false);
   assert.equal(settings.asr.hasApiKey, false);
@@ -72,6 +74,7 @@ await check("保存 TTS / ASR：只回 hasApiKey，不回 Key", async () => {
       endpoint: "https://dashscope.aliyuncs.com/",
       model: "qwen-audio-3.0-tts-flash",
       voice: "longanlingxi",
+      speed: 1.25,
       apiKey: "sk-tts-plaintext-secret",
     },
     asr: {
@@ -81,8 +84,10 @@ await check("保存 TTS / ASR：只回 hasApiKey，不回 Key", async () => {
     },
   });
   assert.equal(settings.tts.hasApiKey, true);
+  assert.equal(settings.tts.speed, 1.25);
   assert.equal(settings.asr.hasApiKey, true);
   assert.equal(settings.tts.endpoint, "dashscope.aliyuncs.com");
+  assert.equal("speed" in settings.asr, false, "ASR 公开结构不该带语速");
   assert.deepEqual(settings.ready, { tts: true, asr: true, interview: true });
   const serialized = JSON.stringify(settings);
   assert.equal(serialized.includes("sk-tts-plaintext-secret"), false);
@@ -107,6 +112,7 @@ await check("重启语义：新 store 实例读回同一份配置", async () => 
   assert.equal(settings.tts.hasApiKey, true);
   assert.equal(settings.asr.hasApiKey, true);
   assert.equal(settings.tts.model, "qwen-audio-3.0-tts-flash");
+  assert.equal(settings.tts.speed, 1.25);
   assert.equal(settings.asr.model, "qwen-audio-3.1-asr-flash-streaming");
   assert.equal(settings.ready.interview, true);
   assert.equal((await reopened.resolveTts()).apiKey, "sk-tts-plaintext-secret");
@@ -114,11 +120,21 @@ await check("重启语义：新 store 实例读回同一份配置", async () => 
 });
 
 await check("apiKey 省略保持原值；空串清除", async () => {
-  // 省略 Key，只改音色：Key 还在。
-  let settings = await store.save({ tts: { voice: "longanfengyue" } });
+  // 省略 Key，只改音色与语速：Key 还在。
+  let settings = await store.save({
+    tts: { voice: "longanfengyue", speed: 0.75 },
+  });
   assert.equal(settings.tts.voice, "longanfengyue");
+  assert.equal(settings.tts.speed, 0.75);
   assert.equal(settings.tts.hasApiKey, true);
   assert.equal((await store.resolveTts()).apiKey, "sk-tts-plaintext-secret");
+  assert.equal((await store.resolveTts()).speed, 0.75);
+
+  // 语速越界会被夹到 0.5–2.0。
+  settings = await store.save({ tts: { speed: 9 } });
+  assert.equal(settings.tts.speed, 2);
+  settings = await store.save({ tts: { speed: 0.1 } });
+  assert.equal(settings.tts.speed, 0.5);
 
   // 清空 TTS Key：TTS 不可用，ASR 不受影响。
   settings = await store.save({ tts: { apiKey: "" } });

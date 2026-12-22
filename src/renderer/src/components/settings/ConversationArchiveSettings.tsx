@@ -39,6 +39,7 @@ export function ConversationArchiveSettings() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ArchivedConversationSummary | null>(null);
+  const [pendingDeleteAll, setPendingDeleteAll] = useState(false);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -108,25 +109,37 @@ export function ConversationArchiveSettings() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight">归档记录</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            对话列表里的删除只是归档。归档仍留在原工作空间，可以恢复；永久删除只能在这里做。
+            对话列表里的删除只是归档。归档仍留在原工作空间，可以恢复；永久删除只能在这里做，也可以一次清空所有工作空间的归档。
           </p>
         </div>
-        <Select
-          value={workspaceId ?? undefined}
-          onValueChange={(value) => setWorkspaceId(value)}
-          disabled={workspaces === null || workspaces.items.length === 0}
-        >
-          <SelectTrigger className="w-52" aria-label="切换归档所属工作空间">
-            <SelectValue placeholder="选择工作空间" />
-          </SelectTrigger>
-          <SelectContent>
-            {(workspaces?.items ?? []).map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={workspaceId ?? undefined}
+            onValueChange={(value) => setWorkspaceId(value)}
+            disabled={workspaces === null || workspaces.items.length === 0}
+          >
+            <SelectTrigger className="w-52" aria-label="切换归档所属工作空间">
+              <SelectValue placeholder="选择工作空间" />
+            </SelectTrigger>
+            <SelectContent>
+              {(workspaces?.items ?? []).map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            disabled={workspaces === null || loading}
+            onClick={() => setPendingDeleteAll(true)}
+          >
+            <Trash2 />
+            全部删除
+          </Button>
+        </div>
       </div>
 
       {error !== null && (
@@ -208,6 +221,23 @@ export function ConversationArchiveSettings() {
           const target = pendingDelete;
           await window.goodjob.conversations.removeArchived(target.key, target.workspaceId);
           if (workspaceId !== null) load(workspaceId);
+        }}
+      />
+      <DeleteDialog
+        open={pendingDeleteAll}
+        title="永久删除全部归档对话？"
+        description="所有工作空间里的归档对话和它们的全部消息会被永久删除，无法恢复。未归档的对话不受影响。"
+        confirmLabel="全部删除"
+        onClose={() => setPendingDeleteAll(false)}
+        onConfirm={async () => {
+          try {
+            await window.goodjob.conversations.removeAllArchived();
+            setEntries([]);
+            setError(null);
+          } catch (cause: unknown) {
+            setError(cause instanceof Error ? cause.message : String(cause));
+            throw cause;
+          }
         }}
       />
     </div>

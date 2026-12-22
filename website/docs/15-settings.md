@@ -99,7 +99,7 @@ title: 设置与自定义
 
 ## 语音模型
 
-用于语音模拟面试。页面用标签分两页：**语音识别（ASR）** 与 **语音合成（TTS）**。供应商标识目前只有阿里云百炼。
+用于语音模拟面试。页面用标签分两页：**语音识别（ASR）** 与 **语音合成（TTS）**。供应商可切换：阿里云百炼、火山引擎（豆包语音）、AssemblyAI。
 
 顶部徽标显示「语音面试可用 / 未配置完」。两块都配置好才算可用。
 
@@ -107,10 +107,13 @@ title: 设置与自定义
 
 | 字段 | 说明 |
 | --- | --- |
-| 接入域名 | 与另一页共用同一个业务空间域名。试用填 `trial.cn-beijing.maas.aliyuncs.com`；正式业务空间填 `{WorkspaceId}.cn-beijing.maas.aliyuncs.com` |
-| API Key | 百炼控制台创建，`sk-` 开头。保存后自动读取官方模型列表 |
-| 模型 | 从百炼官方模型列表里选；读不到时可以切「手动输入模型 ID」 |
-| 音色（仅 TTS） | 从官方音色列表选；支持「手动输入音色 ID」用于声音复刻等自定义音色 |
+| 接入域名 | 仅百炼需要：与另一页共用同一个业务空间域名。试用填 `trial.cn-beijing.maas.aliyuncs.com`；正式业务空间填 `{WorkspaceId}.cn-beijing.maas.aliyuncs.com` |
+| API Key | 百炼 / 火山引擎 / AssemblyAI 各自用对应控制台创建的 Key，按供应商分开加密保存 |
+| 模型 | 百炼从官方模型列表读取；火山引擎与 AssemblyAI 用内置清单；都可以切「手动输入模型 ID」 |
+| 音色（仅 TTS） | 百炼从官方音色列表选；火山引擎与 AssemblyAI 用内置常用清单；支持「手动输入音色 ID」用于声音复刻等自定义音色 |
+| 语速（仅 TTS） | 0.5x–2.0x 滑杆，默认 1.00x；百炼用 `run-task.rate`，火山引擎用 `voice_settings.speed`；AssemblyAI 不支持（固定 1.00x） |
+
+AssemblyAI 仅适配实时语音识别（`wss://streaming.assemblyai.com/v3/ws`）与流式语音合成（`wss://tts.us.assemblyai.com/v1/ws`），不涉及离线 / 预录文件识别。
 
 ### 自检
 

@@ -184,6 +184,8 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.conversationsRestore, key, workspaceId) as Promise<void>,
     removeArchived: (key: ConversationKey, workspaceId: string) =>
       ipcRenderer.invoke(IPC.conversationsDeleteArchived, key, workspaceId) as Promise<void>,
+    removeAllArchived: () =>
+      ipcRenderer.invoke(IPC.conversationsDeleteAllArchived) as Promise<number>,
     onChanged: (listener: (event: ConversationChangedEvent) => void) =>
       subscribe(IPC.conversationsChanged, listener),
   },

@@ -55,9 +55,13 @@ check("TTS 上行：init 输出 PCM 24k，文本 / close / interrupt 字段", ()
     event: "init",
     model_id: "doubao-seed-tts-3.0",
     output_format: { format: "pcm", sample_rate: 24000 },
+    voice_settings: { speed: 1 },
     enable_markdown_filter: false,
     enable_inline_tag: false,
   });
+  assert.equal(protocol.buildVolcTtsInit("m", 1.35).voice_settings.speed, 1.35);
+  assert.equal(protocol.buildVolcTtsInit("m", 9).voice_settings.speed, 2);
+  assert.equal(protocol.buildVolcTtsInit("m", 0.1).voice_settings.speed, 0.5);
   assert.deepEqual(protocol.buildVolcTtsText("  你好  "), { event: "text", content: "你好" });
   assert.deepEqual(protocol.buildVolcTtsClose(), { event: "close" });
   assert.deepEqual(protocol.buildVolcTtsInterrupt(), { event: "interrupt" });
