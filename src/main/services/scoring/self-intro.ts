@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { Job, JobSelfIntro } from "@shared/types";
 
-import { firstClause } from "./greeting";
+import { greetingOpener } from "./greeting";
 
 /**
  * 岗位定制的自我介绍（2026-12-17）：用于投递后与招聘方进一步沟通，或填写平台的自我介绍栏。
@@ -71,9 +71,9 @@ export function selfIntroPrompt(input: {
     "",
     "【写作要求】",
     `- ${SELF_INTRO_IDEAL_MIN}–${SELF_INTRO_IDEAL_MAX} 字为宜；超过 ${SELF_INTRO_TOO_LONG} 字会提醒偏长，保留全文，不要为了凑字数写空话。`,
-    "- 结构：先说我是谁、与这个岗位最相关的经历；再给 1–2 条只来自简历的真实成果 / 项目，保留原有数字与规模；接着说为什么选这个岗位或能给团队带来什么，简短收尾；可分段 1–3 段。",
+    "- 结构：开头先用自然的问候起手（如「你好，我是…」或「您好，我是…」），先说我是谁、与这个岗位最相关的经历；再给 1–2 条只来自简历的真实成果 / 项目，保留原有数字与规模；接着说为什么选这个岗位或能给团队带来什么，简短收尾；可分段 1–3 段。",
     "- 只引用简历里真实出现的事实、数字、公司、链接和项目细节；简历没有的经历、成果、数字、公司背景一律不许编，也不要假设简历里没有的公司背景。",
-    "- 用平实、克制的书面语；不要自称「本人」，不要堆感叹号，不要用营销腔。",
+    "- 用平实、自然的表达，像本人在跟招聘方聊天介绍自己；不要公文腔或营销腔，不要自称「本人」，不要堆感叹号。",
     `- 禁用这些空泛词：${SELF_INTRO_BANNED_PHRASES.join("、")}。`,
     "- 不要写成一句招呼语，也不要套用或重复下面的模板。",
     `- 用户关注的关键词（能自然带出就带，不能就忽略）：${keywordBlock}`,
@@ -108,8 +108,8 @@ export function selfIntroStyleNotes(text: string, existingGreeting = ""): string
 
   const greeting = existingGreeting.trim();
   if (greeting !== "") {
-    const opener = firstClause(trimmed, OPENER_CHARS);
-    if (firstClause(greeting, OPENER_CHARS) === opener) {
+    const opener = greetingOpener(trimmed, OPENER_CHARS);
+    if (greetingOpener(greeting, OPENER_CHARS) === opener) {
       notes.push(`开头和现有招呼语重复：「${opener}…」。`);
     }
   }

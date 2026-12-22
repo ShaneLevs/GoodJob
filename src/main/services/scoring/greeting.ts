@@ -59,7 +59,7 @@ export function greetingPrompt(input: {
     input.keywords.length === 0 ? "（用户没有指定关键词）" : input.keywords.join("、");
 
   return [
-    "你在帮一位候选人写招聘平台上的第一句打招呼消息。这不是求职信，是一段 1–2 句的自荐开场。",
+    "你在帮一位候选人在招聘平台上给招聘方发第一句打招呼消息。这不是求职信，就是聊天框里一条自然、真诚的 2–3 句开场。",
     "",
     `【岗位】${input.job.title}`,
     `【公司】${input.companyName === "" ? "（未关联公司）" : input.companyName}`,
@@ -71,15 +71,16 @@ export function greetingPrompt(input: {
     "",
     "【写作要求】",
     `- 40–90 字为宜，硬上限 ${GREETING_MAX_CHARS} 字；宁短勿长。`,
-    "- 结构：一句岗位切入点（JD 里具体的业务 / 技术方向）+ 一条简历里真实存在的相关经历（带成果或规模）。",
+    "- 开头先用一句日常问候起手，比如「你好，我是…」或「您好，我是…」，再接正文；不要一上来就抛岗位分析或简历总结，也不要写「您好！非常荣幸…」这类客套模板。",
+    "- 结构：问候之后接一句岗位切入点（JD 里具体的业务 / 技术方向）+ 一条简历里真实存在的相关经历（带成果或规模）。",
     "- 只写简历里出现过的事实、数字、公司和链接；简历里没有的经历、成果、证书一律不许编。",
-    "- 用平实的书面语，像一个认真的人在说话；不用感叹号堆情绪，不用营销腔。",
+    "- 用自然、口语化的说法，像一个真人正在招聘平台聊天框里打字；不要公文腔、书面套话或营销腔，不用感叹号堆情绪。",
     `- 禁用这些词：${BANNED_PHRASES.join("、")}。`,
-    "- 不要写「贵公司」「非常荣幸」「期待您的回复」这类模板句；不要自称「本人」。",
+    "- 不要写「贵司」「贵公司」「非常荣幸」「期待您的回复」「希望能有机会」这类模板句；不要自称「本人」。",
     "- JD 提供了具体业务场景、而简历里又有相关经历时，可以带一句克制的判断；信息不足就别硬编。",
     `- 用户关注的关键词（能自然带出就带，不能就忽略）：${keywordBlock}`,
     "",
-    "【要避开的历史开头】（这些已经用过了，新的一条不要用相似的句式或起手词）",
+    "【要避开的历史开头】（这些已经用过了，新的一条不要用相似的句式或起手词；「你好」「您好」这类日常问候可以照常使用）",
     openerBlock,
     "",
     "输出 JSON：text 是招呼语正文，angle 用一句话说明你选了什么切入点。",
@@ -101,7 +102,7 @@ export function greetingStyleNotes(text: string, recentOpeners: string[] = []): 
   const banned = BANNED_PHRASES.filter((phrase) => trimmed.includes(phrase));
   if (banned.length > 0) notes.push(`用了空泛词：${banned.join("、")}。`);
 
-  const opener = firstClause(trimmed, OPENER_CHARS);
+  const opener = greetingOpener(trimmed);
   const duplicate = recentOpeners.find((item) => item.trim() !== "" && item.trim() === opener);
   if (duplicate !== undefined) notes.push(`开头和已有招呼语重复：「${duplicate}…」。`);
 
@@ -134,12 +135,25 @@ export function normalizeGreeting(
   };
 }
 
-/** 首个分句（按中英文标点切），截到 max 字——本地查重与提示词共用。 */
+/** 首个分句（按中英文标点切），截到 max 字。 */
 export function firstClause(text: string, max: number = OPENER_CHARS): string {
   const flat = text.replace(/\s+/g, " ").trim();
   const cut = flat.split(/[，,。.！!？?；;：:\n]/)[0] ?? flat;
   const head = cut.trim() === "" ? flat : cut.trim();
   return head.length > max ? head.slice(0, max) : head;
+}
+
+/** 日常问候前缀（「你好」「您好」允许带语气词与标点）。 */
+const GREETING_PREFIX = /^(?:你好|您好)(?:呀|啊|哦)?[\s，,。.！!？?；;：:~～\-]*/;
+
+/**
+ * 招呼语开头签名：先去掉「你好 / 您好」这类日常问候，再取首个分句，截到 max 字。
+ * 问候是正常起手，不算重复；查重看的是问候之后的第一句怎么开头。
+ */
+export function greetingOpener(text: string, max: number = OPENER_CHARS): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const rest = flat.replace(GREETING_PREFIX, "").trim();
+  return firstClause(rest === "" ? flat : rest, max);
 }
 
 /** 查重窗口：最近 N 条已确认招呼语。 */

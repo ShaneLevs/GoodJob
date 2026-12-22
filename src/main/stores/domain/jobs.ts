@@ -10,6 +10,7 @@ import type {
 } from "@shared/types";
 
 import type { WorkspacePaths } from "../../workspace/paths";
+import { greetingOpener } from "../../services/scoring/greeting";
 import { isRecord, JsonCollectionStore, newId, nullableStr, nowIso, str } from "../json-collection";
 import { CompaniesStore } from "./companies";
 import { deriveSource, jobIdentity, normalizeJobUrl } from "./job-identity";
@@ -257,7 +258,7 @@ export class JobsStore {
         return [{ text: greeting.text, at: greeting.confirmedAt }];
       })
       .sort((left, right) => right.at.localeCompare(left.at));
-    return confirmed.slice(0, Math.max(0, limit)).map((item) => firstClause(item.text, 24));
+    return confirmed.slice(0, Math.max(0, limit)).map((item) => greetingOpener(item.text, 24));
   }
 
   // ———————————————————— 判重索引 ————————————————————
@@ -405,14 +406,6 @@ const PLATFORM_LABELS: Record<string, string> = {
   indeed: "Indeed",
   kanzhun: "看准网",
 };
-
-/** 招呼语开头签名：首个分句（按中英文标点切），截到 max 字。 */
-function firstClause(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  const cut = flat.split(/[，,。.！!？?；;：:\n]/)[0] ?? flat;
-  const head = cut.trim() === "" ? flat : cut.trim();
-  return head.length > max ? head.slice(0, max) : head;
-}
 
 function reviveTimeline(raw: unknown): JobTimelineEntry[] {
   if (!Array.isArray(raw)) return [];

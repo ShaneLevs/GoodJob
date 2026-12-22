@@ -26,8 +26,8 @@ const {
   GREETING_MAX_CHARS,
   greetingPrompt,
   greetingStyleNotes,
+  greetingOpener,
   normalizeGreeting,
-  firstClause,
 } = await jiti.import("../src/main/services/scoring/greeting.ts");
 const { csvSafe } = await jiti.import("../src/main/services/job-export.ts");
 
@@ -47,6 +47,8 @@ assert.match(prompt, /TypeScript \+ React/);
 assert.match(prompt, /40–90 字/);
 assert.match(prompt, new RegExp(`${GREETING_MAX_CHARS} 字`));
 assert.match(prompt, /赋能、闭环、抓手/, "禁用词写进提示词");
+assert.match(prompt, /「你好，我是…」或「您好，我是…」/, "要求用日常问候起手");
+assert.match(prompt, /口语化的说法/, "要求口语自然");
 assert.match(prompt, /您好，看到贵司在招前端/, "历史开头注入");
 assert.match(prompt, /TypeScript、支付/, "关键词注入");
 assert.doesNotMatch(prompt, /undefined/);
@@ -71,11 +73,23 @@ assert.deepEqual(greetingStyleNotes(""), ["招呼语是空的。"]);
 assert.ok(greetingStyleNotes("我想为贵司赋能，形成闭环。").some((note) => note.includes("空泛词")));
 assert.ok(greetingStyleNotes("您好！我是前端。").some((note) => note.includes("感叹号")));
 {
-  const opener = firstClause("您好，看到贵司在招前端工程师");
+  const opener = greetingOpener("您好，看到贵司在招前端工程师");
+  assert.equal(opener, "看到贵司在招前端工程师", "开头签名跳过日常问候");
   assert.ok(
     greetingStyleNotes("您好，看到贵司在招前端工程师，我有相关经验。", [opener]).some((note) =>
       note.includes("开头和已有招呼语重复"),
     ),
+  );
+  assert.ok(
+    !greetingStyleNotes("你好，我是五年经验的前端工程师，做过 B 端系统。", ["看到贵司在招前端工程师"]).some((note) =>
+      note.includes("开头和已有招呼语重复"),
+    ),
+    "不同的正文不应因为都有「你好」被判重复",
+  );
+  assert.equal(
+    greetingOpener("你好，我是前端工程师，做过支付系统。"),
+    greetingOpener("您好，我是前端工程师，有五年经验。"),
+    "你好 / 您好 归一后再查重",
   );
 }
 

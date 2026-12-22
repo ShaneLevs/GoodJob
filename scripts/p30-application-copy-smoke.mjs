@@ -72,6 +72,7 @@ check("prompt contains title/company/JD/resume/keywords/rules", () => {
   assert.match(prompt, /不要自称「本人」/);
   assert.match(prompt, /赋能、闭环、抓手、打法、对齐颗粒度、组合拳、生态位、护城河/);
   assert.match(prompt, /不要写成一句招呼语/);
+  assert.match(prompt, /「你好，我是…」或「您好，我是…」/);
   assert.match(prompt, /现有招呼语/);
   assert.doesNotMatch(prompt, /undefined/);
 });
@@ -94,7 +95,7 @@ check("style notes: length 500 threshold banned person duplicate empty", () => {
   assert.ok(banned.some((note) => note.includes("空泛词") && note.includes("赋能、闭环、抓手")));
   assert.ok(selfIntroStyleNotes("本人有五年经验。").some((note) => note.includes("本人")));
   const dup = selfIntroStyleNotes(
-    "您好，我是前端工程师，负责支付系统。",
+    "你好，我是前端工程师，负责支付系统。",
     "您好，我是前端工程师，有五年经验。",
   );
   assert.ok(dup.some((note) => note.includes("开头和现有招呼语重复")));

@@ -358,7 +358,7 @@ NotifyService + 调度 + 确认门。
   放宽输出上限重试、401/403 直接失败并指向设置、429 提示稍后、其余网络错重试一次。
 - **招呼语（E）**：`task` 类型 `job-greeting` 只出草稿（不发送）。`Job.greeting` 存正文 /
   来源 / 确认时间 / 质量提醒；已确认的正文不会被重生成覆盖，编辑走 CAS
-  （`expectedText` + `expectedConfirmedAt`）。最近 8 条已确认招呼语的首个分句注入提示词，
+  （`expectedText` + `expectedConfirmedAt`）。最近 8 条已确认招呼语去掉「你好 / 您好」后的首个分句注入提示词，
   避免一批投递同一腔调。
 - **投递文案（2026-12-17）**：岗位详情的招呼语从常驻大块改成「投递文案」弹窗，新增独立字段
   `Job.selfIntro`（与 `Job.greeting` 同形，老记录 revive 成 null）和独立任务类型

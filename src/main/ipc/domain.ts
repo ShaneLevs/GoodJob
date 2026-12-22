@@ -18,6 +18,7 @@ import {
 import { exportJobs } from "../services/job-export";
 import {
   GREETING_DUPLICATE_WINDOW,
+  greetingOpener,
   normalizeGreeting,
 } from "../services/scoring/greeting";
 import { normalizeSelfIntro } from "../services/scoring/self-intro";
@@ -147,7 +148,7 @@ function saveGreeting(jobs: JobsStore, jobId: string, draft: GreetingDraft): Job
     draft.source === "manual" ? "manual" : "ai",
     confirm || currentConfirmedAt !== null,
     jobs.recentGreetingOpeners(GREETING_DUPLICATE_WINDOW).filter(
-      (opener) => !currentText.startsWith(opener),
+      (opener) => greetingOpener(currentText) !== opener,
     ),
   );
   // 已确认的记录保留原确认时间（再次保存正文 = 改稿，不算「重新确认」）。
