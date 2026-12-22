@@ -27,9 +27,10 @@ export type ThemeMode = "system" | "light" | "dark";
  * 背景、边框、正文的中性灰不动。
  * - `neutral`：默认的黑白（本项目原来的样子）；
  * - `blue` / `green` / `orange` / `red` / `rose` / `violet`：shadcn 官方主题
- *   （registry/themes.ts）的同名配色，深浅色各一套取值。
- * 在渲染层落到 `<html data-color>` 上，由 globals.css 里的
- * `html[data-color="..."]` 规则覆盖。
+ *   （registry/themes.ts）的同名配色，深浅色各一套取值；
+ * - `custom`：使用 `customColor` 里的自定义色值（`#RRGGBB`）。
+ * 内置配色落到 `<html data-color>`，由 globals.css 里的 `html[data-color="..."]`
+ * 规则覆盖；自定义色由 ThemeApplier 直接把 CSS 变量写进 `<html>` 的行内样式。
  */
 export type ThemeColor =
   | "neutral"
@@ -38,12 +39,15 @@ export type ThemeColor =
   | "orange"
   | "red"
   | "rose"
-  | "violet";
+  | "violet"
+  | "custom";
 
 export interface AppearanceSettings {
   themeMode: ThemeMode;
   /** 主题色；`neutral` 时不写 data-color，沿用 globals.css 的中性值。 */
   colorTheme: ThemeColor;
+  /** 自定义主题色（`#RRGGBB`），仅 `colorTheme === "custom"` 时生效；切回预设也保留。 */
+  customColor: string;
   /** 界面字号（px），10–18。 */
   fontSize: number;
   /**

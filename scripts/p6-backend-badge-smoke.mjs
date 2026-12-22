@@ -21,7 +21,7 @@ const jiti = createJiti(here, {
   },
 });
 
-const { resolveTopbarMode, statusLabel } = await jiti.import(
+const { applyAgentStepEvent, resolveTopbarMode, statusLabel } = await jiti.import(
   "../src/renderer/src/lib/browser-backend.ts",
 );
 
@@ -106,6 +106,34 @@ check("运行中胶囊读作「EGO LITE · 执行中」", () => {
   const mode = resolveTopbarMode({ status: backendStatus(), running: true });
   assert.equal(mode.kind, "pill");
   assert.equal(`EGO LITE · ${statusLabel(mode.running)}`, "EGO LITE · 执行中");
+});
+
+console.log("③ agent:step 事件归约（status 是唯一真源）");
+
+const sampleStep = {
+  id: "step_aaaaaaaaaaaa",
+  key: "agent",
+  action: "ego.script",
+  command: ["ego-browser", "nodejs"],
+  ok: true,
+  summary: "脚本执行完成",
+  error: null,
+  durationMs: 10,
+  at: "2026-12-22T00:00:00.000Z",
+};
+
+check("status 心跳驱动运行态", () => {
+  assert.equal(applyAgentStepEvent(false, { type: "status", running: true, key: "agent" }), true);
+  assert.equal(applyAgentStepEvent(true, { type: "status", running: false, key: null }), false);
+});
+
+check("收尾 status(false) 之后迟到的 step 审计事件不会重新点亮执行中", () => {
+  const finished = applyAgentStepEvent(true, { type: "status", running: false, key: "agent" });
+  assert.equal(finished, false);
+  assert.equal(
+    applyAgentStepEvent(finished, { type: "step", step: sampleStep, workspaceId: "ws_1234567890ab" }),
+    false,
+  );
 });
 
 console.log(`\np6-backend-badge-smoke: ${checks} 项全部通过`);

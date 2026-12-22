@@ -148,6 +148,7 @@
  * 选择器要压过 :root / .dark 的默认值：html[data-color] 特指度 (0,1,1) 已经高于
  * :root 与 .dark（(0,1,0)）；深色块再加 .dark 前缀到 (0,2,1)，无论顺序如何都生效。
  * data-color 由 ThemeApplier 写在 <html> 上，neutral 时不写。
+ * 自定义主题色不在 CSS 里枚举：ThemeApplier 直接用行内样式写 --primary 等变量。
  */
 html[data-color="blue"] {
   --primary: oklch(0.488 0.243 264.376);

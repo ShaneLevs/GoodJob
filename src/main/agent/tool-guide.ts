@@ -498,7 +498,7 @@ const CATEGORIES: readonly ToolCategory[] = [
     notes: [
       "面试语料库是工作空间级 `corpus.json`，左栏「面试语料库」页就是它。读用 corpus_list / corpus_get，新增用 corpus_create / corpus_create_many，改用 corpus_update，删用 corpus_delete（删除前先和用户确认）。你有完整编辑权限，不用派子 Agent。",
       "用户说「根据岗位 JD 和简历生成一批面试题 / 补充到面试语料库 / 整理这个岗位的常见问题」时，自己在这一轮做完：① 先用 job_list / job_get 确认岗位 id 与完整 JD（没说哪个岗位就按当前视图 / 岗位列表判断，多个又没指定就简短确认），用主简历最新定稿基准（resume_versions_list 查版本后 resume_read({ version })；没有定稿时 resume_read() 读当前稿），有该岗位定制稿时再用 resume_tailored_read 读定制稿；② 先 corpus_list 看已有题目避免重复；③ 根据 JD 关键要求、匹配度空白点与简历真实经历生成问答：问题用面试官口吻、具体到岗位要求与候选人经历（覆盖专业 / 项目深挖 / 行为 / 情境 / 动机等），回答用第一人称、先结论再证据与结果，**只使用主简历、定制稿或用户提供的真实经历与数字，不得编造任何经历、职责或数字**，用户只要题目时 answer 留空；④ 用 corpus_create_many 一次性写入（单次最多 30 条，建议 5–15 条；与已有问题重复会自动跳过），写入后告诉用户生成了多少条、覆盖哪些方面，并提示到左栏「面试语料库」查看，不要只把题目贴在对话里不落库。",
-      "修改或删除单张卡片：先用 corpus_list / corpus_get 找到真实 id，只改用户指定的字段，不顺手改写其它卡片。",
+      "修改或删除单张卡片：先用 corpus_list / corpus_get 找到真实 id，只改用户指定的字段（question / answer / tags），不顺手改写其它卡片。",
     ],
     tools: [
       {
@@ -515,20 +515,20 @@ const CATEGORIES: readonly ToolCategory[] = [
       },
       {
         name: "corpus_create",
-        call: "corpus_create({ question, answer? })",
-        usage: "新增一张问答卡片（问题必填，answer 可为空）；回答必须来自真实简历或用户提供的内容，不编造。",
+        call: "corpus_create({ question, answer?, tags? })",
+        usage: "新增一张问答卡片（问题必填，answer 可为空，tags 可选）；回答必须来自真实简历或用户提供的内容，不编造。",
         scopes: ["agent"],
       },
       {
         name: "corpus_create_many",
-        call: "corpus_create_many({ items: [{ question, answer? }] })",
-        usage: "一次新增一批问答卡片（最多 30 条、原子写入；与库中已有问题重复的自动跳过并返回 skippedDuplicates）；生成一批面试题优先用它。",
+        call: "corpus_create_many({ items: [{ question, answer?, tags? }] })",
+        usage: "一次新增一批问答卡片（最多 30 条、原子写入；与库中已有问题重复的自动跳过并返回 skippedDuplicates）；每项可带 tags 标签；生成一批面试题优先用它。",
         scopes: ["agent"],
       },
       {
         name: "corpus_update",
-        call: "corpus_update({ id, question?, answer? })",
-        usage: "更新一张语料卡片的问题和 / 或回答（至少传一个），不改来源与创建时间。",
+        call: "corpus_update({ id, question?, answer?, tags? })",
+        usage: "更新一张语料卡片的字段（question / answer / tags 至少传一个），tags 传空数组即清空标签、不传保持原值；不改来源与创建时间。",
         scopes: ["agent"],
       },
       {

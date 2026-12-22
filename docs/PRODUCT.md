@@ -262,3 +262,8 @@ pipeline.json ── 投递状态流水线（工作空间级：有序阶段 + �
 > 2026-12-17 语料库体验与抽题：语料卡片回答预览限高、点卡片打开「问答详情」弹窗看全文；模拟面试会话
 > 新增 `corpus_draw_questions`（随机不放回抽题，count 默认 5 最多 10，支持 exclude，只返回问题文本，
 > 语料库只是选题来源之一，不必全问）；主题色改为 shadcn 官方 neutral / blue / green / orange / red / rose / violet。
+>
+> 2026-12-22 主题色支持自定义：设置 → 外观 → 主题色新增「自定义」，可从色盘取色或直接输入
+> `#RGB` / `#RRGGBB` 色值；颜色写入 `preferences.json` 的 `appearance.customColor`（仅
+> `colorTheme = "custom"` 时生效）。自定义强调色按当前浅 / 深主题底色自动校正到可读对比度
+> （过浅压暗、过深提亮），实底上的前景文字按底色亮度自动取对比度更高的白 / 黑。

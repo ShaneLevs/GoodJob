@@ -1,4 +1,4 @@
-import type { BrowserBackendStatus } from "@shared/types";
+import type { AgentStepEvent, BrowserBackendStatus } from "@shared/types";
 
 /**
  * 顶栏右侧的浏览器入口形态。
@@ -45,4 +45,15 @@ export function resolveTopbarMode(input: {
 /** 胶囊里的运行态：运行中 → 执行中，否则 → 已就绪。 */
 export function statusLabel(running: boolean): string {
   return running ? "执行中" : "已就绪";
+}
+
+/**
+ * `agent:step` 事件到胶囊运行态的归约：只有 `status` 心跳是真源。
+ *
+ * `step` 是审计记录，可能在收尾的 `status(false)` 之后才送达（`runRawScript`
+ * 先 finish 推 false，再 record 推 step）；把任何 step 当运行中会把已结束的
+ * 任务永久点亮为「执行中」。step 事件保持原状态不变。
+ */
+export function applyAgentStepEvent(running: boolean, event: AgentStepEvent): boolean {
+  return event.type === "status" ? event.running : running;
 }

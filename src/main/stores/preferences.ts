@@ -9,6 +9,7 @@ import {
   type ThemeMode,
   type UpdatePreferences,
 } from "@shared/types";
+import { DEFAULT_CUSTOM_COLOR, normalizeHexColor } from "@shared/theme-color";
 
 import { createRootPaths, writeJsonFile, type RootPaths } from "../workspace/paths";
 
@@ -23,6 +24,7 @@ const THEME_COLORS: ThemeColor[] = [
   "red",
   "rose",
   "violet",
+  "custom",
 ];
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 18;
@@ -39,6 +41,7 @@ interface PreferencesDoc {
 const DEFAULTS: AppearanceSettings = {
   themeMode: "system",
   colorTheme: "neutral",
+  customColor: DEFAULT_CUSTOM_COLOR,
   fontSize: 13,
   markdownPreviewDark: false,
   closeToTray: true,
@@ -151,6 +154,8 @@ export class PreferencesStore {
         appearance: normalizeAppearance({
           themeMode: appearance.themeMode as ThemeMode | undefined,
           colorTheme: appearance.colorTheme as ThemeColor | undefined,
+          customColor:
+            typeof appearance.customColor === "string" ? appearance.customColor : undefined,
           fontSize: typeof appearance.fontSize === "number" ? appearance.fontSize : undefined,
           markdownPreviewDark:
             typeof appearance.markdownPreviewDark === "boolean"
@@ -193,6 +198,7 @@ function normalizeAppearance(input: Partial<AppearanceSettings>): AppearanceSett
     themeMode: mode !== undefined && THEME_MODES.includes(mode) ? mode : DEFAULTS.themeMode,
     colorTheme:
       color !== undefined && THEME_COLORS.includes(color) ? color : DEFAULTS.colorTheme,
+    customColor: normalizeHexColor(input.customColor) ?? DEFAULT_CUSTOM_COLOR,
     fontSize:
       typeof size === "number" && Number.isFinite(size)
         ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(size)))

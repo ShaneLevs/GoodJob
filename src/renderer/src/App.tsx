@@ -26,6 +26,7 @@ import {
   type WorkspaceUiState,
   type WorkspacesState,
 } from "@shared/types";
+import { DEFAULT_CUSTOM_COLOR } from "@shared/theme-color";
 
 import { MarkdownThemeProvider } from "@/components/document/MarkdownTheme";
 import { getDocumentTemplate } from "@/components/document/templates";
@@ -50,6 +51,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 import type { ModuleKey } from "@/config/modules";
 import {
+  applyAgentStepEvent,
   resolveTopbarMode,
   statusLabel,
   type BrowserTopbarMode,
@@ -76,6 +78,7 @@ export function App() {
   const [appearance, setAppearance] = useState<AppearanceSettings>({
     themeMode: "system",
     colorTheme: "neutral",
+    customColor: DEFAULT_CUSTOM_COLOR,
     fontSize: 13,
     markdownPreviewDark: false,
     closeToTray: true,
@@ -89,6 +92,13 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 设置弹窗落点：侧边栏进来是外观，对话区的模型菜单进来直接看模型。 */
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
+  /**
+   * 外观改动的落盘队列：本地状态即时生效，连续改动（拖色盘、敲字号）防抖后
+   * 合并成一次保存；只让最新一次响应回写，避免旧响应把刚选的颜色盖回去。
+   */
+  const appearanceSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingAppearancePatch = useRef<Partial<AppearanceSettings>>({});
+  const appearanceSaveSeq = useRef(0);
 
   /** 新手引导：看过一次后不再自动打开（标记在 preferences.json）。 */
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -371,11 +381,42 @@ export function App() {
     };
   }, []);
 
+  const flushAppearanceSave = useCallback((): void => {
+    if (appearanceSaveTimer.current !== null) {
+      clearTimeout(appearanceSaveTimer.current);
+      appearanceSaveTimer.current = null;
+    }
+    const patch = pendingAppearancePatch.current;
+    if (Object.keys(patch).length === 0) return;
+    pendingAppearancePatch.current = {};
+    const seq = ++appearanceSaveSeq.current;
+    void window.goodjob.appearance
+      .save(patch)
+      .then((saved) => {
+        const hasNewer = Object.keys(pendingAppearancePatch.current).length > 0;
+        if (seq === appearanceSaveSeq.current && !hasNewer) setAppearance(saved);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const changeAppearance = (patch: Partial<AppearanceSettings>): void => {
-    // 先本地生效（主题/字号要即时反馈），再落盘。
+    // 先本地生效（主题/字号要即时反馈），再防抖落盘。
     setAppearance((prev) => ({ ...prev, ...patch }));
-    void window.goodjob.appearance.save(patch).then(setAppearance);
+    pendingAppearancePatch.current = { ...pendingAppearancePatch.current, ...patch };
+    if (appearanceSaveTimer.current !== null) clearTimeout(appearanceSaveTimer.current);
+    appearanceSaveTimer.current = setTimeout(() => {
+      appearanceSaveTimer.current = null;
+      flushAppearanceSave();
+    }, 250);
   };
+
+  // 卸载 / 关窗前把还压在防抖里的外观改动补写一次。
+  useEffect(
+    () => () => {
+      flushAppearanceSave();
+    },
+    [flushAppearanceSave],
+  );
 
   const changeMarkdown = (patch: Partial<MarkdownSettings>): void => {
     // 主题切换同样先本地生效，预览与设置页里的示例立刻换装。
@@ -662,12 +703,12 @@ export function App() {
     };
   }, []);
 
-  // 浏览器任务在跑（agent:step 的 status）：顶栏胶囊据此显示「执行中」。
+  // 浏览器任务在跑（agent:step 的 status 心跳）：顶栏胶囊据此显示「执行中」。
+  // 审计 step 事件不驱动状态（它在收尾 status(false) 之后才到，会把已结束的任务重新点亮）。
   useEffect(
     () =>
       window.goodjob.agent.onStep((event) => {
-        if (event.type === "status") setAgentRunning(event.running);
-        else setAgentRunning(true);
+        setAgentRunning((running) => applyAgentStepEvent(running, event));
       }),
     [],
   );
@@ -700,6 +741,7 @@ export function App() {
           dark={dark}
           fontSize={appearance.fontSize}
           colorTheme={appearance.colorTheme}
+          customColor={appearance.customColor}
         />
         {/* 后台任务起飞的落点层：`flyToTasks()` 在这里渲染幽灵，落地后脉冲顶栏角标。 */}
         <TaskFlightLayer />

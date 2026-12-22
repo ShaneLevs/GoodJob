@@ -32,7 +32,7 @@ export function corpusTools(deps: AgentDeps): ToolSet {
   return {
     corpus_list: tool({
       description:
-        "列出面试语料库的全部问答卡片（id / 问题 / 回答预览 / 来源 / 更新时间 / 是否已有待确认优化建议），按创建时间从新到旧。" +
+        "列出面试语料库的全部问答卡片（id / 问题 / 回答预览 / 标签 / 来源 / 更新时间 / 是否已有待确认优化建议），按创建时间从新到旧。" +
         "编辑、删除、批量生成新题前先查，避免重复；回答预览只有前 160 字，完整回答用 corpus_get 读。",
       inputSchema: z.object({}),
       execute: () =>
@@ -62,27 +62,30 @@ export function corpusTools(deps: AgentDeps): ToolSet {
     }),
     corpus_create: tool({
       description:
-        "在面试语料库新增一张问答卡片（问题必填，回答可为空字符串）。" +
+        "在面试语料库新增一张问答卡片（问题必填，回答可为空字符串，tags 可选）。" +
         "回答必须来自主简历、岗位定制简历或用户提供的真实经历，不得编造经历、职责、数字；用户只要题目时可只传问题。" +
         "一次生成多题优先用 corpus_create_many；新增前可先 corpus_list 查重。",
       inputSchema: z.object({
         question: z.string(),
         answer: z.string().optional(),
+        tags: z.array(z.string()).optional().describe("标签列表（可选）；去首尾空白、忽略大小写去重"),
       }),
-      execute: ({ question, answer }) => corpus.create({ question, answer: answer ?? "" }),
+      execute: ({ question, answer, tags }) =>
+        corpus.create({ question, answer: answer ?? "", tags: tags ?? [] }),
     }),
     corpus_create_many: tool({
       description:
         `一次在面试语料库新增一批问答卡片（最多 ${CORPUS_BATCH_MAX} 条，全部校验通过后原子写入）。` +
         "根据已有岗位 JD 与简历生成一批面试题时优先用这个工具：先 job_list / job_get 读岗位 JD，resume_read 读主简历（有定制稿也可 resume_tailored_read），" +
         "再 corpus_list 查重；问题用面试官口吻、具体到岗位要求与简历经历，回答用第一人称、只用真实事实与数字，不编造。" +
-        "与库中已有问题（trim + 空白归一后）重复的条目会自动跳过，不新建；每条问题可为空回答（只放题目）。",
+        "与库中已有问题（trim + 空白归一后）重复的条目会自动跳过，不新建；每条问题可为空回答（只放题目），可带 tags 标签。",
       inputSchema: z.object({
         items: z
           .array(
             z.object({
               question: z.string().describe("面试问题（必填）"),
               answer: z.string().optional().describe("参考回答，可为空；只用真实简历经历，不得编造"),
+              tags: z.array(z.string()).optional().describe("标签列表（可选，例如项目 / 方向 / 岗位类型）"),
             }),
           )
           .min(1)
@@ -90,7 +93,7 @@ export function corpusTools(deps: AgentDeps): ToolSet {
       }),
       execute: ({ items }) => {
         const existing = new Set(corpus.list().map((item) => questionKey(item.question)));
-        const unique: Array<{ question: string; answer: string }> = [];
+        const unique: Array<{ question: string; answer: string; tags?: string[] }> = [];
         const skipped: string[] = [];
         items.forEach((entry, index) => {
           const question = entry.question.trim();
@@ -101,7 +104,7 @@ export function corpusTools(deps: AgentDeps): ToolSet {
             return;
           }
           existing.add(key);
-          unique.push({ question, answer: entry.answer ?? "" });
+          unique.push({ question, answer: entry.answer ?? "", tags: entry.tags });
         });
         if (unique.length === 0) {
           return {
@@ -128,22 +131,24 @@ export function corpusTools(deps: AgentDeps): ToolSet {
     }),
     corpus_update: tool({
       description:
-        "更新一张语料卡片的问题和 / 或回答，只传要改的字段（至少传一个）；问题 trim 后不能为空。" +
+        "更新一张语料卡片的问题、回答和 / 或标签，只传要改的字段（至少传一个）；问题 trim 后不能为空；tags 传空数组即清空标签，不传保持原值。" +
         "回答同样必须来自真实简历或用户提供的内容，不得编造。更新不改来源与创建时间。",
       inputSchema: z.object({
         id: z.string(),
         question: z.string().optional(),
         answer: z.string().optional(),
+        tags: z.array(z.string()).optional().describe("新的标签列表；传 [] 清空，传多个时忽略大小写去重"),
       }),
-      execute: ({ id, question, answer }) => {
-        if (question === undefined && answer === undefined) {
-          throw new Error("至少传 question 或 answer 之一。");
+      execute: ({ id, question, answer, tags }) => {
+        if (question === undefined && answer === undefined && tags === undefined) {
+          throw new Error("至少传 question、answer 或 tags 之一。");
         }
         const current = corpus.get(id);
         if (current === null) throw new Error(`语料卡片不存在：${id}（可用 corpus_list 查 id）`);
         return corpus.update(id, {
           question: question ?? current.question,
           answer: answer === undefined ? current.answer : answer,
+          tags,
         });
       },
     }),

@@ -185,6 +185,11 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（签名取决于是否配了 CSC
 - **EGO LITE 状态胶囊只读**（`renderer/src/lib/browser-backend.ts`）：`EGO LITE · 已就绪` /
   `执行中`（脉冲点）/ `未安装`（tooltip 引导设置安装）。真源是 main 的 `agent.getBackendStatus`
   与 `agent:step` 的 `status` 心跳；没有 onClick、没有可点击的浏览器入口，应用里没有内嵌浏览器。
+- **主题色**：`AppearanceSettings.colorTheme` 支持内置 shadcn 配色（`<html data-color>`）与
+  `custom`；自定义色值存在 `appearance.customColor`（`#RRGGBB`，`src/shared/theme-color.ts`
+  校验、按浅 / 深底色把强调色校正到 >=4.5 对比度，并推导实底前景对比色），由 `ThemeApplier`
+  随 `dark` 写成 `<html>` 行内 CSS 变量（`--primary` / `--primary-foreground` /
+  `--sidebar-primary` / `--sidebar-primary-foreground`）。
 - **右栏只属于主 Agent（`agent` 页）**：切到求职偏好 / 模拟面试 / 面试语料库 / 记忆 / 求职面板时
   不渲染右栏、顶栏也不给面板按钮；模块页各自占满内容区。页签状态落工作空间 `ui.json`，
   切回 GoodJob 原样恢复。

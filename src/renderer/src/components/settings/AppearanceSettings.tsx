@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import { Monitor, Moon, Sun } from "lucide-react";
 
 import type {
@@ -5,6 +7,7 @@ import type {
   ThemeColor,
   ThemeMode,
 } from "@shared/types";
+import { DEFAULT_CUSTOM_COLOR, normalizeHexColor } from "@shared/theme-color";
 
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -30,10 +33,10 @@ const THEME_OPTIONS: { value: ThemeMode; label: string; icon: React.ReactNode }[
 ];
 
 /**
- * 主题色选项。色块写的是各主题 light 模式下的 primary 值；全部来自 shadcn 官方主题
+ * 内置主题色选项。色块写的是各主题 light 模式下的 primary 值；全部来自 shadcn 官方主题
  * （registry/themes.ts 的 neutral / blue / green / orange / red / rose / violet），
  * neutral 是默认黑白配色，界面文案里叫「默认」。深色模式下 primary 会更深或更亮一档，
- * 但色块本身保持"就是一坨那个颜色"，便于辨认。
+ * 但色块本身保持"就是一坨那个颜色"，便于辨认。自定义色在 Select 里单独一项。
  */
 const COLOR_OPTIONS: { value: ThemeColor; label: string; swatch: string }[] = [
   {
@@ -52,7 +55,96 @@ const COLOR_OPTIONS: { value: ThemeColor; label: string; swatch: string }[] = [
 const FONT_SIZE_MIN = 10;
 const FONT_SIZE_MAX = 18;
 
+/**
+ * 自定义颜色输入：色块（原生色盘，点开系统取色器）+ 十六进制色值输入。
+ * 输入满 6 位立即生效，失焦 / 回车时补全长式（3 位缩写 / 不带 # / 大小写），
+ * 非法值保持编辑态并用 aria-invalid 标红，空值失焦恢复原色。
+ */
+function CustomColorControl({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (color: string) => void;
+}) {
+  const current = normalizeHexColor(value) ?? DEFAULT_CUSTOM_COLOR;
+  const [draft, setDraft] = useState(current);
+  const [invalid, setInvalid] = useState(false);
+
+  useEffect(() => {
+    setDraft(current);
+    setInvalid(false);
+  }, [current]);
+
+  const commit = (): void => {
+    const trimmed = draft.trim();
+    if (trimmed === "") {
+      setDraft(current);
+      setInvalid(false);
+      return;
+    }
+    const normalized = normalizeHexColor(trimmed);
+    if (normalized === null) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    setDraft(normalized);
+    if (normalized !== current) onChange(normalized);
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <label
+        title="从色盘选择颜色"
+        className="relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border border-border shadow-xs transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30"
+        style={{ backgroundColor: current.toLowerCase() }}
+      >
+        <input
+          type="color"
+          aria-label="从色盘选择主题色"
+          value={current.toLowerCase()}
+          onChange={(event) => {
+            const normalized = normalizeHexColor(event.target.value);
+            if (normalized !== null) onChange(normalized);
+          }}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </label>
+      <Input
+        aria-label="自定义主题色色值"
+        aria-invalid={invalid}
+        placeholder={DEFAULT_CUSTOM_COLOR}
+        value={draft}
+        spellCheck={false}
+        autoComplete="off"
+        className="w-28 font-mono"
+        onChange={(event) => {
+          const next = event.target.value;
+          setDraft(next);
+          setInvalid(false);
+          if (/^#?[0-9a-fA-F]{6}$/.test(next.trim())) {
+            const normalized = normalizeHexColor(next);
+            if (normalized !== null && normalized !== current) onChange(normalized);
+          }
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          } else if (event.key === "Escape") {
+            setDraft(current);
+            setInvalid(false);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
 export function AppearanceSettings({ appearance, onChange }: AppearanceSettingsProps) {
+  const customColor = normalizeHexColor(appearance.customColor) ?? DEFAULT_CUSTOM_COLOR;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6">
       <h1 className="text-lg font-semibold tracking-tight">外观</h1>
@@ -86,32 +178,51 @@ export function AppearanceSettings({ appearance, onChange }: AppearanceSettingsP
           </Select>
         </div>
 
-        <div className="flex items-center justify-between gap-6 p-4">
+        <div className="flex items-start justify-between gap-6 p-4">
           <div className="min-w-0">
             <Label className="text-sm font-medium">主题色</Label>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               只换按钮、开关、复选框、进度条与链接的强调色，背景和文字保持中性灰。
-              浅色和深色各自有一套取值。
+              内置配色在浅色和深色下各有一套取值；选「自定义」可从色盘挑色或直接输入色值，
+              强调色会自动按浅色 / 深色底校正对比度，按钮上的文字也会自动切黑 / 白。
             </p>
           </div>
-          <Select
-            value={appearance.colorTheme}
-            onValueChange={(value) => onChange({ colorTheme: value as ThemeColor })}
-          >
-            <SelectTrigger className="w-44" aria-label="主题色">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {COLOR_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            <Select
+              value={appearance.colorTheme}
+              onValueChange={(value) => onChange({ colorTheme: value as ThemeColor })}
+            >
+              <SelectTrigger className="w-44" aria-label="主题色">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {COLOR_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    <span className="flex items-center gap-2 text-sm">
+                      <span className={cn("size-3 rounded-full", option.swatch)} aria-hidden />
+                      {option.label}
+                    </span>
+                  </SelectItem>
+                ))}
+                <SelectItem value="custom">
                   <span className="flex items-center gap-2 text-sm">
-                    <span className={cn("size-3 rounded-full", option.swatch)} aria-hidden />
-                    {option.label}
+                    <span
+                      className="size-3 rounded-full ring-1 ring-foreground/10"
+                      style={{ backgroundColor: customColor }}
+                      aria-hidden
+                    />
+                    自定义
                   </span>
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              </SelectContent>
+            </Select>
+            {appearance.colorTheme === "custom" && (
+              <CustomColorControl
+                value={customColor}
+                onChange={(color) => onChange({ colorTheme: "custom", customColor: color })}
+              />
+            )}
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-6 p-4">

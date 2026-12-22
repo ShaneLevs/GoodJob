@@ -244,8 +244,9 @@ src/renderer/src/lib/browser-backend.ts   顶栏胶囊状态机（纯函数）
 浏览器入口。运行时真源是 main 的 `agent.getBackendStatus` 与 `agent:step` 的 `status`
 心跳。
 
-渲染层没有独立的审计面板：`agent:step` 事件只驱动胶囊的运行态，完整步骤落在
-`logs/agent.log`（JSONL）。
+渲染层没有独立的审计面板：`agent:step` 的 `status` 心跳是胶囊运行态的唯一真源；
+`step` 事件只写 `logs/agent.log`（JSONL）并忽略于胶囊状态（脚本收尾时它晚于
+`status(false)` 到达，拿它点「执行中」会把已结束的任务永久点亮）。
 
 ## 7. 验收清单
 
