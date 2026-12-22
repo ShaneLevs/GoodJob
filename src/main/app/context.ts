@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { BrowserWindow } from "electron";
+import { app, type BrowserWindow } from "electron";
 
 import { IPC } from "@shared/types";
 
@@ -188,6 +188,7 @@ export function createAppContext({
     notify,
     exportSettings,
     markdownThemeId: () => preferences.markdown.themeId,
+    appVersion: app.getVersion(),
     systemNotify: (input) => notifier.notify(input),
     sendToUi,
     activity,

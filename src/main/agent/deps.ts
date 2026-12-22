@@ -54,6 +54,10 @@ export type SessionBrowser = Pick<
 export interface AgentDeps {
   /** 本会话所属工作空间：日志 / 任务归属都用它，不跟活动指针。 */
   workspaceId: string;
+  /** 工作空间的人类可读名字（改名后实时读索引，不在会话里缓存）。 */
+  workspaceName: () => string;
+  /** GoodJob 版本号（系统提示的「当前环境」用，来自 Electron app.getVersion）。 */
+  appVersion: string;
   /** 这个会话是不是当前活动空间（run 启动瞬间被切走时要立刻转后台落盘）。 */
   isActiveWorkspace: () => boolean;
   /** 某个对话这一轮是否正在跑（history_list 的状态列用；与渲染层的状态同一口径）。 */

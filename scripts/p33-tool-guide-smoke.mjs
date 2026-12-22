@@ -56,6 +56,9 @@ function sameSet(actual, expected, label) {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-tool-guide-smoke-"));
 let browserEnabled = true;
 const deps = {
+  workspaceId: "ws_smoke0000",
+  workspaceName: () => "冒烟工作空间",
+  appVersion: "1.0.0-smoke",
   models: {},
   conversations: { get: () => ({ messages: [], summarizedFrom: 0, summary: null }) },
   resumes: { list: () => ({ items: [], currentId: null }), listTailoredNames: () => [] },
@@ -111,12 +114,20 @@ try {
   ok(mainInstructions.includes("workspace_overview()"), "主 Agent 手册集中在按类别的调用签名里");
   ok(mainInstructions.includes("interview_get({ id, includeTranscript? })"), "面试记录只读工具按类别写清参数");
   ok(mainInstructions.includes("browser_read"), "主 Agent 手册说明子 Agent 只有只读 browser_read / browser_tab");
+  ok(
+    /# 当前环境[\s\S]*- 当前日期：\d{4}-\d{2}-\d{2}（周[一二三四五六日]）/.test(mainInstructions) &&
+      mainInstructions.includes("运行平台：") &&
+      mainInstructions.includes("GoodJob 版本：1.0.0-smoke") &&
+      mainInstructions.includes("当前工作空间：《冒烟工作空间》（ws_smoke0000）"),
+    "主 Agent 系统提示带当前环境（本地日期 / 平台 / 版本 / 工作空间）",
+  );
 
   console.log("② 面试官：只拿到面试会话手册，不混入主 Agent 工具");
   const interviewKey = "interview:iv_aaaaaaaaaaaa";
   const interviewTools = toolsFor(deps, interviewKey, () => Date.now());
   sameSet(guideToolNames("interview"), Object.keys(interviewTools), "面试官工具");
   const interviewInstructions = buildInstructions(deps, interviewKey, null, "");
+  ok(!interviewInstructions.includes("# 当前环境"), "面试官系统提示不注入当前环境");
   ok(
     (interviewInstructions.match(/# 工具调用手册（按类别）/g) ?? []).length === 1,
     "面试官系统提示只出现一份工具手册",

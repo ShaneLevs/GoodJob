@@ -53,6 +53,13 @@ export function buildInstructions(
     if (guide !== "") sections.push(guide);
   }
 
+  // 当前环境（日期 / 时区 / 平台 / 版本 / 工作空间）：主 Agent 与子 Agent 都需要，
+  // 面试官不需要。只放「一天一变或基本不变」的信息，避免每轮破坏前缀缓存。
+  if (interviewKey === null) {
+    const environment = environmentSection(deps);
+    if (environment !== "") sections.push(environment);
+  }
+
   // 技能库索引：只列当前会话适用的内置技能，正文按需 skill_read。
   const skillIndex = skillIndexSection(key);
   if (skillIndex !== "") sections.push(skillIndex);
@@ -84,6 +91,58 @@ export function buildInstructions(
     sections.push(...memorySections(memoryText, scope === "agent"));
   }
   return sections.join("\n\n---\n\n");
+}
+
+/**
+ * 「当前环境」：本地日期 / 时区 / 平台 / GoodJob 版本 / 当前工作空间。
+ *
+ * 只放静态或「一天一变」的信息，放进 system prompt 才不会每轮破坏供应商的
+ * 前缀缓存；精确到分钟的当前时间不在这里（需要时走 appendTextToLastUserMessage）。
+ * 测试桩可能不提供 workspaceName / appVersion，缺失时跳过对应行。
+ */
+function environmentSection(deps: AgentDeps, now: Date = new Date()): string {
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const weekday = WEEKDAYS[now.getDay()] ?? "";
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  const offsetMinutes = -now.getTimezoneOffset();
+  const offsetSign = offsetMinutes >= 0 ? "+" : "-";
+  const offsetAbs = Math.abs(offsetMinutes);
+  const offsetHours = Math.floor(offsetAbs / 60);
+  const offsetRest = offsetAbs % 60;
+  const offset = `UTC${offsetSign}${offsetHours}${offsetRest === 0 ? "" : `:${pad(offsetRest)}`}`;
+  const timezoneText = timezone === "" ? offset : `${timezone}（${offset}）`;
+
+  const lines: string[] = [
+    `- 当前日期：${date}（${weekday}），本地时区：${timezoneText}`,
+    `- 运行平台：${platformLabel()}`,
+  ];
+  const version = typeof deps.appVersion === "string" ? deps.appVersion.trim() : "";
+  if (version !== "") lines.push(`- GoodJob 版本：${version}`);
+  const workspaceName =
+    typeof deps.workspaceName === "function" ? deps.workspaceName().trim() : "";
+  const workspaceId = typeof deps.workspaceId === "string" ? deps.workspaceId : "";
+  if (workspaceName !== "") {
+    lines.push(`- 当前工作空间：《${workspaceName}》${workspaceId === "" ? "" : `（${workspaceId}）`}`);
+  } else if (workspaceId !== "") {
+    lines.push(`- 当前工作空间：${workspaceId}`);
+  }
+  return `# 当前环境\n\n${lines.join("\n")}`;
+}
+
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+function platformLabel(): string {
+  switch (process.platform) {
+    case "darwin":
+      return "macOS（darwin）";
+    case "win32":
+      return "Windows（win32）";
+    case "linux":
+      return "Linux（linux）";
+    default:
+      return process.platform;
+  }
 }
 
 /**

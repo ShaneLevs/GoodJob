@@ -652,7 +652,7 @@ assert.equal(updatedQuestionOnly.question, "主 Agent 改过的问题");
 assert.equal(updatedQuestionOnly.answer, "更新后的回答，保留问题。");
 await assert.rejects(
   async () => mainTools.corpus_update.execute({ id: mainCreated.id }, callCtx),
-  /至少传 question 或 answer/,
+  /至少传 question、answer 或 tags 之一/,
 );
 await assert.rejects(
   async () => mainTools.corpus_update.execute({ id: "ci_missing", answer: "x" }, callCtx),

@@ -27,6 +27,8 @@ export interface WorkspaceManagerDeps {
   exportSettings: ExportSettingsStore;
   /** 当前 Markdown 主题（简历模板）：传给每个工作空间会话的 Agent 导出。 */
   markdownThemeId: () => string;
+  /** GoodJob 版本号：透传给 Agent 系统提示的「当前环境」一节。 */
+  appVersion: string;
   systemNotify: (input: SystemNotifyInput) => void;
   sendToUi: SessionSendToUi;
   activity: WorkspaceActivity;
@@ -108,6 +110,8 @@ export class WorkspaceManager {
       notify: this.deps.notify,
       exportSettings: this.deps.exportSettings,
       markdownThemeId: this.deps.markdownThemeId,
+      workspaceName: () => this.deps.workspaces.nameOf(id),
+      appVersion: this.deps.appVersion,
       systemNotify: this.deps.systemNotify,
       sendToUi: this.deps.sendToUi,
       isActive: () => this.isActive(id),

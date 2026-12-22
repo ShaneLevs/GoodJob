@@ -55,6 +55,10 @@ export interface WorkspaceSessionOptions {
   exportSettings: ExportSettingsStore;
   /** 当前 Markdown 主题（简历模板）：Agent 导出与手动导出共用同一套版式。 */
   markdownThemeId: () => string;
+  /** 工作空间的人类可读名字（改名后实时读索引，用于 Agent 系统提示）。 */
+  workspaceName: () => string;
+  /** GoodJob 版本号（Agent 系统提示的「当前环境」一节）。 */
+  appVersion: string;
   systemNotify: (input: SystemNotifyInput) => void;
   sendToUi: SessionSendToUi;
   /** 当前空间是不是渲染层正在看的那一个；后台空间的事件直接丢弃。 */
@@ -234,6 +238,8 @@ export class WorkspaceSession {
 
     const agentDeps: AgentDeps = {
       workspaceId: paths.id,
+      workspaceName: options.workspaceName,
+      appVersion: options.appVersion,
       isActiveWorkspace: options.isActive,
       isConversationRunning: (key) => runtime.isRunning(key),
       models,

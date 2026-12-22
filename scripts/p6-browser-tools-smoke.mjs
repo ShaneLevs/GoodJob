@@ -1,8 +1,9 @@
 /**
  * P6-F 浏览器工具面冒烟（jiti 直跑 src/main TS 源码，不启动 Electron，无网络）。
  *
- * 覆盖「主会话与子 agent 都能操作浏览器」这次改动的四个断言点：
- * 1. 主 Agent（agent）拿到完整浏览器工具面；
+ * 覆盖浏览器工具面的四个断言点：
+ * 1. 主 Agent（agent）走 EGO 官方 skill 脚本模式：拿到 ego_skill / ego_run，
+ *    不再有动作白名单 browser_read / browser_act / browser_tab / browser_submit；
  * 2. 子 agent 只拿到只读面（browser_read / browser_tab），绝不进 browser_act /
  *    browser_submit——AI SDK 的子 agent 没有 toolApproval，写动作会绕过审批门；
  * 3. 技能索引：主会话与子 agent 的指令里都有 ego-browser（否则模型不知道有这套流程）；
@@ -81,49 +82,70 @@ const deps = {
 };
 
 const BROWSER_WRITE = ["browser_act", "browser_submit"];
+const BROWSER_ACTIONS = ["browser_read", "browser_act", "browser_tab", "browser_submit"];
 
-// ———————————————— 1. 主会话拿到完整浏览器工具面 ————————————————
+// ———————————————— 1. 主会话走 EGO 脚本模式 ————————————————
 
 {
   const tools = toolsFor(deps, "agent", () => Date.now());
   const names = Object.keys(tools);
-  for (const name of ["browser_read", "browser_act", "browser_tab", "browser_submit"]) {
+  for (const name of ["ego_skill", "ego_run"]) {
     assert.ok(names.includes(name), `GoodJob 主会话应有 ${name}（实际：${names.join(", ")}）`);
+  }
+  for (const name of BROWSER_ACTIONS) {
+    assert.ok(!names.includes(name), `主会话不再有动作白名单工具 ${name}`);
   }
   assert.ok(names.includes("skill_read"), "主会话要有 skill_read 才能读 ego-browser 技能");
   assert.ok(names.includes("subagent_run"), "主会话的派发工具仍在");
-  console.log("  ✓ agent 有完整浏览器工具面（read / act / tab / submit）");
+  console.log("  ✓ agent 用 ego_skill / ego_run 脚本模式，不再挂 browser_* 动作工具");
 }
 
-// ———————————————— 2. 只有主 Agent（agent）拿到完整浏览器工具面 ————————————————
+// ———————————————— 2. 只有主 Agent（agent）拿到 EGO 脚本工具 ————————————————
 
 {
   const names = Object.keys(toolsFor(deps, "agent", () => Date.now()));
-  for (const name of ["browser_read", "browser_act", "browser_tab", "browser_submit"]) {
+  for (const name of ["ego_skill", "ego_run"]) {
     assert.ok(names.includes(name), `agent 会话应有 ${name}`);
   }
-  console.log("  ✓ agent 会话有完整浏览器工具面");
+  console.log("  ✓ 只有 agent 会话有 EGO 脚本工具");
 }
 
 // ———————————————— 3. 没有浏览器的会话不挂 ————————————————
 
 {
-  // job:<id> 只是子 agent 内部 key，渲染层不可用；即便被 toolsFor 撞上也不该拿到浏览器写动作。
+  // job:<id> 只是子 agent 内部 key，渲染层不可用；即便被 toolsFor 撞上也不该拿到浏览器能力。
   const legacy = Object.keys(toolsFor(deps, "job:job_aaaaaaaaaaaa", () => Date.now()));
-  assert.ok(!legacy.some((name) => name === "browser_act" || name === "browser_submit"), "非主会话不挂写动作");
+  assert.ok(
+    !legacy.some((name) => name.startsWith("browser_") || name === "ego_run"),
+    "非主会话不挂浏览器工具",
+  );
   const interview = Object.keys(toolsFor(deps, "interview:iv_aaaaaaaaaaaa", () => Date.now()));
   assert.ok(!interview.some((name) => name.startsWith("browser_")), "模拟面试不给浏览器");
-  console.log("  ✓ 模拟面试 / 旧工作台 key 不挂浏览器写动作");
+  assert.ok(!interview.includes("ego_run"), "模拟面试不给 EGO 脚本工具");
+  console.log("  ✓ 模拟面试 / 旧工作台 key 不挂浏览器工具");
 }
 
-// ———————————————— 4. 浏览器关掉时整组消失 ————————————————
+// ———————————————— 4. 浏览器关掉时：子 agent 整组消失，主 Agent 执行时提示开启 ————————————————
 
 {
   const off = { ...deps, browser: { ...deps.browser, isEnabled: () => false } };
   const names = Object.keys(toolsFor(off, "agent", () => Date.now()));
-  assert.ok(!names.some((name) => name.startsWith("browser_")), "浏览器停用时不该留工具");
+  assert.ok(!names.some((name) => name.startsWith("browser_")), "浏览器停用时不该留动作工具");
   assert.ok(names.includes("subagent_run"), "其他工具不受影响");
-  console.log("  ✓ 浏览器自动化停用时不注入浏览器工具");
+  // 主 Agent 的 ego_* 工具按场景始终注册，由 execute 入口在停用时报错引导，不静默失败。
+  const message = await toolsFor(off, "agent", () => Date.now()).ego_skill.execute({}, {});
+  assert.match(String(message), /浏览器自动化已在设置里停用/);
+  for (const role of ["resume", "companies", "jobs", "job"]) {
+    const targetId = role === "job" ? "job_aaaaaaaaaaaa" : null;
+    const subNames = Object.keys(
+      subagentToolsFor(off, role, targetId, subagentBrowserKey(role, targetId)),
+    );
+    assert.ok(
+      !subNames.some((name) => name.startsWith("browser_")),
+      `${role} 子 agent 浏览器停用时不该留只读浏览器工具`,
+    );
+  }
+  console.log("  ✓ 浏览器停用时子 agent 不挂只读面；主 Agent 调 ego_skill 得到明确停用提示");
 }
 
 // ———————————————— 5. 子 agent 只有只读面 ————————————————
@@ -151,8 +173,9 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
   const mainAgent = buildInstructions(deps, "agent", null, "");
   assert.match(mainAgent, /# 技能库/, "主会话要有技能索引");
   assert.match(mainAgent, /ego-browser/, "主会话的技能索引要有 ego-browser");
-  assert.match(mainAgent, /browser_read/, "主会话指令要讲清浏览器工具");
-  console.log("  ✓ 主会话指令含 ego-browser 技能与浏览器说明");
+  assert.match(mainAgent, /ego_skill/, "主会话指令要讲清 ego_skill / ego_run 工具");
+  assert.match(mainAgent, /ego_run/, "主会话指令要讲清 ego_skill / ego_run 工具");
+  console.log("  ✓ 主会话指令含 ego-browser 技能与 EGO 脚本工具说明");
 
   // 简历会话没有浏览器工具，技能索引里不该出现 ego-browser。
   const resume = buildInstructions(deps, "resume", null, "");
@@ -231,6 +254,7 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
         vision: false,
         missingApiKey: false,
       }),
+      resolveSubagentChain: async () => [],
       get: () => null,
     },
     modelSessions: { chainFor: async () => [], commit() {} },
@@ -298,13 +322,32 @@ for (const role of ["resume", "companies", "jobs", "job"]) {
     "未知 tab op 应被拒绝",
   );
   // 工具面那一层还要过 AI SDK 的 jsonSchema：根级必须是 object（见 shared.ts 的注释）。
-  const tab = toolsFor(deps, "agent", () => Date.now()).browser_tab;
+  // 主 Agent 已不再挂 browser_tab，只读面在子 agent 上。
+  const tab = subagentToolsFor(deps, "resume", null, subagentBrowserKey("resume", null)).browser_tab;
+  assert.ok(tab !== undefined, "子 agent 只读面应有 browser_tab");
   assert.equal(tab.inputSchema.jsonSchema?.type, "object", "browser_tab 入参根级是 object");
   assert.ok(
     (await tab.inputSchema.validate?.({ kind: "tab", op: "list" }))?.success === true,
     "browser_tab 能校验 { kind: 'tab', op: 'list' }",
   );
   console.log("  ✓ browser_tab 的 schema 可构造、可校验（不再撞重复 discriminator）");
+}
+
+// ———————————————— 10. 主 Agent 的 ego_run schema 根级也是 object ————————————————
+
+{
+  const egoRun = toolsFor(deps, "agent", () => Date.now()).ego_run;
+  assert.ok(egoRun !== undefined, "主 Agent 应有 ego_run");
+  assert.equal(
+    await egoRun.inputSchema.validate?.({ code: "console.log(1)" }),
+    true,
+    "ego_run 能校验 { code }",
+  );
+  assert.equal(await egoRun.inputSchema.validate?.({}), false, "ego_run 拒绝缺少 code 的入参");
+  const egoSkill = toolsFor(deps, "agent", () => Date.now()).ego_skill;
+  assert.ok(egoSkill !== undefined, "主 Agent 应有 ego_skill");
+  assert.equal(await egoSkill.inputSchema.validate?.({}), true, "ego_skill 接受空对象入参");
+  console.log("  ✓ ego_skill / ego_run 的 schema 可构造、可校验");
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
