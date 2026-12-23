@@ -15,20 +15,17 @@ import {
   DEFAULT_COMPACTION_THRESHOLD,
   DEFAULT_REASONING_EFFORT,
   MAX_COMPACTION_THRESHOLD,
-  MAX_UPLOAD_BYTES,
   MAX_UPLOAD_FILES,
   MIN_COMPACTION_THRESHOLD,
   UPLOAD_FILE_LIMIT_HINT,
   UPLOAD_FORMAT_HINT,
   isImageUploadName,
-  isSupportedUploadName,
 } from "@shared/types";
 import type {
   ContextUsage,
   ConversationKey,
   ModelSelection,
   ModelsConfig,
-  PastedUploadFile,
   ReasoningEffort,
   SelectedSkillMeta,
   SkillInfo,
@@ -53,6 +50,7 @@ import type { useVoiceInterview } from "@/components/modules/interview/use-voice
 import { appendSpokenText } from "@/components/modules/interview/use-voice-interview";
 import { VoiceInterviewBar } from "@/components/modules/interview/VoiceInterviewBar";
 
+import { collectPastedFiles, submittedMessageText } from "./composer-files";
 import { SkillChip } from "./SkillChip";
 import { UploadAttachment } from "./UploadAttachment";
 import { useContextUsage } from "./use-context-usage";
@@ -80,6 +78,8 @@ interface ComposerProps {
   allowSkills?: boolean;
   /** 输入锁定（复盘生成中 / 失败时禁用输入与发送）。 */
   disabled?: boolean;
+  /** 忙碌时仍允许发送并排队（仅主 Agent，AI SDK experimental_queue）。 */
+  allowQueueSend?: boolean;
   conversationKey?: ConversationKey;
   placeholder: string;
   /** 预填进输入框的内容（不自动发送）。 */
@@ -154,32 +154,13 @@ function skillMetaOf(skill: SkillInfo): SelectedSkillMeta {
   return { name: skill.name, title: skill.title, summary: skill.summary };
 }
 
-/** 剪贴板里的常见类型 → 扩展名；粘贴来的截图常常没有文件名。 */
-const PASTE_EXTENSION_BY_MIME: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/jpg": "jpg",
-  "application/pdf": "pdf",
-};
-
-/**
- * 粘贴文件的落盘名：有扩展名就原样用，没有的（截图 / 复制自网页的图片）
- * 按 MIME 补一个；都判断不出来时原样返回，交给白名单拒掉并提示。
- */
-function pastedFileName(file: File): string {
-  const name = file.name.trim();
-  if (name !== "" && /\.[A-Za-z0-9]+$/.test(name)) return name;
-  const ext = PASTE_EXTENSION_BY_MIME[file.type] ?? null;
-  if (ext === null) return name;
-  return name === "" ? `粘贴文件-${Date.now()}.${ext}` : `${name}.${ext}`;
-}
-
 export function Composer({
   models,
   busy,
   allowUpload,
   allowSkills = false,
   disabled = false,
+  allowQueueSend = false,
   conversationKey,
   placeholder,
   initialDraft = null,
@@ -323,7 +304,7 @@ export function Composer({
     usage.limit > 0 ? Math.round((usage.threshold / usage.limit) * 100) : 0;
   const canSend =
     (draft.trim() !== "" || pendingUploads.length > 0 || pendingSkills.length > 0) &&
-    !busy &&
+    (!busy || allowQueueSend) &&
     !disabled &&
     !compacting &&
     !pasting &&
@@ -407,17 +388,7 @@ export function Composer({
 
   const submit = (): void => {
     if (!canSend || captureRef.current) return;
-    const imageOnly =
-      pendingUploads.length > 0 &&
-      pendingUploads.every((file) => isImageUploadName(file.fileName));
-    const text =
-      draft.trim() !== ""
-        ? draft.trim()
-        : pendingUploads.length > 0
-          ? `${imageOnly ? "我上传了图片" : "我上传了文件"} ${pendingUploads
-              .map((file) => `「${file.fileName}」`)
-              .join("、")}，请查看。`
-          : "请按选中的 Skill 处理。";
+    const text = submittedMessageText(draft, pendingUploads, pendingSkills);
     onSend(text, pendingUploads, effort, pendingSkills);
     setDraft("");
     setPendingUploads([]);
@@ -432,7 +403,8 @@ export function Composer({
   // 「+」上传：文件选择与落盘都在 main 侧完成（落工作空间的 uploads/，唯一落点），
   // 这里只把回执挂成待发附件；超出额度的那几个 main 不落盘，只回报个数。
   const uploadFiles = (): void => {
-    if (!allowUpload || busy || disabled) return;
+    if (!allowUpload || disabled) return;
+    if (busy && !allowQueueSend) return;
     if (remainingSlots === 0) {
       setUploadError(`${UPLOAD_FILE_LIMIT_HINT}，先移除几个再选。`);
       return;
@@ -460,35 +432,7 @@ export function Composer({
    */
   const pasteFiles = async (files: File[]): Promise<void> => {
     setUploadError(null);
-    const accepted: PastedUploadFile[] = [];
-    const rejected: string[] = [];
-    // 一次粘进来一堆：只收剩余额度内的前几个，其余明确告知被忽略。
-    const room = files.slice(0, remainingSlots);
-    const overflow = files.length - room.length;
-    for (const file of room) {
-      const name = pastedFileName(file);
-      if (!isSupportedUploadName(name)) {
-        rejected.push(name === "" ? "（未命名文件）" : name);
-        continue;
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        rejected.push(`${name}（超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB）`);
-        continue;
-      }
-      try {
-        accepted.push({ name, bytes: new Uint8Array(await file.arrayBuffer()) });
-      } catch {
-        rejected.push(name);
-      }
-    }
-
-    const problems: string[] = [];
-    if (overflow > 0) {
-      problems.push(`${UPLOAD_FILE_LIMIT_HINT}，已忽略 ${overflow} 个。`);
-    }
-    if (rejected.length > 0) {
-      problems.push(`已跳过 ${rejected.join("、")}：只收 ${UPLOAD_FORMAT_HINT}。`);
-    }
+    const { accepted, problems } = await collectPastedFiles(files, remainingSlots);
     setPasting(accepted.length > 0);
     try {
       if (accepted.length > 0) {
@@ -519,7 +463,7 @@ export function Composer({
     if (files.length === 0) return;
 
     event.preventDefault();
-    if (busy || pasting) {
+    if (pasting || (busy && !allowQueueSend)) {
       setUploadError("正在生成回复或上传文件，稍后再粘贴。");
       return;
     }
@@ -780,7 +724,7 @@ export function Composer({
               className="text-muted-foreground"
               aria-label={`上传参考文件（${UPLOAD_FORMAT_HINT}，${UPLOAD_FILE_LIMIT_HINT}），也可以直接在输入框里粘贴文件`}
               title={`上传或粘贴文件（${UPLOAD_FORMAT_HINT}，${UPLOAD_FILE_LIMIT_HINT}）`}
-              disabled={busy || pasting || disabled}
+              disabled={(busy && !allowQueueSend) || pasting || disabled}
               onClick={uploadFiles}
             >
               <Plus />
@@ -1025,6 +969,20 @@ export function Composer({
               </PopoverContent>
             </Popover>
           </div>
+
+          {busy && allowQueueSend && canSend && (
+            <InputGroupButton
+              key="queue-send"
+              type="submit"
+              size="icon-sm"
+              variant="default"
+              className="rounded-full"
+              aria-label="发送并排队"
+              title="发送并排队（当前回复结束后按顺序发出）"
+            >
+              <ArrowUp />
+            </InputGroupButton>
+          )}
 
           {busy ? (
             <InputGroupButton

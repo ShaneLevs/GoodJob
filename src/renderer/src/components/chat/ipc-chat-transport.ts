@@ -18,9 +18,12 @@ export function createIpcChatTransport(
   getFocus?: () => ChatFocus | null,
   /** 组件正在卸载（切空间 / 换线程 / 重载）：本地流要断，但 main 的 run 不能停。 */
   isDetaching?: () => boolean,
+  /** 真正发出请求时回调（排队消息插队后发出也会走这里），用来记录本轮耗时起点。 */
+  onStart?: () => void,
 ): ChatTransport<UIMessage> {
   return {
     async sendMessages({ messages, abortSignal }) {
+      onStart?.();
       const runId = crypto.randomUUID();
 
       let controller: ReadableStreamDefaultController<UIMessageChunk> | null = null;

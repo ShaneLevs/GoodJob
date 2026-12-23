@@ -113,7 +113,14 @@ export class AgentRuntime {
    */
   private readonly running = new Map<
     ConversationKey,
-    { runId: string; controller: AbortController; owned: boolean }
+    {
+      runId: string;
+      controller: AbortController;
+      owned: boolean;
+      /** run 彻底收尾（含 done 事件）后 resolve：等被中止的旧轮收干净再开新轮。 */
+      done: Promise<void>;
+      resolveDone: () => void;
+    }
   >();
   /**
    * 正在跑的 run 的 steering 入口：子任务回执在 run 期间到达时，经它插一句
@@ -187,11 +194,17 @@ export class AgentRuntime {
       emit({ key, runId, type: "done" });
     };
 
-    // 同一条对话同时只跑一个 run：UI 的停止按钮本来就只有流式期间可点，
-    // 这里挡的是极端竞态（上一次流还没结束就发下一条）。
-    if (this.running.has(key)) {
-      fail("上一条还在处理中，请先停止或等它完成。");
-      return;
+    // 同一条对话同时只跑一个 run。被中止的上一轮还要等它彻底收尾（清 running 表、
+    // 发 done）；「中断并发送」会在本地停止后立刻发下一条，这里等它收干净再开，
+    // 不能把刚排队的消息误报成「上一条还在处理中」。
+    while (true) {
+      const existing = this.running.get(key);
+      if (existing === undefined) break;
+      if (!existing.controller.signal.aborted) {
+        fail("上一条还在处理中，请先停止或等它完成。");
+        return;
+      }
+      await existing.done;
     }
 
     // 选模型前先算图片：带图的消息只能交给链里的视觉候选，非视觉模型在构建时就跳过。
@@ -209,11 +222,17 @@ export class AgentRuntime {
     const target = chain[0]!;
 
     const controller = new AbortController();
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
     this.running.set(key, {
       runId,
       controller,
       // 如果 run 还在解析模型时用户已经切走，从第一段输出起就由 main 落盘。
       owned: !this.deps.isActiveWorkspace() || this.detached.delete(key),
+      done,
+      resolveDone,
     });
     this.ownedSnapshots.delete(key);
     this.deps.notifyBusy();
@@ -605,6 +624,7 @@ export class AgentRuntime {
         );
       }
       emit({ key, runId, type: "done" });
+      resolveDone();
     }
   }
 

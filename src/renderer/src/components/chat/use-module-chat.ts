@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { useChat } from "@ai-sdk/react";
+import { Chat, useChat } from "@ai-sdk/react";
 import {
   lastAssistantMessageIsCompleteWithApprovalResponses,
   type ChatStatus,
@@ -25,10 +25,47 @@ import {
   repairStaleToolParts,
 } from "@shared/types";
 
+import { submittedMessageText } from "./composer-files";
 import { createIpcChatTransport } from "./ipc-chat-transport";
 
 /** onFinish 落进助手消息 metadata 的终态（与 shared 的 MessageMeta.outcome 同一套取值）。 */
 type MessageOutcome = NonNullable<MessageMeta["outcome"]>;
+
+/** 用户消息的 parts 装配（主输入框发送与排队消息编辑共用同一套顺序）。 */
+function buildUserParts(
+  text: string,
+  uploads: UploadedFileMeta[],
+  skills: SelectedSkillMeta[],
+): UIMessage["parts"] {
+  const parts: UIMessage["parts"] = [];
+  if (text !== "") parts.push({ type: "text", text });
+  for (const upload of uploads) {
+    parts.push({ type: "data-upload", data: upload });
+  }
+  for (const skill of skills) {
+    parts.push({ type: "data-skill", data: skill });
+  }
+  return parts;
+}
+
+/**
+ * AI SDK 的排队消息只暴露 add / remove / send-now，没有原地更新 API。
+ * 继承 Chat 后经 protected state 直接替换队列里那一条的 parts（保留 id、顺序与
+ * queuedMessageOptions），不触发移除后重排，也不像重新 sendMessage 那样在队列
+ * 暂停时意外把消息发出去。
+ */
+class EditableQueueChat extends Chat<UIMessage> {
+  replaceQueuedMessage(id: string, parts: UIMessage["parts"]): boolean {
+    const current = this.experimental_queuedMessages;
+    const index = current.findIndex((message) => message.id === id);
+    if (index < 0) return false;
+    const existing = current[index]!;
+    const next = [...current];
+    next[index] = { ...existing, parts };
+    this.state.experimental_queuedMessages = next;
+    return true;
+  }
+}
 
 /**
  * 挂载（或 key 变化）时从 main 取回该模块的滚动会话。
@@ -94,6 +131,19 @@ export interface ModuleChat {
   messages: UIMessage[];
   status: ChatStatus;
   errorText: string | null;
+  /** 是否允许「忙碌时继续发送、排队逐条送出」（主 Agent 页启用；面试等保持关闭）。 */
+  queueWhileBusy: boolean;
+  /** 正在排队的用户消息（尚未进入消息流；按发送顺序逐条送出）。 */
+  queuedMessages: UIMessage[];
+  /** 从排队区移除一条消息（不再发送）。 */
+  removeQueuedMessage: (id: string) => void;
+  /** 原地编辑一条排队消息（文字 / 附件 / Skill），保留原顺序与排队状态。 */
+  editQueuedMessage: (
+    id: string,
+    draft: { text: string; uploads: UploadedFileMeta[]; skills: SelectedSkillMeta[] },
+  ) => void;
+  /** 中断当前回复并立即发送指定的排队消息，其余队列继续依次发送。 */
+  sendQueuedMessageNow: (id: string) => void;
   /**
    * 发一条带附件 / 选中 Skill 的用户消息。附件与 Skill 分别以 `data-upload` /
    * `data-skill` part 附带（UI 展示用，convertToModelMessages 默认不把 data part
@@ -133,12 +183,18 @@ export interface ModuleChat {
  * `getFocus` 是主 Agent 页传进来的「右栏此刻在看什么」：每次发送时取一次，
  * main 据此把「当前视图」贴到当轮用户消息末尾（不进系统提示词，保住前缀缓存）。
  * 其他会话不传，就没有这一节。
+ *
+ * `queueWhileBusy` 打开 AI SDK 的 `experimental_queue`：忙碌时发送的消息进入队列，
+ * 一轮结束后由 SDK 逐条送出；停止 / 出错会暂停队列，直到下一次发送或「中断并发送」。
+ * 只有主 Agent 页打开；模拟面试保持关掉。
  */
 export function useModuleChat(
   key: ConversationKey,
   initialMessages: UIMessage[],
   getFocus?: () => ChatFocus | null,
+  options?: { queueWhileBusy?: boolean },
 ): ModuleChat {
+  const queueWhileBusy = options?.queueWhileBusy === true;
   // 当前思考等级：随发送带出去，不在会话里持久化（重启回落默认值）。
   const effortRef = useRef<ReasoningEffort>(DEFAULT_REASONING_EFFORT);
   // 焦点同理：transport 只建一次，靠 ref 读最新快照。
@@ -155,17 +211,9 @@ export function useModuleChat(
    * 就会把 main 的 run 真 abort 掉。
    */
   const mountFlag = useMemo(() => ({ detaching: false }), [key]);
-  useLayoutEffect(() => {
-    mountFlag.detaching = false;
-    workspaceIdRef.current = null;
-    return () => {
-      // 组件卸载 = 本地流会断（useChat 会 abort signal），但 main 的 run 要继续：
-      // 先标记 + 按工作空间接管，transport 的 abort 回调看到标记就不再真正中止。
-      mountFlag.detaching = true;
-      const workspaceId = workspaceIdRef.current;
-      if (workspaceId !== null) window.goodjob.chat.detach(key, workspaceId);
-    };
-  }, [key, mountFlag]);
+  // 本轮 run 的起点（performance.now）：结束时刻算进耗时，写进助手消息 metadata。
+  // 由 transport 在真正发出请求时记录：忙碌时的消息会先排队，不能从入队那一刻起算。
+  const runStartedAtRef = useRef<number | null>(null);
   const transport = useMemo(
     () =>
       createIpcChatTransport(
@@ -173,11 +221,44 @@ export function useModuleChat(
         () => effortRef.current,
         () => focusRef.current?.() ?? null,
         () => mountFlag.detaching,
+        () => {
+          runStartedAtRef.current = performance.now();
+        },
       ),
     [key, mountFlag],
   );
-  // 本轮 run 的起点（performance.now）：结束时刻算进耗时，写进助手消息 metadata。
-  const runStartedAtRef = useRef<number | null>(null);
+  const onFinishRef = useRef<
+    (event: { message: UIMessage; isAbort: boolean; isError: boolean }) => void
+  >(() => {});
+  /*
+   * 自己 new Chat 再交给 useChat：需要 EditableQueueChat 暴露的原地编辑能力。
+   * 每个对话 key 一个实例，回调经 ref 转发到最新闭包（onFinish 里会用到 setMessages）。
+   */
+  const chat = useMemo(
+    () =>
+      new EditableQueueChat({
+        id: key,
+        transport,
+        messages: initialMessages,
+        experimental_queue: queueWhileBusy,
+        sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
+        onFinish: (event) => onFinishRef.current(event),
+      }),
+    [key, transport, queueWhileBusy],
+  );
+  useLayoutEffect(() => {
+    mountFlag.detaching = false;
+    workspaceIdRef.current = null;
+    return () => {
+      // 组件卸载 = 本地流会断，但 main 的 run 要继续：
+      // 先标记 + 按工作空间接管，transport 的 abort 回调看到标记就不再真正中止。
+      mountFlag.detaching = true;
+      const workspaceId = workspaceIdRef.current;
+      if (workspaceId !== null) window.goodjob.chat.detach(key, workspaceId);
+      // 外部传入的 Chat 不受 useChat 卸载清理管理：这里照旧停掉本地流。
+      void chat.stop();
+    };
+  }, [key, mountFlag, chat]);
   /**
    * 子任务回执：后台派发的子 agent 跑完后由 main 放进收件箱。run 还在跑时 main
    * 已经经 steering 插进它的下一步；能落到这里的只有「那一轮已经结束」的回执，
@@ -206,40 +287,38 @@ export function useModuleChat(
     error,
     setMessages,
     addToolApprovalResponse,
-  } = useChat({
-    id: key,
-    transport,
-    messages: initialMessages,
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    onFinish: ({ message, isAbort, isError }) => {
-      const startedAt = runStartedAtRef.current;
-      runStartedAtRef.current = null;
-      const durationMs = startedAt === null ? null : Math.max(0, Math.round(performance.now() - startedAt));
-      // 三态：用户主动停止 / 流出错（含断线）/ 正常完成。时间一律 UTC ISO。
-      const outcome: MessageOutcome = isAbort ? "stopped" : isError ? "failed" : "completed";
-      const endedAt = new Date().toISOString();
-      setMessages((prev) =>
-        prev.map((item) =>
-          item.id === message.id
-            ? {
-                ...item,
-                metadata: {
-                  ...(typeof item.metadata === "object" && item.metadata !== null
-                    ? item.metadata
-                    : {}),
-                  endedAt,
-                  outcome,
-                  ...(durationMs === null ? {} : { durationMs }),
-                },
-              }
-            : item,
-        ),
-      );
-    },
-  });
+    experimental_queuedMessages,
+    experimental_removeQueuedMessage,
+    experimental_sendQueuedMessageNow,
+  } = useChat({ chat });
+
+  onFinishRef.current = ({ message, isAbort, isError }) => {
+    const startedAt = runStartedAtRef.current;
+    runStartedAtRef.current = null;
+    const durationMs = startedAt === null ? null : Math.max(0, Math.round(performance.now() - startedAt));
+    // 三态：用户主动停止 / 流出错（含断线）/ 正常完成。时间一律 UTC ISO。
+    const outcome: MessageOutcome = isAbort ? "stopped" : isError ? "failed" : "completed";
+    const endedAt = new Date().toISOString();
+    setMessages((prev) =>
+      prev.map((item) =>
+        item.id === message.id
+          ? {
+              ...item,
+              metadata: {
+                ...(typeof item.metadata === "object" && item.metadata !== null
+                  ? item.metadata
+                  : {}),
+                endedAt,
+                outcome,
+                ...(durationMs === null ? {} : { durationMs }),
+              },
+            }
+          : item,
+      ),
+    );
+  };
 
   sendRef.current = (message) => {
-    runStartedAtRef.current = performance.now();
     void sendMessage(message);
   };
 
@@ -336,6 +415,8 @@ export function useModuleChat(
     if (externalRunning) return;
     // 只有「这一轮已经结束」才需要界面动手：在跑的那一轮 main 已经 steering 过了。
     if (status !== "ready" && status !== "error") return;
+    // 用户还有排队的消息：先让这些消息逐条送完，再续跑回执，避免回执被塞到队尾。
+    if (experimental_queuedMessages.length > 0) return;
     if (continuingRef.current) return;
     if (stoppedRef.current) {
       // 用户主动停过：这一批不自动续跑，解除标记让下一批照常处理。
@@ -366,7 +447,7 @@ export function useModuleChat(
       .finally(() => {
         continuingRef.current = false;
       });
-  }, [externalRunning, inbox, key, status]);
+  }, [externalRunning, experimental_queuedMessages.length, inbox, key, status]);
 
   /*
    * 这份会话属于哪个工作空间：写回时带回 main 校验。切工作空间后页面按新 key 重挂载，
@@ -462,6 +543,21 @@ export function useModuleChat(
     status: externalRunning ? "streaming" : status,
     errorText: error?.message ?? null,
     externalRunning,
+    queueWhileBusy: queueWhileBusy && !externalRunning,
+    queuedMessages: experimental_queuedMessages,
+    removeQueuedMessage: (id: string) => {
+      experimental_removeQueuedMessage(id);
+    },
+    editQueuedMessage: (id, draft) => {
+      const text = submittedMessageText(draft.text, draft.uploads, draft.skills);
+      if (text === "") return;
+      chat.replaceQueuedMessage(id, buildUserParts(text, draft.uploads, draft.skills));
+    },
+    sendQueuedMessageNow: (id: string) => {
+      // 用户主动要求发送：解除「停止后暂停队列 / 不再自动续跑回执」的标记。
+      stoppedRef.current = false;
+      void experimental_sendQueuedMessageNow(id);
+    },
     send: (
       text: string,
       uploads: UploadedFileMeta[],
@@ -474,16 +570,8 @@ export function useModuleChat(
 
       effortRef.current = effort ?? DEFAULT_REASONING_EFFORT;
 
-      const parts: UIMessage["parts"] = [];
-      if (trimmed !== "") parts.push({ type: "text", text: trimmed });
-      for (const upload of uploads) {
-        parts.push({ type: "data-upload", data: upload });
-      }
-      for (const skill of skills) {
-        parts.push({ type: "data-skill", data: skill });
-      }
+      const parts = buildUserParts(trimmed, uploads, skills);
 
-      runStartedAtRef.current = performance.now();
       // 用户自己发了消息：上一轮的「停止」不再阻止后续自动续跑。
       stoppedRef.current = false;
       // sentAt 取点发送这一刻的 UTC ISO：随消息一起落盘，重开会话读到的是同一个值。

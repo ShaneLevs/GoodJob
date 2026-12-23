@@ -64,7 +64,12 @@ export function AgentPage({
   const getFocus = useCallback((): ChatFocus | null => focusRef.current, []);
 
   return (
-    <ConversationPane scope="agent" getFocus={getFocus} onActiveKeyChange={onActiveKeyChange}>
+    <ConversationPane
+      scope="agent"
+      getFocus={getFocus}
+      queueWhileBusy
+      onActiveKeyChange={onActiveKeyChange}
+    >
       {(chat, conversation) => (
         <AgentSession
           chat={chat}
@@ -122,6 +127,11 @@ function AgentSession({
         onSelectModel={props.onSelectModel}
         onOpenModelSettings={props.onOpenModelSettings}
         allowSkills
+        queueWhileBusy={chat.queueWhileBusy}
+        queuedMessages={chat.queuedMessages}
+        onRemoveQueuedMessage={chat.removeQueuedMessage}
+        onEditQueuedMessage={chat.editQueuedMessage}
+        onSendQueuedNow={chat.sendQueuedMessageNow}
         onSetCompactionThreshold={props.onSetCompactionThreshold}
         onSend={chat.send}
         onStop={chat.stop}

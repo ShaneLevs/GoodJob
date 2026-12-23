@@ -36,6 +36,8 @@ import { ConversationToolbar } from "./conversation-toolbar";
 import type { ConversationControl } from "./conversation-pane";
 import { DispatchBar } from "./DispatchBar";
 import { MessageMeta, StreamingStatus } from "./MessageMeta";
+import type { QueuedMessageDraft } from "./QueuedMessageEditor";
+import { QueuedMessages, type QueuedMessageItem } from "./QueuedMessages";
 import { SubagentLiveDialog } from "./SubagentLiveDialog";
 import { groupTraceParts, WorkBlock, type ToolPartView } from "./ToolTrace";
 import { SkillChip } from "./SkillChip";
@@ -49,6 +51,16 @@ interface ChatPanelProps {
   models: ModelsConfig | null;
   /** 输入锁定（复盘生成中 / 失败等）：禁用输入、上传与发送。 */
   disabled?: boolean;
+  /** 忙碌时继续发送并排队（仅主 Agent）。 */
+  queueWhileBusy?: boolean;
+  /** 已在排队区等待发送的用户消息。 */
+  queuedMessages?: UIMessage[];
+  /** 从排队区移除一条消息。 */
+  onRemoveQueuedMessage?: (id: string) => void;
+  /** 原地编辑一条排队消息（保留原顺序）。 */
+  onEditQueuedMessage?: (id: string, draft: QueuedMessageDraft) => void;
+  /** 中断当前回复并立即发送指定的排队消息。 */
+  onSendQueuedNow?: (id: string) => void;
   onSend: (
     text: string,
     uploads: UploadedFileMeta[],
@@ -253,6 +265,11 @@ export function ChatPanel({
   errorText,
   models,
   disabled = false,
+  queueWhileBusy = false,
+  queuedMessages = [],
+  onRemoveQueuedMessage,
+  onEditQueuedMessage,
+  onSendQueuedNow,
   onSend,
   onStop,
   onSelectModel,
@@ -362,6 +379,15 @@ export function ChatPanel({
     },
     [conversationKey],
   );
+
+  const queuedItems: QueuedMessageItem[] = queueWhileBusy
+    ? queuedMessages.map((message) => ({
+        id: message.id,
+        text: messageText(message),
+        uploads: uploadParts(message),
+        skills: skillParts(message),
+      }))
+    : [];
 
   // min-h-0：带头部的卡片里（面试）本面板是 flex 子项，默认的 auto 最小高度
   // 会按 h-full 撑满，把底部的输入框顶出卡片；允许收缩后才能让消息区先让位。
@@ -627,12 +653,19 @@ export function ChatPanel({
       <div className="px-4 pb-4">
         <div className="mx-auto w-full max-w-3xl">
           {aboveComposer}
+          <QueuedMessages
+            items={queuedItems}
+            onRemove={(id) => onRemoveQueuedMessage?.(id)}
+            onEdit={(id, draft) => onEditQueuedMessage?.(id, draft)}
+            onSendNow={(id) => onSendQueuedNow?.(id)}
+          />
           <Composer
             models={models}
             busy={busy}
             allowUpload={allowUpload}
             allowSkills={allowSkills}
             disabled={disabled}
+            allowQueueSend={queueWhileBusy}
             conversationKey={conversationKey}
             placeholder={placeholder}
             initialDraft={initialDraft}
