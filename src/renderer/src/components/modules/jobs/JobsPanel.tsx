@@ -591,6 +591,7 @@ export function JobsPanel({
         job={historyJobId === null ? null : (jobs?.find((job) => job.id === historyJobId) ?? null)}
         pipeline={pipeline}
         onClose={() => setHistoryJobId(null)}
+        onSaved={view.reload}
       />
       <OfferCompareDialog
         open={compareOpen}

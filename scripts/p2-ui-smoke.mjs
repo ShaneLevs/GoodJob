@@ -388,20 +388,19 @@ await shot("4b-script");
 await closeDialog();
 await shot("5-job-detail");
 
-// 4. 推进弹窗（面板头部的「推进」；没投过时按钮叫「标记投递」）+ 流水线弹窗（列表工具条）
+// 4. 状态推进弹窗（面板头部的固定文案「状态推进」）+ 流水线弹窗（列表工具条）
 await focusJobDetail("资深前端");
 const tappedAdvance = await evaluate(`(() => {
   const root = window.__panel.root();
   if (root === null) return false;
   const button = [...root.querySelectorAll("button")].find((node) => {
-    const text = (node.textContent ?? "").trim();
-    return text === "推进" || text === "标记投递";
+    return (node.textContent ?? "").trim() === "状态推进";
   });
   if (button === undefined) return false;
   window.__tap(button);
   return true;
 })()`);
-if (!tappedAdvance) throw new Error("详情面板里找不到「推进 / 标记投递」按钮");
+if (!tappedAdvance) throw new Error("详情面板里找不到「状态推进」按钮");
 await shot("6-advance");
 await closeDialog();
 await ensurePanelTab(TABS.jobs);

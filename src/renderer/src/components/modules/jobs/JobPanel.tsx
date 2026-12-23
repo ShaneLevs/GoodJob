@@ -27,7 +27,6 @@ import { formatTime } from "@/lib/format";
 import { formatJobLocation, jobMapUrl } from "@/lib/job-location";
 import { cn } from "@/lib/utils";
 
-import { AdvanceDialog } from "./AdvanceDialog";
 import { ApplicationCopyDialog } from "./ApplicationCopyDialog";
 import { ApplicationCopySection } from "./ApplicationCopySection";
 import { InterviewStartDialog } from "./InterviewStartDialog";
@@ -86,7 +85,6 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   const [tab, setTab] = useState<"profile" | "resume">("profile");
   const [editing, setEditing] = useState<Job | "new" | null>(null);
   const [deleting, setDeleting] = useState<Job | null>(null);
-  const [advancing, setAdvancing] = useState<Job | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [scriptJob, setScriptJob] = useState<Job | null>(null);
   const [interviewJob, setInterviewJob] = useState<Job | null>(null);
@@ -252,9 +250,9 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
             <MessageSquareText />
             话术
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setAdvancing(job)}>
+          <Button variant="ghost" size="sm" onClick={() => setHistoryOpen(true)}>
             <Send />
-            {job.timeline.length === 0 ? "标记投递" : "推进"}
+            状态推进
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setEditing(job)}>
             <Pencil />
@@ -521,17 +519,11 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         onOpenVoiceSettings={host.onOpenVoiceSettings}
         onStarted={host.onOpenInterview}
       />
-      <AdvanceDialog
-        job={advancing}
-        pipeline={view.pipeline}
-        stageOf={view.stageOf}
-        onClose={() => setAdvancing(null)}
-        onSaved={view.reload}
-      />
       <StatusHistoryDialog
         job={historyOpen ? job : null}
         pipeline={view.pipeline}
         onClose={() => setHistoryOpen(false)}
+        onSaved={view.reload}
       />
       <DeleteDialog
         open={deleting !== null}
