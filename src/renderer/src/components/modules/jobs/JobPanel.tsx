@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import {
   CircleAlert,
   FileText,
+  History,
   LoaderCircle,
   MessageSquareText,
   Pencil,
@@ -34,6 +35,7 @@ import { JobEditDialog } from "./JobEditDialog";
 import { JobMapDialog } from "./JobMapDialog";
 import { MatchBadge } from "./MatchBadge";
 import { ScriptDialog } from "./ScriptDialog";
+import { StatusHistoryDialog } from "./StatusHistoryDialog";
 import { useJobsView } from "./use-jobs-view";
 import { stageDotClass } from "../shared/table-bits";
 import { ModelGateDialog } from "../shared/ModelGateDialog";
@@ -85,6 +87,7 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
   const [editing, setEditing] = useState<Job | "new" | null>(null);
   const [deleting, setDeleting] = useState<Job | null>(null);
   const [advancing, setAdvancing] = useState<Job | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [scriptJob, setScriptJob] = useState<Job | null>(null);
   const [interviewJob, setInterviewJob] = useState<Job | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
@@ -331,18 +334,26 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
                 )}
               </DetailItem>
               <DetailItem label="投递状态">
-                {job.timeline.length === 0 ? (
-                  <span className="text-muted-foreground">未投递</span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className={cn("size-1.5 rounded-full", stageDotClass(stage.index))} />
-                    {stage.name}
-                    {stage.final && <span title="终态">∎</span>}
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {formatTime(stage.at)}
-                    </span>
-                  </span>
-                )}
+                <button
+                  type="button"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-md text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                  title="查看状态变更记录"
+                  onClick={() => setHistoryOpen(true)}
+                >
+                  {job.timeline.length === 0 ? (
+                    <span className="text-muted-foreground">未投递</span>
+                  ) : (
+                    <>
+                      <span className={cn("size-1.5 shrink-0 rounded-full", stageDotClass(stage.index))} />
+                      <span>{stage.name}</span>
+                      {stage.final && <span title="终态">∎</span>}
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {formatTime(stage.at)}
+                      </span>
+                    </>
+                  )}
+                  <History className="size-3.5 shrink-0 text-muted-foreground" />
+                </button>
               </DetailItem>
               <DetailItem label="话术">
                 {script === null ? (
@@ -516,6 +527,11 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
         stageOf={view.stageOf}
         onClose={() => setAdvancing(null)}
         onSaved={view.reload}
+      />
+      <StatusHistoryDialog
+        job={historyOpen ? job : null}
+        pipeline={view.pipeline}
+        onClose={() => setHistoryOpen(false)}
       />
       <DeleteDialog
         open={deleting !== null}

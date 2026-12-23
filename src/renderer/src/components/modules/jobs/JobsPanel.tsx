@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 
-import { CircleAlert, Download, FileText, LoaderCircle, Plus, Settings2, Star, TrendingUp } from "lucide-react";
+import { CircleAlert, Download, FileText, History, LoaderCircle, Plus, Settings2, Star, TrendingUp } from "lucide-react";
 
 import {
   defaultJobsPanelFilter,
@@ -35,6 +35,7 @@ import { MatchBadge } from "./MatchBadge";
 import { OfferCompareDialog } from "./OfferCompareDialog";
 import { PipelineDialog } from "./PipelineDialog";
 import { ScriptStatusBadge } from "./ScriptDialog";
+import { StatusHistoryDialog } from "./StatusHistoryDialog";
 import { useJobsView } from "./use-jobs-view";
 import { cmpNumber, cmpText, cmpTime, stageDotClass, useTableSort } from "../shared/table-bits";
 
@@ -80,6 +81,7 @@ export function JobsPanel({
   const sort = useTableSort<JobField>("updatedAt", "desc");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pipelineOpen, setPipelineOpen] = useState(false);
+  const [historyJobId, setHistoryJobId] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   /** 导出失败原样说出来（保存对话框取消时 main 返回 null，不报错）。 */
@@ -511,15 +513,28 @@ export function JobsPanel({
                     </span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-                    {job.timeline.length === 0 ? (
-                      <span>未投递</span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1">
-                        <span className={cn("size-1.5 rounded-full", stageDotClass(stage.index))} />
-                        {stage.name}
-                        {stage.final && <span title="终态">∎</span>}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 rounded-md underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                      title="查看状态变更记录"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setHistoryJobId(job.id);
+                      }}
+                    >
+                      {job.timeline.length === 0 ? (
+                        <span>未投递</span>
+                      ) : (
+                        <>
+                          <span
+                            className={cn("size-1.5 rounded-full", stageDotClass(stage.index))}
+                          />
+                          <span>{stage.name}</span>
+                          {stage.final && <span title="终态">∎</span>}
+                        </>
+                      )}
+                      <History className="size-3" />
+                    </button>
                     {job.offer !== null && (
                       <span>Offer {job.offer.salary === "" ? "已记录" : job.offer.salary}</span>
                     )}
@@ -571,6 +586,11 @@ export function JobsPanel({
         config={pipeline}
         onClose={() => setPipelineOpen(false)}
         onSaved={() => view.reload()}
+      />
+      <StatusHistoryDialog
+        job={historyJobId === null ? null : (jobs?.find((job) => job.id === historyJobId) ?? null)}
+        pipeline={pipeline}
+        onClose={() => setHistoryJobId(null)}
       />
       <OfferCompareDialog
         open={compareOpen}

@@ -425,6 +425,8 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 > **2026-11-09 岗位与投递合并**：投递字段（timeline / offer / note）并进
 > `jobs/<id>.json`，删除 `Application` 实体与 `applications` 会话；旧
 > `applications/` 目录在启动时迁移并改名 `applications.migrated` 留档。
+> **2026-12-23 状态变更记录弹窗**：`StatusHistoryDialog` 从岗位列表状态与岗位详情「投递状态」
+> 打开，展示完整 `timeline`（阶段 / 时间 / 每次切换的备注）并标出当前与终态。
 
 **P3 模拟面试 + 通知**：mock 会话类型与面试官 persona（通用 / 专项）；
 NotifyService + 调度 + 确认门。
