@@ -18,6 +18,8 @@ yarn-error.log*
 
 # Electron packaging
 release/
+# Built native helper (scripts/build-system-audio.sh)
+resources/bin/
 
 # Local data (never commit)
 data/

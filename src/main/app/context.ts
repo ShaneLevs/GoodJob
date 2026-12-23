@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { app, type BrowserWindow } from "electron";
+import { app, globalShortcut, type BrowserWindow } from "electron";
 
 import { IPC } from "@shared/types";
 
@@ -10,6 +10,7 @@ import { EgoBrowserService, EgoLiteDetector } from "../browser/automation/ego";
 import { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import { NotifyService } from "../services/notify";
 import { MapService } from "../services/map";
+import { LiveAssistService } from "../services/live-assist";
 import { VoiceService } from "../services/voice";
 import { WorklogService } from "../services/worklog";
 import { UpdateService } from "../services/updater";
@@ -42,6 +43,8 @@ export interface AppContext {
   worklog: WorklogService;
   voice: VoiceService;
   voiceSettings: VoiceSettingsStore;
+  /** 实时听题：系统音频采集 + 流式识别 + 语料库匹配（悬浮答案窗）。 */
+  liveAssist: LiveAssistService;
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
   /** 工作空间改动日期标记（工作日志调度门槛 + 数据统计页活动热力图）。 */
@@ -70,6 +73,13 @@ export interface AppContext {
 
 export interface AppContextOptions {
   getWindow: () => BrowserWindow | null;
+  /** 实时听题的悬浮答案窗（由 main/index.ts 创建；未传时只更新主窗口状态）。 */
+  overlay?: {
+    show: () => void;
+    hide: () => void;
+    resize: (width: number, height: number) => void;
+    send: (channel: string, payload: unknown) => void;
+  };
   /** 点系统通知时把窗口叫回来（含从托盘隐藏 / 最小化恢复）。 */
   onActivateWindow?: () => void;
   /** 重启安装更新前调用：先标记真正退出，别让托盘模式的关窗拦截卡住 quit。 */
@@ -79,6 +89,7 @@ export interface AppContextOptions {
 /** 构造全局设置与工作空间管理器；窗口本身由 app/window.ts 负责。 */
 export function createAppContext({
   getWindow,
+  overlay,
   onActivateWindow,
   onBeforeInstallUpdate,
 }: AppContextOptions): AppContext {
@@ -203,6 +214,25 @@ export function createAppContext({
     emitLevel: (level) => sendToUi(IPC.voiceLevel, level),
   });
 
+  // 实时听题：系统音频 helper → 流式 ASR → 语料库检索 → 悬浮窗。
+  const liveAssist = new LiveAssistService({
+    preferences,
+    voiceSettings,
+    voice,
+    corpus: () => manager.active().corpus,
+    workDir: () => path.join(manager.active().paths.cache, "voice"),
+    helperPath: LiveAssistService.defaultHelperPath(),
+    emit: (state) => {
+      sendToUi(IPC.liveAssistState, state);
+      overlay?.send(IPC.liveAssistState, state);
+    },
+    showOverlay: () => overlay?.show(),
+    hideOverlay: () => overlay?.hide(),
+    resizeOverlay: (width, height) => overlay?.resize(width, height),
+    registerShortcut: (accelerator, handler) => globalShortcut.register(accelerator, handler),
+    unregisterShortcut: (accelerator) => globalShortcut.unregister(accelerator),
+  });
+
   // 每日工作日志：调度全局一条，按工作空间遍历（见 services/worklog 与 activity）。
   const worklog = new WorklogService({
     models,
@@ -226,6 +256,7 @@ export function createAppContext({
     worklog,
     voice,
     voiceSettings,
+    liveAssist,
     browser,
     browserSettings,
     activity,

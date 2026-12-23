@@ -20,6 +20,7 @@ export type LogSource =
   | "title"
   | "probe"
   | "browser"
+  | "live-assist"
   | "crash";
 
 export const LOG_SOURCES: readonly LogSource[] = [
@@ -33,6 +34,7 @@ export const LOG_SOURCES: readonly LogSource[] = [
   "title",
   "probe",
   "browser",
+  "live-assist",
   "crash",
 ];
 

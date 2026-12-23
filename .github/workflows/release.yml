@@ -83,6 +83,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Build system audio helper (Swift)
+        run: ./scripts/build-system-audio.sh
+
       - name: Build renderer / main / preload
         run: pnpm build
 

@@ -23,6 +23,7 @@ import type {
   WireMessage,
 } from "./chat";
 import type { MarkdownSettings } from "./document";
+import type { LiveAssistState } from "./live-assist";
 import type { PanelFilterUpdate, PanelRef, WorkspaceUiState } from "./panel";
 import type {
   CorpusDraft,
@@ -287,6 +288,17 @@ export const IPC = {
   voiceStartListening: "voice:start-listening",
   voiceStopListening: "voice:stop-listening",
   voiceStop: "voice:stop",
+  // 实时听题（系统音频 → 识别 → 语料库匹配 → 悬浮窗）。
+  liveAssistGetState: "live-assist:get-state",
+  liveAssistStart: "live-assist:start",
+  liveAssistStop: "live-assist:stop",
+  liveAssistToggle: "live-assist:toggle",
+  liveAssistSelectMatch: "live-assist:select-match",
+  liveAssistShowOverlay: "live-assist:show-overlay",
+  liveAssistOverlayResize: "live-assist:overlay-resize",
+  liveAssistHideOverlay: "live-assist:hide-overlay",
+  liveAssistShortcutSave: "live-assist:shortcut-save",
+  liveAssistState: "live-assist:state",
   chatLive: "chat:live",
   chatDetach: "chat:detach",
   chatProgress: "chat:progress",
@@ -735,6 +747,24 @@ export interface GoodjobApi {
     onState: (listener: (state: VoiceState) => void) => () => void;
     /** 实时音频电平（0–1，约 20Hz 节流；采集 / 播放时推送）。 */
     onLevel: (listener: (level: number) => void) => () => void;
+  };
+  /**
+   * 实时听题：抓系统输出音频 → 流式 ASR → 语料库检索 → 悬浮答案窗。
+   * 状态只在 main 内存，不落盘；快捷键存 preferences.json。
+   */
+  liveAssist: {
+    getState: () => Promise<LiveAssistState>;
+    start: () => Promise<LiveAssistState>;
+    stop: () => Promise<LiveAssistState>;
+    toggle: () => Promise<LiveAssistState>;
+    selectMatch: (index: number) => Promise<LiveAssistState>;
+    /** 打开/隐藏悬浮答案窗（与采集开关相互独立）。 */
+    showOverlay: () => void;
+    hideOverlay: () => void;
+    /** 悬浮窗右下角拖拽调整大小（CSS 像素 / DIP，main 会按屏幕范围收敛）。 */
+    resizeOverlay: (width: number, height: number) => void;
+    saveShortcut: (accelerator: string) => Promise<LiveAssistState>;
+    onState: (listener: (state: LiveAssistState) => void) => () => void;
   };
   workspace: {
     get: () => Promise<WorkspacesState>;

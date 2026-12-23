@@ -16,6 +16,10 @@ mac:
   target:
     - dmg
     - zip
+  # 系统音频采集 helper（macOS Core Audio Process Tap）：运行时从 Contents/Resources/bin 找。
+  extraResources:
+    - from: resources/bin/system-audio-tap
+      to: bin/system-audio-tap
   category: public.app-category.productivity
   # 本机没有证书时 electron-builder 自动跳过签名；GitHub Actions 用
   # CSC_LINK / CSC_KEY_PASSWORD 注入证书，没有证书时改用 ad-hoc 签名

@@ -46,7 +46,7 @@ main       app/context.ts（store / service 装配）
   workspaces.json                         0600  工作空间索引：items[]（id / name / createdAt）+ currentId
   preferences.json                        0600  基础设置：界面主题（深浅色 · 主题色）、字号、深色文档预览、
                                                 简历主题、自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）、
-                                                新手引导完成标记
+                                                新手引导完成标记、实时听题全局快捷键（liveAssist.shortcut）
   models.json                             0600  Agent 设置：模型供应商 + 模型能力 + 对话默认模型 +
                                                 子 Agent 默认模型（空 = 跟随对话）+
                                                 全局自动压缩阈值（默认 50%）+ safeStorage 加密 Key
@@ -367,11 +367,12 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / corpus / skills 等；`corpus.ts` 读写工作空间级 `corpus.json`） |
 | 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
 | 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts`；语料纯逻辑在 `services/corpus.ts` |
+| 实时听题 | `services/live-assist/`：spawn `resources/bin/system-audio-tap`（`native/system-audio/main.swift`，macOS 14.2+ Core Audio Process Tap 抓全系统输出，16k 单声道 s16le）→ 复用 `services/voice/` 的流式 ASR 会话（百炼走 AOQ 外部音频流）→ `QuestionTracker` 切问句 → `searchCorpus` 本地 bigram BM25 → 主窗口与悬浮答案窗（`app/overlay.ts`，`#live-assist` 路由，置顶不抢焦点 / `setContentProtection` 尽力防录屏）。快捷键（默认 `Alt+Space`，存 `preferences.json`）只控制采集开关：按一下开始听题、再按一下暂停并立即检索当前问题；悬浮窗由语料库页「实时听题」按钮打开、右上角关闭按钮隐藏，显隐与采集互不绑定；右下角可拖拽调整大小，聚焦悬浮窗后 ← → 切换备选问题、↑ ↓ 滚动回答内容；状态只在内存，音频不落盘。 |
 | 其他服务 | `services/scoring/`（评分 / 预筛 / 薪资 / 复核 / 招呼语 / 失败分级）、`interview-review.ts`（面试独立复盘评估器）、`job-export.ts` / `export/`（PDF·Word·Excel·CSV 生成与授权目录安全校验）/ `export-template.ts`、`model-catalog.ts` / `model-probe.ts`、`worklog.ts`、`updater.ts` / `updater-cache.ts`、`favicon.ts`、`fonts.ts`、`email-template.ts`、`voice/`（TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 + 官方模型 / 音色清单；火山引擎与 AssemblyAI 走官方 WebSocket 实时协议） |
-| IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `skills.ts` / `workspace.ts` |
+| IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `skills.ts` / `workspace.ts` / `live-assist.ts` |
 | 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |
 | 工作空间路径 / 上传 / 级联 | `src/main/workspace/`（paths 路径登记、uploads、job-removal 删除岗位级联清理） |
-| 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx` |
+| 渲染层壳层 | `src/renderer/src/App.tsx`、`components/shell/`、`routes/ExportRoute.tsx`、`routes/LiveAssistOverlay.tsx` |
 | 对话 UI | `components/chat/`（ChatPanel / Composer / ToolTrace / AssistantMarkdown） |
 | 文档渲染 | `components/document/`（DocumentPreview / render / icons / templates） |
 | 模块页 | `components/modules/{orchestrator,interview,corpus,job-search,memory,stats}/` + `modules/shared/` |

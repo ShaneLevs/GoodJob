@@ -64,6 +64,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p37-dashboard-stats-smoke.mjs` | 求职面板纯聚合 | 时间范围与日期判断、求职漏斗 / 阶段分布 / 岗位来源、匹配度分段与材料覆盖、面试四维均分 / 逐题判定 / 趋势、语料库、公司调研覆盖与分布、活动热力图与连续天数、Token 汇总与趋势 |
 | `p38-theme-color-smoke.mjs` | 自定义主题色 | 色值归一化（大小写 / 可选 # / 3 位缩写 / 非法拒绝）、前景对比色（白 / 黑，任意底色 >=4.5）、浅深主题自适应校正（对比度 >=4.5）与 4 个 CSS 变量、preferences 旧数据回落与 custom 落盘 |
 | `p39-archive-purge-smoke.mjs` | 归档记录全部删除 | 一次清空当前工作空间全部归档（跨 scope）、保留未归档对话与磁盘文件、索引同步、晚到 sync 不复活、重复调用幂等、重新加载一致 |
+| `p40-live-assist-smoke.mjs` | 实时听题 | 快捷键归一化 / 展示 / 按键录制、问题切分（停顿 / 多句 / 增量）、语料库本地 BM25 检索、LiveAssistService 状态机（热键开关采集 / 悬浮窗独立显隐 → helper PCM → ASR → 匹配 → 备选 → 暂停即搜题 / dispose）、真实系统音频 helper 启停契约 |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 

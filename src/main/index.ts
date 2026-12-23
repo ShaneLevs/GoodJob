@@ -8,6 +8,7 @@ import { createAppContext, type AppContext } from "./app/context";
 import { hardenRendererSession } from "./app/security";
 import { TrayController } from "./app/tray";
 import { createMainWindow } from "./app/window";
+import { LiveAssistOverlay } from "./app/overlay";
 import { registerIpc } from "./ipc";
 import { log } from "./logging/service";
 import { installFaviconProtocol, registerFaviconScheme } from "./services/favicon";
@@ -72,6 +73,7 @@ function safelyQuitStep(step: string, action: () => void): void {
 let mainWindow: BrowserWindow | null = null;
 let context: AppContext | null = null;
 let tray: TrayController | null = null;
+let liveAssistOverlay: LiveAssistOverlay | null = null;
 /** 用户从托盘 / 单实例明确要退出：关窗拦截不再生效。 */
 let quitting = false;
 let trayHinted = false;
@@ -134,10 +136,13 @@ function createWindow(): void {
       mainWindow = null;
       // 窗口关掉后（macOS 应用还活着）也必须停麦克风 / 断开语音连接。
       context?.voice.dispose();
+      // 窗口销毁后也不该继续采集系统音频（快捷键仍可重新启动）。
+      void context?.liveAssist.stop();
     },
     onHidden: () => {
       // 窗口藏进托盘后同样要停麦克风 / 断开语音：藏起来的窗口不该还在录音。
       context?.voice.dispose();
+      void context?.liveAssist.stop();
       // 第一次被叉掉进托盘时提示一次，别让用户以为程序退了。
       if (trayHinted) return;
       trayHinted = true;
@@ -194,8 +199,20 @@ if (!app.requestSingleInstanceLock()) {
       if (existsSync(iconPath)) app.dock?.setIcon(nativeImage.createFromPath(iconPath));
     }
 
+    liveAssistOverlay = new LiveAssistOverlay({
+      rendererDevUrl,
+      preloadPath: path.join(here, "../preload/index.cjs"),
+      rendererFile: path.join(here, "../renderer/index.html"),
+    });
+    const overlay = liveAssistOverlay;
     const appContext = createAppContext({
       getWindow: () => mainWindow,
+      overlay: {
+        show: () => overlay.show(),
+        hide: () => overlay.hide(),
+        resize: (width, height) => overlay.resize(width, height),
+        send: (channel, payload) => overlay.send(channel, payload),
+      },
       onActivateWindow: showMainWindow,
       // 「重启并安装」：托盘模式下窗口的 close 会被拦成 hide，这里先放行真正的退出。
       onBeforeInstallUpdate: () => {
@@ -212,6 +229,7 @@ if (!app.requestSingleInstanceLock()) {
     appContext.preferences.onAppearanceChange = () => syncTray();
     syncTray();
 
+    appContext.liveAssist.init();
     registerIpc({
       getWindow: () => mainWindow,
       ...appContext,
@@ -286,6 +304,11 @@ if (!app.requestSingleInstanceLock()) {
     safelyQuitStep("worklog", () => context?.worklog.stopAll());
     // 语音：停麦克风 / 断连 / 销毁 AOQ 引擎（不等 Promise，退出流程不能挂住）。
     safelyQuitStep("voice", () => context?.voice.dispose());
+    // 实时听题：强杀系统音频 helper、注销快捷键、收回悬浮窗。
+    safelyQuitStep("live-assist", () => {
+      context?.liveAssist.dispose();
+      liveAssistOverlay?.destroy();
+    });
     safelyQuitStep("tray", () => {
       tray?.destroy();
       tray = null;
