@@ -67,11 +67,11 @@ export interface EgoAgentDeps {
   logsDir: (workspaceId: string) => string;
   cacheDir: (workspaceId: string) => string;
   /**
-   * 把模型给的附件文件名解析成可上传的绝对路径（只认工作空间 uploads/ 与
-   * cache/exports/，见 attachments.ts）。workspaceId 由任务带入，后台空间不会
-   * 解析到当前活动空间的目录。
+   * 把模型给的附件文件名解析成可上传的绝对路径（只认本对话 uploads/ 与
+   * cache/exports/，见 attachments.ts）。[uploadsDir] 是发起对话自己的上传目录；
+   * 缺省回落到工作空间 uploads 根。
    */
-  resolveAttachment: (workspaceId: string, fileName: string) => string;
+  resolveAttachment: (workspaceId: string, uploadsDir: string | undefined, fileName: string) => string;
   /** 脚本模式下通过环境变量暴露给模型的附件目录（uploads/ 与 cache/exports/）。 */
   uploadsDir: (workspaceId: string) => string;
   exportsDir: (workspaceId: string) => string;
@@ -275,6 +275,7 @@ export class EgoBrowserService {
     key: string;
     workspaceId: string;
     script: string;
+    uploadDir?: string;
     purpose?: string;
     signal?: AbortSignal;
   }): Promise<EgoRawResult> {
@@ -296,6 +297,7 @@ export class EgoBrowserService {
     key: string;
     workspaceId: string;
     script: string;
+    uploadDir?: string;
     purpose?: string;
     signal?: AbortSignal;
   }): Promise<EgoRawResult> {
@@ -319,9 +321,10 @@ export class EgoBrowserService {
      * 能透传），所以附件目录与任务空间前缀必须在脚本里前置赋值，而不是 spawn env。
      * 这段 prelude 在模型代码之前执行，模型照常用 process.env.GOODJOB_*。
      */
+    const uploadsDir = input.uploadDir ?? this.deps.uploadsDir(input.workspaceId);
     const prelude = [
       `process.env.GOODJOB_EGO_SPACE_PREFIX = ${JSON.stringify(`GoodJob ${input.workspaceId}:${input.key}`)};`,
-      `process.env.GOODJOB_UPLOADS_DIR = ${JSON.stringify(this.deps.uploadsDir(input.workspaceId))};`,
+      `process.env.GOODJOB_UPLOADS_DIR = ${JSON.stringify(uploadsDir)};`,
       `process.env.GOODJOB_EXPORTS_DIR = ${JSON.stringify(this.deps.exportsDir(input.workspaceId))};`,
       "",
     ].join("\n");
@@ -452,7 +455,7 @@ export class EgoBrowserService {
     // 附件先在 main 侧解析成绝对路径：路径不合法就别开任务空间、别起进程。
     const attachmentPath =
       input.action.kind === "upload"
-        ? this.deps.resolveAttachment(input.workspaceId, input.action.file)
+        ? this.deps.resolveAttachment(input.workspaceId, input.uploadDir, input.action.file)
         : undefined;
     const task = await this.prepare(input);
     this.lastKey = input.key;

@@ -479,7 +479,7 @@ export class AgentRuntime {
           const fileName = (part.data as { fileName?: unknown } | null | undefined)?.fileName;
           if (typeof fileName !== "string" || !modelImages.has(fileName)) return undefined;
           const dataUrl = readUploadImageDataUrl(
-            this.deps.uploadDir(),
+            this.deps.uploadDir(key),
             fileName,
             MODEL_IMAGE_WIDTH,
           );

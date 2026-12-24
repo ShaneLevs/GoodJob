@@ -5,7 +5,7 @@ import path from "node:path";
  * 上传附件的解析（P6-G）：模型只给一个文件名，真正的路径在这里定。
  *
  * 只有两个地方能作为附件来源：
- * 1. 工作空间 `uploads/`——用户自己传上来的简历 / 图片；
+ * 1. 当前对话自己的 `uploads/<key>/`——用户自己传上来的简历 / 图片；
  * 2. 工作空间 `cache/exports/`——`resume_pdf_export` 生成的简历 PDF。
  *
  * 其余一律拒绝。三件事必须同时成立才算合法：
@@ -46,7 +46,7 @@ export function resolveAttachmentFile(dirs: AttachmentDirs, fileName: string): s
   if (name === "") throw new Error("file 是空的：要上传哪个文件？");
   if (name !== path.basename(name)) {
     throw new Error(
-      `file 只能是不带路径的文件名（收到「${fileName}」）。先放进工作空间 uploads/，或用 resume_pdf_export 生成。`,
+      `file 只能是不带路径的文件名（收到「${fileName}」）。先放进当前对话 uploads/，或用 resume_pdf_export 生成。`,
     );
   }
   const ext = path.extname(name).toLowerCase();
@@ -63,7 +63,7 @@ export function resolveAttachmentFile(dirs: AttachmentDirs, fileName: string): s
     if (found !== null) return found;
   }
   throw new Error(
-    `工作空间里没有「${name}」。可用 upload_list 看 uploads/ 里有什么，或用 resume_pdf_export 先把简历导出成 PDF。`,
+    `当前对话的上传目录里没有「${name}」。可用 upload_list 看有什么，或用 resume_pdf_export 先把简历导出成 PDF。`,
   );
 }
 

@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 
-import { isImageUploadName } from "@shared/types";
+import { isImageUploadName, type ConversationKey } from "@shared/types";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,7 @@ export interface QueuedMessageItem extends QueuedMessageDraft {
 }
 
 interface QueuedMessagesProps {
+  conversationKey: ConversationKey;
   items: QueuedMessageItem[];
   onRemove: (id: string) => void;
   onEdit: (id: string, draft: QueuedMessageDraft) => void;
@@ -41,7 +42,13 @@ interface QueuedMessagesProps {
  * 默认展开、可折叠；每条消息都能原地编辑、单独移除，或「中断并发送」立刻抢在
  * 当前回复前发出。带图片 / 文件 / Skill 的消息把附件标签一起展示在内容下方。
  */
-export function QueuedMessages({ items, onRemove, onEdit, onSendNow }: QueuedMessagesProps) {
+export function QueuedMessages({
+  conversationKey,
+  items,
+  onRemove,
+  onEdit,
+  onSendNow,
+}: QueuedMessagesProps) {
   const [open, setOpen] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   if (items.length === 0) return null;
@@ -87,6 +94,7 @@ export function QueuedMessages({ items, onRemove, onEdit, onSendNow }: QueuedMes
                   <div key={item.id} className="px-1 pb-1">
                     <QueuedMessageEditor
                       key={item.id}
+                      conversationKey={conversationKey}
                       initial={item}
                       onCancel={() => setEditingId(null)}
                       onSave={(draft) => {

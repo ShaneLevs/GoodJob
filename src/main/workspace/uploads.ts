@@ -1,9 +1,10 @@
 /**
- * 上传只有一个落点：工作空间的 `uploads/`（`WorkspacePaths.uploads`）。
+ * 上传只有工作空间 `uploads/` 一个根目录，但**按对话分割**：每个对话 key 一个子目录
+ * （`uploads/<encodeURIComponent(key)>/`），互不可见。主 Agent、子 agent（读发起对话的
+ * 目录）与面试（`interview:<id>` 自己的目录）都走这一套。
  *
- * 主 Agent、子 agent、模拟面试读写的都是这一份——只有一个对话入口之后，按模块分
- * 目录只会让"刚上传的 JD 在别的面板里看不见"。目录由调用方从 `workspaces` 取，
- * 这里不再有「按会话 key 选目录」那一层。
+ * 旧版把所有文件平铺在 `uploads/` 根下；启动时按会话消息里的 `data-upload` 引用
+ * 把老文件迁进各自对话目录（见 `migrateConversationUploads`）。
  *
  * 上传只落盘、不解析：正文留给 Agent 用 upload_list / upload_read 按需读
  * （对话里只出现文件名，不塞全文）。图片（png / jpg / jpeg）额外提供
@@ -39,6 +40,111 @@ function assertUploadable(name: string, size: number): void {
   }
   if (!isSupportedUploadName(name)) {
     throw new Error(`不支持的文件格式：「${name}」。只收 ${UPLOAD_FORMAT_HINT}。`);
+  }
+}
+
+/** 对话 key → 该对话自己的上传目录（`uploads/<encodeURIComponent(key)>/`）。 */
+export function conversationUploadDir(uploadsRoot: string, key: string): string {
+  const safe = sanitizeUploadName(key);
+  return path.join(uploadsRoot, encodeURIComponent(safe));
+}
+
+/** 永久删除对话时清掉它自己的上传目录（归档不删，恢复后还能看）。 */
+export function removeConversationUploadDir(uploadsRoot: string, key: string): void {
+  let dir: string;
+  try {
+    dir = conversationUploadDir(uploadsRoot, key);
+  } catch {
+    return;
+  }
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // 清理失败不影响对话删除。
+  }
+}
+
+/**
+ * 旧数据迁移：把平铺在 `uploads/` 根下的文件按会话消息里的 `data-upload` 引用
+ * 移进对应对话目录。同名文件可能被多条对话引用（理论上不存在），多出来的复制一份。
+ * 没被任何对话引用的根文件原样留在根下（比如残留在待发状态的上传），不擅自归属。
+ */
+export function migrateConversationUploads(uploadsRoot: string, conversationsDir: string): void {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(uploadsRoot, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  const legacyFiles = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
+  if (legacyFiles.length === 0) return;
+
+  const owners = new Map<string, string[]>();
+  let conversationFiles: string[];
+  try {
+    conversationFiles = fs.readdirSync(conversationsDir);
+  } catch {
+    return;
+  }
+  for (const fileName of conversationFiles) {
+    if (!fileName.endsWith(".json")) continue;
+    if (fileName === "threads.json" || fileName.endsWith(".inbox.json")) continue;
+    let key: string;
+    try {
+      key = decodeURIComponent(fileName.slice(0, -".json".length));
+    } catch {
+      continue;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(fs.readFileSync(path.join(conversationsDir, fileName), "utf8"));
+    } catch {
+      continue;
+    }
+    if (typeof raw !== "object" || raw === null) continue;
+    const messages = (raw as { messages?: unknown }).messages;
+    if (!Array.isArray(messages)) continue;
+    for (const message of messages) {
+      if (typeof message !== "object" || message === null) continue;
+      const parts = (message as { parts?: unknown }).parts;
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        if (typeof part !== "object" || part === null) continue;
+        const typed = part as { type?: unknown; data?: unknown };
+        if (typed.type !== "data-upload") continue;
+        const uploadedName = (typed.data as { fileName?: unknown } | null | undefined)?.fileName;
+        if (typeof uploadedName !== "string") continue;
+        const list = owners.get(uploadedName) ?? [];
+        if (!list.includes(key)) list.push(key);
+        owners.set(uploadedName, list);
+      }
+    }
+  }
+  if (owners.size === 0) return;
+
+  for (const fileName of legacyFiles) {
+    const keys = owners.get(fileName);
+    if (keys === undefined || keys.length === 0) continue;
+    const source = path.join(uploadsRoot, fileName);
+    for (let index = 0; index < keys.length; index += 1) {
+      let dir: string;
+      try {
+        dir = conversationUploadDir(uploadsRoot, keys[index]!);
+      } catch {
+        continue;
+      }
+      try {
+        ensureDir(dir);
+        const targetName = dedupeFileName(dir, sanitizeUploadName(fileName));
+        const target = path.join(dir, targetName);
+        if (index === 0) fs.renameSync(source, target);
+        else fs.copyFileSync(source, target);
+        fs.chmodSync(target, 0o600);
+      } catch {
+        // 单个文件迁移失败留在原处，下次启动再试。
+        if (index === 0) break;
+      }
+    }
   }
 }
 
@@ -145,7 +251,7 @@ export function listUploadFiles(dir: string): UploadedFileMeta[] {
     .map(({ fileName, size }) => ({ fileName, size }));
 }
 
-/** Agent 的读取工具：PDF / DOCX 抽纯文本，Markdown / 文本文件返回原文。 */
+/** Agent 的读取工具：PDF / DOCX / PPTX / XLSX 抽纯文本，Markdown / 文本 / CSV 返回原文。 */
 export async function readUploadFile(
   dir: string,
   fileName: string,
@@ -173,9 +279,13 @@ export async function readUploadFile(
       ? "pdf"
       : ext === ".docx"
         ? "docx"
-        : ext === ".md" || ext === ".markdown"
-          ? "markdown"
-          : "text";
+        : ext === ".pptx"
+          ? "pptx"
+          : ext === ".xlsx"
+            ? "xlsx"
+            : ext === ".md" || ext === ".markdown"
+              ? "markdown"
+              : "text";
   return {
     fileName: safe,
     kind,
@@ -225,7 +335,7 @@ function dedupeFileName(dir: string, fileName: string): string {
   }
 }
 
-/** 上传文件 → 抽纯文本。PDF 用 unpdf，DOCX 用 mammoth，其余按 UTF-8 文本读。 */
+/** 上传文件 → 纯文本。PDF 用 unpdf，DOCX 用 mammoth，PPTX 读 DrawingML，XLSX 用 exceljs，其余按 UTF-8 文本读。 */
 async function extractDocumentText(filePath: string): Promise<string> {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === ".pdf") {
@@ -241,5 +351,120 @@ async function extractDocumentText(filePath: string): Promise<string> {
     const result = await mammoth.extractRawText({ path: filePath });
     return result.value;
   }
+  if (ext === ".pptx") return extractPptxText(filePath);
+  if (ext === ".xlsx") return extractXlsxText(filePath);
   return fs.readFileSync(filePath, "utf8");
+}
+
+/** 从 PowerPoint（.pptx）的 OOXML 里按页抽文字：<a:t> 文本节点 + <a:br/> 换行。 */
+async function extractPptxText(filePath: string): Promise<string> {
+  const module = await import("jszip");
+  const JSZip = module.default ?? module;
+  let zip: Awaited<ReturnType<typeof JSZip.loadAsync>>;
+  try {
+    zip = await JSZip.loadAsync(fs.readFileSync(filePath));
+  } catch (cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw new Error(`解析 PowerPoint 失败：${reason}`);
+  }
+  const numbered = (pattern: RegExp): Array<{ index: number; path: string }> =>
+    Object.keys(zip.files)
+      .map((name) => {
+        const match = pattern.exec(name);
+        return match === null ? null : { index: Number(match[1]), path: name };
+      })
+      .filter((item): item is { index: number; path: string } => item !== null)
+      .sort((a, b) => a.index - b.index);
+
+  const parts: string[] = [];
+  for (const slide of numbered(/^ppt\/slides\/slide(\d+)\.xml$/)) {
+    const xml = await zip.file(slide.path)!.async("string");
+    const text = slideXmlToText(xml);
+    if (text.trim() !== "") parts.push(`## 第 ${slide.index} 张幻灯片\n${text.trimEnd()}`);
+  }
+  for (const note of numbered(/^ppt\/notesSlides\/notesSlide(\d+)\.xml$/)) {
+    const xml = await zip.file(note.path)!.async("string");
+    const text = slideXmlToText(xml);
+    if (text.trim() !== "") parts.push(`## 备注 ${note.index}\n${text.trimEnd()}`);
+  }
+  return parts.length > 0
+    ? parts.join("\n\n")
+    : "（这份演示文稿里没有可抽取的文字，可能只有图片或图形。）";
+}
+
+function slideXmlToText(xml: string): string {
+  const paragraphs = xml.match(/<a:p(?:\s[^>]*)?>[\s\S]*?<\/a:p>/g) ?? [];
+  const lines = paragraphs.map((paragraph) => {
+    const pieces: string[] = [];
+    const tokens = /<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>|<a:br\b[^>]*\/?>/g;
+    let match: RegExpExecArray | null;
+    while ((match = tokens.exec(paragraph)) !== null) {
+      if (match[0].startsWith("<a:br")) pieces.push("\n");
+      else pieces.push(decodeXmlEntities(match[1] ?? ""));
+    }
+    return pieces.join("");
+  });
+  return lines.join("\n");
+}
+
+function decodeXmlEntities(value: string): string {
+  return value
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+/** 从 Excel（.xlsx）里按工作表抽单元格文本，制表符分列、换行分行。 */
+async function extractXlsxText(filePath: string): Promise<string> {
+  const module = await import("exceljs");
+  const ExcelJS = module.default ?? module;
+  const workbook = new ExcelJS.Workbook();
+  try {
+    await workbook.xlsx.load(
+      fs.readFileSync(filePath) as unknown as Parameters<typeof workbook.xlsx.load>[0],
+    );
+  } catch (cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw new Error(`解析 Excel 失败：${reason}`);
+  }
+  const parts: string[] = [];
+  workbook.eachSheet((sheet) => {
+    const rows: string[] = [];
+    sheet.eachRow({ includeEmpty: false }, (row) => {
+      const cells: string[] = [];
+      row.eachCell({ includeEmpty: true }, (cell) => {
+        cells.push(cellValueText(cell.value));
+      });
+      if (cells.some((item) => item !== "")) rows.push(cells.join("\t").replace(/\t+$/, ""));
+    });
+    parts.push(`## 工作表：${sheet.name}\n${rows.join("\n")}`);
+  });
+  return parts.length > 0 ? parts.join("\n\n") : "（这份表格里没有可抽取的文字。）";
+}
+
+function cellValueText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (Array.isArray(record.richText)) {
+      return record.richText
+        .map((item) => (typeof item === "object" && item !== null ? String((item as { text?: unknown }).text ?? "") : String(item)))
+        .join("");
+    }
+    if ("text" in record && record.text !== undefined) return cellValueText(record.text);
+    if ("result" in record) return cellValueText(record.result);
+    if ("formula" in record && record.formula !== undefined) {
+      const result = cellValueText(record.result);
+      return result !== "" ? result : `=${String(record.formula)}`;
+    }
+    if ("error" in record) return String(record.error ?? "");
+  }
+  return String(value);
 }

@@ -6,6 +6,7 @@ import {
   MAX_UPLOAD_FILES,
   UPLOAD_FILE_LIMIT_HINT,
   UPLOAD_FORMAT_HINT,
+  type ConversationKey,
   type SelectedSkillMeta,
   type UploadedFileMeta,
 } from "@shared/types";
@@ -29,6 +30,8 @@ export interface QueuedMessageDraft {
 }
 
 interface QueuedMessageEditorProps {
+  /** 附件所属对话 key：上传落点与缩略图按对话隔离。 */
+  conversationKey: ConversationKey;
   initial: QueuedMessageDraft;
   onCancel: () => void;
   onSave: (draft: QueuedMessageDraft) => void;
@@ -38,7 +41,12 @@ interface QueuedMessageEditorProps {
  * 排队消息的原地编辑器：输入框、附件预览、上传 / 粘贴与删除都复用主输入框同一套
  * InputGroup / UploadAttachment / SkillChip，行为跟主输入框保持一致。
  */
-export function QueuedMessageEditor({ initial, onCancel, onSave }: QueuedMessageEditorProps) {
+export function QueuedMessageEditor({
+  conversationKey,
+  initial,
+  onCancel,
+  onSave,
+}: QueuedMessageEditorProps) {
   const [text, setText] = useState(initial.text);
   const [uploads, setUploads] = useState<UploadedFileMeta[]>(initial.uploads);
   const [skills, setSkills] = useState<SelectedSkillMeta[]>(initial.skills);
@@ -65,7 +73,7 @@ export function QueuedMessageEditor({ initial, onCancel, onSave }: QueuedMessage
     }
     setUploadError(null);
     window.goodjob.chat
-      .upload(remainingSlots)
+      .upload(conversationKey, remainingSlots)
       .then((result) => {
         if (result === null) return;
         if (result.uploaded.length > 0) {
@@ -86,7 +94,7 @@ export function QueuedMessageEditor({ initial, onCancel, onSave }: QueuedMessage
     setPasting(accepted.length > 0);
     try {
       if (accepted.length > 0) {
-        const uploaded = await window.goodjob.chat.uploadPasted(accepted);
+        const uploaded = await window.goodjob.chat.uploadPasted(conversationKey, accepted);
         if (uploaded.length > 0) setUploads((prev) => [...prev, ...uploaded]);
       }
     } catch (cause: unknown) {
@@ -148,6 +156,7 @@ export function QueuedMessageEditor({ initial, onCancel, onSave }: QueuedMessage
               <UploadAttachment
                 key={file.fileName}
                 file={file}
+                conversationKey={conversationKey}
                 onRemove={() =>
                   setUploads((prev) => prev.filter((item) => item.fileName !== file.fileName))
                 }

@@ -163,8 +163,15 @@ export function createAppContext({
         // 目录按任务所属工作空间解析（见 BrowserAutomationService 的 workspaceId）。
         logsDir: (workspaceId) => workspacePaths(workspaces.root.root, workspaceId).logs,
         cacheDir: (workspaceId) => workspacePaths(workspaces.root.root, workspaceId).cache,
-        resolveAttachment: (workspaceId, fileName) =>
-          resolveAttachmentFile(workspacePaths(workspaces.root.root, workspaceId), fileName),
+        resolveAttachment: (workspaceId, uploadsDir, fileName) =>
+          resolveAttachmentFile(
+            {
+              uploads:
+                uploadsDir ?? workspacePaths(workspaces.root.root, workspaceId).uploads,
+              cache: workspacePaths(workspaces.root.root, workspaceId).cache,
+            },
+            fileName,
+          ),
         uploadsDir: (workspaceId) => workspacePaths(workspaces.root.root, workspaceId).uploads,
         exportsDir: (workspaceId) =>
           attachmentExportsDir(workspacePaths(workspaces.root.root, workspaceId)),

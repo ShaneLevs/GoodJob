@@ -345,7 +345,7 @@ export type ChatStreamEvent =
   | { key: ConversationKey; runId: string; type: "done" };
 
 /**
- * 一次上传的回执：文件已原样复制进工作空间的 `uploads/` 目录。
+ * 一次上传的回执：文件已原样复制进**当前对话**的 `uploads/<对话 key>/` 目录。
  * 消息里只带文件名，内容由 Agent 用工具自行读取（不再把全文塞进消息）。
  */
 export interface UploadedFileMeta {
@@ -362,6 +362,8 @@ export const UPLOAD_IMAGE_EXTENSIONS = ["png", "jpg", "jpeg"] as const;
 export const UPLOAD_DOCUMENT_EXTENSIONS = [
   "pdf",
   "docx",
+  "pptx",
+  "xlsx",
   "md",
   "markdown",
   "txt",
@@ -378,7 +380,7 @@ export const UPLOAD_EXTENSIONS = [
 ] as const;
 
 /** 给界面用的格式说明，与上面的白名单一一对应。 */
-export const UPLOAD_FORMAT_HINT = "PDF / Word / Markdown / 文本 / CSV / 图片";
+export const UPLOAD_FORMAT_HINT = "PDF / Word / PowerPoint / Excel / Markdown / 文本 / CSV / 图片";
 
 /** 单个上传文件的大小上限：参考文件用不着更大，挡住误选的安装包 / 视频。 */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -413,7 +415,7 @@ export function isSupportedUploadName(fileName: string): boolean {
 
 /**
  * 粘贴进输入框的文件：内容随 IPC 一起发（Electron 32 起渲染层拿不到
- * `File.path`），main 按 `uploads/` 的规则落盘后返回 `UploadedFileMeta`。
+ * `File.path`），main 按当前对话 `uploads/<key>/` 的规则落盘后返回 `UploadedFileMeta`。
  */
 /**
  * 「+」选择框的回执：`skipped` 是因为超出数量上限而没有被落盘的个数，

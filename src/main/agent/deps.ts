@@ -100,20 +100,20 @@ export interface AgentDeps {
   /** 工作空间诊断目录（`<workspace>/logs`）：chat.log 与浏览器 agent.log。完整运行日志在根目录 logs/。 */
   logsDir: () => string;
   /**
-   * 上传目录（工作空间级 `uploads/`，唯一落点）。只有一个对话入口之后，主 Agent、
-   * 子 agent 与面试会话读写的都是这一份，所以不需要按会话 key 分流。
+   * 上传目录：按对话隔离（`uploads/<encodeURIComponent(key)>/`）。主 Agent、子 Agent
+   * 与面试各自读当前对话的那一份；不传 key 时返回工作空间 uploads 根（兼容旧数据 / 测试）。
    */
-  uploadDir: () => string;
+  uploadDir: (key?: ConversationKey) => string;
   /**
    * 工作空间缓存里的导出目录（`cache/exports/`）：Agent 用 `resume_pdf_export`
    * 生成的待上传简历 PDF 落在这里，上传动作只认这里的文件名。
    */
   exportsDir: () => string;
   /**
-   * 把附件文件名解析成可上传的绝对路径（只认 uploads/ 与 cache/exports/）。
+   * 把附件文件名解析成可上传的绝对路径（只认当前对话的 uploads/ 与 cache/exports/）。
    * 工具层先调一次：文件名错了不该先扣掉护栏的每日额度。
    */
-  resolveAttachment: (fileName: string) => string;
+  resolveAttachment: (key: ConversationKey, fileName: string) => string;
   /**
    * 把一份 Markdown 简历渲染成 PDF 写进指定文件（复用界面的导出路由，
    * 不弹保存对话框）。只在 main 有实现——渲染依赖 Electron 的隐藏窗口。

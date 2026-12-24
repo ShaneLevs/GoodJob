@@ -206,6 +206,7 @@ export function Composer({
   );
   // 模型弹层自己控开合：点「模型设置」要先关掉它再开设置弹窗，不能交给 radix 默认行为。
   const [modelOpen, setModelOpen] = useState(false);
+  const uploadKey: ConversationKey = conversationKey ?? "agent";
   const [pendingUploads, setPendingUploads] = useState<UploadedFileMeta[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   // 主对话的 `/` Skill 选择框：可选项来自工作空间 skills/ + 预制 skill-creator；
@@ -411,7 +412,7 @@ export function Composer({
     }
     setUploadError(null);
     window.goodjob.chat
-      .upload(remainingSlots)
+      .upload(uploadKey, remainingSlots)
       .then((result) => {
         if (result === null) return;
         if (result.uploaded.length > 0) {
@@ -436,7 +437,7 @@ export function Composer({
     setPasting(accepted.length > 0);
     try {
       if (accepted.length > 0) {
-        const uploaded = await window.goodjob.chat.uploadPasted(accepted);
+        const uploaded = await window.goodjob.chat.uploadPasted(uploadKey, accepted);
         if (uploaded.length > 0) setPendingUploads((prev) => [...prev, ...uploaded]);
       }
     } catch (cause: unknown) {
@@ -582,6 +583,7 @@ export function Composer({
               <UploadAttachment
                 key={file.fileName}
                 file={file}
+                conversationKey={uploadKey}
                 onRemove={() =>
                   setPendingUploads((prev) =>
                     prev.filter((item) => item.fileName !== file.fileName),

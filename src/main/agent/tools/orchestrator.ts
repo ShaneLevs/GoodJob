@@ -48,7 +48,7 @@ const subagentTaskSchema = z
       .string()
       .min(1)
       .max(12000)
-      .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物要求；要用上传文件就写清文件名，子 agent 能只读工作空间 uploads/。长 JD / 简历原文请让用户先上传成文件，只在这里写文件名，不要整段粘贴"),
+      .describe("完整任务说明。子 agent 看不到当前对话，必须自带目标、对象 id、范围和交付物要求；要用上传文件就写清文件名，子 agent 能只读本次对话上传目录里的文件。长 JD / 简历原文请让用户先上传成文件，只在这里写文件名，不要整段粘贴"),
     dependsOn: z
       .array(z.string())
       .max(8)

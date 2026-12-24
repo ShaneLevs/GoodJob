@@ -144,12 +144,12 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.chatContext, key) as Promise<ContextUsage>,
     compact: (key: ConversationKey) =>
       ipcRenderer.invoke(IPC.chatCompact, key) as Promise<ContextUsage>,
-    upload: (limit?: number) =>
-      ipcRenderer.invoke(IPC.chatUpload, limit) as Promise<UploadPickResult | null>,
-    uploadPasted: (files: PastedUploadFile[]) =>
-      ipcRenderer.invoke(IPC.chatUploadPasted, files) as Promise<UploadedFileMeta[]>,
-    uploadPreview: (fileName: string) =>
-      ipcRenderer.invoke(IPC.chatUploadPreview, fileName) as Promise<string | null>,
+    upload: (key: ConversationKey, limit?: number) =>
+      ipcRenderer.invoke(IPC.chatUpload, key, limit) as Promise<UploadPickResult | null>,
+    uploadPasted: (key: ConversationKey, files: PastedUploadFile[]) =>
+      ipcRenderer.invoke(IPC.chatUploadPasted, key, files) as Promise<UploadedFileMeta[]>,
+    uploadPreview: (key: ConversationKey, fileName: string) =>
+      ipcRenderer.invoke(IPC.chatUploadPreview, key, fileName) as Promise<string | null>,
     onChunk: (listener: (event: ChatStreamEvent) => void) =>
       subscribe(IPC.chatChunk, listener),
     /** 这条会话是否还有后台接管的 run（切回工作空间时补齐）。 */

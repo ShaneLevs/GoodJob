@@ -518,7 +518,7 @@ export function App() {
    */
   const uploadResumeFromOnboarding = async (): Promise<boolean> => {
     // 引导只认一份主简历：额度显式给 1，多选也只收第一个（与输入框共用同一套上限）。
-    const picked = await window.goodjob.chat.upload(1);
+    const picked = await window.goodjob.chat.upload(activeConversationKey ?? "agent", 1);
     if (picked === null || picked.uploaded.length === 0) return false;
     const uploaded = picked.uploaded;
     const names = uploaded.map((file) => `「${file.fileName}」`).join("、");

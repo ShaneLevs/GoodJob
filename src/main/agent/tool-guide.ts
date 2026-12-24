@@ -105,7 +105,7 @@ const CATEGORIES: readonly ToolCategory[] = [
       "当前对话自己的内容就在上下文里，不用查；conversation_search / conversation_read 只回查**当前对话**里已被压缩的段落。",
       "跨对话历史：先用 history_list 找 key（返回标题、更新时间、消息数、状态），再用 history_read 读正文；不知道在哪条对话里用 history_search 按关键词搜（默认不含当前对话）。一次回执最多 10000 字符：读不全用 before 翻页，搜不完就指定 key 或换更精确关键词。引用时用对话标题与时间，不向用户暴露 key。",
       "**记忆写入是硬约定**：不主动记、不顺手沉淀；只有用户明确说「记住 / 记一下 / 以后都这样」才用 memory_write，写之前先 memory_read 并在回复里说已记在 Memory/Memory.md。工作日志只读，由后台任务生成，不要写它。",
-      "上传只有工作空间 uploads/ 一个落点（对话里只出现文件名）。长 JD / 简历原文让用户上传成文件，再 upload_list / upload_read；图片没有可抽取文字，支持视觉的模型会直接看到用户消息里的图片。",
+      "上传只落当前对话自己的目录（工作空间 uploads/<对话 key>/，各对话互不可见；对话里只出现文件名）。长 JD / 简历原文让用户上传成文件，再 upload_list / upload_read；图片没有可抽取文字，支持视觉的模型会直接看到用户消息里的图片。",
       "技能分两类：内置方法论（系统提示「技能库」按场景列出）按需用 skill_read 读；用户 Skill 存在工作空间 skills/，**只有用户在输入框用 `/` 选中并随消息发送时才在当轮可用**（系统提示会出现「本次选中的 Skill」一节，先用 skill_read 读它的 SKILL.md 再照做）。用户没选就不要主动去读用户 Skill。",
       "用户 Skill 管理：用户要把一套重复操作整理成 Skill、或改 / 删已有 Skill 时用 skill_list / skill_get / skill_create / skill_update / skill_delete；创建前读 skill-creator 的方法论，写完整 SKILL.md（frontmatter 含 name / title / description），并把新 Skill 的名字与 `/名字` 用法告诉用户。删除前先和用户确认名字。",
     ],
@@ -167,13 +167,13 @@ const CATEGORIES: readonly ToolCategory[] = [
       {
         name: "upload_list",
         call: "upload_list()",
-        usage: "列出用户上传到工作空间 uploads/ 的参考文件（旧简历、JD 文档、公司资料等）。",
+        usage: "列出用户上传到当前对话的参考文件（旧简历、JD 文档、公司资料等）；只看本对话自己的上传目录。",
         scopes: ["agent", "interview", ...SUBAGENT_ROLES],
       },
       {
         name: "upload_read",
         call: "upload_read({ fileName })",
-        usage: "读取一份上传文件的文本（PDF / DOCX 自动抽成纯文本，Markdown / 纯文本返回原文）；fileName 用 upload_list 里的名字。原文没有的信息不要编造。",
+        usage: "读取一份上传文件的文本（PDF / Word / PowerPoint / Excel 自动抽成纯文本，Markdown / 文本 / CSV 返回原文）；fileName 用 upload_list 里的名字。原文没有的信息不要编造。",
         scopes: ["agent", "interview", ...SUBAGENT_ROLES],
       },
       {

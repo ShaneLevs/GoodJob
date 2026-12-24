@@ -61,7 +61,7 @@ export function toolsFor(
   if (interviewKey !== null) {
     return {
       ...conversationTools(deps, key),
-      ...uploadTools(deps),
+      ...uploadTools(deps, key),
       ...skillLibraryTools(key),
       ...interviewSessionTools(deps, interviewKey),
     };
@@ -73,7 +73,7 @@ export function toolsFor(
   if (scope !== "agent") {
     return {
       ...conversationTools(deps, key),
-      ...uploadTools(deps),
+      ...uploadTools(deps, key),
       ...skillLibraryTools(key),
     };
   }
@@ -85,7 +85,7 @@ export function toolsFor(
     // 历史对话：列对话 / 读指定对话 / 跨对话搜关键词（只读）
     ...historyTools(deps, key),
     ...memoryTools(deps),
-    ...uploadTools(deps),
+    ...uploadTools(deps, key),
     ...skillLibraryTools(key, selectedSkills),
     ...skillManageTools(deps),
     // 模拟面试记录：主 Agent 只读查看全部面试的逐轮问答与复盘总评（不能改）
@@ -124,8 +124,8 @@ export function toolsFor(
  *   （browser_read / browser_tab）：抓 JD、查公司、看页面都在能力范围内，
  *   写动作与提交由主 Agent 回到有审批门的会话里做。
  *
- * 上传与主 Agent 读同一份（工作空间 uploads/）：只有一个落点，派发时不必再解释
- * 「你读不到那个目录」。
+ * 上传与主 Agent 读同一份：按发起对话隔离，子 Agent 读的是 originKey 对应对话的
+ * uploads 子目录，不必再解释「你读不到那个目录」。
  */
 export function subagentToolsFor(
   deps: AgentDeps,
@@ -133,11 +133,18 @@ export function subagentToolsFor(
   targetId: string | null,
   /** 子 agent 自己的浏览器会话 key（与模块会话分开，按角色稳定）。 */
   browserKey: ConversationKey,
+  /** 发起这次派发的对话 key：上传目录按它取，子 agent 才读得到用户刚传的文件。 */
+  originKey?: ConversationKey,
 ): ToolSet {
   const common = {
     // 记忆与工作日志是工作空间级、父子共用的一份：子 agent 只有只读面（没有记忆写入口）。
     ...memoryReadTools(deps),
-    ...uploadToolsAt(deps.uploadDir(), "工作空间 uploads/ 目录"),
+    ...uploadToolsAt(
+      deps.uploadDir(originKey),
+      originKey === undefined
+        ? "工作空间 uploads/ 目录"
+        : "本次任务所属对话上传的文件（只读）",
+    ),
     // 子 agent 的技能集按角色算（role 本身就是场景名），不看 key 的后缀。
     ...subagentSkillTools(role as SkillScenario),
     ...browserTools(deps, browserKey, () => Date.now(), "read-only"),

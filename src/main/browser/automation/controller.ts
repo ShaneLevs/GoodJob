@@ -69,6 +69,7 @@ export class BrowserAutomationService {
     key: string;
     workspaceId: string;
     script: string;
+    uploadDir?: string;
     purpose?: string;
     signal?: AbortSignal;
   }): Promise<EgoRawResult> {

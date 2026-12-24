@@ -1053,7 +1053,7 @@ export class WorkflowService {
         },
       }),
       instructions,
-      tools: subagentToolsFor(this.deps, role, targetId, browserKey),
+      tools: subagentToolsFor(this.deps, role, targetId, browserKey, originKey),
       // 子任务不需要长篇输出；给 GoodJob 留足上下文。
       maxOutputTokens: Math.min(target.maxOutputTokens, 32_000),
       // 步数不设上限：抓一页一个动作，几十步对整站搜岗这类任务是常态。必须显式
@@ -1356,7 +1356,7 @@ function buildSubagentInstructions(deps: AgentDeps, key: ConversationKey): strin
 
 硬规则：
 - 只完成本次任务，不要向用户提问，也不要等待用户确认。信息不足时按已有资料保守完成，并在结果里列出缺口。
-- 上传文件只有只读的 upload_list / upload_read，读的是工作空间的 uploads/（和主 Agent 同一份，只有一个落点）；需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
+- 上传文件只有只读的 upload_list / upload_read，读的是**发起本次任务的对话**的上传目录（和主 Agent 同一份，按对话隔离）；需要附件时以 upload_list 的结果为准，找不到就在结果里说明。
 - 浏览器只有只读面：browser_read（打开 / snapshot / get / wait / 滚动）与 browser_tab（list / new / switch / close）。先读系统提示里的「技能库 → ego-browser」。点击、填写、提交一律没有工具——需要写动作时在结果里写清「要在哪一步点什么 / 填什么」，交给 GoodJob 回到会话里带审批执行。
 - 你的浏览器任务空间在任务结束时会**自动关闭**，不需要也不能手动 finish；要收拾页面只用 browser_tab close 关标签，不要留给下一轮。
 - 招聘站不限 BOSS 直聘：猎聘 / 智联招聘 / 前程无忧 / 拉勾等都按同一套流程。搜岗时先看 instruction 里的条件（会话里有 job_search_preferences 就先读求职偏好），把城市 / 薪资 / 经验 / 学历 / 公司规模 / 行业 / 活跃度用在平台自带的搜索筛选里，再补关键词，减少无关列表；站内筛不了的条件留给本地预筛。

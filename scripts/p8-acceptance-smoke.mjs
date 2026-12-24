@@ -3,12 +3,12 @@
  *
  * 覆盖 P8 §15 里两条没法靠界面走查客观断言、但可以在 main 侧验的验收项：
  *
- * 1. **上传只有单一落点**：`saveUploadFile` 把文件落进 `uploads/`，`listUploadFiles` /
- *    `readUploadFile` 读的是同一份清单（主 / 子 agent 与面试共用）；
+ * 1. **上传按对话分割**：每个对话一个 `uploads/<对话 key>/` 子目录（互不可见），旧版平铺文件
+ *    按会话消息引用迁入；PPTX / XLSX 进白名单并可抽成纯文本；
  * 2. **长 JD 走上传文件**：`subagent_dispatch` 的 instruction 上限是 12000 字符——
  *    12000 以内接受、超过就拒绝，避免把整段 JD 塞进 instruction；
- * 3. **简历配图两级查找**：`ResumeStore.readPhotoDataUrl` 先找 `resumes/<id>/upload/`，
- *    再找工作区 `uploads/`；两级都做 realpath 越界校验，正文写法的 `upload/<name>`
+ * 3. **简历配图查找**：`ResumeStore.readPhotoDataUrl` 依次找 `resumes/<id>/upload/`、工作区
+ *    `uploads/` 根与各对话子目录；两级都做 realpath 越界校验，正文写法的 `upload/<name>`
  *    一个字符不改。图片解码由 `p3-smoke-electron-stub.mjs` 的 `nativeImage` 桩代替
  *    （同步读文件、判空、走 320px 收缩分支），断言到 data URL 的字节来源；
  * 4. **主简历单份 + 定稿版本**：旧版多简历索引启动时收敛为一条（其余文件夹留在磁盘不展示）；
@@ -425,6 +425,116 @@ console.log("④ 旧模块页下线");
   ]) {
     check(`${present} 存在`, () => assert(fs.existsSync(path.join(root, present))));
   }
+}
+
+// ———————————————— 5. 上传按对话分割 + PowerPoint / Excel 解析 ————————————————
+
+console.log("⑤ 上传按对话分割 + PowerPoint / Excel 解析");
+{
+  const uploadsModule = await jiti.import("../src/main/workspace/uploads.ts");
+  const {
+    conversationUploadDir,
+    migrateConversationUploads,
+    saveUploadFile: saveFile,
+    listUploadFiles: listFiles,
+    readUploadFile: readFile,
+  } = uploadsModule;
+
+  const uploadRoot = path.join(tmp, "ws-conv", "uploads");
+  const conversationsDir = path.join(tmp, "ws-conv", "conversations");
+  fs.mkdirSync(uploadRoot, { recursive: true });
+  fs.mkdirSync(conversationsDir, { recursive: true });
+
+  check("不同对话的上传目录彼此隔离", () => {
+    const dirA = conversationUploadDir(uploadRoot, "agent#thr_a");
+    const dirB = conversationUploadDir(uploadRoot, "agent#thr_b");
+    assert.notEqual(dirA, dirB);
+    assert(msgIncludes(dirA, uploadRoot));
+    const src = path.join(tmp, "参考.txt");
+    fs.writeFileSync(src, "内容");
+    const saved = saveFile(dirA, src);
+    assert(listFiles(dirA).some((item) => item.fileName === saved.fileName));
+    assert.equal(listFiles(dirB).length, 0, "另一个对话看不到");
+  });
+
+  function msgIncludes(value, needle) {
+    return value.includes(needle);
+  }
+
+  const legacyFile = path.join(uploadRoot, "旧简历.pdf");
+  const orphanFile = path.join(uploadRoot, "未引用.txt");
+  fs.writeFileSync(legacyFile, "old");
+  fs.writeFileSync(orphanFile, "orphan");
+  fs.writeFileSync(
+    path.join(conversationsDir, `${encodeURIComponent("agent#thr_a")}.json`),
+    JSON.stringify({
+      key: "agent#thr_a",
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          parts: [
+            { type: "text", text: "看看这份" },
+            { type: "data-upload", data: { fileName: "旧简历.pdf", size: 3 } },
+          ],
+        },
+      ],
+    }),
+  );
+  migrateConversationUploads(uploadRoot, conversationsDir);
+  check("旧版平铺文件按消息引用迁进对应对话目录", () => {
+    const dirA = conversationUploadDir(uploadRoot, "agent#thr_a");
+    assert(fs.existsSync(path.join(dirA, "旧简历.pdf")));
+    assert(!fs.existsSync(legacyFile));
+    assert(fs.existsSync(orphanFile), "没被引用的根文件留在原处");
+  });
+
+  const ExcelJS = (await import("exceljs")).default;
+  const JSZip = (await import("jszip")).default;
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("岗位表");
+  sheet.addRow(["公司", "薪资", "备注"]);
+  sheet.addRow(["字节跳动", 30000, "双休"]);
+  const xlsxPath = path.join(tmp, "岗位表.xlsx");
+  fs.writeFileSync(xlsxPath, Buffer.from(await workbook.xlsx.writeBuffer()));
+
+  const zip = new JSZip();
+  zip.file(
+    "ppt/slides/slide1.xml",
+    `<?xml version="1.0"?><p:sld xmlns:a="a"><a:p><a:r><a:t>项目经历 &amp; 成果</a:t></a:r></a:p><a:p><a:r><a:t>第二行</a:t></a:r></a:p></p:sld>`,
+  );
+  zip.file(
+    "ppt/slides/slide2.xml",
+    `<?xml version="1.0"?><p:sld xmlns:a="a"><a:p><a:r><a:t>Q4 复盘</a:t></a:r></a:p></p:sld>`,
+  );
+  const pptxPath = path.join(tmp, "路演.pptx");
+  fs.writeFileSync(pptxPath, await zip.generateAsync({ type: "nodebuffer" }));
+
+  const sharedChat = await jiti.import("../src/shared/types/chat.ts");
+  check("pptx / xlsx 进入上传白名单", () => {
+    assert(sharedChat.isSupportedUploadName("路演.pptx"));
+    assert(sharedChat.isSupportedUploadName("岗位表.xlsx"));
+    assert(sharedChat.UPLOAD_FORMAT_HINT.includes("PowerPoint"));
+    assert(sharedChat.UPLOAD_FORMAT_HINT.includes("Excel"));
+  });
+
+  const pptRead = await readFile(path.dirname(pptxPath), "路演.pptx");
+  check("PPTX 解析出逐页文字", () => {
+    assert.equal(pptRead.kind, "pptx");
+    assert(pptRead.text.includes("第 1 张幻灯片"));
+    assert(pptRead.text.includes("项目经历 & 成果"));
+    assert(pptRead.text.includes("第二行"));
+    assert(pptRead.text.includes("第 2 张幻灯片"));
+    assert(pptRead.text.includes("Q4 复盘"));
+  });
+
+  const xlsxRead = await readFile(path.dirname(xlsxPath), "岗位表.xlsx");
+  check("XLSX 解析出工作表与单元格", () => {
+    assert.equal(xlsxRead.kind, "xlsx");
+    assert(xlsxRead.text.includes("工作表：岗位表"));
+    assert(xlsxRead.text.includes("公司\t薪资\t备注"));
+    assert(xlsxRead.text.includes("字节跳动\t30000\t双休"));
+  });
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

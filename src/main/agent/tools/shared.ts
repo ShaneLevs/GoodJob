@@ -44,7 +44,7 @@ function objectInputSchema<T>(schema: z.ZodType<T>) {
   );
 }
 
-/** 只读的上传文件工具：列目录 + 读正文。目录由调用方给（只有一个落点：工作空间 uploads/）。 */
+/** 只读的上传文件工具：列目录 + 读正文。目录由调用方给（当前对话自己的 uploads 子目录）。 */
 export function uploadToolsAt(dir: string, where: string): ToolSet {
   return {
     upload_list: tool({
@@ -54,16 +54,19 @@ export function uploadToolsAt(dir: string, where: string): ToolSet {
     }),
     upload_read: tool({
       description:
-        "读取一份上传文件的文本：PDF / DOCX 自动抽成纯文本，Markdown / 文本文件返回原文。fileName 用 upload_list 里的名字。图片没有可抽取的文字，会返回说明而不是正文。",
+        "读取一份上传文件的文本：PDF / Word / PowerPoint / Excel 自动抽成纯文本，Markdown / 纯文本 / CSV 返回原文。fileName 用 upload_list 里的名字。图片没有可抽取的文字，会返回说明而不是正文。",
       inputSchema: z.object({ fileName: z.string() }),
       execute: ({ fileName }) => readUploadFile(dir, fileName),
     }),
   };
 }
 
-/** 上传工具（主 Agent / 子 agent / 面试共用）：都读工作空间的 uploads/。 */
-export function uploadTools(deps: AgentDeps): ToolSet {
-  return uploadToolsAt(deps.uploadDir(), "工作空间 uploads/ 目录");
+/** 上传工具（主 Agent / 子 agent / 面试共用）：各自只读当前对话的 uploads 子目录。 */
+export function uploadTools(deps: AgentDeps, key?: ConversationKey): ToolSet {
+  return uploadToolsAt(
+    deps.uploadDir(key),
+    key === undefined ? "工作空间 uploads/ 目录" : "当前对话上传的文件（upload_list / upload_read 只看本对话）",
+  );
 }
 
 /**
@@ -110,7 +113,7 @@ export function browserTools(
             execute: async (action, { abortSignal }) => {
               // 上传前先在本地确认文件合法：路径 / 后缀 / 体积不对就别进护栏，
               // 否则一次手误就白扣该站的每日额度。
-              if (action.kind === "upload") deps.resolveAttachment(action.file);
+              if (action.kind === "upload") deps.resolveAttachment(key, action.file);
               return deps.browser.execute({ tool: "browser_act", action, key, signal: abortSignal });
             },
           }),

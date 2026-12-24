@@ -46,7 +46,7 @@ import { app } from "electron";
  *       skills/               0700  用户 Skill 库：一个 Skill 一个 <name>/ 文件夹
  *                                   （SKILL.md + 可选 references 文本文件）；主对话里输入 /
  *                                   选中后 Agent 才在当轮用 skill_read 读取
- *       uploads/              0700  唯一上传落点：用户从任何面板上传的文件都在这里
+ *       uploads/              0700  上传根：按对话分割成 <对话 key>/ 子目录，互不可见
  *       Memory/               0700  记忆目录：主 Agent 与所有子 Agent 共用这一份
  *         Memory.md           0600  长期记忆，每次会话自动注入 instructions；只在用户
  *                                    明确要求「记住」时才写
@@ -56,9 +56,11 @@ import { app } from "electron";
  *       logs/                 0700  诊断日志
  * ```
  *
- * 上传只有一个落点：主 Agent、子 agent、面试会话读写的都是 `uploads/`。简历正文里
- * 仍然写 `upload/<文件名>`，`ResumeStore.readPhotoDataUrl` 先看当前简历的
- * `resumes/<id>/upload/`（老数据），再看工作空间的 `uploads/`（新默认路径）。
+ * 上传按对话隔离：每个对话 key 一个 `uploads/<encodeURIComponent(key)>/` 子目录（主 Agent、
+ * 子 agent 读发起对话的目录、面试读 `interview:<id>` 自己的目录），旧版平铺在根下的文件
+ * 启动时按消息引用迁进各自目录。简历正文里仍然写 `upload/<文件名>`，
+ * `ResumeStore.readPhotoDataUrl` 依次看 `resumes/<id>/upload/`、工作空间 `uploads/` 根
+ * 与各对话子目录。
  *
  * 明文密钥永远不会落盘：`models.json` / `voice.json` 只存 `safeStorage` 生成的密文。
  *
@@ -128,7 +130,7 @@ export interface WorkspacePaths {
   workflows: string;
   /** 工作空间级用户 Skill 库：一个 Skill 一个 `<name>/SKILL.md`（可带 references 等文本文件）。 */
   skills: string;
-  /** 唯一上传落点：用户从任何面板上传的文件都进这里（父子 agent、面试共用一份）。 */
+  /** 上传根：按对话分割成 `<对话 key>/` 子目录（脚本 / 缩略图 / 工具都按对话取）。 */
   uploads: string;
   /** 记忆目录（Memory/）：主 Agent 与所有子 Agent 共用一份。 */
   memoryDir: string;

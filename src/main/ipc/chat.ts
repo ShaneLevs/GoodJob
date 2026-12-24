@@ -19,7 +19,9 @@ import {
 } from "@shared/types";
 
 import {
+  conversationUploadDir,
   readUploadImageDataUrl,
+  removeConversationUploadDir,
   saveUploadBytes,
   saveUploadFile,
 } from "../workspace/uploads";
@@ -45,6 +47,24 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     session.workflow.abort(key);
     session.workflow.dropActivities(key);
     session.inbox.remove(key);
+  };
+
+  /** 上传 / 缩略图必须带上对话 key：落点与读取都按对话分割（uploads/<key>/）。 */
+  const uploadKeyOf = (key: unknown): ConversationKey => {
+    if (
+      typeof key !== "string" ||
+      key === "" ||
+      key !== key.trim() ||
+      key === "." ||
+      key === ".." ||
+      key.includes("/") ||
+      key.includes("\\") ||
+      /[\u0000-\u001f]/.test(key) ||
+      !isConversationScope(conversationScope(key))
+    ) {
+      throw new Error(`不合法的对话 key：${String(key)}`);
+    }
+    return key as ConversationKey;
   };
 
   const resolveWorkspace = (workspaceId: string) => {
@@ -178,6 +198,7 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
       stopConversation(session, key);
       session.conversations.remove(key);
       session.modelSessions.reset(key);
+      removeConversationUploadDir(session.paths.uploads, key);
     },
   );
   ipcMain.handle(IPC.conversationsDeleteAllArchived, () => {
@@ -187,6 +208,7 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
       for (const thread of session.conversations.listArchived()) {
         stopConversation(session, thread.key);
         session.modelSessions.reset(thread.key);
+        removeConversationUploadDir(session.paths.uploads, thread.key);
       }
       removed += session.conversations.removeArchived();
     }
@@ -199,6 +221,7 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     stopConversation(session, key);
     session.conversations.remove(key);
     session.modelSessions.reset(key);
+    removeConversationUploadDir(session.paths.uploads, key);
   });
   // 写入带工作空间校验：页面卸载时的收尾写入可能晚于「切换工作空间」发生，那时绝不能
   // 把上一个工作空间的消息写进新工作空间。id 对不上就静默丢弃。
@@ -215,9 +238,10 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     },
   );
 
-  // 上传 = 原样落盘到工作空间的 uploads/（唯一落点，父子 agent 与面试共用），
+  // 上传 = 原样落盘到当前对话自己的 uploads/<key>/ 子目录（按对话隔离），
   // 不做任何解析；内容由 Agent 用 upload_list / upload_read 工具按需读取。
-  ipcMain.handle(IPC.chatUpload, async (_event, limit?: number) => {
+  ipcMain.handle(IPC.chatUpload, async (_event, key: ConversationKey, limit?: number) => {
+    const uploadKey = uploadKeyOf(key);
     const win = getWindow();
     const options = {
       title: "上传参考文件或图片",
@@ -233,8 +257,8 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
       win === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(win, options);
     if (picked.canceled || picked.filePaths.length === 0) return null;
     const session = active();
-    const dir = session.paths.uploads;
-    // 单次数量上限：先截断再落盘，超出的文件不复制进 uploads/。
+    const dir = conversationUploadDir(session.paths.uploads, uploadKey);
+    // 单次数量上限：先截断再落盘，超出的文件不复制进 uploads/<key>/。
     const take = clampUploadCount(limit);
     const chosen = picked.filePaths.slice(0, take);
     const uploaded = chosen.map((filePath) => saveUploadFile(dir, filePath));
@@ -246,9 +270,10 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
   // 落点 / 命名 / 白名单 / 大小上限与上面的选择框完全一致。
   ipcMain.handle(
     IPC.chatUploadPasted,
-    (_event, files: PastedUploadFile[]) => {
+    (_event, key: ConversationKey, files: PastedUploadFile[]) => {
+      const uploadKey = uploadKeyOf(key);
       const session = active();
-      const dir = session.paths.uploads;
+      const dir = conversationUploadDir(session.paths.uploads, uploadKey);
       // 渲染层已经按剩余额度截过，这里是硬上限兜底。
       const saved = files.slice(0, MAX_UPLOAD_FILES).map((file) => {
         try {
@@ -263,9 +288,18 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     },
   );
 
-  // 对话里已发出的图片缩略图：只读工作空间 uploads/ 内的 png / jpg / jpeg，
-  // main 缩到 320px 再给 data URL，渲染层不需要文件系统权限。
-  ipcMain.handle(IPC.chatUploadPreview, (_event, fileName: string) =>
-    readUploadImageDataUrl(active().paths.uploads, fileName, UPLOAD_PREVIEW_WIDTH),
-  );
+  // 对话里已发出的图片缩略图：只读当前对话 uploads/<key>/ 内的 png / jpg / jpeg，
+  // main 缩到 320px 再给 data URL，渲染层不需要文件系统权限。老版本平铺在根下的图
+  // 作为兜底再找一次（迁移失败时仍能显示历史消息里的缩略图）。
+  ipcMain.handle(IPC.chatUploadPreview, (_event, key: ConversationKey, fileName: string) => {
+    const uploadKey = uploadKeyOf(key);
+    const session = active();
+    return (
+      readUploadImageDataUrl(
+        conversationUploadDir(session.paths.uploads, uploadKey),
+        fileName,
+        UPLOAD_PREVIEW_WIDTH,
+      ) ?? readUploadImageDataUrl(session.paths.uploads, fileName, UPLOAD_PREVIEW_WIDTH)
+    );
+  });
 }

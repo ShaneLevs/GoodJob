@@ -23,6 +23,8 @@ export interface ExecuteInput {
   key: string;
   /** 任务所属工作空间：日志 / 截图 / 附件按它解析。 */
   workspaceId: string;
+  /** 发起对话自己的上传目录（按对话隔离）；缺省回落到工作空间 uploads 根。 */
+  uploadDir?: string;
   signal?: AbortSignal;
 }
 
@@ -67,7 +69,7 @@ const selectorSchema = textArg(200).refine(
  * 上传附件的文件名：**只接受单一文件名**，不能带路径。
  *
  * 为什么这么紧：模型能编出的任何路径都要经过这一层。解析发生在 main
- * （`browser/automation/attachments.ts`），只在工作空间 `uploads/` 与
+ * （`browser/automation/attachments.ts`），只在当前对话 `uploads/<key>/` 与
  * `cache/exports/` 里找，做 realpath 越界校验 + 后缀白名单 + 20MB 上限；
  * 这里先把「带 `/`、`\\`、`..`、以 `-` 开头」这些形态挡在 schema 外。
  */
@@ -79,7 +81,7 @@ const uploadFileSchema = z
   .refine(
     (value) =>
       !/[/\\]/.test(value) && value !== "." && value !== ".." && !value.startsWith("-"),
-    "file 只能是不带路径的文件名（例如「我的简历.pdf」）：先放进工作空间 uploads/，或用 resume_pdf_export 生成。",
+    "file 只能是不带路径的文件名（例如「我的简历.pdf」）：先放进当前对话 uploads/，或用 resume_pdf_export 生成。",
   );
 
 /** 按键名：Enter / Control+a / Shift / F5 这类组合。 */
@@ -173,7 +175,7 @@ export const browserActActionSchema = z.discriminatedUnion("kind", [
    *
    * EGO LITE 有 `setInputFiles` 与 `waitForFileChooser`，所以这条能做；但文件
    * 从哪来必须由 main 决定：`file` 只是文件名，真正的绝对路径在
-   * `attachments.ts` 里解析（只认工作空间 uploads/ 与 cache/exports/）。
+   * `attachments.ts` 里解析（只认当前对话 uploads/ 与 cache/exports/）。
    *
    * mode：
    * - `chooser`（默认）：点击 ref（按钮 / label），等系统文件选择器出现再塞文件。

@@ -292,6 +292,8 @@ export function ChatPanel({
   onInitialDraftConsumed,
 }: ChatPanelProps) {
   const busy = status === "submitted" || status === "streaming";
+  /** 上传落点与缩略图按对话隔离；没有 key 的旧调用回落到默认对话 key。 */
+  const uploadKey: ConversationKey = conversationKey ?? "agent";
 
   // 只有「本次挂载后新加的用户消息」才带 scrollAnchor：
   // 上游 message-scroller 在同级子节点数量不变的变更（比如等待占位和首条正文在
@@ -490,6 +492,7 @@ export function ChatPanel({
                                   <UploadAttachment
                                     key={`${file.fileName}-${partIndex}`}
                                     file={file}
+                                    conversationKey={uploadKey}
                                   />
                                 ))}
                                 <MessageMeta role="user" at={meta.sentAt} text={text} />
@@ -654,6 +657,7 @@ export function ChatPanel({
         <div className="mx-auto w-full max-w-3xl">
           {aboveComposer}
           <QueuedMessages
+            conversationKey={uploadKey}
             items={queuedItems}
             onRemove={(id) => onRemoveQueuedMessage?.(id)}
             onEdit={(id, draft) => onEditQueuedMessage?.(id, draft)}
@@ -666,7 +670,7 @@ export function ChatPanel({
             allowSkills={allowSkills}
             disabled={disabled}
             allowQueueSend={queueWhileBusy}
-            conversationKey={conversationKey}
+            conversationKey={uploadKey}
             placeholder={placeholder}
             initialDraft={initialDraft}
             onInitialDraftConsumed={onInitialDraftConsumed}

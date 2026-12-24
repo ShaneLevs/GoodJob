@@ -116,8 +116,10 @@ main       app/context.ts（store / service 装配）
                                                 设置 → Skill 管理只看这里；主对话 `/` 选中后 Agent 才在当轮用
                                                 skill_read 读取；主 Agent 可用 skill_list / get / create / update /
                                                 delete 管理（写入工具不走审批门）
-      uploads/                            0700  唯一上传落点（工作空间级，平铺，不分子目录；主 / 子 agent 与
-                                                面试共用）；对话里的图片缩略图也从这里读
+      uploads/                            0700  上传根（按对话隔离）：<encodeURIComponent(对话 key)>/ 子目录，
+                                                主 Agent 一条对话一个、面试 interview:<id> 一个，互不可见；
+                                                子 agent 读发起对话的目录；对话里的图片缩略图也从这里读；
+                                                旧版平铺在根下的文件启动时按消息 data-upload 引用迁入
       ui.json                             0600  右栏页签：侧栏开合 / 右栏开合 / 放大 / 宽度（默认 40/60 比例，
                                                 拖拽后为像素宽）/ 页签 / 当前页签
       resume-pdf.json                     0600  简历 PDF 导出排版（字号 / 行高 / 段间距 / 字体 / 页边距 / 纸张），
@@ -157,10 +159,13 @@ main       app/context.ts（store / service 装配）
   之后把集合名推给渲染层（`domain:changed`），模块页据此重拉——Agent 在右边对话里建的
   岗位 / 公司不必等切模块才出现。`JobSearchStore.save` 走同一个通道推 `job-search`：
   偏好不是实体集合，但岗位表的最低分警示读它，改完要让那些页面跟着刷新。
-- 上传只有一个落点：主 / 子 agent 与面试读写的都是工作空间 `uploads/`；简历正文写
-  `upload/<fileName>`，`ResumeStore.readPhotoDataUrl()` 两级查找——先 `resumes/<id>/upload/`
-  （旧数据与"仅这份简历"的图），再工作空间 `uploads/`；两级都做 realpath 越界校验。
-  `resumes/<id>/upload/` 保留但不再有新写入。
+- 上传按对话分割：工作空间 `uploads/` 是根，每个对话 key 一个子目录
+  （`uploads/<encodeURIComponent(key)>/`）——主 Agent、子 agent（读发起对话的目录）与
+  面试各读自己的那一份，互不可见；永久删除对话时清掉它的目录（归档不删）。旧版平铺在
+  根下的文件启动时按会话消息里的 `data-upload` 引用迁进对应目录。简历正文写
+  `upload/<fileName>`，`ResumeStore.readPhotoDataUrl()` 依次找 `resumes/<id>/upload/`
+  （旧数据与"仅这份简历"的图）、`uploads/` 根与各对话子目录；每一级都做 realpath
+  越界校验。`resumes/<id>/upload/` 保留但不再有新写入。
 - 设置弹窗只分「基础设置 / Agent 设置」两组，不展示工作空间；EGO LITE 浏览器资料由它自己管理，
   `~/.goodjob/` 不保存也不迁移。
 - 首次启动索引为空时自动建「默认工作空间」；旧版根目录 `conversations` / `cache` / `logs` 迁进
@@ -190,7 +195,8 @@ main       app/context.ts（store / service 装配）
   同步变体，只留给「必须现在拿到结果才能继续」的场景。
   子 agent 复用各角色的 `buildInstructions` / `subagentToolsFor`，但不给通知 / 会话工具
   （AI SDK 的 subagent 不支持 `toolApproval`，放进去会绕过审批门）；浏览器只给只读的
-  `browser_read` / `browser_tab`；上传与主 Agent 读同一份工作空间 `uploads/`。工作流状态存
+  `browser_read` / `browser_tab`；上传读发起对话自己的 `uploads/<key>/` 目录（与主 Agent
+  同一份、按对话隔离）。工作流状态存
   `<workspace>/workflows/`，经 `workflow:event` 实时推给右侧栏；单 agent 任务不产生流程图。
 - `agent/runtime.ts` 承载 AgentRuntime：自定义 `ChatEvent` 通道迁移为 AI SDK UIMessage
   part 流（硬约束 8）；渲染层消费 `text` / `tool-*` / `data-*` part，工具执行过程同时就是
@@ -387,15 +393,17 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 > 组件 `DocumentPreview`（marked + `==高亮==`、`#### A | B | C` 扩展语法 + DOMPurify +
 > 模板 CSS，`src/renderer/src/components/document/`；简历之外的其他文档展示也复用它），
 > 参考「阿杆的 Markdown 简历模板」（Typora mint 主题）。
-> **上传与对话反馈改造（2026-10-25 起，P8 收敛为单一落点）**：上传不再抽文本直发消息，
-> 而是把文件原样落盘到**工作空间的 `uploads/`**（唯一落点，平铺，主 / 子 agent 与面试共用；
-> `chat:upload` 只收文件、不带会话 key；**输入框里也能直接粘贴文件**，走
+> **上传与对话反馈改造（2026-10-25 起；后续按对话分割）**：上传不再抽文本直发消息，
+> 而是把文件原样落盘到**当前对话自己的 `uploads/<key>/` 子目录**（按对话隔离，父子 agent
+> 与面试各读各的；`chat:upload` / `upload-pasted` / `upload-preview` 都带对话 key；
+> **输入框里也能直接粘贴文件**，走
 > `chat:upload-pasted`——渲染层把剪贴板字节随 IPC 发给 main（Electron 32 起拿不到
 > `File.path`），落点 / 命名 / 白名单 / 50MB 上限与「+」完全共用（一条消息最多 5 个附件，
 > 超出的不落盘、只提示忽略个数），
 > 白名单只有 `shared/types/chat.ts` 的 `UPLOAD_EXTENSIONS` 一份），消息只附 `data-upload` part 展示文件名 / 图片
 > 缩略图，内容由 Agent 用 `upload_list` / `upload_read` 两个通用工具按需抽取
-> （unpdf / mammoth 在工具里跑）；图片（png / jpg / jpeg）例外——勾了「视觉输入」的模型会在
+> （unpdf / mammoth / jszip / exceljs 在工具里跑：PDF / Word / PowerPoint / Excel）；
+> 图片（png / jpg / jpeg）例外——勾了「视觉输入」的模型会在
 > `convertToModelMessages` 的 `convertDataPart` 里拿到缩到 1024px 的图片 file part，没勾时
 > 仍只落盘。简历正文引用 `upload/<文件名>`，`ResumeStore.readPhotoDataUrl()` 先找
 > `resumes/<id>/upload/`、再找工作空间 `uploads/`（两级都 realpath 越界校验），预览与 PDF

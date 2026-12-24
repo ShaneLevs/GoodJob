@@ -452,9 +452,10 @@ export class ResumeStore {
   /**
    * 正文引用的 upload/ 图片 → data URL（预览与 PDF 导出共用）。
    *
-   * 两级查找，正文写法始终是 `upload/<文件名>`：
+   * 三级查找，正文写法始终是 `upload/<文件名>`：
    * 1. `resumes/<当前简历>/upload/`（老数据，以及将来可能的"仅这份简历"图）；
-   * 2. 工作空间的 `uploads/`（上传的唯一落点，新数据都在这儿）。
+   * 2. 工作空间 `uploads/` 根（旧版兼容位）；
+   * 3. 工作空间 `uploads/<对话 key>/` 子目录（按对话隔离后上传的图）。
    *
    * 每一级都做 realpath 越界校验；main 侧缩到 320px，渲染层只拿到小图，
    * 不需要为它开自定义协议。
@@ -471,7 +472,8 @@ export class ResumeStore {
 
     const file =
       this.resolveUploadPhoto(this.uploadDir(current.id), name) ??
-      this.resolveUploadPhoto(this.workspace.uploads, name);
+      this.resolveUploadPhoto(this.workspace.uploads, name) ??
+      this.resolveUploadPhotoInConversationDir(name);
     if (file === null) return null;
 
     const ext = path.extname(file).toLowerCase();
@@ -493,6 +495,25 @@ export class ResumeStore {
     const isPng = ext === ".png";
     const bytes = isPng ? scaled.toPNG() : scaled.toJPEG(85);
     return `data:image/${isPng ? "png" : "jpeg"};base64,${bytes.toString("base64")}`;
+  }
+
+  /** 在 `uploads/<对话 key>/` 子目录里找一份图片（按对话分割后的落点）。 */
+  private resolveUploadPhotoInConversationDir(fileName: string): string | null {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(this.workspace.uploads, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const found = this.resolveUploadPhoto(
+        path.join(this.workspace.uploads, entry.name),
+        fileName,
+      );
+      if (found !== null) return found;
+    }
+    return null;
   }
 
   /**

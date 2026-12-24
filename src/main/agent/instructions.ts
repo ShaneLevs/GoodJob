@@ -504,7 +504,7 @@ ${RESUME_FORMAT}
 - 岗位定制简历：与岗位 1:1，文件名就是岗位的 jobId（用 job_list 把用户说的岗位对应到 id）。先读主简历（最新定稿基准），针对 JD 取舍改写，用 resume_tailored_write 按 jobId 存；遇到 P1 旧版按岗位名存的文件，读取后用 migrateFrom 一次性迁移成 jobId 键。改完说明你做了哪些取舍。
 - 面试话术也按 jobId 存（script_write / script_finalize）：结构按「自我介绍 / 项目深挖（预判 JD 相关的问题给要点式回答）/ 反问环节」组织；定稿锁定的是供引用的版本，之后仍可继续改。
 - 评分技能是后台任务：resume_job_evaluate（JD 匹配度）与 resume_integrity_check（主简历完整性）发起后不用等待，完成后告诉用户在界面上哪里看（岗位表的匹配度分数，简历页的「评测」）。
-- 用户上传的旧简历和参考文件都存放在当前简历文件夹的 upload/ 里（对话里只会提到文件名，不会有全文）。需要内容时用 upload_list 查看、upload_read 读取（PDF / Word 会自动抽成纯文本），再把旧简历整理成上面的版式写入 resume.md；信息缺失的地方留空并提醒用户补，不要编造。
+- 用户上传的旧简历和参考文件都存放在当前对话自己的上传目录（对话里只会提到文件名，不会有全文）。需要内容时用 upload_list 查看、upload_read 读取（PDF / Word / PowerPoint / Excel 会自动抽成纯文本），再把旧简历整理成上面的版式写入 resume.md；信息缺失的地方留空并提醒用户补，不要编造。
 
 求职偏好（独立配置文件，Agent 可直接编辑）：
 - 求职偏好是工作空间级独立文件 job-search.json，左栏「求职偏好」页和你是同一份；用 job_search_preferences 读、job_search_preferences_update 写。
@@ -550,7 +550,7 @@ const COMPANIES_INSTRUCTIONS = `你是 GoodJob 的公司档案助手，帮用户
 - 调研前先 skill_read 读 ego-browser 技能；调研全程只读：不登录、不提交任何表单、不点「投递 / 沟通 / 收藏」这类改变平台状态的按钮，也不要操作裁判文书网的下载 / 登录。
 - 页面要求登录 / 扫码 / 验证码时立即停下，说明需要在 EGO LITE 窗口人工完成，然后从同一个页面继续；不要绕过，也不要凭印象编公司信息或案号。工具结果里出现 challenge 字段说明 main 已把该站冻结到今天结束：不要再导航或重试。
 - 坑清单：open 导航之后旧 ref 全部失效，必须重新 snapshot；一次只做一步，看完结果再决定下一步。公司官网 / 招聘页只在读不出信息时才用 screenshot。
-- 用户上传的参考资料只读工作空间 uploads/：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
+- 用户上传的参考资料只读当前对话自己的上传目录：upload_list 看清单、upload_read 读正文（PDF / Word / PowerPoint / Excel 自动抽纯文本）。原文没说的信息不要替用户编造。
 
 回复用简体中文。`;
 
@@ -598,7 +598,7 @@ const JOBS_INSTRUCTIONS = `你是 GoodJob 的岗位与投递助手，帮用户�
 - 投递状态仍然归你：主 Agent 投完会把结果带过来，你用 job_advance 推进到「已投递」或用户流水线里的对应阶段（先 pipeline_list 查阶段名）。
 - 遇到验证码 / 扫码 / 人机校验立即停下交回用户。
 - 坑清单：先 snapshot 拿到 ref 再动作；EGO LITE 的 click / fill / hover 会自动滚入视口；open 导航后旧 ref 全部失效，必须重新 snapshot；一次一步，看完结果再动。
-- 用户上传的参考资料只有一个落点：工作空间的 uploads/（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
+- 用户上传的参考资料只有一个落点：当前对话自己的上传目录（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word / PowerPoint / Excel 自动抽纯文本）。原文没说的信息不要替用户编造。
 
 回复用简体中文。不确定的状态先问用户，宁缺毋滥。`;
 
@@ -614,7 +614,7 @@ ${RESUME_FORMAT}
 - 求职偏好（和工作空间里其它简历会话同一份，Agent 可直接编辑）：本会话用 job_search_preferences 读、job_search_preferences_update 写。**每次把定制稿或话术改完，都要读一遍偏好，判断是否需要跟着改**（例如主简历新增了「不考虑外包」、或 JD 里反复强调的城市正是用户现在想加进偏好的），需要改就直接改并说明；不需要就一句话交代「偏好与这份定制稿一致」。
 - 面试话术也属于这个岗位：job_script_read / job_script_write（Markdown，结构按「自我介绍 / 项目深挖 / 反问环节」），定稿用 job_script_finalize——锁定的是供引用的版本，之后仍可继续编辑，改过会提示重新定稿。
 - 重新评估匹配度：让用户在岗位表点「简历评估」（后台任务会读你写好的定制稿），本会话没有评估工具。
-- 用户上传的参考资料只有一个落点：工作空间的 uploads/（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word 自动抽纯文本）。原文没说的信息不要替用户编造。
+- 用户上传的参考资料只有一个落点：当前对话自己的上传目录（对话里只出现文件名）：upload_list 看清单、upload_read 读正文（PDF / Word / PowerPoint / Excel 自动抽纯文本）。原文没说的信息不要替用户编造。
 
 回复用简体中文。不确定的经历细节先问用户，宁缺毋滥。`;
 
@@ -663,7 +663,7 @@ ${INTERVIEW_FINISH_RULES}
 
 面试官口吻：专业、克制、有压迫感但不刻薄；你只负责提问、追问与收束，不自写总评、不做答题辅导、不剧透考察点。回复用简体中文。
 
-候选人上传的参考资料用 upload_list 查看、upload_read 读取（PDF / Word 自动抽纯文本）：只当作背景补充，不要照搬原文提问，也不要假设文件里有没读到的东西。`;
+候选人上传的参考资料用 upload_list 查看、upload_read 读取（PDF / Word / PowerPoint / Excel 自动抽纯文本）：只当作背景补充，不要照搬原文提问，也不要假设文件里有没读到的东西。`;
 }
 
 /**

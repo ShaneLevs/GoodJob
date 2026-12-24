@@ -59,6 +59,9 @@ importers:
       imapflow:
         specifier: ^2.15.0
         version: 2.15.0
+      jszip:
+        specifier: 3.10.2
+        version: 3.10.2
       leaflet:
         specifier: ^1.9.4
         version: 1.9.4

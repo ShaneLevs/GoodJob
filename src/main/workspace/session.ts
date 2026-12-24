@@ -38,6 +38,11 @@ import { ResumePdfStore } from "../stores/resume-pdf";
 import { ResumeStore } from "../stores/resumes";
 import { SkillStore } from "../stores/skills";
 import { UiStore } from "../stores/ui";
+import {
+  conversationUploadDir,
+  migrateConversationUploads,
+  removeConversationUploadDir,
+} from "./uploads";
 import { removeJobCascade } from "./job-removal";
 import type { WorkspacePaths } from "./paths";
 
@@ -115,12 +120,29 @@ export class WorkspaceSession {
 
     // 浏览器任务按「工作空间 + 会话 key」隔离；日志 / 截图 / 附件按本空间路径解析。
     const scopedKey = (key: string): string => `${paths.id}:${key}`;
+    const uploadDirFor = (key: string): string => {
+      try {
+        return conversationUploadDir(paths.uploads, key);
+      } catch {
+        return paths.uploads;
+      }
+    };
     const sessionBrowser: SessionBrowser = {
       isEnabled: () => browser.isEnabled(),
       execute: (input) =>
-        browser.execute({ ...input, workspaceId: paths.id, key: scopedKey(input.key) }),
+        browser.execute({
+          ...input,
+          workspaceId: paths.id,
+          key: scopedKey(input.key),
+          uploadDir: uploadDirFor(input.key),
+        }),
       runScript: (input) =>
-        browser.runScript({ ...input, workspaceId: paths.id, key: scopedKey(input.key) }),
+        browser.runScript({
+          ...input,
+          workspaceId: paths.id,
+          key: scopedKey(input.key),
+          uploadDir: uploadDirFor(input.key),
+        }),
       guide: () => browser.guide(),
       currentHostFor: (key) => browser.currentHostFor(scopedKey(key)),
       endTask: (key) => browser.endTask(scopedKey(key)),
@@ -128,6 +150,8 @@ export class WorkspaceSession {
     };
 
     this.conversations = new ConversationsStore(paths, () => this.markActivity());
+    // 旧版平铺在 uploads/ 根下的文件按会话消息引用迁进各对话自己的子目录。
+    migrateConversationUploads(paths.uploads, paths.conversations);
     // 归档 / 恢复 / 自动标题：列表与状态提示按工作空间过滤后刷新。
     this.conversations.onMetaChange = (event) => {
       emit(IPC.conversationsChanged, { key: event.key, workspaceId: paths.id });
@@ -263,9 +287,14 @@ export class WorkspaceSession {
       browserSettings,
       inbox: this.inbox,
       logsDir: () => paths.logs,
-      uploadDir: () => paths.uploads,
+      uploadDir: (key) =>
+        key === undefined ? paths.uploads : conversationUploadDir(paths.uploads, key),
       exportsDir: () => attachmentExportsDir(paths),
-      resolveAttachment: (fileName) => resolveAttachmentFile(paths, fileName),
+      resolveAttachment: (key, fileName) =>
+        resolveAttachmentFile(
+          { uploads: conversationUploadDir(paths.uploads, key), cache: paths.cache },
+          fileName,
+        ),
       writeResumePdf: async (payload, targetPath) => {
         // Agent 导出沿用当前工作空间的手动设置，避免「手动排成一页、Agent 又导出两页」。
         // 模板解析与手动导出共用 resolveExportTemplateId（当前 Markdown 主题）。
@@ -390,7 +419,14 @@ export class WorkspaceSession {
    * 后台评分 / 招呼语任务同时停掉，避免删除后还往岗位里写。公司仍不级联。
    */
   removeJob(id: string): void {
+    const interviewIds = this.interviews
+      .list()
+      .filter((interview) => interview.jobId === id)
+      .map((interview) => interview.id);
     removeJobCascade(this, id);
+    for (const interviewId of interviewIds) {
+      removeConversationUploadDir(this.paths.uploads, `interview:${interviewId}`);
+    }
   }
 
   /** 停掉这个空间正在跑的 Agent / 子任务 / 后台任务（删除空间、退出应用用）。 */

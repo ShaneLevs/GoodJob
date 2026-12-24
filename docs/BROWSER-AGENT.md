@@ -180,8 +180,9 @@ tab）不受结构暂停与验证码冻结影响——页面出问题时模型�
 > 调一个「成功但什么都不做」的 no-op。
 
 **`upload` 的边界（附件简历）**：模型只给一个**文件名**，真正的路径由
-`browser/automation/attachments.ts` 在 main 侧解析：只认工作空间 `uploads/`（用户上传）
-与 `cache/exports/`（`resume_pdf_export` 生成的简历 PDF），做 realpath 越界校验（挡软链接）、
+`browser/automation/attachments.ts` 在 main 侧解析：只认发起对话自己的 `uploads/<key>/`
+（用户上传，按对话隔离）与 `cache/exports/`（`resume_pdf_export` 生成的简历 PDF），
+做 realpath 越界校验（挡软链接）、
 后缀白名单（PDF / PNG / JPG）与 20MB 上限；带路径、`..`、绝对路径在 schema 层就被拒。
 上传**单独计数**（`usage[host].uploads`），不占 `submissions` 的每日投递额度，也不套发送
 时段与提交间隔——它不是对 HR 发起投递。判定只看风控锁、连续失败退避与单站每日上传数

@@ -1,6 +1,6 @@
 {
   "name": "goodjob",
-  "version": "0.3.21",
+  "version": "0.4.0",
   "description": "GoodJob — 带内嵌浏览器的求职助手桌面端",
   "author": "GoodJob",
   "private": true,
@@ -33,6 +33,7 @@
     "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "imapflow": "^2.15.0",
+    "jszip": "3.10.2",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.94.0",
     "mammoth": "^1.13.1",

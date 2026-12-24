@@ -37,7 +37,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p6-inbox-dispatch-smoke.mjs` | 子任务收件箱 / hooks | 收件箱落盘、原子认领、hooks 收尾（失败也写回执） |
 | `p6-prefilter-smoke.mjs` | 求职偏好 | 预筛 + 薪资 + 城市方案覆盖与按岗位 Base 地匹配 |
 | `p6-scoring-smoke.mjs` | 评分规则 | `scoring/rules.ts` 三件事 |
-| `p8-acceptance-smoke.mjs` | 上传落点 / 配图 / 派发上限 / 主简历定稿 | 上传只有工作空间 `uploads/` 一个落点、12000 字符 `instruction` 上限、`readPhotoDataUrl` 两级查找与越界拒绝、旧模块页下线；主简历名字跟随正文姓名、PDF 默认名 = 姓名 + 导出日期、定稿 v1/v2 不可变且对外基准取最新定稿、旧多简历索引收敛为单主简历 |
+| `p8-acceptance-smoke.mjs` | 上传落点 / 配图 / 派发上限 / 主简历定稿 / 文档解析 | 上传按对话隔离（`uploads/<对话 key>/` 子目录与旧平铺文件迁移）、PPTX / XLSX 进白名单并可抽取文字、12000 字符 `instruction` 上限、`readPhotoDataUrl` 越界拒绝、旧模块页下线；主简历名字跟随正文姓名、PDF 默认名 = 姓名 + 导出日期、定稿 v1/v2 不可变且对外基准取最新定稿、旧多简历索引收敛为单主简历 |
 | `p9-step-limit-smoke.mjs` | Agent 工具循环 | mock 模型验证长任务不撞默认 20 步、接近预算裁剪旧工具结果、裁剪后 steering 回执仍投递 |
 | `p10-log-smoke.mjs` | 运行日志 | 正文截断与 data URL 占位、key / authorization 脱敏、按天目录 7 天保留边界、按日期/来源/关键词查询 |
 | `p11-model-timeout-smoke.mjs` | 单次 AI 调用超时 / 重试 | 超时换连接重试、重试用尽报错、用户主动中止不重试 |
