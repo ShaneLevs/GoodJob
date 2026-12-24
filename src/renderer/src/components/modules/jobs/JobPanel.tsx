@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   CircleAlert,
@@ -80,7 +80,18 @@ export interface PanelHostActions {
  *
  * 所有有副作用的动作仍然是弹窗：推进、编辑、话术、发起面试、删除、评分卡。
  */
-export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostActions }) {
+export function JobPanel({
+  jobId,
+  host,
+  interviewRequest,
+  onInterviewRequestConsumed,
+}: {
+  jobId: string;
+  host: PanelHostActions;
+  /** 从待办「前往面试」按钮跳过来时的一次性请求：自动打开该岗位的模拟面试发起弹窗。 */
+  interviewRequest?: { jobId: string; token: number } | null;
+  onInterviewRequestConsumed?: (token: number) => void;
+}) {
   const view = useJobsView();
   const [tab, setTab] = useState<"profile" | "resume">("profile");
   const [editing, setEditing] = useState<Job | "new" | null>(null);
@@ -102,6 +113,14 @@ export function JobPanel({ jobId, host }: { jobId: string; host: PanelHostAction
     () => (view.jobs === null ? null : (view.jobs.find((item) => item.id === jobId) ?? null)),
     [view.jobs, jobId],
   );
+
+  // 待办里的「前往面试」：等岗位数据加载出来后自动弹出模拟面试发起弹窗，并消费掉请求。
+  useEffect(() => {
+    if (interviewRequest === undefined || interviewRequest === null) return;
+    if (interviewRequest.jobId !== jobId || job === null) return;
+    setInterviewJob(job);
+    onInterviewRequestConsumed?.(interviewRequest.token);
+  }, [interviewRequest, jobId, job, onInterviewRequestConsumed]);
 
   const requireModel = (action: () => void): void => {
     if (!host.modelReady) {

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { BookOpen, ChartBar, LibraryBig, SlidersHorizontal, Users } from "lucide-react";
+import { BookOpen, ChartBar, LibraryBig, ListTodo, SlidersHorizontal, Users } from "lucide-react";
 
 import beeUrl from "@/assets/bee.svg";
 
@@ -10,7 +10,7 @@ import beeUrl from "@/assets/bee.svg";
  * 面试语料库，`memory` 是工作空间级记忆与每日工作日志，`stats` 是工作空间级
  * 求职面板（和求职偏好 / 记忆同级，不占右栏页签）。
  */
-export type ModuleKey = "agent" | "jobSearch" | "interview" | "corpus" | "memory" | "stats";
+export type ModuleKey = "agent" | "todo" | "jobSearch" | "interview" | "corpus" | "memory" | "stats";
 
 export interface ModuleMeta {
   key: ModuleKey;
@@ -29,6 +29,7 @@ export const MODULES: ModuleMeta[] = [
     icon: <img src={beeUrl} alt="" draggable={false} className="size-6 shrink-0" />,
     brand: true,
   },
+  { key: "todo", label: "待办", icon: <ListTodo /> },
   { key: "jobSearch", label: "求职偏好", icon: <SlidersHorizontal /> },
   { key: "interview", label: "模拟面试", icon: <Users /> },
   { key: "corpus", label: "面试语料库", icon: <LibraryBig /> },

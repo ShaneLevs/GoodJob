@@ -17,6 +17,7 @@ import { registerUiIpc } from "./ui";
 import { registerUpdateIpc } from "./update";
 import { registerVoiceIpc } from "./voice";
 import { registerWindowControlIpc } from "./window-controls";
+import { registerTodosIpc } from "./todos";
 import { registerWorkspaceIpc } from "./workspace";
 
 export type { IpcDeps } from "./deps";
@@ -34,6 +35,7 @@ export function registerIpc(deps: IpcDeps): void {
   registerChatIpc(deps, sendToUi);
   registerResumeIpc(deps);
   registerDomainIpc(deps);
+  registerTodosIpc(deps);
   registerUiIpc(deps, sendToUi);
   registerSettingsIpc(deps);
   registerSkillsIpc(deps);

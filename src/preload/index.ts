@@ -82,6 +82,9 @@ import type {
   TaskRunOptions,
   TaskState,
   TaskType,
+  Todo,
+  TodoCreateInput,
+  TodoUpdateInput,
   UpdateState,
   TokenUsageStats,
   UploadedFileMeta,
@@ -274,6 +277,14 @@ const api: GoodjobApi = {
     get: () => ipcRenderer.invoke(IPC.pipelineGet) as Promise<PipelineConfig>,
     save: (draft: PipelineDraft) =>
       ipcRenderer.invoke(IPC.pipelineSave, draft) as Promise<PipelineConfig>,
+  },
+  todos: {
+    list: () => ipcRenderer.invoke(IPC.todosList) as Promise<Todo[]>,
+    create: (input: TodoCreateInput) =>
+      ipcRenderer.invoke(IPC.todosCreate, input) as Promise<Todo>,
+    update: (id: string, patch: TodoUpdateInput) =>
+      ipcRenderer.invoke(IPC.todosUpdate, id, patch) as Promise<Todo>,
+    remove: (id: string) => ipcRenderer.invoke(IPC.todosRemove, id) as Promise<void>,
   },
   tasks: {
     list: () => ipcRenderer.invoke(IPC.tasksList) as Promise<TaskState[]>,

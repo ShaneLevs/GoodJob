@@ -11,6 +11,7 @@ import {
   defaultWorkspaceUi,
   MAX_PANEL_WIDTH,
   MIN_PANEL_WIDTH,
+  panelIdFor,
   type AppearanceSettings,
   type BrowserBackendStatus,
   type ChatFocus,
@@ -22,6 +23,7 @@ import {
   type PanelFilters,
   type PanelRef,
   type TaskState,
+  type TodoAction,
   type UploadedFileMeta,
   type VoiceSettings,
   type WorkspaceUiState,
@@ -46,6 +48,7 @@ import { InterviewPage } from "@/components/modules/interview/InterviewPage";
 import { JobSearchPage } from "@/components/modules/job-search/JobSearchPage";
 import { MemoryPage } from "@/components/modules/memory/MemoryPage";
 import { StatsPage } from "@/components/modules/stats/StatsPage";
+import { TodoPage } from "@/components/modules/todos/TodoPage";
 import { AgentPage } from "@/components/modules/orchestrator/AgentPage";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -154,6 +157,12 @@ export function App() {
   const [interviewFocus, setInterviewFocus] = useState<string | null>(null);
   /** 填进主对话输入框的提示词（不自动发送）；由 AgentPage 消费一次。 */
   const [chatDraft, setChatDraft] = useState<string | null>(null);
+  /** 待办备注「前往面试」的一次性请求：切到主 Agent 岗位面板后自动弹出模拟面试发起弹窗。 */
+  const [todoInterviewRequest, setTodoInterviewRequest] = useState<{
+    jobId: string;
+    token: number;
+  } | null>(null);
+  const todoInterviewToken = useRef(0);
   /**
    * 主 Agent 页当前选中的对话 key（由 AgentPage 上报）。
    * 右栏「任务流」页签按它订阅工作流；null 表示对话还没加载出来。
@@ -361,6 +370,7 @@ export function App() {
         setInterviewFocus(null);
         setChatDraft(null);
         setAutoSend(null);
+        setTodoInterviewRequest(null);
         // 旧对话 key 属于旧空间：任务流页签等 AgentPage 重新上报。
         setActiveConversationKey(null);
         // 列表筛选是界面状态、跟着当前页面走；换空间先回默认，避免上一个空间的
@@ -659,6 +669,8 @@ export function App() {
             onActiveKeyChange={setActiveConversationKey}
           />
         );
+      case "todo":
+        return <TodoPage key={workspaceVersion} onOpenAction={openTodoAction} />;
       case "jobSearch":
         return <JobSearchPage key={workspaceVersion} />;
       case "corpus":
@@ -724,6 +736,34 @@ export function App() {
         setAgentRunning((running) => applyAgentStepEvent(running, event));
       }),
     [],
+  );
+
+  /** 待办备注里的按钮：切回主 Agent 并在右栏打开对应面板（岗位 / 公司 / 简历…或关联岗位的面试）。 */
+  const openTodoAction = useCallback(
+    (action: TodoAction): void => {
+      let panel: PanelRef;
+      if (action.type === "interview") {
+        panel = { id: panelIdFor("job", action.jobId), kind: "job", targetId: action.jobId };
+        todoInterviewToken.current += 1;
+        setTodoInterviewRequest({ jobId: action.jobId, token: todoInterviewToken.current });
+      } else if (action.panel === "job" || action.panel === "company") {
+        const targetId = action.targetId ?? "";
+        panel = { id: panelIdFor(action.panel, targetId), kind: action.panel, targetId };
+      } else {
+        panel = { id: panelIdFor(action.panel), kind: action.panel };
+      }
+      setActiveModule("agent");
+      const previous = uiRef.current;
+      const known = previous.panels.some((item) => item.id === panel.id);
+      changeUi({
+        ...previous,
+        panelOpen: true,
+        panels: known ? previous.panels : [...previous.panels, panel],
+        activePanelId: panel.id,
+      });
+      pulsePanel(panel.id);
+    },
+    [changeUi, pulsePanel],
   );
 
   /** 面板里发起模拟面试成功：跳到面试模块并选中这场面试。 */
@@ -840,6 +880,10 @@ export function App() {
                     filters={panelFilters}
                     onFilterChange={updatePanelFilter}
                     pulse={panelPulse}
+                    interviewRequest={todoInterviewRequest}
+                    onInterviewRequestConsumed={(token) =>
+                      setTodoInterviewRequest((prev) => (prev?.token === token ? null : prev))
+                    }
                   />
                 </div>
               )}
@@ -874,6 +918,10 @@ export function App() {
                       filters={panelFilters}
                       onFilterChange={updatePanelFilter}
                       pulse={panelPulse}
+                      interviewRequest={todoInterviewRequest}
+                      onInterviewRequestConsumed={(token) =>
+                        setTodoInterviewRequest((prev) => (prev?.token === token ? null : prev))
+                      }
                     />
                   </div>
                 </div>

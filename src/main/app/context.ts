@@ -12,6 +12,7 @@ import { NotifyService } from "../services/notify";
 import { MapService } from "../services/map";
 import { VoiceService } from "../services/voice";
 import { WorklogService } from "../services/worklog";
+import { TodoReminderService } from "../services/todo-reminders";
 import { UpdateService } from "../services/updater";
 import { initUsageStats } from "../services/usage-stats";
 import { SystemNotifier } from "./system-notify";
@@ -40,6 +41,8 @@ export interface AppContext {
   notify: NotifyService;
   notifyStore: NotifyStore;
   worklog: WorklogService;
+  /** 待办定时提醒调度（全工作空间遍历；到点发系统通知 + 邮件）。 */
+  todoReminders: TodoReminderService;
   voice: VoiceService;
   voiceSettings: VoiceSettingsStore;
   browser: BrowserAutomationService;
@@ -58,6 +61,7 @@ export interface AppContext {
   readonly jobs: WorkspaceSession["jobs"];
   readonly jobSearch: WorkspaceSession["jobSearch"];
   readonly pipeline: WorkspaceSession["pipeline"];
+  readonly todos: WorkspaceSession["todos"];
   readonly interviews: WorkspaceSession["interviews"];
   readonly tasks: WorkspaceSession["tasks"];
   readonly ui: WorkspaceSession["ui"];
@@ -218,6 +222,15 @@ export function createAppContext({
     activity,
   });
 
+  // 待办定时提醒：到开始时间 / 提前提醒时刻发系统通知并尝试发邮件。
+  const todoReminders = new TodoReminderService({
+    workspaces: () => workspaces.state().items,
+    todosFor: (id) => manager.todosFor(id),
+    notify,
+    systemNotify: (input) => notifier.notify(input),
+    workspaceName: (id) => workspaces.nameOf(id),
+  });
+
   const active = (): WorkspaceSession => manager.active();
 
   return {
@@ -231,6 +244,7 @@ export function createAppContext({
     notify,
     notifyStore,
     worklog,
+    todoReminders,
     voice,
     voiceSettings,
     browser,
@@ -258,6 +272,9 @@ export function createAppContext({
     },
     get pipeline() {
       return active().pipeline;
+    },
+    get todos() {
+      return active().todos;
     },
     get interviews() {
       return active().interviews;

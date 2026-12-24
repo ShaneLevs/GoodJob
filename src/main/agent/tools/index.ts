@@ -30,6 +30,7 @@ import {
   uploadToolsAt,
 } from "./shared";
 import { skillLibraryTools, skillManageTools, subagentSkillTools } from "./skills";
+import { todoTools } from "./todos";
 
 /**
  * 主 Agent 的工具面（P8）。
@@ -102,6 +103,8 @@ export function toolsFor(
     ...jobTools(deps),
     // 面试语料库：主 Agent 完整读写与批量生成（corpus_list / get / create / create_many / update / delete）
     ...corpusTools(deps),
+    // 待办事项：主 Agent 完整读写（提醒 / 备注按钮 / 时间均可设定）
+    ...todoTools(deps),
     // 审批类：浏览器原始脚本（ego_skill / ego_run）+ 邮件两件
     ...egoTools(deps, key),
     ...notifyTools(deps),

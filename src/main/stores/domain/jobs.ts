@@ -37,9 +37,33 @@ export class JobsStore {
     private readonly companies: CompaniesStore,
     private readonly pipeline: PipelineStore,
     onChange?: () => void,
+    /** 状态推进成功后的回调：未来时间的面试阶段会由会话自动生成待办提醒。 */
+    private readonly onAdvance?: (
+      job: Job,
+      stage: string,
+      occurredAt: string,
+      note: string,
+    ) => void,
   ) {
     this.store = new JsonCollectionStore(workspace, "jobs", "job_", reviveJob, onChange);
+    this.migrateLegacyInterviewStage();
     this.rebuildIndex();
+  }
+
+  /** 旧版时间线里的「面试中」在流水线升级为「一面 / 二面 / 终面」后迁到「一面」。 */
+  private migrateLegacyInterviewStage(): void {
+    const names = this.pipeline.stageNames();
+    if (!names.includes("一面") || names.includes("面试中")) return;
+    for (const job of this.store.list()) {
+      if (!job.timeline.some((entry) => entry.stage === "面试中")) continue;
+      const next: Job = {
+        ...job,
+        timeline: job.timeline.map((entry) =>
+          entry.stage === "面试中" ? { ...entry, stage: "一面" } : entry,
+        ),
+      };
+      this.store.put(next);
+    }
   }
 
   useWorkspace(workspace: WorkspacePaths): void {
@@ -180,6 +204,11 @@ export class JobsStore {
       updatedAt: now,
     };
     this.store.put(next);
+    try {
+      this.onAdvance?.(next, name, occurredAt, note);
+    } catch {
+      // 待办自动生成失败不影响状态推进本身；岗位时间线已经落盘。
+    }
     return next;
   }
 

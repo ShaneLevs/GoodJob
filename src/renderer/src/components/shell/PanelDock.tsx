@@ -129,6 +129,8 @@ export function PanelDock({
   narrow = false,
   /* 当前主对话的 key：任务流页签据此订阅工作流。 */
   conversationKey,
+  interviewRequest = null,
+  onInterviewRequestConsumed,
 }: {
   state: WorkspaceUiState;
   onChange: (next: WorkspaceUiState) => void;
@@ -143,6 +145,9 @@ export function PanelDock({
   narrow?: boolean;
   /** 主 Agent 页当前选中的对话 key；null 表示还没加载出来。 */
   conversationKey: ConversationKey | null;
+  /** 待办「前往面试」的一次性请求：切到对应岗位面板后自动打开模拟面试弹窗。 */
+  interviewRequest?: { jobId: string; token: number } | null;
+  onInterviewRequestConsumed?: (token: number) => void;
 }) {
   /** 刚被 Agent 亮出来的页签：闪一下边框让用户看见（是否切过去由 App 的 panel:open 决定）。 */
   const [pulseId, setPulseId] = useState<string | null>(null);
@@ -642,7 +647,12 @@ export function PanelDock({
         onOpenCompany={panelHost.onOpenCompany}
       />
     ) : active.kind === "job" && active.targetId !== undefined ? (
-      <JobPanel jobId={active.targetId} host={panelHost} />
+      <JobPanel
+        jobId={active.targetId}
+        host={panelHost}
+        interviewRequest={interviewRequest}
+        onInterviewRequestConsumed={onInterviewRequestConsumed}
+      />
     ) : active.kind === "companies" ? (
       <CompaniesPanel
         filter={filters.companies}

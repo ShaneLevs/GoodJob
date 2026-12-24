@@ -39,6 +39,8 @@ import { app } from "electron";
  *       job-search.json       0600  求职偏好（工作空间级：预筛条件与评分开关）
  *       commute.json          0600  通勤偏好（工作空间级：当前居住地 + 多个保存的居住地址 + 坐标 + 交通方式）
  *       corpus.json           0600  面试语料库（工作空间级）：问答卡片 + importedInterviews 整理记录
+ *       todos.json            0600  待办事项（工作空间级）：事项 / 优先级 / 状态 / 备注与动作按钮 /
+ *                                   时间段 / 提前提醒 + 已发送提醒标记
  *       interviews/           0700  模拟面试：一场面试一个 <id>.json（逐轮问答
  *                                   本体在 conversations/ 的 interview:<id> 会话里）
  *       workflows/            0700  Agent 工作流快照：一条对话一个
@@ -126,6 +128,8 @@ export interface WorkspacePaths {
   interviews: string;
   /** 面试语料库（工作空间级 `corpus.json`）：问答卡片与 importedInterviews。 */
   corpus: string;
+  /** 待办事项（工作空间级 `todos.json`）：完整 CRUD + 定时提醒已发送标记。 */
+  todos: string;
   /** GoodJob 工作流快照：一个 GoodJob 对话一个 `<encodeURIComponent(key)>.json`（agent/workflow）。 */
   workflows: string;
   /** 工作空间级用户 Skill 库：一个 Skill 一个 `<name>/SKILL.md`（可带 references 等文本文件）。 */
@@ -198,6 +202,7 @@ export function workspacePaths(root: string, id: string): WorkspacePaths {
     commute: path.join(dir, "commute.json"),
     interviews: path.join(dir, "interviews"),
     corpus: path.join(dir, "corpus.json"),
+    todos: path.join(dir, "todos.json"),
     workflows: path.join(dir, "workflows"),
     skills: path.join(dir, "skills"),
     uploads: path.join(dir, "uploads"),

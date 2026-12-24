@@ -82,7 +82,7 @@ export function PipelineDialog({
         <DialogHeader>
           <DialogTitle>投递状态流水线</DialogTitle>
           <DialogDescription>
-            工作空间级配置：阶段有序、名字唯一，至少一个终态；不同公司的二面 / 三面 / 四面按需自己加。
+            工作空间级配置：阶段有序、名字唯一，至少一个终态；默认含一面 / 二面 / 终面，不同公司的三面 / 四面按需自己加。
           </DialogDescription>
         </DialogHeader>
 

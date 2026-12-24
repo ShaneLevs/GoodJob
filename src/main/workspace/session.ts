@@ -32,6 +32,7 @@ import { CompaniesStore } from "../stores/domain/companies";
 import { InterviewsStore } from "../stores/domain/interviews";
 import { JobsStore } from "../stores/domain/jobs";
 import { PipelineStore } from "../stores/domain/pipeline";
+import { interviewStageTodoInput, TodosStore } from "../stores/todos";
 import type { ExportSettingsStore } from "../stores/export-settings";
 import { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
@@ -92,6 +93,7 @@ export class WorkspaceSession {
   readonly resumePdf: ResumePdfStore;
   readonly pipeline: PipelineStore;
   readonly companies: CompaniesStore;
+  readonly todos: TodosStore;
   readonly jobs: JobsStore;
   readonly jobSearch: JobSearchStore;
   /** 通勤偏好（commute.json）：居住地 + 坐标 + 常用交通方式。 */
@@ -194,7 +196,29 @@ export class WorkspaceSession {
     const pipeline = new PipelineStore(paths, () => this.markActivity());
     this.pipeline = pipeline;
     this.companies = new CompaniesStore(paths, () => broadcastDomain("companies"));
-    this.jobs = new JobsStore(paths, this.companies, pipeline, () => broadcastDomain("jobs"));
+    this.todos = new TodosStore(paths, () => broadcastDomain("todos"));
+    this.jobs = new JobsStore(
+      paths,
+      this.companies,
+      pipeline,
+      () => broadcastDomain("jobs"),
+      (job, stage, occurredAt, note) => {
+        // 推进到面试类阶段且时间在未来：自动生成一条待办，到点由 main 定时提醒。
+        const input = interviewStageTodoInput(job, stage, occurredAt, note);
+        if (input === null) return;
+        const startAt = new Date(input.startAt).toISOString();
+        const exists = this.todos
+          .list()
+          .some(
+            (todo) =>
+              todo.source === "job-stage" &&
+              todo.jobId === job.id &&
+              todo.startAt === startAt,
+          );
+        if (exists) return;
+        this.todos.create(input);
+      },
+    );
     this.jobSearch = new JobSearchStore(paths);
     this.jobSearch.onChange = (prefs) => {
       this.markActivity();
@@ -302,6 +326,7 @@ export class WorkspaceSession {
       removeJob: (id) => this.removeJob(id),
       jobSearch: this.jobSearch,
       pipeline,
+      todos: this.todos,
       interviews: this.interviews,
       corpus: this.corpus,
       skills: this.skills,
@@ -482,6 +507,10 @@ export class WorkspaceSession {
     removeJobCascade(this, id);
     for (const interviewId of interviewIds) {
       removeConversationUploadDir(this.paths.uploads, `interview:${interviewId}`);
+    }
+    // 从岗位状态推进自动生成的待办随岗位一起删掉；用户手动建的待办保留（可能仍有其他用途）。
+    for (const todo of this.todos.list()) {
+      if (todo.source === "job-stage" && todo.jobId === id) this.todos.remove(todo.id);
     }
   }
 

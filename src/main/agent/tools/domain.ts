@@ -205,9 +205,15 @@ export function jobTools(deps: AgentDeps): ToolSet {
     job_advance: tool({
       description:
         "推进一个岗位的投递状态：追加一条时间线（stage 必须是流水线里的名字，先用 pipeline_list 查；" +
-        "时间自动取当前时刻，note 写渠道 / 面试官 / 结果等上下文）。只顺流推进，不改写历史条目。",
-      inputSchema: z.object({ id: z.string(), stage: z.string(), note: z.string().optional() }),
-      execute: ({ id, stage, note }) => jobs.advance(id, stage, note ?? ""),
+        "时间默认取当前时刻，也可以用 at 传真实发生时间（ISO）；note 写渠道 / 面试官 / 结果等上下文）。" +
+        "推进到一面 / 二面 / 终面等面试阶段且时间是未来时，main 会自动生成待办并定时提醒。只顺流推进，不改写历史条目。",
+      inputSchema: z.object({
+        id: z.string(),
+        stage: z.string(),
+        note: z.string().optional(),
+        at: z.string().optional().describe("发生时间（ISO 8601，带时区）；省略取当前时刻"),
+      }),
+      execute: ({ id, stage, note, at }) => jobs.advance(id, stage, note ?? "", at),
     }),
     job_delete: tool({
       description:

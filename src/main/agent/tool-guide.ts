@@ -361,7 +361,7 @@ const CATEGORIES: readonly ToolCategory[] = [
       "查询岗位 / 公司现状优先 workspace_overview / job_list / company_list（拿真实 id 与摘要），要看完整 JD、公司档案再用 job_get / company_get。",
       "新建 / 修改岗位时把工作地点补明确：baseLocation 只写城市（筛选用），locationDetail **只从 JD / 招聘页抄**详细地址（区 / 街道 / 写字楼），不要自己编地址。mapUrl 优先用招聘页自带的「查看地图 / 导航」链接；招聘页只有地址时，去百度地图（https://map.baidu.com/）搜「城市 + 地址」，把打开后的 POI 详情页链接（形如 https://map.baidu.com/poi/...?...&uid=...）存进 mapUrl；搜不到就留空，界面会按地点生成百度地图搜索入口。",
       "新岗位用 job_create：公司名从 JD 头部 / 页面公司栏识别后用 companyName 一起传（main 会去重关联，没有就自动建；不要先 company_list 再 company_create，也不要凭空编公司名）。岗位去重由 main 做：同平台 / 同归一化链接已建档返回 created=false，如实说「这个岗位已经在库里了」，不要换个标题再建。",
-      "投递状态：pipeline_list 先查流水线阶段；job_advance 的 stage 必须是流水线里的名字（不要自造阶段），时间自动取当前时刻，note 写渠道 / 面试官 / 结果等上下文；只顺流推进，不改写历史。补 Offer / 改备注 / 修正历史时间线（仅在用户明确要求时）用 job_update。",
+      "投递状态：pipeline_list 先查流水线阶段（默认含一面 / 二面 / 终面）；job_advance 的 stage 必须是流水线里的名字（不要自造阶段），时间默认取当前时刻、也可用 at 传实际发生时间，note 写渠道 / 面试官 / 结果等上下文；推进到一面 / 二面 / 终面等面试阶段且时间是未来时 main 会自动生成待办；只顺流推进，不改写历史。补 Offer / 改备注 / 修正历史时间线（仅在用户明确要求时）用 job_update。",
       "job_delete 会连同投递时间线、Offer、定制简历、话术与模拟面试（含面试对话）一起删，删前必须和用户确认。",
       "招呼语 / 自我介绍：job_greeting_generate / job_self_intro_generate 只发起后台草稿任务（不发送），用户给了额外要求（切入点 / 语气 / 篇幅）就传 requirements；完成后把正文展示给用户并提醒到岗位详情「投递文案」里确认；已人工确认的不会被覆盖。",
       "公司档案：company_list / company_get 查，company_create 名称必填（同名会复用并只补空字段），company_update 只传要改的字段（registration / links / legal / research / website 等），company_delete 不级联（岗位会悬空引用，删前确认）。links.boss 存任何平台的公司主页真实链接，不要填平台搜索页。",
@@ -401,8 +401,9 @@ const CATEGORIES: readonly ToolCategory[] = [
       },
       {
         name: "job_advance",
-        call: "job_advance({ id, stage, note? })",
-        usage: "给岗位追加一条投递时间线；stage 必须先用 pipeline_list 查到；只顺流推进。",
+        call: "job_advance({ id, stage, note?, at? })",
+        usage:
+          "给岗位追加一条投递时间线；stage 必须先用 pipeline_list 查到；at 可传发生时间（ISO），省略取当前时刻；只顺流推进；推进到面试阶段且时间是未来时自动生成待办。",
         scopes: ["agent", "jobs"],
       },
       {
@@ -592,6 +593,50 @@ const CATEGORIES: readonly ToolCategory[] = [
         usage:
           "结束本场面试（不可撤销，无参数）：置 status=finished 并启动独立复盘评估器；调用后只回一句简短结束语，不要输出总评内容。",
         scopes: ["interview"],
+      },
+    ],
+  },
+  {
+    title: "待办事项（完整读写）",
+    notes: [
+      "待办是工作空间级 `todos.json`，左栏「待办」页和你是同一份；你有完整读写权限（todo_list / todo_get / todo_create / todo_update / todo_delete）。用户说「几小时后提醒我…」「明天下午提醒我做…」这类事时直接用 todo_create 落一条待办，不用先确认；需要算相对时间时先用 todo_list（返回服务端当前时间 now）再推算，startAt / endAt 写带时区的 ISO 8601。",
+      "字段：title、priority（1 最高 / 2 普通 / 3 低，默认 2）、status（open 未完成 / done 已完成）、note（备注正文）、startAt / endAt（时间段）、remindBeforeMinutes（30 / 60 / 120 / 240 / 1440，分别对应提前 30 分钟 / 1 小时 / 2 小时 / 4 小时 / 1 天）、actions、jobId。到达开始时间与「开始时间 - 提前提醒」两个时刻都会发系统通知并尝试发邮件。",
+      "备注里的可点击按钮放 actions：{ type: \"panel\", panel: \"job\" | \"company\" | \"resume\" | \"jobs\" | \"companies\" | \"workflow\", targetId?, label? } 打开右栏面板（job / company 必须带对应的 job_xxx / co_xxx，先用 job_list / company_list 查）；{ type: \"interview\", jobId, label? } 点一下前往该岗位的面试（必须关联一个岗位）。",
+      "岗位状态用 job_advance 推进到一面 / 二面 / 终面等面试阶段且时间是未来时，main 会自动生成待办（带打开岗位与前往面试按钮）；需要补备注 / 改提醒时间 / 改优先级时再用 todo_update 调整，不要重复新建。todo_delete 先和用户确认。",
+    ],
+    tools: [
+      {
+        name: "todo_list",
+        call: "todo_list()",
+        usage:
+          "按开始时间升序列出全部待办，并返回服务端当前时间 now / timezoneOffsetMinutes（算「几小时后」时先取这里）。",
+        scopes: ["agent"],
+      },
+      {
+        name: "todo_get",
+        call: "todo_get({ id })",
+        usage: "读取一条待办的完整内容（id 来自 todo_list）。",
+        scopes: ["agent"],
+      },
+      {
+        name: "todo_create",
+        call: "todo_create({ title, startAt, endAt?, priority?, status?, note?, remindBeforeMinutes?, actions?, jobId? })",
+        usage:
+          "新建待办；startAt / endAt 用带时区 ISO 8601，endAt 省略默认 +1 小时；priority 默认 2，remindBeforeMinutes 默认 30。actions 为备注里的可点击按钮（panel / interview）。",
+        scopes: ["agent"],
+      },
+      {
+        name: "todo_update",
+        call: "todo_update({ id, title?, startAt?, endAt?, priority?, status?, note?, remindBeforeMinutes?, actions?, jobId? })",
+        usage:
+          "更新待办，只传要改的字段；actions 整体替换（空数组清空）；改时间或提前提醒后会按新时间重新提醒。",
+        scopes: ["agent"],
+      },
+      {
+        name: "todo_delete",
+        call: "todo_delete({ id })",
+        usage: "删除一条待办，不可恢复；先和用户确认。",
+        scopes: ["agent"],
       },
     ],
   },

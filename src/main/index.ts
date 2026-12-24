@@ -227,6 +227,8 @@ if (!app.requestSingleInstanceLock()) {
     appContext.notify.start();
     // 每日工作日志：到点（默认 23:30）派子 Agent 读当天运行日志写 Memory/worklog。
     appContext.worklog.start();
+    // 待办定时提醒：每 30 秒扫描全部工作空间，到点发系统通知 + 邮件。
+    appContext.todoReminders.start();
 
     createWindow();
 
@@ -284,6 +286,7 @@ if (!app.requestSingleInstanceLock()) {
     safelyQuitStep("notify", () => context?.notify.stopAll());
     // 工作日志调度同样退出即停；正在跑的那一次自然结束（日志已写进工作空间磁盘）。
     safelyQuitStep("worklog", () => context?.worklog.stopAll());
+    safelyQuitStep("todoReminders", () => context?.todoReminders.stopAll());
     // 语音：停麦克风 / 断连 / 销毁 AOQ 引擎（不等 Promise，退出流程不能挂住）。
     safelyQuitStep("voice", () => context?.voice.dispose());
     safelyQuitStep("tray", () => {

@@ -30,6 +30,7 @@ import type {
   CorpusOverwriteDraft,
   CorpusSnapshot,
 } from "./corpus";
+import type { Todo, TodoCreateInput, TodoUpdateInput } from "./todo";
 import type {
   Company,
   CompanyPatch,
@@ -184,6 +185,10 @@ export const IPC = {
   corpusOverwriteAnswer: "corpus:overwrite-answer",
   pipelineGet: "pipeline:get",
   pipelineSave: "pipeline:save",
+  todosList: "todos:list",
+  todosCreate: "todos:create",
+  todosUpdate: "todos:update",
+  todosRemove: "todos:remove",
   tasksList: "tasks:list",
   tasksRun: "tasks:run",
   tasksRerun: "tasks:rerun",
@@ -494,6 +499,13 @@ export interface GoodjobApi {
   pipeline: {
     get: () => Promise<PipelineConfig>;
     save: (draft: PipelineDraft) => Promise<PipelineConfig>;
+  };
+  /** 待办事项（工作空间级 todos.json）：左栏「待办」页与主 Agent 工具共用同一份。 */
+  todos: {
+    list: () => Promise<Todo[]>;
+    create: (input: TodoCreateInput) => Promise<Todo>;
+    update: (id: string, patch: TodoUpdateInput) => Promise<Todo>;
+    remove: (id: string) => Promise<void>;
   };
   /** 后台任务：事件从 onEvent 订阅（含 start / update / finish）。 */
   tasks: {

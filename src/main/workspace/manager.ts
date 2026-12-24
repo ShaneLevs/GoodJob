@@ -9,8 +9,10 @@ import { setLogWorkspace } from "../logging/service";
 import type { NotifyService } from "../services/notify";
 import { dropUsageStats } from "../services/usage-stats";
 import type { ModelsStore } from "../stores/models";
+import type { TodosStore } from "../stores/todos";
 import type { ExportSettingsStore } from "../stores/export-settings";
 import type { WorkspacesStore } from "../stores/workspaces";
+import { TodosStore as TodosStoreImpl } from "../stores/todos";
 import { workspacePaths } from "./paths";
 import type { WorkspaceActivity } from "./activity";
 import { MemoryStore } from "../stores/memory";
@@ -85,6 +87,13 @@ export class WorkspaceManager {
     const session = this.sessions.get(id);
     if (session !== undefined) return session.memory;
     return new MemoryStore(workspacePaths(this.deps.workspaces.root.root, id));
+  }
+
+  /** 待办提醒用：有活跃会话就复用它的 store（提醒标记同步刷新内存），否则临时读盘。 */
+  todosFor(id: string): TodosStore {
+    const session = this.sessions.get(id);
+    if (session !== undefined) return session.todos;
+    return new TodosStoreImpl(workspacePaths(this.deps.workspaces.root.root, id));
   }
 
   /** 已存在的会话（不创建）；跨工作空间的收尾消息按 id 精确投递。 */

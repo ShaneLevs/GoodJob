@@ -13,7 +13,7 @@
  * `job-search` 不是实体集合，但偏好保存后岗位表的最低分警示与漏斗要跟着变，
  * 所以复用它做「偏好已变更」的广播名——渲染层订阅方只关心「要不要重拉」。
  */
-export type DomainEntity = "companies" | "jobs" | "interviews" | "job-search" | "corpus";
+export type DomainEntity = "companies" | "jobs" | "interviews" | "job-search" | "corpus" | "todos";
 
 /**
  * 领域集合变更事件：main 在任意一次写入（用户操作或 Agent 工具）之后广播，

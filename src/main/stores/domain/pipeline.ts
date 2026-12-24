@@ -55,7 +55,18 @@ export class PipelineStore {
     try {
       const raw: unknown = JSON.parse(fs.readFileSync(this.file(), "utf8"));
       if (!isRecord(raw) || !Array.isArray(raw.stages)) return defaultPipeline();
-      return normalizePipeline({ stages: raw.stages });
+      const normalized = normalizePipeline({ stages: raw.stages });
+      const migrated = migrateLegacyInterviewStages(normalized);
+      if (migrated !== normalized) {
+        // 旧版默认「面试中」自动升级为一面 / 二面 / 终面，并落盘避免每次启动重复迁移。
+        try {
+          writeJsonFile(this.file(), migrated);
+        } catch {
+          // 写入失败仍返回迁移后的内存配置；下次启动会重试。
+        }
+        return migrated;
+      }
+      return normalized;
     } catch {
       // 文件还没有 / 坏了：给默认流水线，等用户在设置区改（不主动落盘覆盖）。
       return defaultPipeline();
@@ -69,11 +80,40 @@ function defaultPipeline(): PipelineConfig {
       { name: "已投递", final: false },
       { name: "简历通过", final: false },
       { name: "笔试", final: false },
-      { name: "面试中", final: false },
+      { name: "一面", final: false },
+      { name: "二面", final: false },
+      { name: "终面", final: false },
       { name: "Offer", final: true },
       { name: "未通过", final: true },
     ],
   };
+}
+
+/**
+ * 旧版默认流水线里笼统的「面试中」升级为一面 / 二面 / 终面：
+ * 仅当当前流水线仍有「面试中」且还没有任何一个新版面试阶段时替换，已有自定义的
+ * 一面 / 二面 / 终面原样保留。
+ */
+export function migrateLegacyInterviewStages(config: PipelineConfig): PipelineConfig {
+  const hasLegacy = config.stages.some((stage) => stage.name === "面试中");
+  if (!hasLegacy) return config;
+  const hasNew = config.stages.some(
+    (stage) => stage.name === "一面" || stage.name === "二面" || stage.name === "终面",
+  );
+  if (hasNew) return config;
+  const stages: PipelineStage[] = [];
+  for (const stage of config.stages) {
+    if (stage.name === "面试中") {
+      stages.push(
+        { name: "一面", final: false },
+        { name: "二面", final: false },
+        { name: "终面", final: false },
+      );
+      continue;
+    }
+    stages.push(stage);
+  }
+  return { stages };
 }
 
 /** 校验 + 清洗：阶段名去空格、唯一、非空；至少一个终态。不合法直接抛错。 */

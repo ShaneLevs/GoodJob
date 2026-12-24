@@ -109,6 +109,11 @@ main       app/context.ts（store / service 装配）
       corpus.json                         0600  面试语料库（工作空间级）：问答卡片 items[]（问题 / 回答 /
                                                 来源 / 待确认优化建议）+ importedInterviews（整理过的面试 id →
                                                 时间与题数）
+      todos.json                          0600  待办事项（工作空间级）：标题 / 优先级 1-2-3 / 状态 open·done /
+                                                备注正文 + 可点击按钮（panel 打开右栏面板 / interview 前往岗位面试）/
+                                                时间段 startAt·endAt / 提前提醒 30·60·120·240·1440 分钟 /
+                                                自动来源（岗位状态推进到一面·二面·终面且时间在未来）+
+                                                remindedAdvanceAt / remindedStartAt 已发送标记
       workflows/                          0700  GoodJob 工作流快照：一个对话一个 <encodeURIComponent(key)>.json
                                                 （任务 / 依赖 / 逐任务状态 / 交付摘要；单 agent 任务不落这里）
       skills/                             0700  用户 Skill 库（工作空间级）：一个 Skill 一个 <name>/ 文件夹
@@ -176,6 +181,13 @@ main       app/context.ts（store / service 装配）
   `services/worklog` + `workspace/activity` 遍历**全部**工作空间调度，只有 `activity.json`
   命中当天（发消息、改简历 / 岗位 / 公司 / 面试 / 偏好、上传、启任务）才生成——只开应用 /
   切页签不算，没改动不调模型、不写空日志。
+- 待办与定时提醒：待办存工作空间 `todos.json`（0600），左栏「待办」页与主 Agent 的
+  `todo_*` 工具共用同一份；`jobs.advance` 推进到面试类阶段（一面 / 二面 / 终面）且发生时间在
+  未来时，main 自动生成一条带「打开岗位 / 前往面试」按钮的待办（source=job-stage）。全局
+  `services/todo-reminders` 每 30 秒扫描全部工作空间，在「开始时间 - 提前提醒」与开始时间
+  两个时刻发送系统通知并尝试发邮件（SMTP 未配置 / 失败只记日志，不阻止系统通知；已发送时间戳
+  落盘避免重复）；旧版流水线里的「面试中」读取时自动升级为一面 / 二面 / 终面，旧岗位时间线里的
+  「面试中」同步迁到「一面」。
 - 新增目录 / 文件一律先登记 `src/main/workspace/paths.ts` 的 `WorkspacePaths`，再由
   `ensureWorkspaceDirs()` 创建——不绕过工作空间往根目录写数据。设置类配置反过来：登记到
   `RootPaths`，所有工作空间共用。
@@ -214,7 +226,7 @@ main       app/context.ts（store / service 装配）
   当前工作空间就丢弃；如果这一轮已被 main 接管（切到别的空间继续跑），旧页面的迟到快照
   也会被忽略，不能把已经落盘的最终结果盖回旧状态。
 - 多工作空间：每个空间一个 `WorkspaceSession`（conversations / resumes / memory / ui /
-  companies / jobs / jobSearch / pipeline / interviews / corpus / inbox / workflow / runtime / tasks
+  companies / jobs / jobSearch / pipeline / todos / interviews / corpus / inbox / workflow / runtime / tasks
   各一份），切换只改活动指针。切走时正在跑的 run 被标记为 main-owned：主进程用
   `readUIMessageStream` 累积助手消息并节流落盘，`chat:live` / `chat:progress` 让切回来的
   页面续上进度；列表「工作中」由 `runtime.hasRunning() || workflow.hasActive() || tasks.hasRunning()`

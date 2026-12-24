@@ -23,6 +23,7 @@ import type { CorpusStore } from "../stores/corpus";
 import type { JobsStore } from "../stores/domain/jobs";
 import type { JobSearchStore } from "../stores/job-search";
 import type { PipelineStore } from "../stores/domain/pipeline";
+import type { TodosStore } from "../stores/todos";
 import type { ExportSettingsStore } from "../stores/export-settings";
 import type { MemoryStore } from "../stores/memory";
 import type { ModelsStore } from "../stores/models";
@@ -79,6 +80,8 @@ export interface AgentDeps {
   /** 求职偏好（P6-C）：预筛条件与二次复核开关。 */
   jobSearch: JobSearchStore;
   pipeline: PipelineStore;
+  /** 待办事项（工作空间级 todos.json）：主 Agent 有完整读写权限。 */
+  todos: TodosStore;
   interviews: InterviewsStore;
   /** 面试语料库（工作空间级）：主 Agent 可直接编辑 / 批量生成，面试会话用 corpus_draw_questions 随机抽题。 */
   corpus: CorpusStore;
