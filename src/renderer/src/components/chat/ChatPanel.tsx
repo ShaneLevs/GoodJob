@@ -399,23 +399,6 @@ export function ChatPanel({
         <ConversationToolbar control={conversation} />
       )}
       {/*
-        派发活动条钉在对话区顶部（不随消息滚动）：主 Agent 把活派出去的那一刻就可见，
-        之后任务每变一次状态跟着变，不用等结果回来才知道有东西在跑。活干完、回执带进
-        对话后它自己退场，记录交给消息流里的回执卡。
-        有历史对话工具条时让出 pt-12 —— 那一条是 absolute 定位，会盖住同一高度。
-      */}
-      {activities.length > 0 && (
-        <div className={cn("shrink-0 px-5", conversation === undefined ? "pt-4" : "pt-12")}>
-          <div className="mx-auto w-full max-w-3xl">
-            <DispatchBar
-              activities={activities}
-              onOpenLive={openLive}
-              onAbortTask={abortDispatchTask}
-            />
-          </div>
-        </div>
-      )}
-      {/*
         autoScroll 负责「跟着活的那条走」：读者停在底部时，流式消息长高就继续贴底；
         往上翻就自动退出跟随，不抢滚动。它只管滚动，不参与是否渲染——消息行不做
         content-visibility 跳过渲染（见 message-scroller.tsx 里 MessageScrollerItem
@@ -440,7 +423,7 @@ export function ChatPanel({
               <MessageScrollerContent
                 className={cn(
                   "mx-auto w-full max-w-3xl gap-6 px-5 pb-5",
-                  conversation === undefined || activities.length > 0 ? "pt-5" : "pt-12",
+                  conversation === undefined ? "pt-5" : "pt-12",
                 )}
               >
                 {renderNotices(0)}
@@ -655,6 +638,20 @@ export function ChatPanel({
 
       <div className="px-4 pb-4">
         <div className="mx-auto w-full max-w-3xl">
+          {/*
+            派发活动条钉在输入框上方（不随消息滚动）：主 Agent 把活派出去的那一刻就可见，
+            之后任务每变一次状态跟着变，不用等结果回来才知道有东西在跑。活干完、回执带进
+            对话后它自己退场，记录交给消息流里的回执卡。
+          */}
+          {activities.length > 0 && (
+            <div className="mb-2">
+              <DispatchBar
+                activities={activities}
+                onOpenLive={openLive}
+                onAbortTask={abortDispatchTask}
+              />
+            </div>
+          )}
           {aboveComposer}
           <QueuedMessages
             conversationKey={uploadKey}

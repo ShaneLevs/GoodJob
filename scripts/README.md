@@ -85,7 +85,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p8-panels-ui-smoke.mjs` | `light|dark` | 左栏裁剪、右栏只在主 Agent 页、页签开/关/幂等、拖宽与 `ui.json` 持久化、放大不卸载对话、导出菜单、窄窗浮层抽屉、坏状态收敛 |
 | `p10-log-ui-smoke.mjs` | — | 运行日志页（本地假模型完整一轮） |
 | `p10-message-meta-ui-smoke.mjs` | — | 消息时间元信息与复制 |
-| `p11-dispatch-bar-ui-smoke.mjs` | — | 对话顶部派发活动条 |
+| `p11-dispatch-bar-ui-smoke.mjs` | — | 输入框上方派发活动条 |
 | `p15-memory-smoke.mjs` | — | 旧 `memory.md` 迁成 `Memory/Memory.md`、记忆与日志日期、按日期读日志、保存落盘、无模型时生成日志如实报错；留浅/深截图 |
 | `p16-workspaces-smoke.mjs` | `light|dark` | 本地假模型 + CDP：新建即切换、改名、输入完整名字才可删、最后一个禁删、A 空间运行中切 B 不中断且 A 结果落盘、列表「工作中」、删除运行中空间会中止 |
 | `p24-resume-pdf-dialog-smoke.mjs` | — | 导出弹层 / 真实分页预览 / 纸张与字体进 PDF / 压页收敛；截图到 `.tmp/p24-resume-pdf-shots/` |
