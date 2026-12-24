@@ -623,6 +623,7 @@ export class ResumeStore {
   saveIntegrityReport(resumeId: string, report: {
     score: number;
     html: string;
+    dimensions?: JobMatchDimension[];
   }): IntegrityReport {
     if (!this.doc.items.some((item) => item.id === resumeId)) throw new Error(`简历不存在：${resumeId}`);
     const dir = path.join(this.resumeDir(resumeId), "reports");

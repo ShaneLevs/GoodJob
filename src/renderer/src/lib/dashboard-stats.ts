@@ -4,30 +4,20 @@ import type {
   Interview,
   InterviewReviewDimensionId,
   Job,
+  JobMatchDimension,
   PipelineConfig,
-  TokenUsageStats,
 } from "@shared/types";
 
 import { buildFunnel, type FunnelSummary } from "./funnel";
-import {
-  buildUsageTrend,
-  filterUsageDays,
-  localDateKey,
-  parseDateKey,
-  shiftDateKey,
-  summarizeUsage,
-  usageDayTotal,
-  type UsageSummary,
-  type UsageTrendPoint,
-} from "./usage-stats";
+import { localDateKey, shiftDateKey } from "./usage-stats";
 
 /**
  * 数据统计页的纯计算：把工作空间里现成的 store 数据折算成仪表盘需要的分组、
  * 分布与趋势。不碰 DOM / IPC，页面组件与冒烟脚本共用同一套口径。
  *
- * 时间范围只作用在「随时间变化」的部分（活动热力图、Token 用量趋势、
- * 综合分趋势、各实体在范围内新增数）；求职漏斗、匹配度分布、面试四维平均、
- * 公司/语料构成这类结构性统计始终按当前工作空间全量数据计算。
+ * 时间范围只作用在「随时间变化」的部分（综合分趋势、各实体在范围内新增数）；
+ * 求职漏斗、匹配度分布 / 雷达、面试四维平均、公司/语料构成这类结构性统计
+ * 始终按当前工作空间全量数据计算。
  */
 
 export type StatsRange = "7d" | "30d" | "all";
@@ -228,6 +218,140 @@ export function buildMatchStats(jobs: readonly Job[]): MatchStats {
     greetingConfirmed,
     selfIntroGenerated,
     selfIntroConfirmed,
+  };
+}
+
+// —— 匹配度五维平均（可按城市筛选） ——
+
+export type MatchRadarDimensionKey =
+  | "coreDuties"
+  | "transferableEvidence"
+  | "hardRequirements"
+  | "toolsIndustry"
+  | "practicalFit";
+
+const MATCH_RADAR_DIMENSIONS: readonly {
+  key: MatchRadarDimensionKey;
+  name: string;
+  maxScore: number;
+}[] = [
+  { key: "coreDuties", name: "核心职责匹配", maxScore: 40 },
+  { key: "transferableEvidence", name: "可迁移证据", maxScore: 25 },
+  { key: "hardRequirements", name: "硬性要求", maxScore: 15 },
+  { key: "toolsIndustry", name: "工具与行业", maxScore: 10 },
+  { key: "practicalFit", name: "实际条件", maxScore: 10 },
+];
+
+export interface MatchRadarDimension {
+  key: MatchRadarDimensionKey;
+  name: string;
+  /** 各维归一化到 0–100 的平均分；没有该维数据为 null。 */
+  average: number | null;
+  count: number;
+}
+
+export interface MatchRadarStats {
+  /** 当前筛选范围内有匹配度报告的岗位数。 */
+  evaluated: number;
+  averageScore: number | null;
+  dimensions: MatchRadarDimension[];
+  /** 有匹配度报告的岗位所在城市（去重排序），用于筛选下拉；不含「全部」。 */
+  cities: string[];
+}
+
+export const MATCH_CITY_ALL = "__all__";
+export const MATCH_CITY_EMPTY = "未填写";
+
+/**
+ * 岗位匹配度的五维平均分与总平均分；`city` 为 null 时统计全部已评估岗位，
+ * 否则按 Base 地城市首段筛选（与列表的城市筛选同口径）。
+ *
+ * 新版报告用 `trace.components` 的原始分 / 满分；旧版报告只有 `dimensions`
+ * （名称固定为五维中文名、分数已归一化到 0–100）时按名称匹配。
+ */
+export function buildMatchRadar(
+  jobs: readonly Job[],
+  cityOf: (location: string) => string,
+  city: string | null,
+): MatchRadarStats {
+  const dimSums = new Map<MatchRadarDimensionKey, { sum: number; count: number }>();
+  const cities = new Set<string>();
+  const scores: number[] = [];
+  let evaluated = 0;
+
+  for (const job of jobs) {
+    const report = job.matchReport;
+    if (report === null) continue;
+    const jobCity = cityOf(job.baseLocation) || MATCH_CITY_EMPTY;
+    cities.add(jobCity);
+    if (city !== null && jobCity !== city) continue;
+    evaluated += 1;
+    const score = Math.max(0, Math.min(100, Math.round(report.score)));
+    scores.push(score);
+
+    for (const spec of MATCH_RADAR_DIMENSIONS) {
+      let normalized: number | null = null;
+      const component = report.trace?.components?.[spec.key];
+      if (component !== undefined && component.maxScore > 0) {
+        normalized = Math.max(0, Math.min(100, (component.score / component.maxScore) * 100));
+      } else {
+        const legacy = report.dimensions.find((dim) => dim.name === spec.name);
+        if (legacy !== undefined) normalized = Math.max(0, Math.min(100, legacy.score));
+      }
+      if (normalized === null) continue;
+      const current = dimSums.get(spec.key) ?? { sum: 0, count: 0 };
+      current.sum += normalized;
+      current.count += 1;
+      dimSums.set(spec.key, current);
+    }
+  }
+
+  return {
+    evaluated,
+    averageScore:
+      scores.length > 0 ? round1(scores.reduce((sum, value) => sum + value, 0) / scores.length) : null,
+    dimensions: MATCH_RADAR_DIMENSIONS.map((spec) => {
+      const agg = dimSums.get(spec.key);
+      return {
+        key: spec.key,
+        name: spec.name,
+        average: agg !== undefined && agg.count > 0 ? round1(agg.sum / agg.count) : null,
+        count: agg?.count ?? 0,
+      };
+    }),
+    cities: [...cities].sort((a, b) => a.localeCompare(b, "zh-Hans-CN")),
+  };
+}
+
+// —— 简历评分雷达（最近一次完整性报告的七维） ——
+
+export interface ResumeRadarDimension {
+  name: string;
+  /** 0–100（新版报告按各维满分折算，旧版已是 0–100）。 */
+  score: number;
+  comment: string;
+}
+
+export interface ResumeRadarStats {
+  /** 最近一次完整性报告的总分。 */
+  score: number | null;
+  dimensions: ResumeRadarDimension[];
+}
+
+export function buildResumeRadar(
+  score: number | null,
+  dimensions: readonly JobMatchDimension[] | null,
+): ResumeRadarStats {
+  const rows = (dimensions ?? [])
+    .filter((dim) => dim.name.trim() !== "" && Number.isFinite(dim.score))
+    .map((dim) => ({
+      name: dim.name.trim(),
+      score: Math.max(0, Math.min(100, Math.round(dim.score))),
+      comment: dim.comment ?? "",
+    }));
+  return {
+    score: score === null ? null : Math.max(0, Math.min(100, Math.round(score))),
+    dimensions: rows,
   };
 }
 
@@ -479,137 +603,6 @@ export function buildJobBreakdown(
   };
 }
 
-// —— 活动热力图 ——
-
-export interface ActivityCell {
-  date: string | null;
-  active: boolean;
-}
-
-export interface ActivityGrid {
-  /** 每列 7 天（周日到周六）。 */
-  columns: ActivityCell[][];
-  monthLabels: { label: string; column: number }[];
-  start: string;
-  end: string;
-}
-
-export interface ActivityStats {
-  /** 热力图覆盖天数（7 / 30 / 35）。 */
-  windowDays: number;
-  /** 范围内有改动的天数。 */
-  activeDays: number;
-  /** 当前连续有改动的天数（今天还没动时从昨天往前数）。 */
-  currentStreak: number;
-  /** 所有可用记录里的最长连续天数。 */
-  longestStreak: number;
-  grid: ActivityGrid;
-}
-
-export function buildActivityStats(
-  activityDays: readonly string[],
-  range: StatsRange,
-  today: string,
-): ActivityStats {
-  const windowDays = range === "7d" ? 7 : range === "30d" ? 30 : 35;
-  const end = today;
-  const start = shiftDateKey(today, -(windowDays - 1));
-  const all = new Set(activityDays.filter((day) => parseDateKey(day) !== null));
-  const inWindow = new Set([...all].filter((day) => day >= start && day <= end));
-
-  let currentStreak = 0;
-  let cursor = all.has(today) ? today : shiftDateKey(today, -1);
-  while (all.has(cursor)) {
-    currentStreak += 1;
-    cursor = shiftDateKey(cursor, -1);
-  }
-
-  const sorted = [...all].sort();
-  let longestStreak = 0;
-  let run = 0;
-  let previous: string | null = null;
-  for (const day of sorted) {
-    run = previous !== null && shiftDateKey(previous, 1) === day ? run + 1 : 1;
-    previous = day;
-    longestStreak = Math.max(longestStreak, run);
-  }
-
-  const startDate = parseDateKey(start)!;
-  const endDate = parseDateKey(end)!;
-  const gridStart = shiftDateKey(start, -startDate.getDay());
-  const gridEnd = shiftDateKey(end, 6 - endDate.getDay());
-  const totalDays = diffCalendarDays(gridStart, gridEnd) + 1;
-  const weeks = Math.max(1, Math.ceil(totalDays / 7));
-  const columns: ActivityCell[][] = Array.from({ length: weeks }, () => []);
-  let dayCursor = gridStart;
-  for (let week = 0; week < weeks; week += 1) {
-    for (let row = 0; row < 7; row += 1) {
-      const date = dayCursor;
-      if (date >= start && date <= end) {
-        columns[week]!.push({ date, active: inWindow.has(date) });
-      } else {
-        columns[week]!.push({ date: null, active: false });
-      }
-      dayCursor = shiftDateKey(dayCursor, 1);
-    }
-  }
-
-  const monthLabels: { label: string; column: number }[] = [];
-  let lastMonth: string | null = null;
-  for (let column = 0; column < columns.length; column += 1) {
-    const first = columns[column]!.find((cell) => cell.date !== null);
-    if (first?.date === null || first?.date === undefined) continue;
-    const month = first.date.slice(0, 7);
-    if (month !== lastMonth) {
-      lastMonth = month;
-      monthLabels.push({ label: `${Number(month.slice(5))}月`, column });
-    }
-  }
-
-  return {
-    windowDays,
-    activeDays: inWindow.size,
-    currentStreak,
-    longestStreak,
-    grid: { columns, monthLabels, start, end },
-  };
-}
-
-function diffCalendarDays(a: string, b: string): number {
-  const toUtc = (key: string): number => {
-    const [y, m, d] = key.split("-").map(Number);
-    return Date.UTC(y!, (m ?? 1) - 1, d ?? 1);
-  };
-  return Math.round((toUtc(b) - toUtc(a)) / 86_400_000);
-}
-
-// —— Token 用量 ——
-
-export interface UsageStatsBlock {
-  summary: UsageSummary;
-  trend: UsageTrendPoint[];
-  /** 范围内消耗最多的那一天（没有用量为 null）。 */
-  peak: { date: string; total: number } | null;
-}
-
-export function buildUsageStatsBlock(
-  usage: TokenUsageStats,
-  range: StatsRange,
-  today: string,
-): UsageStatsBlock {
-  const from = rangeStartKey(range, today) ?? undefined;
-  const to = range === "all" ? undefined : today;
-  const days = filterUsageDays(usage.days, from, to);
-  const summary = summarizeUsage(days);
-  const trend = buildUsageTrend(days, from, to, today);
-  let peak: { date: string; total: number } | null = null;
-  for (const day of days) {
-    const total = usageDayTotal(day);
-    if (peak === null || total > peak.total) peak = { date: day.date, total };
-  }
-  return { summary, trend, peak };
-}
-
 // —— 汇总 ——
 
 export interface DashboardInput {
@@ -618,27 +611,26 @@ export interface DashboardInput {
   interviews: Interview[];
   corpus: CorpusSnapshot;
   pipeline: PipelineConfig | null;
-  activityDays: string[];
-  usage: TokenUsageStats;
   tailoredCount: number;
   integrityScore: number | null;
+  integrityDimensions: JobMatchDimension[] | null;
 }
 
 export interface DashboardResumeStats {
   tailoredCount: number;
   integrityScore: number | null;
+  radar: ResumeRadarStats;
 }
 
 export interface DashboardStats {
   funnel: FunnelStats;
   stageDistribution: StageCount[];
   match: MatchStats;
+  matchRadar: MatchRadarStats;
   interviews: InterviewStats;
   corpus: CorpusStats;
   companies: CompanyStats;
   jobs: JobBreakdown;
-  activity: ActivityStats;
-  usage: UsageStatsBlock;
   resumes: DashboardResumeStats;
   newInRange: { jobs: number; companies: number; interviews: number };
 }
@@ -663,15 +655,15 @@ export function buildDashboardStats(
     },
     stageDistribution: stages,
     match: buildMatchStats(input.jobs),
+    matchRadar: buildMatchRadar(input.jobs, cityOf, null),
     interviews: interviewStats,
     corpus: buildCorpusStats(input.corpus),
     companies: companyStats,
     jobs: buildJobBreakdown(input.jobs, cityOf),
-    activity: buildActivityStats(input.activityDays, range, today),
-    usage: buildUsageStatsBlock(input.usage, range, today),
     resumes: {
       tailoredCount: input.tailoredCount,
       integrityScore: input.integrityScore,
+      radar: buildResumeRadar(input.integrityScore, input.integrityDimensions),
     },
     newInRange: {
       jobs: newJobs,

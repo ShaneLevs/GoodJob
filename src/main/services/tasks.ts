@@ -11,7 +11,14 @@ import {
 } from "ai";
 import { z } from "zod";
 
-import type { ConversationKey, TaskEvent, TaskRunOptions, TaskState, TaskType } from "@shared/types";
+import type {
+  ConversationKey,
+  JobMatchDimension,
+  TaskEvent,
+  TaskRunOptions,
+  TaskState,
+  TaskType,
+} from "@shared/types";
 
 import { createLanguageModel, requireActiveModel } from "../agent/model-provider";
 import { RESUME_REVIEW_RUBRIC } from "../agent/skills/resume-review";
@@ -91,11 +98,43 @@ export interface TaskDeps {
 }
 
 
-/** 完整性报告改成整页 HTML：分数仍单独留字段，任务角标与评分卡头部直接可用。 */
+/** 简历评分细则的七个维度与各自满分（与内置技能 resume-review 的 rubric 对齐）。 */
+const INTEGRITY_DIMENSION_SPECS = [
+  { key: "basicInfo", name: "基本信息完整性", maxScore: 15 },
+  { key: "quantification", name: "成果量化程度", maxScore: 25 },
+  { key: "expertise", name: "专业深度与广度", maxScore: 20 },
+  { key: "experience", name: "工作经历质量", maxScore: 20 },
+  { key: "education", name: "教育背景", maxScore: 8 },
+  { key: "influence", name: "个人影响力", maxScore: 7 },
+  { key: "expression", name: "表达能力", maxScore: 5 },
+] as const;
+
+const integrityDimensionItemSchema = z.object({
+  score: z.number().min(0),
+  comment: z.string(),
+});
+
+/** 完整性报告改成整页 HTML：分数仍单独留字段，七维分供求职面板雷达图使用。 */
 const integrityReportSchema = z.object({
   score: z.number().min(0).max(100),
   html: z.string().min(1),
+  dimensions: z.object({
+    basicInfo: integrityDimensionItemSchema,
+    quantification: integrityDimensionItemSchema,
+    expertise: integrityDimensionItemSchema,
+    experience: integrityDimensionItemSchema,
+    education: integrityDimensionItemSchema,
+    influence: integrityDimensionItemSchema,
+    expression: integrityDimensionItemSchema,
+  }),
 });
+
+type IntegrityReportInput = z.infer<typeof integrityReportSchema>;
+type NormalizedIntegrityReport = {
+  score: number;
+  html: string;
+  dimensions: JobMatchDimension[];
+};
 
 /** 结构化输出的重试预算：截断时放宽到这个上限（P6-D 的「输出被截断」分支）。 */
 const MAX_OUTPUT_TOKENS_CEILING = 65_536;
@@ -199,8 +238,9 @@ export class TaskManager {
     const resolved = await requireActiveModel(this.deps.models);
 
     const now = new Date().toISOString();
-    const direction =
-      type === "corpus-optimize-answer" ? normalizeOptimizeDirection(options.direction) : "";
+    const acceptsDirection =
+      type === "corpus-optimize-answer" || type === "job-greeting" || type === "job-self-intro";
+    const direction = acceptsDirection ? normalizeOptimizeDirection(options.direction) : "";
     const task: TaskState = {
       id: `task_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       type,
@@ -315,9 +355,9 @@ export class TaskManager {
         task.type === "job-match"
           ? await this.runJobMatch(task, model, resolved, controller.signal, force)
           : task.type === "job-greeting"
-            ? await this.runGreeting(task, model, controller.signal)
+            ? await this.runGreeting(task, model, controller.signal, direction)
             : task.type === "job-self-intro"
-              ? await this.runSelfIntro(task, model, controller.signal)
+              ? await this.runSelfIntro(task, model, controller.signal, direction)
               : task.type === "corpus-import-interview"
                 ? await this.runCorpusImport(task, model, controller.signal)
                 : task.type === "corpus-optimize-answer"
@@ -618,7 +658,12 @@ export class TaskManager {
    * 已人工确认的正文不会被覆盖（BossHunter `docs/greeting-review.md` 的状态规则）：
    * 这里在写回前再查一次，避免「生成期间用户刚确认了另一版」被覆盖。
    */
-  private async runGreeting(task: TaskState, model: LanguageModel, signal: AbortSignal): Promise<string> {
+  private async runGreeting(
+    task: TaskState,
+    model: LanguageModel,
+    signal: AbortSignal,
+    direction: string,
+  ): Promise<string> {
     this.patch(task, { progress: "正在读取岗位与简历…" });
     const job = this.deps.jobs.get(task.target);
     if (job === null) throw new Error(`岗位不存在：${task.target}`);
@@ -633,7 +678,7 @@ export class TaskManager {
     // 关键词也可能按城市不同（例如杭州关注支付、南昌关注 ERP）。
     const keywords = resolveFilters(preferences, job.baseLocation).job.keywords;
 
-    this.patch(task, { progress: "正在起草招呼语…" });
+    this.patch(task, { progress: direction === "" ? "正在起草招呼语…" : "正在按你的要求起草招呼语…" });
     const { output } = await generateText({
       model,
       output: Output.object({ schema: greetingSchema }),
@@ -645,6 +690,7 @@ export class TaskManager {
         resumeText,
         recentOpeners: this.deps.jobs.recentGreetingOpeners(GREETING_DUPLICATE_WINDOW),
         keywords,
+        requirements: direction,
       }),
     });
 
@@ -682,6 +728,7 @@ export class TaskManager {
     task: TaskState,
     model: LanguageModel,
     signal: AbortSignal,
+    direction: string,
   ): Promise<string> {
     this.patch(task, { progress: "正在读取岗位与简历…" });
     const job = this.deps.jobs.get(task.target);
@@ -697,7 +744,7 @@ export class TaskManager {
     // 关键词按城市可能不同（与招呼语相同的来源：按岗位 Base 地解析后的偏好）。
     const keywords = resolveFilters(preferences, job.baseLocation).job.keywords;
 
-    this.patch(task, { progress: "正在起草自我介绍…" });
+    this.patch(task, { progress: direction === "" ? "正在起草自我介绍…" : "正在按你的要求起草自我介绍…" });
     const { output } = await generateText({
       model,
       output: Output.object({ schema: selfIntroSchema }),
@@ -708,6 +755,7 @@ export class TaskManager {
         companyName: companyName ?? "",
         resumeText,
         keywords,
+        requirements: direction,
       }),
     });
 
@@ -858,20 +906,24 @@ export class TaskManager {
 
     this.patch(task, { progress: "正在评估完整性…" });
     const state: {
-      accepted: { score: number; html: string } | null;
+      accepted: NormalizedIntegrityReport | null;
       lastReason: string;
     } = { accepted: null, lastReason: "" };
     const submitTool = tool({
       description:
-        "提交主简历完整性评估的结构化结果（score 0–100 整数 + 完整 HTML 报告）。工具会校验分数范围与报告正文；返回 ok=false 时按 errors 修正后再次调用。",
+        "提交主简历完整性评估的结构化结果（score 0–100 整数 + 七维得分 + 完整 HTML 报告）。工具会校验分数范围、各维上限与报告正文；返回 ok=false 时按 errors 修正后再次调用。",
       inputSchema: integrityReportSchema,
       execute: async (report) => {
         const normalized = normalizeIntegrityReport(report);
         if (normalized === null) {
-          state.lastReason = "工具校验未通过：HTML 报告正文为空或分数越界。";
+          state.lastReason = "工具校验未通过：HTML 报告正文为空、总分或维度分数越界。";
           return {
             ok: false,
-            errors: ["html 必须是完整的 HTML 报告正文（不能为空）", "score 必须是 0–100 的整数"],
+            errors: [
+              "html 必须是完整的 HTML 报告正文（不能为空）",
+              "score 必须是 0–100 的整数",
+              "dimensions 七维都要有 score（不超过各自满分）与 comment",
+            ],
             message: `未通过校验，请修正后再次调用 ${INTEGRITY_SUBMIT_TOOL}。`,
           };
         }
@@ -904,9 +956,12 @@ export class TaskManager {
         resume.trim(),
         "",
         [
-          `使用工具：完成审查后调用 ${INTEGRITY_SUBMIT_TOOL} 提交 { score, html }；工具返回 ok=false 时按 errors 修正后再次调用；不要重复提交。只有在无法调用工具时才直接输出一个包含 score 与 html 字段的 JSON 对象（不要 Markdown 代码块或额外解释）。`,
+          `使用工具：完成审查后调用 ${INTEGRITY_SUBMIT_TOOL} 提交 { score, dimensions, html }；工具返回 ok=false 时按 errors 修正后再次调用；不要重复提交。只有在无法调用工具时才直接输出一个包含 score、dimensions 与 html 字段的 JSON 对象（不要 Markdown 代码块或额外解释）。`,
           "输出要求：",
           "- score：按评分细则的七个维度与权重算出的总分（0-100 整数），必须与 HTML 报告里的总分一致。",
+          "- dimensions：七维各自的原始得分（不超过满分）与一句依据，字段与满分固定为：",
+          "  basicInfo 基本信息完整性 ≤ 15；quantification 成果量化程度 ≤ 25；expertise 专业深度与广度 ≤ 20；experience 工作经历质量 ≤ 20；education 教育背景 ≤ 8；influence 个人影响力 ≤ 7；expression 表达能力 ≤ 5。",
+          "  每维写成 { \"score\": 数字, \"comment\": \"一句依据\" }，与 HTML 报告里的七维评分一一对应。",
           "- html：一份完整、可直接在浏览器打开的 HTML 报告（包含 <!doctype html>、<head>、<style>、<body>），简体中文。",
           "  报告结构：",
           "  1. 头部：简历标题、评测时间、总分（大号数字或环形）、一句话结论；",
@@ -966,20 +1021,30 @@ export class TaskManager {
   }
 }
 
-/** 完整性报告落库前归一化：分数取整夹查 0–100、剥掉 HTML 代码围栏并拒绝空正文。 */
-function normalizeIntegrityReport(report: {
-  score: number;
-  html: string;
-}): { score: number; html: string } | null {
+/** 完整性报告落库前归一化：总分 0–100、七维按各自满分折算成 0–100、剥掉 HTML 代码围栏并拒绝空正文。 */
+function normalizeIntegrityReport(report: IntegrityReportInput): NormalizedIntegrityReport | null {
   const score = Math.round(report.score);
   if (!Number.isFinite(score) || score < 0 || score > 100) return null;
   const html = stripCodeFence(report.html);
   if (html === "") return null;
-  return { score, html };
+  const dimensions: JobMatchDimension[] = [];
+  for (const spec of INTEGRITY_DIMENSION_SPECS) {
+    const raw = report.dimensions[spec.key];
+    if (raw === undefined || !Number.isFinite(raw.score)) return null;
+    const rawScore = Math.round(raw.score);
+    if (rawScore < 0 || rawScore > spec.maxScore) return null;
+    const comment = raw.comment.trim();
+    dimensions.push({
+      name: spec.name,
+      score: Math.round((rawScore / spec.maxScore) * 100),
+      comment: `${rawScore}/${spec.maxScore}${comment === "" ? "" : ` · ${comment}`}`,
+    });
+  }
+  return { score, html, dimensions };
 }
 
-/** 兜底解析：模型不调用提交工具时，从正文 JSON 解析 { score, html }（同一套归一化校验）。 */
-function parseIntegrityReportText(text: string): { score: number; html: string } | null {
+/** 兜底解析：模型不调用提交工具时，从正文 JSON 解析 { score, dimensions, html }（同一套归一化校验）。 */
+function parseIntegrityReportText(text: string): NormalizedIntegrityReport | null {
   const trimmed = text.trim();
   if (trimmed === "") return null;
   const unfenced = trimmed

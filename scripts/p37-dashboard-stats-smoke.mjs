@@ -7,8 +7,8 @@
  * 3. 匹配度分段、预筛跳过原因与投递材料覆盖；
  * 4. 模拟面试四维均分、逐题判定、综合分趋势与范围内新增；
  * 5. 面试语料库、公司档案与调研 / 司法检索；
- * 6. 活动热力图窗口与当前 / 最长连续天数；
- * 7. Token 用量筛选 / 汇总 / 趋势峰值；
+ * 6. 匹配度五维平均雷达（按城市筛选 / trace 与旧版 dimensions 兜底）；
+ * 7. 简历评分雷达（最近一次完整性报告的七维）；
  * 8. buildDashboardStats 汇总入口。
  *
  * 运行：node scripts/p37-dashboard-stats-smoke.mjs
@@ -25,15 +25,15 @@ const jiti = createJiti(here, {
 });
 
 const {
-  buildActivityStats,
   buildCompanyStats,
   buildCorpusStats,
   buildDashboardStats,
   buildInterviewStats,
   buildJobBreakdown,
+  buildMatchRadar,
   buildMatchStats,
   buildRanking,
-  buildUsageStatsBlock,
+  buildResumeRadar,
   computeStageDistribution,
   isDateKeyInRange,
   isInRange,
@@ -408,77 +408,129 @@ assert.deepEqual(
   ],
 );
 
-console.log("⑦ 活动热力图与连续天数");
-const activityDays = [
-  "2026-12-19",
-  "2026-12-18",
-  "2026-12-17",
-  "2026-12-15",
-  "2026-12-14",
-  "2026-12-13",
-  "2026-12-10",
+console.log("⑦ 匹配度雷达与简历评分雷达");
+const radarJobs = [
+  {
+    ...jobBase,
+    id: "job_r1",
+    baseLocation: "杭州·余杭",
+    matchReport: {
+      score: 80,
+      dimensions: [],
+      conclusion: "",
+      evaluatedAt: "2026-12-18T12:00:00",
+      trace: {
+        version: 1,
+        roleSummary: "",
+        components: {
+          coreDuties: { score: 32, maxScore: 40, evidence: "" },
+          transferableEvidence: { score: 20, maxScore: 25, evidence: "" },
+          hardRequirements: { score: 12, maxScore: 15, evidence: "" },
+          toolsIndustry: { score: 8, maxScore: 10, evidence: "" },
+          practicalFit: { score: 8, maxScore: 10, evidence: "" },
+        },
+        rawScore: 80,
+        finalScore: 80,
+        caps: [],
+        hardGaps: [],
+        summaryReason: "",
+        missing: "",
+        resumeSource: "main",
+        evaluatedAt: "2026-12-18T12:00:00",
+      },
+    },
+  },
+  {
+    ...jobBase,
+    id: "job_r2",
+    baseLocation: "杭州·西湖",
+    matchReport: {
+      score: 60,
+      dimensions: [
+        { name: "核心职责匹配", score: 20, comment: "" },
+        { name: "可迁移证据", score: 62, comment: "" },
+        { name: "硬性要求", score: 50, comment: "" },
+        { name: "工具与行业", score: 40, comment: "" },
+        { name: "实际条件", score: 30, comment: "" },
+      ],
+      conclusion: "",
+      evaluatedAt: "2026-12-18T12:00:00",
+    },
+  },
+  {
+    ...jobBase,
+    id: "job_r3",
+    baseLocation: "上海-浦东",
+    matchReport: {
+      score: 90,
+      dimensions: [],
+      conclusion: "",
+      evaluatedAt: "2026-12-18T12:00:00",
+      trace: {
+        version: 1,
+        roleSummary: "",
+        components: {
+          coreDuties: { score: 40, maxScore: 40, evidence: "" },
+          transferableEvidence: { score: 25, maxScore: 25, evidence: "" },
+          hardRequirements: { score: 15, maxScore: 15, evidence: "" },
+          toolsIndustry: { score: 10, maxScore: 10, evidence: "" },
+          practicalFit: { score: 10, maxScore: 10, evidence: "" },
+        },
+        rawScore: 90,
+        finalScore: 90,
+        caps: [],
+        hardGaps: [],
+        summaryReason: "",
+        missing: "",
+        resumeSource: "main",
+        evaluatedAt: "2026-12-18T12:00:00",
+      },
+    },
+  },
+  { ...jobBase, id: "job_r4", baseLocation: "北京" },
 ];
-const act7 = buildActivityStats(activityDays, "7d", today);
-assert.equal(act7.windowDays, 7);
-assert.equal(act7.activeDays, 6);
-assert.equal(act7.currentStreak, 3);
-assert.equal(act7.longestStreak, 3);
-assert.equal(
-  act7.grid.columns.flat().filter((cell) => cell.date !== null).length,
-  7,
-  "热力图非空格数等于窗口天数",
-);
-assert.equal(
-  act7.grid.columns.flat().filter((cell) => cell.active).length,
-  6,
-);
-const actAll = buildActivityStats(activityDays, "all", today);
-assert.equal(actAll.windowDays, 35);
-assert.equal(actAll.activeDays, 7);
-assert.equal(
-  actAll.grid.columns.flat().filter((cell) => cell.date !== null).length,
-  35,
-);
-const actNoToday = buildActivityStats(["2026-12-18", "2026-12-17"], "7d", today);
-assert.equal(actNoToday.currentStreak, 2, "今天还没改动时从昨天往前数");
-
-console.log("⑧ Token 用量");
-const usage = {
-  days: [
-    {
-      date: "2026-10-01",
-      models: [{ provider: "p", model: "m", input: 30, output: 20, cache: 0, requests: 1 }],
-    },
-    {
-      date: "2026-12-01",
-      models: [{ provider: "p", model: "m", input: 60, output: 20, cache: 20, requests: 1 }],
-    },
-    {
-      date: "2026-12-18",
-      models: [{ provider: "p", model: "m", input: 100, output: 50, cache: 50, requests: 2 }],
-    },
+const radarAll = buildMatchRadar(radarJobs, cityOf, null);
+assert.equal(radarAll.evaluated, 3);
+assert.equal(radarAll.averageScore, 76.7);
+assert.deepEqual(radarAll.cities, ["杭州", "上海"], "只列出有匹配度报告的城市");
+assert.deepEqual(
+  radarAll.dimensions.map((dim) => [dim.key, dim.average, dim.count]),
+  [
+    ["coreDuties", 66.7, 3],
+    ["transferableEvidence", 80.7, 3],
+    ["hardRequirements", 76.7, 3],
+    ["toolsIndustry", 73.3, 3],
+    ["practicalFit", 70, 3],
   ],
-};
-const usage7 = buildUsageStatsBlock(usage, "7d", today);
-assert.equal(usage7.summary.totals.total, 200);
-assert.equal(usage7.summary.totals.requests, 2);
-assert.equal(usage7.summary.activeDays, 1);
-assert.equal(usage7.trend.length, 7);
-assert.equal(usage7.trend.find((point) => point.date === "2026-12-18")?.total, 200);
-assert.deepEqual(usage7.peak, { date: "2026-12-18", total: 200 });
-const usage30 = buildUsageStatsBlock(usage, "30d", today);
-assert.equal(usage30.summary.totals.total, 300);
-assert.equal(usage30.summary.activeDays, 2);
-assert.equal(usage30.trend.length, 30);
-const usageAll = buildUsageStatsBlock(usage, "all", today);
-assert.equal(usageAll.summary.totals.total, 350);
-assert.equal(usageAll.summary.activeDays, 3);
-assert.equal(usageAll.trend.length, 79, "全部范围从第一条记录补零到最后一条记录");
-const usageEmpty = buildUsageStatsBlock({ days: [] }, "7d", today);
-assert.equal(usageEmpty.summary.totals.total, 0);
-assert.equal(usageEmpty.peak, null);
+  "新版 trace 与旧版 dimensions 都能折成 0–100 平均",
+);
+const radarHz = buildMatchRadar(radarJobs, cityOf, "杭州");
+assert.equal(radarHz.evaluated, 2);
+assert.equal(radarHz.averageScore, 70);
+assert.deepEqual(
+  radarHz.dimensions.map((dim) => dim.average),
+  [50, 71, 65, 60, 55],
+);
+const radarEmpty = buildMatchRadar(radarJobs, cityOf, "北京");
+assert.equal(radarEmpty.evaluated, 0);
+assert.equal(radarEmpty.averageScore, null);
+assert.ok(radarEmpty.dimensions.every((dim) => dim.average === null));
 
-console.log("⑨ 汇总入口 buildDashboardStats");
+const resumeRadar = buildResumeRadar(88, [
+  { name: "基本信息完整性", score: 80, comment: "" },
+  { name: "成果量化程度", score: 92, comment: "" },
+]);
+assert.deepEqual(resumeRadar, {
+  score: 88,
+  dimensions: [
+    { name: "基本信息完整性", score: 80, comment: "" },
+    { name: "成果量化程度", score: 92, comment: "" },
+  ],
+});
+assert.deepEqual(buildResumeRadar(86, null), { score: 86, dimensions: [] });
+assert.deepEqual(buildResumeRadar(null, null), { score: null, dimensions: [] });
+
+console.log("⑧ 汇总入口 buildDashboardStats");
 const stats = buildDashboardStats(
   {
     jobs,
@@ -489,10 +541,12 @@ const stats = buildDashboardStats(
       importedInterviews: {},
     },
     pipeline,
-    activityDays,
-    usage,
     tailoredCount: 2,
     integrityScore: 88,
+    integrityDimensions: [
+      { name: "基本信息完整性", score: 80, comment: "" },
+      { name: "成果量化程度", score: 92, comment: "" },
+    ],
   },
   "7d",
   today,
@@ -510,12 +564,22 @@ assert.deepEqual(
   ],
 );
 assert.deepEqual(stats.newInRange, { jobs: 1, companies: 1, interviews: 1 });
-assert.deepEqual(stats.resumes, { tailoredCount: 2, integrityScore: 88 });
+assert.deepEqual(stats.resumes, {
+  tailoredCount: 2,
+  integrityScore: 88,
+  radar: {
+    score: 88,
+    dimensions: [
+      { name: "基本信息完整性", score: 80, comment: "" },
+      { name: "成果量化程度", score: 92, comment: "" },
+    ],
+  },
+});
 assert.equal(stats.stageDistribution.length, 4);
 assert.equal(stats.match.evaluated, 3);
+assert.equal(stats.matchRadar.evaluated, 3);
+assert.equal(stats.matchRadar.averageScore, 71.7);
 assert.equal(stats.companies.total, 3);
-assert.equal(stats.activity.activeDays, 6);
-assert.equal(stats.usage.summary.totals.total, 200);
 assert.equal(stats.jobs.platforms[0]?.label, "BOSS 直聘");
 
 console.log("✓ P37 数据统计纯函数冒烟全部通过");

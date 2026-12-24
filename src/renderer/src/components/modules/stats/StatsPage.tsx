@@ -2,14 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ChartBar, CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
 import {
-  Bar,
-  BarChart,
   CartesianGrid,
+  Funnel,
+  FunnelChart,
   Line,
   LineChart,
+  Pie,
+  PieChart,
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
   XAxis,
   YAxis,
 } from "recharts";
+
+import type { Job, JobMatchDimension } from "@shared/types";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -26,39 +35,44 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   buildDashboardStats,
+  buildMatchRadar,
+  MATCH_CITY_ALL,
   rangeLabel,
   STATS_RANGES,
-  type ActivityStats,
   type DashboardInput,
   type DashboardStats,
   type RankedCount,
   type StatsRange,
 } from "@/lib/dashboard-stats";
-import {
-  formatCompactTokenCount,
-  formatPercent,
-  formatTokenCount,
-  localDateKey,
-} from "@/lib/usage-stats";
+import { formatPercent, localDateKey } from "@/lib/usage-stats";
 import { cn } from "@/lib/utils";
 
 import { cityOf } from "../shared/list-filters";
 import { useModuleActive } from "../shared/module-page";
 import { useDomainChange } from "../shared/use-domain-change";
 
-const USAGE_CHART_CONFIG = {
-  total: { label: "Token 总量", color: "var(--primary)" },
+const FUNNEL_CHART_CONFIG = {
+  count: { label: "岗位数", color: "var(--primary)" },
 } satisfies ChartConfig;
 
 const INTERVIEW_CHART_CONFIG = {
   score: { label: "综合参考分", color: "var(--primary)" },
+} satisfies ChartConfig;
+
+const MATCH_RADAR_CHART_CONFIG = {
+  score: { label: "平均分", color: "var(--primary)" },
+} satisfies ChartConfig;
+
+const RESUME_RADAR_CHART_CONFIG = {
+  score: { label: "维度得分", color: "var(--primary)" },
 } satisfies ChartConfig;
 
 const REFRESH_DEBOUNCE_MS = 400;
@@ -67,10 +81,10 @@ const REFRESH_DEBOUNCE_MS = 400;
  * 「求职面板」模块页：当前工作空间的可视化仪表盘。
  *
  * 数据全部来自现有 store / IPC，在渲染层用 `lib/dashboard-stats.ts` 的纯函数聚合：
- * 求职漏斗与阶段分布、匹配度与材料覆盖、模拟面试复盘与趋势、岗位来源、公司调研、
- * 面试语料库、活动热力图、Token 用量与简历产出。
+ * 求职漏斗与阶段分布、匹配度雷达与分段、材料覆盖、简历评分雷达、模拟面试复盘与趋势、
+ * 岗位来源、公司调研、面试语料库与简历产出。
  *
- * 时间范围只影响随时间变化的部分（活动 / 用量 / 综合分趋势 / 范围内新增数），
+ * 时间范围只影响随时间变化的部分（综合分趋势 / 范围内新增数），
  * 结构性统计按当前工作空间全量计算；页面常驻，切回本页时自动重读一次。
  */
 export function StatsPage() {
@@ -137,8 +151,8 @@ export function StatsPage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-sm font-medium">求职面板</h1>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-            当前工作空间的求职进展、材料质量、面试复盘、公司调研与模型用量。时间范围只影响活动 /
-            用量 / 综合分趋势与新增数，其余指标按当前工作空间全量计算。
+            当前工作空间的求职进展、材料质量、面试复盘与公司调研。时间范围只影响综合分趋势与
+            新增数，其余指标按当前工作空间全量计算。
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -194,9 +208,7 @@ export function StatsPage() {
             )}
           </div>
         ) : (
-          <TooltipProvider delayDuration={80}>
-            <DashboardContent input={input} stats={stats} range={range} />
-          </TooltipProvider>
+          <DashboardContent input={input} stats={stats} range={range} />
         )}
       </div>
     </div>
@@ -204,31 +216,18 @@ export function StatsPage() {
 }
 
 async function fetchDashboardInput(): Promise<DashboardInput> {
-  const workspace = await window.goodjob.workspace.get();
-  const workspaceId = workspace.currentId;
-  const [
-    jobs,
-    companies,
-    interviews,
-    corpus,
-    pipeline,
-    activityDays,
-    usage,
-    resumeState,
-    tailored,
-  ] = await Promise.all([
-    window.goodjob.jobs.list(),
-    window.goodjob.companies.list(),
-    window.goodjob.interviews.list(),
-    window.goodjob.corpus.list(),
-    window.goodjob.pipeline.get(),
-    window.goodjob.activity.days(),
-    window.goodjob.usageStats.get(workspaceId),
-    window.goodjob.resume.list(),
-    window.goodjob.resume.listTailored(),
-  ]);
+  const [jobs, companies, interviews, corpus, pipeline, resumeState, tailored] =
+    await Promise.all([
+      window.goodjob.jobs.list(),
+      window.goodjob.companies.list(),
+      window.goodjob.interviews.list(),
+      window.goodjob.corpus.list(),
+      window.goodjob.pipeline.get(),
+      window.goodjob.resume.list(),
+      window.goodjob.resume.listTailored(),
+    ]);
 
-  const integrityScore = await loadIntegrityScore(resumeState.currentId);
+  const integrity = await loadLatestIntegrityReport(resumeState.currentId);
 
   return {
     jobs,
@@ -236,21 +235,26 @@ async function fetchDashboardInput(): Promise<DashboardInput> {
     interviews,
     corpus,
     pipeline,
-    activityDays,
-    usage,
     tailoredCount: tailored.length,
-    integrityScore,
+    integrityScore: integrity.score,
+    integrityDimensions: integrity.dimensions,
   };
 }
 
-async function loadIntegrityScore(resumeId: string | null): Promise<number | null> {
-  if (resumeId === null) return null;
+async function loadLatestIntegrityReport(resumeId: string | null): Promise<{
+  score: number | null;
+  dimensions: JobMatchDimension[] | null;
+}> {
+  if (resumeId === null) return { score: null, dimensions: null };
   try {
     const reports = await window.goodjob.resume.integrityReports(resumeId);
     const latest = [...reports].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    return latest?.score ?? null;
+    return {
+      score: latest?.score ?? null,
+      dimensions: latest?.dimensions ?? null,
+    };
   } catch {
-    return null;
+    return { score: null, dimensions: null };
   }
 }
 
@@ -347,9 +351,13 @@ function DashboardContent({
         <FunnelCard stats={stats} totalJobs={jobs.length} />
         <StageCard stats={stats} />
 
+        <MatchRadarCard jobs={jobs} />
         <MatchScoreCard stats={stats} />
-        <MaterialsCard stats={stats} totalJobs={jobs.length} />
 
+        <MaterialsCard stats={stats} totalJobs={jobs.length} />
+        <ResumeRadarCard stats={stats} />
+
+        <ResumesCard stats={stats} />
         <InterviewReviewCard stats={stats} />
         <InterviewTrendCard stats={stats} range={range} />
 
@@ -357,10 +365,6 @@ function DashboardContent({
         <CompanyCard stats={stats} />
 
         <CorpusCard stats={stats} />
-        <ResumesCard stats={stats} />
-
-        <ActivityCard stats={stats} range={range} />
-        <UsageCard stats={stats} range={range} />
       </div>
     </div>
   );
@@ -416,7 +420,10 @@ function RatioStat({
 
 function FunnelCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs: number }) {
   const rows = stats.funnel.funnel.stages;
-  const max = Math.max(1, ...rows.map((row) => row.count));
+  const funnelData = rows.map((row, index) => ({
+    ...row,
+    fill: `color-mix(in oklab, var(--primary) ${funnelOpacity(index)}%, transparent)`,
+  }));
   return (
     <Panel
       title="求职漏斗"
@@ -425,55 +432,312 @@ function FunnelCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs: nu
       {totalJobs === 0 ? (
         <EmptyHint text="还没有岗位，先在对话里或岗位面板里建档。" />
       ) : (
-        <div className="flex flex-col gap-2.5">
-          {rows.map((row, index) => (
-            <div key={row.key} className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="min-w-0 truncate text-foreground/80">{row.label}</span>
-                <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
-                  {row.count} 个
-                  {index > 0 && row.rate !== null && (
-                    <span className="ml-1.5 text-[11px]">
-                      转化 {formatPercent(row.rate)}
-                    </span>
-                  )}
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary/70"
-                  style={{ width: `${(row.count / max) * 100}%` }}
+        <div className="flex flex-col gap-3">
+          <ChartContainer
+            config={FUNNEL_CHART_CONFIG}
+            className="aspect-auto h-[184px] w-full min-w-0"
+          >
+            <FunnelChart accessibilityLayer margin={{ top: 4, right: 8, left: 8, bottom: 4 }}>
+              <ChartTooltip
+                cursor={false}
+                content={
+                  <ChartTooltipContent
+                    hideLabel
+                    nameKey="count"
+                    formatter={(value, _name, item) => {
+                      const row = (item?.payload ?? {}) as { label?: string; rate?: number | null };
+                      return (
+                        <span className="tabular-nums">
+                          {row.label} · {Number(value)} 个
+                          {row.rate !== null && row.rate !== undefined ? ` · 转化 ${formatPercent(row.rate)}` : ""}
+                        </span>
+                      );
+                    }}
+                  />
+                }
+              />
+              <Funnel
+                data={funnelData}
+                dataKey="count"
+                nameKey="label"
+                stroke="var(--card)"
+                strokeWidth={2}
+                lastShapeType="rectangle"
+                isAnimationActive={false}
+              />
+            </FunnelChart>
+          </ChartContainer>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+            {rows.map((row, index) => (
+              <span key={row.key} className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="size-2 shrink-0 rounded-[2px]"
+                  style={{
+                    backgroundColor: `color-mix(in oklab, var(--primary) ${funnelOpacity(index)}%, transparent)`,
+                  }}
                 />
-              </div>
-            </div>
-          ))}
+                <span className="text-foreground/80">{row.label}</span>
+                <span className="tabular-nums">{row.count} 个</span>
+                {index > 0 && row.rate !== null && (
+                  <span className="tabular-nums">· 转化 {formatPercent(row.rate)}</span>
+                )}
+              </span>
+            ))}
+          </div>
         </div>
       )}
     </Panel>
   );
 }
 
+function funnelOpacity(index: number): number {
+  return Math.max(28, 100 - index * 16);
+}
+
 function StageCard({ stats }: { stats: DashboardStats }) {
   const rows = stats.stageDistribution;
-  const hasJobs = rows.some((row) => row.count > 0);
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  const data = rows
+    .map((row, index) => ({
+      name: row.name,
+      count: row.count,
+      final: row.final,
+      kind: row.kind,
+      fill: stageColor(index),
+    }))
+    .filter((row) => row.count > 0);
   return (
     <Panel
       title="当前阶段分布"
       description="每个岗位按时间线最后一条归到当前阶段；空时间线记为未投递。"
     >
-      {!hasJobs ? (
+      {total === 0 ? (
         <EmptyHint text="还没有岗位阶段数据。" />
       ) : (
-        <BarList
-          items={rows.map((row) => ({
-            label: row.name,
-            count: row.count,
-            right: `${row.count} 个`,
-            title: row.final ? `${row.name}（终态）` : row.name,
-            muted: row.count === 0,
-          }))}
-        />
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div className="relative size-[168px] shrink-0">
+            <ChartContainer config={{}} className="aspect-square size-[168px] w-[168px]">
+              <PieChart accessibilityLayer>
+                <ChartTooltip
+                  cursor={false}
+                  content={
+                    <ChartTooltipContent
+                      hideLabel
+                      nameKey="name"
+                      formatter={(value) => `${Number(value)} 个`}
+                    />
+                  }
+                />
+                <Pie
+                  data={data}
+                  dataKey="count"
+                  nameKey="name"
+                  innerRadius={52}
+                  outerRadius={74}
+                  paddingAngle={2}
+                  minAngle={6}
+                  stroke="var(--card)"
+                  strokeWidth={2}
+                  isAnimationActive={false}
+                />
+              </PieChart>
+            </ChartContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-xl leading-none font-semibold tabular-nums">{total}</span>
+              <span className="mt-1 text-[10px] text-muted-foreground">岗位</span>
+            </div>
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            {rows.map((row, index) => (
+              <div key={row.name} className="flex items-center justify-between gap-2 text-xs">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="size-2 shrink-0 rounded-[2px]"
+                    style={{
+                      backgroundColor:
+                        row.count > 0 ? stageColor(index) : "color-mix(in oklab, var(--muted-foreground) 25%, transparent)",
+                    }}
+                  />
+                  <span
+                    className={cn(
+                      "truncate",
+                      row.count > 0 ? "text-foreground/80" : "text-muted-foreground/70",
+                    )}
+                    title={row.final ? `${row.name}（终态）` : row.name}
+                  >
+                    {row.name}
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "shrink-0 tabular-nums",
+                    row.count > 0 ? "text-muted-foreground" : "text-muted-foreground/60",
+                  )}
+                >
+                  {row.count} 个
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
+    </Panel>
+  );
+}
+
+function stageColor(index: number): string {
+  return `color-mix(in oklab, var(--primary) ${Math.max(32, 100 - index * 14)}%, transparent)`;
+}
+
+function MatchRadarCard({ jobs }: { jobs: Job[] }) {
+  const [city, setCity] = useState<string>(MATCH_CITY_ALL);
+  const filterCity = city === MATCH_CITY_ALL ? null : city;
+  const radar = useMemo(() => buildMatchRadar(jobs, cityOf, filterCity), [jobs, filterCity]);
+  const cities = useMemo(() => buildMatchRadar(jobs, cityOf, null).cities, [jobs]);
+  const radarData = radar.dimensions.map((dim) => ({
+    dimension: dim.name,
+    score: dim.average ?? 0,
+    average: dim.average,
+    count: dim.count,
+  }));
+  const hasDimensions = radar.dimensions.some((dim) => dim.average !== null);
+
+  return (
+    <Panel
+      title="匹配度雷达"
+      description="岗位匹配报告五维平均分（各维按满分折算到 100）与平均匹配分；只统计有匹配度报告的岗位，可按 Base 地城市筛选。"
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+            <RatioStat
+              label="平均匹配分"
+              value={radar.averageScore === null ? "—" : `${radar.averageScore}`}
+              hint={`${radar.evaluated} 份报告`}
+            />
+            <RatioStat
+              label="已评估"
+              value={`${radar.evaluated} 个`}
+              hint={filterCity === null ? "全部城市" : `Base 地：${filterCity}`}
+            />
+          </div>
+          <Select value={city} onValueChange={setCity}>
+            <SelectTrigger size="sm" className="w-[132px] bg-muted/60 text-xs" aria-label="城市筛选">
+              <SelectValue placeholder="城市：全部" />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value={MATCH_CITY_ALL}>城市：全部</SelectItem>
+              {cities.map((item) => (
+                <SelectItem key={item} value={item}>
+                  {item}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {radar.evaluated === 0 ? (
+          <EmptyHint
+            text={
+              filterCity === null
+                ? "还没有岗位匹配度报告，可在岗位列表里发起评估。"
+                : "所选城市还没有岗位匹配度报告。"
+            }
+          />
+        ) : !hasDimensions ? (
+          <EmptyHint text="这些匹配度报告没有五维分（旧版报告），重新评估后会显示雷达图。" />
+        ) : (
+          <ChartContainer
+            config={MATCH_RADAR_CHART_CONFIG}
+            className="aspect-auto h-[220px] w-full min-w-0"
+          >
+            <RadarChart accessibilityLayer data={radarData} outerRadius="72%">
+              <ChartTooltip
+                cursor={false}
+                content={
+                  <ChartTooltipContent
+                    nameKey="score"
+                    labelFormatter={(_value, payload) =>
+                      payload?.[0]?.payload?.dimension ?? "五维平均分"
+                    }
+                  />
+                }
+              />
+              <PolarGrid />
+              <PolarAngleAxis dataKey="dimension" tick={{ fontSize: 10 }} />
+              <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+              <Radar
+                dataKey="score"
+                fill="var(--color-score)"
+                fillOpacity={0.22}
+                stroke="var(--color-score)"
+                strokeWidth={2}
+                dot={{ r: 2.5 }}
+                isAnimationActive={false}
+              />
+            </RadarChart>
+          </ChartContainer>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function ResumeRadarCard({ stats }: { stats: DashboardStats }) {
+  const radar = stats.resumes.radar;
+  const radarData = radar.dimensions.map((dim) => ({
+    dimension: dim.name,
+    score: dim.score,
+  }));
+  return (
+    <Panel
+      title="简历评分雷达"
+      description="主简历最近一次完整性评测的七维得分（各维按满分折算到 100）；新版报告会带七维分，旧报告只有总分。"
+    >
+      <div className="flex flex-col gap-3">
+        <RatioStat
+          label="主简历总分"
+          value={radar.score === null ? "—" : `${radar.score}/100`}
+          hint={radar.score === null ? "还没有完整性报告" : "最近一次完整性评测"}
+        />
+        {radar.score === null ? (
+          <EmptyHint text="可在简历面板的「评测」里发起完整性检查，结果会记录在这里。" />
+        ) : radar.dimensions.length === 0 ? (
+          <EmptyHint text="这版报告只有总分；重新评测后会生成七维评分雷达图。" />
+        ) : (
+          <ChartContainer
+            config={RESUME_RADAR_CHART_CONFIG}
+            className="aspect-auto h-[240px] w-full min-w-0"
+          >
+            <RadarChart accessibilityLayer data={radarData} outerRadius="68%">
+              <ChartTooltip
+                cursor={false}
+                content={
+                  <ChartTooltipContent
+                    nameKey="score"
+                    labelFormatter={(_value, payload) =>
+                      payload?.[0]?.payload?.dimension ?? "维度得分"
+                    }
+                  />
+                }
+              />
+              <PolarGrid />
+              <PolarAngleAxis dataKey="dimension" tick={{ fontSize: 10 }} />
+              <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+              <Radar
+                dataKey="score"
+                fill="var(--color-score)"
+                fillOpacity={0.22}
+                stroke="var(--color-score)"
+                strokeWidth={2}
+                dot={{ r: 2.5 }}
+                isAnimationActive={false}
+              />
+            </RadarChart>
+          </ChartContainer>
+        )}
+      </div>
     </Panel>
   );
 }
@@ -911,172 +1175,6 @@ function ResumesCard({ stats }: { stats: DashboardStats }) {
           可在简历面板的「评测」里发起完整性检查，结果会记录在这里。
         </p>
       )}
-    </Panel>
-  );
-}
-
-function ActivityCard({ stats, range }: { stats: DashboardStats; range: StatsRange }) {
-  const activity = stats.activity;
-  const description =
-    range === "all"
-      ? "活动标记最多保留最近 35 天，因此「全部」按近 35 天展示；只记录真实数据改动，不包含切页签或界面布局变化。"
-      : `${rangeLabel(range)}内有改动的日期（打开应用 / 切页签 / 改布局不算）。`;
-  return (
-    <Panel title="活动热力图" description={description}>
-      <ActivityCalendar activity={activity} />
-    </Panel>
-  );
-}
-
-function ActivityCalendar({ activity }: { activity: ActivityStats }) {
-  const weeks = activity.grid.columns;
-  const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
-  return (
-    <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <div className="flex flex-col gap-3">
-          <RatioStat
-            label="活跃天数"
-            value={`${activity.activeDays} 天`}
-            hint={`近 ${activity.windowDays} 天窗口`}
-          />
-          <RatioStat label="当前连续" value={`${activity.currentStreak} 天`} />
-          <RatioStat label="最长连续" value={`${activity.longestStreak} 天`} />
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-[10px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden className="size-2.5 rounded-sm border border-border/70 bg-muted/30" />
-            无改动
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden className="size-2.5 rounded-sm bg-primary" />
-            有改动
-          </span>
-        </div>
-      </div>
-      <div className="mx-auto flex shrink-0 flex-col gap-1.5 sm:mx-0">
-        <div className="grid grid-cols-7 gap-1" role="grid" aria-label="每日活动热力图">
-          {weekdays.map((label) => (
-            <span
-              key={label}
-              className="pb-0.5 text-center text-[10px] font-normal text-muted-foreground"
-            >
-              {label}
-            </span>
-          ))}
-          {weeks.flatMap((week, weekIndex) =>
-            week.map((cellItem, dayIndex) => {
-              if (cellItem.date === null) {
-                return (
-                  <span
-                    key={`blank-${weekIndex}-${dayIndex}`}
-                    aria-hidden
-                    className="size-8"
-                  />
-                );
-              }
-              const dayNumber = Number(cellItem.date.slice(8, 10));
-              return (
-                <Tooltip key={cellItem.date}>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={`${cellItem.date}，${cellItem.active ? "有改动" : "无改动"}`}
-                      className={cn(
-                        "flex size-8 items-center justify-center rounded-lg border text-[11px] leading-none font-medium tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                        cellItem.active
-                          ? "border-primary/40 bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
-                          : "border-border/70 bg-muted/30 text-muted-foreground hover:bg-muted/60",
-                      )}
-                    >
-                      {dayNumber}
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="px-2.5 py-1.5 text-xs">
-                    {cellItem.date} · {cellItem.active ? "有改动" : "无改动"}
-                  </TooltipContent>
-                </Tooltip>
-              );
-            }),
-          )}
-        </div>
-        <span className="text-right text-[10px] text-muted-foreground">
-          {activity.grid.start.slice(5)} ~ {activity.grid.end.slice(5)}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function UsageCard({ stats, range }: { stats: DashboardStats; range: StatsRange }) {
-  const usage = stats.usage;
-  const summary = usage.summary;
-  const description = `当前工作空间的模型调用消耗（输入 / 输出 / 缓存），按${rangeLabel(range)}汇总。`;
-  const peakHint =
-    usage.peak === null
-      ? undefined
-      : `峰值 ${usage.peak.date} · ${formatCompactTokenCount(usage.peak.total)}`;
-  return (
-    <Panel title="Token 用量" description={description}>
-      <div className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-          <RatioStat
-            label="Token 总数"
-            value={formatCompactTokenCount(summary.totals.total)}
-            hint={formatTokenCount(summary.totals.total)}
-          />
-          <RatioStat
-            label="请求次数"
-            value={formatTokenCount(summary.totals.requests)}
-            hint="完成的模型请求"
-          />
-          <RatioStat
-            label="活跃天数"
-            value={`${summary.activeDays} 天`}
-            hint={peakHint}
-          />
-          <RatioStat
-            label="平均缓存命中率"
-            value={formatPercent(summary.cacheHitRate)}
-            hint={`缓存 ${formatCompactTokenCount(summary.totals.cache)} / 总输入 ${formatCompactTokenCount(
-              summary.totals.input + summary.totals.cache,
-            )}`}
-          />
-        </div>
-        {usage.trend.length === 0 ? (
-          <EmptyHint text="所选范围内没有模型用量记录。" />
-        ) : (
-          <ChartContainer
-            config={USAGE_CHART_CONFIG}
-            className="aspect-auto h-[176px] w-full min-w-0"
-          >
-            <BarChart accessibilityLayer data={usage.trend} margin={{ top: 8, right: 8, left: 0 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis
-                dataKey="date"
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                minTickGap={24}
-                tickFormatter={(value: string) => value.slice(5)}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                width={42}
-                tickFormatter={(value: number) => formatCompactTokenCount(value)}
-              />
-              <ChartTooltip cursor={false} content={<ChartTooltipContent nameKey="total" />} />
-              <Bar
-                dataKey="total"
-                fill="var(--color-total)"
-                radius={[4, 4, 0, 0]}
-                maxBarSize={22}
-              />
-            </BarChart>
-          </ChartContainer>
-        )}
-      </div>
     </Panel>
   );
 }

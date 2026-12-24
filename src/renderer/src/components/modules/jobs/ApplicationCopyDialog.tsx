@@ -26,9 +26,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+/** 与 main 侧 CORPUS_MAX_DIRECTION_CHARS 保持一致（任务 direction 统一上限）。 */
+const EXTRA_REQUIREMENTS_MAX_LENGTH = 1000;
 
 type CopyFieldKey = "greeting" | "selfIntro";
 type CopyValue = JobGreeting | JobSelfIntro | null;
@@ -40,6 +44,7 @@ interface CopyFieldMeta {
   warnAt: number;
   warnTone: "destructive" | "amber";
   placeholder: string;
+  requirementsPlaceholder: string;
   ariaLabel: string;
   lockedTitle: string;
   note: string;
@@ -52,6 +57,8 @@ const FIELD_META: Record<CopyFieldKey, CopyFieldMeta> = {
     warnAt: 300,
     warnTone: "destructive",
     placeholder: "点「生成草稿」让 Agent 按 JD + 简历写一版；也可以自己写。",
+    requirementsPlaceholder:
+      "可选，例如：突出支付项目经验，控制在 60 字以内，语气更口语化。",
     ariaLabel: "招呼语正文",
     lockedTitle: "已人工确认，AI 不会覆盖；要改请直接编辑",
     note: "确认后文本锁定，AI 重生成不会覆盖；发送不在这里——复制到平台后，提交走审批，提交前仍应把内容摘要给你确认。",
@@ -62,6 +69,8 @@ const FIELD_META: Record<CopyFieldKey, CopyFieldMeta> = {
     warnAt: 500,
     warnTone: "amber",
     placeholder: "点「生成草稿」按岗位 JD 与主简历写一版自我介绍；也可以自己写。",
+    requirementsPlaceholder:
+      "可选，例如：重点讲支付稳定性项目，控制在 250 字以内，分两段。",
     ariaLabel: "自我介绍正文",
     lockedTitle: "自我介绍已人工确认，AI 不会覆盖；要改请直接编辑",
     note: "确认后文本锁定，AI 重生成不会覆盖；发送不在这里——复制到平台或填写自我介绍栏后，提交仍走单独审批。",
@@ -97,6 +106,7 @@ function CopyFieldEditor({
   const locked = status === "confirmed";
 
   const [draft, setDraft] = useState(serverText);
+  const [requirements, setRequirements] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
@@ -193,8 +203,15 @@ function CopyFieldEditor({
   const generate = useCallback((): void => {
     setError(null);
     setTaskError(null);
-    generateTask.launch(() => window.goodjob.tasks.run(meta.taskType, job.id));
-  }, [generateTask, job.id, meta.taskType]);
+    const trimmedRequirements = requirements.trim();
+    generateTask.launch(() =>
+      window.goodjob.tasks.run(
+        meta.taskType,
+        job.id,
+        trimmedRequirements === "" ? undefined : { direction: trimmedRequirements },
+      ),
+    );
+  }, [generateTask, job.id, meta.taskType, requirements]);
 
   const copy = useCallback(async (): Promise<void> => {
     if (draft.trim() === "") return;
@@ -322,6 +339,26 @@ function CopyFieldEditor({
           {taskError}
         </p>
       )}
+
+      <div className="grid gap-1">
+        <label htmlFor={`copy-${field}-requirements`} className="text-xs font-medium">
+          额外要求（可选）
+        </label>
+        <Input
+          id={`copy-${field}-requirements`}
+          data-testid={`copy-${field}-requirements`}
+          aria-label={`${meta.label}额外要求`}
+          value={requirements}
+          maxLength={EXTRA_REQUIREMENTS_MAX_LENGTH}
+          disabled={locked}
+          placeholder={meta.requirementsPlaceholder}
+          onChange={(event) => setRequirements(event.target.value)}
+        />
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          生成 / 重新生成时按它调整切入点、语气和篇幅；不会编造简历里没有的经历。最多{" "}
+          {EXTRA_REQUIREMENTS_MAX_LENGTH} 字。
+        </p>
+      </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
         <Button

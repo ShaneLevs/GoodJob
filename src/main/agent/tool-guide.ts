@@ -363,7 +363,7 @@ const CATEGORIES: readonly ToolCategory[] = [
       "新岗位用 job_create：公司名从 JD 头部 / 页面公司栏识别后用 companyName 一起传（main 会去重关联，没有就自动建；不要先 company_list 再 company_create，也不要凭空编公司名）。岗位去重由 main 做：同平台 / 同归一化链接已建档返回 created=false，如实说「这个岗位已经在库里了」，不要换个标题再建。",
       "投递状态：pipeline_list 先查流水线阶段；job_advance 的 stage 必须是流水线里的名字（不要自造阶段），时间自动取当前时刻，note 写渠道 / 面试官 / 结果等上下文；只顺流推进，不改写历史。补 Offer / 改备注 / 修正历史时间线（仅在用户明确要求时）用 job_update。",
       "job_delete 会连同投递时间线、Offer、定制简历、话术与模拟面试（含面试对话）一起删，删前必须和用户确认。",
-      "招呼语 / 自我介绍：job_greeting_generate / job_self_intro_generate 只发起后台草稿任务（不发送），完成后把正文展示给用户并提醒到岗位详情「投递文案」里确认；已人工确认的不会被覆盖。",
+      "招呼语 / 自我介绍：job_greeting_generate / job_self_intro_generate 只发起后台草稿任务（不发送），用户给了额外要求（切入点 / 语气 / 篇幅）就传 requirements；完成后把正文展示给用户并提醒到岗位详情「投递文案」里确认；已人工确认的不会被覆盖。",
       "公司档案：company_list / company_get 查，company_create 名称必填（同名会复用并只补空字段），company_update 只传要改的字段（registration / links / legal / research / website 等），company_delete 不级联（岗位会悬空引用，删前确认）。links.boss 存任何平台的公司主页真实链接，不要填平台搜索页。",
     ],
     tools: [
@@ -419,14 +419,16 @@ const CATEGORIES: readonly ToolCategory[] = [
       },
       {
         name: "job_greeting_generate",
-        call: "job_greeting_generate({ jobId })",
-        usage: "发起该岗位的招呼语草稿后台任务（不发送）；完成后把正文念给用户看并提醒去岗位详情确认。",
+        call: "job_greeting_generate({ jobId, requirements? })",
+        usage:
+          "发起该岗位的招呼语草稿后台任务（不发送）；用户给了额外要求就传 requirements；完成后把正文念给用户看并提醒去岗位详情确认。",
         scopes: ["agent", "jobs"],
       },
       {
         name: "job_self_intro_generate",
-        call: "job_self_intro_generate({ jobId })",
-        usage: "发起该岗位定制的自我介绍草稿后台任务（不发送）；完成后展示正文并提醒去岗位详情「投递文案 → 自我介绍」确认。",
+        call: "job_self_intro_generate({ jobId, requirements? })",
+        usage:
+          "发起该岗位定制的自我介绍草稿后台任务（不发送）；用户给了额外要求就传 requirements；完成后展示正文并提醒去岗位详情「投递文案 → 自我介绍」确认。",
         scopes: ["agent", "jobs"],
       },
       {

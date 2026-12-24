@@ -25,7 +25,7 @@ const {
   selfIntroStyleNotes,
   normalizeSelfIntro,
 } = mod;
-const { normalizeGreeting } = await jiti.import("../src/main/services/scoring/greeting.ts");
+const { normalizeGreeting, greetingPrompt } = await jiti.import("../src/main/services/scoring/greeting.ts");
 const { defaultPreferences } = await jiti.import("../src/main/stores/job-search.ts");
 const { JobsStore } = await jiti.import("../src/main/stores/domain/jobs.ts");
 const { CompaniesStore } = await jiti.import("../src/main/stores/domain/companies.ts");
@@ -82,6 +82,40 @@ check("bare prompt has placeholders and no undefined", () => {
   assert.match(bare, /还没有 JD 原文/);
   assert.match(bare, /用户没有指定关键词/);
   assert.doesNotMatch(bare, /undefined/);
+});
+check("optional extra requirements injected only when provided (greeting + self-intro)", () => {
+  const req = "突出支付平台经验，控制在 60 字以内";
+  const withReq = selfIntroPrompt({
+    job: jobBase,
+    companyName: "星野科技有限公司",
+    resumeText: "5 年前端经验。",
+    keywords: [],
+    requirements: `  ${req}  `,
+  });
+  assert.match(withReq, /【用户的额外要求（最高优先级，请尽量满足）】/);
+  assert.ok(withReq.includes(req));
+  assert.match(withReq, /不得为了满足要求而编造/);
+  assert.doesNotMatch(prompt, /【用户的额外要求/);
+  const greetWithReq = greetingPrompt({
+    job: jobBase,
+    companyName: "星野科技有限公司",
+    resumeText: "5 年前端经验。",
+    recentOpeners: [],
+    keywords: [],
+    requirements: req,
+  });
+  assert.match(greetWithReq, /【用户的额外要求（最高优先级，请尽量满足）】/);
+  assert.ok(greetWithReq.includes(req));
+  assert.match(greetWithReq, /300 字硬上限/);
+  const greetBare = greetingPrompt({
+    job: jobBase,
+    companyName: "",
+    resumeText: "x",
+    recentOpeners: [],
+    keywords: [],
+  });
+  assert.doesNotMatch(greetBare, /【用户的额外要求/);
+  assert.doesNotMatch(greetBare, /undefined/);
 });
 check("style notes: length 500 threshold banned person duplicate empty", () => {
   const good = "我是有五年经验的前端工程师，专注支付与检索链路。".repeat(7).slice(0, 220);
@@ -172,6 +206,7 @@ const behavior = {
 };
 const pending = [];
 const modelCalls = { greeting: 0, selfIntro: 0 };
+const modelPrompts = [];
 function kindOf(body) {
   const text = JSON.stringify(body);
   if (text.includes("第一句打招呼消息")) return "greeting";
@@ -207,6 +242,7 @@ const modelServer = http.createServer((req, res) => {
     try {
       body = JSON.parse(raw);
     } catch {}
+    modelPrompts.push(JSON.stringify(body));
     const kind = kindOf(body);
     if (kind === "greeting" || kind === "selfIntro") modelCalls[kind] += 1;
     const mode = behavior[kind]?.mode ?? "fail";
@@ -427,6 +463,49 @@ await runCheck("job-greeting and job-self-intro run concurrently for same job; s
   assert.equal(after.greeting.text, "并发的招呼语正文。");
   assert.equal(after.selfIntro.confirmedAt, null);
   assert.equal(after.greeting.confirmedAt, null);
+});
+let jobReq;
+await runCheck("direction flows into greeting/self-intro prompts, stored on task, preserved on rerun", async () => {
+  jobReq = jobs.create({ title: "额外要求岗位", jd: "负责支付平台前端。" });
+  const greetingReq = "突出支付项目经验，控制在 60 字以内";
+  behavior.greeting = { mode: "ok", text: "您好，我是有支付项目经验的前端工程师。" };
+  modelPrompts.length = 0;
+  const greetingTask = await finishTask(
+    await manager.run("job-greeting", jobReq.id, { direction: `  ${greetingReq}  ` }),
+  );
+  assert.equal(greetingTask.status, "done");
+  assert.equal(greetingTask.direction, greetingReq, "direction trims and is stored on the task");
+  assert.match(modelPrompts.at(-1) ?? "", /【用户的额外要求（最高优先级，请尽量满足）】/);
+  assert.ok((modelPrompts.at(-1) ?? "").includes(greetingReq), "greeting prompt includes direction");
+  assert.ok((modelPrompts.at(-1) ?? "").includes("300 字硬上限"));
+
+  const introReq = "重点讲支付稳定性，控制在 250 字以内";
+  behavior.selfIntro = { mode: "ok", text: "我是前端工程师，重点讲支付稳定性。" };
+  modelPrompts.length = 0;
+  const introTask = await finishTask(
+    await manager.run("job-self-intro", jobReq.id, { direction: introReq }),
+  );
+  assert.equal(introTask.status, "done");
+  assert.equal(introTask.direction, introReq);
+  assert.ok((modelPrompts.at(-1) ?? "").includes(introReq), "self-intro prompt includes direction");
+  const introProgress = taskEvents
+    .filter((event) => event.task.id === introTask.id)
+    .map((event) => event.task.progress);
+  assert.ok(introProgress.includes("正在按你的要求起草自我介绍…"));
+
+  modelPrompts.length = 0;
+  const rerunTask = await finishTask(await manager.rerun(introTask.id));
+  assert.equal(rerunTask.status, "done");
+  assert.equal(rerunTask.direction, introReq, "rerun inherits previous direction");
+  assert.ok((modelPrompts.at(-1) ?? "").includes(introReq));
+
+  modelPrompts.length = 0;
+  const plainTask = await finishTask(
+    await manager.run("job-greeting", jobReq.id, { direction: "   " }),
+  );
+  assert.equal(plainTask.status, "done");
+  assert.equal(plainTask.direction, undefined, "blank direction is omitted");
+  assert.ok(!(modelPrompts.at(-1) ?? "").includes("【用户的额外要求"), "blank direction injects no block");
 });
 await runCheck("cancelForTarget aborts running job-self-intro (no write-back); remove deletes JSON", async () => {
   const jobF = jobs.create({ title: "删除取消岗位", jd: "JD" });

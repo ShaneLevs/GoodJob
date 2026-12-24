@@ -2,9 +2,9 @@
  * P37 数据统计仪表盘隔离 UI 走查（Electron + CDP，不连真实模型、不碰真实数据目录）。
  * 用法：pnpm build && node scripts/p37-stats-ui-smoke.mjs light|dark
  *
- * 覆盖：左栏出现「求职面板」并进入模块页 → 种子数据渲染出全部卡片（求职漏斗 / 阶段分布 /
- * 匹配度 / 投递材料 / 面试复盘与趋势 / 岗位来源 / 公司调研 / 语料库 / 简历 / 活动热力图 /
- * Token 用量）→ 时间范围切换（近 7 天 / 全部）→ 浅色与深色截图。
+ * 覆盖：左栏出现「求职面板」并进入模块页 → 种子数据渲染出全部卡片（漏斗图 / 阶段分布
+ * 环形图 / 匹配度雷达与城市筛选 / 投递材料 / 简历评分雷达 / 面试复盘与趋势 / 岗位来源 /
+ * 公司调研 / 语料库 / 简历）→ 时间范围切换（近 7 天 / 全部）→ 浅色与深色截图。
  * 截图：.tmp/p37-stats-ui-shots/stats-<mode>-top.png / stats-<mode>-bottom.png。
  */
 import { spawn } from "node:child_process";
@@ -170,12 +170,19 @@ writeJson(path.join(workspaceDir, "pipeline.json"), {
     { name: "未通过", final: true },
   ],
 });
+const radarDims = (base) => [
+  { name: "核心职责匹配", score: base, comment: "" },
+  { name: "可迁移证据", score: Math.min(100, base + 4), comment: "" },
+  { name: "硬性要求", score: Math.max(0, base - 2), comment: "" },
+  { name: "工具与行业", score: Math.min(100, base + 2), comment: "" },
+  { name: "实际条件", score: Math.max(0, base - 6), comment: "" },
+];
 const jobs = [
   job("job_aaaaaaaa0001", "高级前端工程师", {
     baseLocation: "杭州·余杭",
     createdAt: iso(1),
     timeline: [{ stage: "面试中", at: iso(1), note: "" }],
-    matchReport: { score: 82, dimensions: [], conclusion: "匹配", evaluatedAt: iso(1) },
+    matchReport: { score: 82, dimensions: radarDims(82), conclusion: "匹配", evaluatedAt: iso(1) },
     greeting: { text: "您好，我想应聘……", source: "ai", confirmedAt: iso(1), styleNotes: [], generatedAt: iso(1) },
     selfIntro: { text: "我是……", source: "ai", confirmedAt: iso(1), styleNotes: [], generatedAt: iso(1) },
   }),
@@ -184,7 +191,7 @@ const jobs = [
     sourcePlatform: "",
     createdAt: iso(4),
     timeline: [{ stage: "已投递", at: iso(4), note: "" }],
-    matchReport: { score: 71, dimensions: [], conclusion: "较匹配", evaluatedAt: iso(4) },
+    matchReport: { score: 71, dimensions: radarDims(71), conclusion: "较匹配", evaluatedAt: iso(4) },
     greeting: { text: "您好……", source: "ai", confirmedAt: null, styleNotes: [], generatedAt: iso(4) },
   }),
   job("job_aaaaaaaa0003", "测试开发工程师", {
@@ -197,7 +204,7 @@ const jobs = [
     baseLocation: "杭州·西湖",
     createdAt: iso(45),
     timeline: [{ stage: "Offer", at: iso(30), note: "" }],
-    matchReport: { score: 55, dimensions: [], conclusion: "偏弱", evaluatedAt: iso(45) },
+    matchReport: { score: 55, dimensions: radarDims(55), conclusion: "偏弱", evaluatedAt: iso(45) },
     offer: { salary: "40k", equity: "", note: "" },
   }),
 ];
@@ -394,6 +401,15 @@ fs.writeFileSync(path.join(workspaceDir, "resumes", "rs_dddddddd0001", "tailored
 writeJson(path.join(workspaceDir, "resumes", "rs_dddddddd0001", "reports", "20261219120000-integrity.json"), {
   score: 86,
   html: "<p>完整性报告</p>",
+  dimensions: [
+    { name: "基本信息完整性", score: 80, comment: "12/15" },
+    { name: "成果量化程度", score: 88, comment: "22/25" },
+    { name: "专业深度与广度", score: 75, comment: "15/20" },
+    { name: "工作经历质量", score: 80, comment: "16/20" },
+    { name: "教育背景", score: 88, comment: "7/8" },
+    { name: "个人影响力", score: 57, comment: "4/7" },
+    { name: "表达能力", score: 80, comment: "4/5" },
+  ],
   createdAt: iso(1),
 });
 
@@ -488,7 +504,7 @@ try {
   await waitFor(`Boolean(window.goodjob && window.goodjob.workspace)`, 10000, "preload API 就绪");
   await sleep(500);
   assert(await evaluate(`window.__openSidebar("求职面板")`), "左栏有「求职面板」入口并点击");
-  await waitFor(`window.__activeText().includes("求职漏斗") && window.__activeText().includes("Token 用量")`, 10000, "统计页数据加载完成");
+  await waitFor(`window.__activeText().includes("求职漏斗") && window.__activeText().includes("简历评分雷达")`, 10000, "统计页数据加载完成");
   await sleep(500);
 
   const text = await evaluate(`window.__activeText()`);
@@ -503,20 +519,33 @@ try {
     "定制简历",
     "求职漏斗",
     "当前阶段分布",
+    "匹配度雷达",
     "匹配度分布",
     "投递材料覆盖",
+    "简历评分雷达",
+    "简历产出",
     "模拟面试复盘",
     "面试综合分趋势",
     "岗位来源与 Base 地",
     "公司档案与调研",
     "面试语料库",
-    "简历产出",
-    "活动热力图",
-    "Token 用量",
   ];
   for (const label of requiredLabels) {
     assert(text.includes(label), `页面包含「${label}」`);
   }
+  assert(
+    await evaluate(`(() => {
+      const root = window.__activeModule();
+      return (
+        root.querySelectorAll(".recharts-funnel-trapezoid").length > 0 &&
+        root.querySelectorAll(".recharts-pie").length > 0 &&
+        root.querySelectorAll(".recharts-radar").length >= 2
+      );
+    })()`),
+    "求职漏斗用漏斗图、阶段分布用环形图、两张雷达图已渲染",
+  );
+  assert(!text.includes("Token 用量"), "顶部与卡片里不再展示 Token 用量");
+  assert(!text.includes("活动热力图"), "不再展示活动热力图");
   assert(text.includes("高级前端工程师") === false, "统计页只展示聚合数字与分布，不罗列岗位标题");
   assert(text.includes("近 30 天新增 3"), "范围内新增数按时间范围计算");
   assert(text.includes("投递率 75%"), "求职漏斗投递率按岗位时间线计算");
@@ -526,8 +555,12 @@ try {
     "统计页至少渲染 12 张卡片",
   );
   assert(text.includes("1 / 2") || text.includes("50%"), "语料库回答覆盖率按数据计算");
-  assert(text.includes("deepseek-chat") === false, "Token 卡片按聚合口径展示（不在主视图堆模型明细）");
+  assert(text.includes("deepseek-chat") === false, "主视图不堆模型明细");
 
+  assert(
+    await evaluate(`window.__activeModule().querySelector('[aria-label="城市筛选"]') !== null`),
+    "匹配度雷达提供城市筛选下拉",
+  );
   await sleep(500);
   const midShot = await send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(path.join(shotsDir, `stats-${mode}-top.png`), Buffer.from(midShot.data, "base64"));

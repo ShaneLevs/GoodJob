@@ -484,13 +484,19 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   `generateText + Output.object`。
 - **招呼语（E）**：`task` 类型 `job-greeting` 只出草稿（不发送）。`Job.greeting` 存正文 /
   来源 / 确认时间 / 质量提醒；已确认的正文不会被重生成覆盖，编辑走 CAS
-  （`expectedText` + `expectedConfirmedAt`）。最近 8 条已确认招呼语去掉「你好 / 您好」后的首个分句注入提示词，
-  避免一批投递同一腔调。
+  （`expectedText` + `expectedConfirmedAt`）。提示词以 JD 为主（先抓核心要求），再从简历找能证明胜任
+  该岗位的最相关一条证据展开，不做简历总结、不堆经历；JD 为空时以岗位标题 / 公司为参照。
+  最近 8 条已确认招呼语去掉「你好 / 您好」后的首个分句注入提示词，
+  避免一批投递同一腔调。生成 / 重新生成时可带 `TaskRunOptions.direction`（界面「额外要求」或对话工具
+  `job_greeting_generate({ requirements })`）：trim 后最多 1000 字注入提示词并要求优先满足切入角度 /
+  语气 / 篇幅，但不得越过真实事实边界与 300 字硬上限，记入 `TaskState.direction` 并在重跑时沿用。
 - **投递文案（2026-12-17）**：岗位详情的招呼语从常驻大块改成「投递文案」弹窗，新增独立字段
   `Job.selfIntro`（与 `Job.greeting` 同形，老记录 revive 成 null）和独立任务类型
   `job-self-intro`（与 `job-greeting` 独立去重、可并行；提示词读岗位标题 / JD、公司名、主简历、
   按 `baseLocation` 解析后的关键词；150–300 字为宜、超过 500 字只提醒不截断、只引用简历真实事实、
   禁空泛词；确认后拒绝 AI 生成并在写回前复检磁盘最新状态，失败 / 空正文 / 缺主简历保留旧稿）。
+  `job-self-intro` 与 `job-greeting` 同样支持可选 `TaskRunOptions.direction`（界面「额外要求」或对话工具
+  `job_self_intro_generate({ requirements })`，提示词优先满足但不得越过真实事实边界；重跑沿用）。
   `jobSelfIntro.save` + `SelfIntroDraft` 走与招呼语相同的 `expectedText` + `expectedConfirmedAt`
   CAS、确认锁定与「已确认后手动保存保留原 confirmedAt」；主 Agent 新增同类工具
   `job_self_intro_generate`；`job_greeting_generate` 继续只生成招呼语。删除岗位通过

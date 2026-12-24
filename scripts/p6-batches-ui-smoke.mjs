@@ -270,7 +270,7 @@ await send("Runtime.enable");
 await dismissOnboarding(evaluate, sleep);
 
 // Isolated test instance: always point the mock model at this local server so p6 never calls a real model.
-const mockModel = { introVersion: 0 };
+const mockModel = { introVersion: 0, prompts: [] };
 const mockModelServer = http.createServer((req, res) => {
   if (req.method !== "POST" || !req.url?.includes("/chat/completions")) {
     res.writeHead(404).end();
@@ -286,6 +286,7 @@ const mockModelServer = http.createServer((req, res) => {
       body = JSON.parse(raw);
     } catch {}
     const promptText = JSON.stringify(body);
+    mockModel.prompts.push(promptText);
     if (!promptText.includes("岗位定制的自我介绍")) {
       res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ error: { message: "p6 mock 只处理 dialog 的自我介绍生成" } }));
@@ -609,6 +610,20 @@ const setCopyTextarea = async (value) => {
   })()`);
   assert(ok, "能编辑当前页签的投递文案输入框");
 };
+const setCopyRequirement = async (value) => {
+  const ok = await evaluate(`(() => {
+    const dlg = document.querySelector('[data-slot="dialog-content"]');
+    if (dlg === null) return false;
+    const input = [...dlg.querySelectorAll("input")].find((el) =>
+      el.getClientRects().length > 0 && (el.getAttribute("aria-label") ?? "").endsWith("额外要求"));
+    if (input === undefined) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, ${JSON.stringify(value)});
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  assert(ok, "能填写当前页签的「额外要求」输入框");
+};
 const currentCopyJobId = `(await window.goodjob.jobs.list()).find((job) => job.title === ${JSON.stringify(title)})?.id`;
 await openCopyDialog();
 const dialogBasics = await evaluate(`(() => {
@@ -623,6 +638,11 @@ const dialogBasics = await evaluate(`(() => {
       value: el.value,
       placeholder: el.getAttribute("placeholder") ?? "",
     })),
+    inputs: [...dlg.querySelectorAll("input")].filter(visible).map((el) => ({
+      label: el.getAttribute("aria-label") ?? "",
+      placeholder: el.getAttribute("placeholder") ?? "",
+      disabled: el.disabled === true,
+    })),
   };
 })()`);
 assert(dialogBasics !== null, "投递文案弹窗可读");
@@ -636,6 +656,11 @@ assert(
   dialogBasics.textareas[0].label === "招呼语正文" && dialogBasics.text.includes("还没有生成"),
   "默认招呼语页签显示未生成状态与正文输入框",
 );
+assert(
+  dialogBasics.inputs.some((input) => input.label === "招呼语额外要求") &&
+    dialogBasics.text.includes("额外要求（可选）"),
+  "招呼语页签提供「额外要求（可选）」输入框",
+);
 
 await setCopyTextarea("临时未保存的招呼语草稿");
 await clickCopyTab("自我介绍");
@@ -648,6 +673,13 @@ assert(
   selfIntroInitial.placeholder.includes("自我介绍") &&
     (await evaluate(`document.querySelector('[data-copy-field="selfIntro"]').innerText.includes("还没有生成")`)),
   "未生成的自我介绍页签显示输入框占位与「还没有生成」状态",
+);
+assert(
+  await evaluate(`(() => {
+    const input = document.querySelector('[data-copy-field="selfIntro"] input[aria-label="自我介绍额外要求"]');
+    return input !== null && input.getClientRects().length > 0;
+  })()`),
+  "自我介绍页签提供自己的「额外要求（可选）」输入框",
 );
 await setCopyTextarea("临时未保存的自我介绍草稿");
 await clickCopyTab("招呼语");
@@ -760,11 +792,13 @@ const greetingLocked = await evaluate(`(() => {
   const buttons = [...field.querySelectorAll("button")];
   const regen = buttons.find((b) => ["重新生成", "生成草稿"].includes((b.textContent ?? "").trim()));
   const saveEdit = buttons.find((b) => (b.textContent ?? "").trim() === "保存修改");
+  const requirements = field.querySelector('input[aria-label="招呼语额外要求"]');
   return {
     regenDisabled: regen?.disabled === true,
     regenTitle: regen?.getAttribute("title") ?? "",
     hasSaveEdit: saveEdit !== undefined,
     noSaveDraft: !buttons.some((b) => (b.textContent ?? "").trim() === "保存草稿"),
+    requirementsDisabled: requirements?.disabled === true,
   };
 })()`);
 assert(
@@ -775,6 +809,7 @@ assert(
   greetingLocked.hasSaveEdit && greetingLocked.noSaveDraft,
   "招呼语已确认：保存修改按钮可用且不再显示保存草稿",
 );
+assert(greetingLocked.requirementsDisabled, "招呼语已确认：「额外要求」输入框禁用");
 await shot("copy-dialog-greeting-confirmed");
 assert(await clickDialogButton("关闭"), "关闭已确认的招呼语弹窗（无未保存修改）");
 await waitForCopy(
@@ -808,6 +843,8 @@ assert(
     selfIntroBefore.text.includes("还没有生成") && selfIntroBefore.generate,
   "自我介绍未生成：显示「生成草稿」且可操作",
 );
+const SELF_INTRO_REQ = "重点讲支付稳定性，控制在 250 字以内";
+await setCopyRequirement(SELF_INTRO_REQ);
 const clickedGenerate = await evaluate(`(() => {
   const field = document.querySelector('[data-copy-field="selfIntro"]');
   if (field === null) return false;
@@ -828,6 +865,10 @@ await waitForCopy(
   "后台生成完成：自我介绍弹窗自动同步 AI 草稿、待确认与 AI 生成徽标",
   12000,
 );
+assert(
+  mockModel.prompts.some((prompt) => prompt.includes(SELF_INTRO_REQ)),
+  "自我介绍生成把「额外要求」传进模型提示词",
+);
 const afterAi = await evaluate(`(async () => {
   const jobId = ${currentCopyJobId};
   const job = (await window.goodjob.jobs.list()).find((item) => item.id === jobId);
@@ -843,6 +884,8 @@ assert(
 );
 await shot("copy-dialog-ai-draft");
 await setCopyTextarea("我在编辑中的本地自我介绍草稿");
+const REGEN_REQ = "更口语化，突出检索项目";
+await setCopyRequirement(REGEN_REQ);
 const clickedRegen = await evaluate(`(() => {
   const field = document.querySelector('[data-copy-field="selfIntro"]');
   if (field === null) return false;
@@ -864,6 +907,10 @@ await waitForCopy(
   })()`,
   "新版到达且本地有编辑：不覆盖草稿，提示新版已到并可重新载入",
   12000,
+);
+assert(
+  mockModel.prompts.some((prompt) => prompt.includes(REGEN_REQ)),
+  "重新生成时把新填写的「额外要求」传进模型提示词",
 );
 const incomingJob = await evaluate(`(async () => {
   const jobId = ${currentCopyJobId};

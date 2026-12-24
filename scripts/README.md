@@ -61,7 +61,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p34-usage-stats-smoke.mjs` | Token 用量统计 | usage 归一化（嵌套 / 数字形态）、按工作空间落盘 `usage.json` 0600 与多空间合并、日期筛选 / 顶部 4 项汇总 / 缓存命中率 / 热力图分档与月份标签 / 趋势补 0 |
 | `p35-map-smoke.mjs` | 地图与通勤（高德 Web 服务） | 岗位地址顺序 / 外部搜索链接、高德地理编码与驾车·骑行·公交路线解析（含步行/地铁/公交分段与站点、假 fetch）、未配置 Key 与错误码中文提示、限流自动重试、`map.json` 密文落盘与 `commute.json` 0600 多地址历史 / 旧文件迁移 / 跨城判断、距离耗时文案 |
 | `p36-skills-smoke.mjs` | 用户 Skill 库 / 主对话 `/` | 工作空间 `skills/` 增删改查与 frontmatter 解析、导入文件夹与路径校验、选择框含预制 skill-creator、未选中不可读 / 选中后 `skill_read` 与系统提示注入、主 Agent `skill_list/get/create/update/delete` 闭环 |
-| `p37-dashboard-stats-smoke.mjs` | 求职面板纯聚合 | 时间范围与日期判断、求职漏斗 / 阶段分布 / 岗位来源、匹配度分段与材料覆盖、面试四维均分 / 逐题判定 / 趋势、语料库、公司调研覆盖与分布、活动热力图与连续天数、Token 汇总与趋势 |
+| `p37-dashboard-stats-smoke.mjs` | 求职面板纯聚合 | 时间范围与日期判断、求职漏斗 / 阶段分布 / 岗位来源、匹配度分段与材料覆盖、匹配度五维平均雷达与城市筛选、简历评分雷达、面试四维均分 / 逐题判定 / 趋势、语料库、公司调研覆盖与分布 |
 | `p38-theme-color-smoke.mjs` | 自定义主题色 | 色值归一化（大小写 / 可选 # / 3 位缩写 / 非法拒绝）、前景对比色（白 / 黑，任意底色 >=4.5）、浅深主题自适应校正（对比度 >=4.5）与 4 个 CSS 变量、preferences 旧数据回落与 custom 落盘 |
 | `p39-archive-purge-smoke.mjs` | 归档记录全部删除 | 一次清空当前工作空间全部归档（跨 scope）、保留未归档对话与磁盘文件、索引同步、晚到 sync 不复活、重复调用幂等、重新加载一致 |
 
@@ -94,7 +94,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p29-job-eval-ui-smoke.mjs` | — | 岗位评估单按钮（预筛跳过优先、评估中转圈禁用、说明文案）、纯文本兜底「文本报告」入口与弹窗（浅深色） |
 | `p31-voice-composer-ui-smoke.mjs` | — | 语音面试单输入卡片、Signal Orb 状态图标（idle/listening/speaking/thinking、36px 透明背景）、interim 转写、完成回答防重入、点击/键入/粘贴接管、中文输入法首字、草稿续说、浅深色截图 |
 | `p32-corpus-ui-smoke.mjs` | — | 面试语料库隔离 UI |
-| `p37-stats-ui-smoke.mjs` | `light|dark` | 求职面板：左栏入口、12 张统计卡片渲染与聚合数值、时间范围切换（近 7 天 / 全部）、浅深色截图到 `.tmp/p37-stats-ui-shots/` |
+| `p37-stats-ui-smoke.mjs` | `light|dark` | 求职面板：左栏入口、12 张统计卡片（漏斗图 / 环形图 / 两张雷达图）渲染与聚合数值、城市筛选、时间范围切换（近 7 天 / 全部）、浅深色截图到 `.tmp/p37-stats-ui-shots/` |
 | `p39-archive-ui-smoke.mjs` | — | 设置 → 归档记录「全部删除」：跨工作空间清空归档、保留未归档对话、二次确认、浅深色截图到 `logs/p39-archive-*.png` |
 
 ## 打包实例 / 特殊环境 / 真实 EGO E2E

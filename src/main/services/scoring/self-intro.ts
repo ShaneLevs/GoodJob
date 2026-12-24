@@ -53,10 +53,13 @@ export function selfIntroPrompt(input: {
   resumeText: string;
   /** 用户在求职偏好里写的关键词（优先于通用文风，能自然带出就带、不能就忽略）。 */
   keywords: string[];
+  /** 用户这次生成 / 重新生成时填写的额外要求（可选）。 */
+  requirements?: string;
 }): string {
   const keywordBlock =
     input.keywords.length === 0 ? "（用户没有指定关键词）" : input.keywords.join("、");
   const greetingText = input.job.greeting?.text?.trim() ?? "";
+  const requirements = (input.requirements ?? "").trim();
 
   const lines = [
     "你在帮一位候选人写岗位定制的自我介绍。它用于投递后与招聘方进一步沟通，或填写招聘平台的自我介绍栏；这不是求职信。",
@@ -69,6 +72,14 @@ export function selfIntroPrompt(input: {
     "【候选人简历】",
     input.resumeText.trim(),
     "",
+    ...(requirements === ""
+      ? []
+      : [
+          "【用户的额外要求（最高优先级，请尽量满足）】",
+          requirements,
+          "说明：以上要求只用于调整切入点、表达重点、结构、语气、详略与长度；仍然必须遵守真实事实边界，不得为了满足要求而编造、夸大或补写没有的经历、数字与公司背景。",
+          "",
+        ]),
     "【写作要求】",
     `- ${SELF_INTRO_IDEAL_MIN}–${SELF_INTRO_IDEAL_MAX} 字为宜；超过 ${SELF_INTRO_TOO_LONG} 字会提醒偏长，保留全文，不要为了凑字数写空话。`,
     "- 结构：开头先用自然的问候起手（如「你好，我是…」或「您好，我是…」），先说我是谁、与这个岗位最相关的经历；再给 1–2 条只来自简历的真实成果 / 项目，保留原有数字与规模；接着说为什么选这个岗位或能给团队带来什么，简短收尾；可分段 1–3 段。",

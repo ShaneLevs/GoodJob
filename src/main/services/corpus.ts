@@ -173,7 +173,10 @@ function clip(text: string, maxChars: number): { text: string; truncated: boolea
   };
 }
 
-/** 归一化用户填写的优化方向和要求：trim，非字符串按空处理，超长截断。 */
+/**
+ * 归一化任务里用户填写的额外要求 / 优化方向（投递文案与语料优化共用）：
+ * trim，非字符串按空处理，超长截断。
+ */
 export function normalizeOptimizeDirection(raw: unknown): string {
   if (typeof raw !== "string") return "";
   const trimmed = raw.trim();
