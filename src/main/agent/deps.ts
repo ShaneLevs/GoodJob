@@ -1,4 +1,5 @@
 import type {
+  ChatFocus,
   ConversationKey,
   PanelFilterUpdate,
   PanelRef,
@@ -132,6 +133,11 @@ export interface AgentDeps {
   closePanel: (panel: PanelRef) => void;
   /** 整体替换岗位 / 公司列表的筛选条件（`panel_filter` 的唯一出口）。 */
   setPanelFilter: (update: PanelFilterUpdate) => void;
+  /**
+   * 此刻的界面焦点快照（右栏页签 / 可见性与列表筛选）：由渲染层实时推送，
+   * `panel_list` 工具按需读取；没有推送时回退到 `ui.json` + 默认筛选。
+   */
+  currentFocus: () => ChatFocus;
   /** 系统通知（OS 通知中心）：执行完成 / 需要审批 / 后台子任务结束。 */
   systemNotify: (input: SystemNotifyInput) => void;
   /**

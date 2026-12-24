@@ -13,6 +13,7 @@ import {
   MIN_PANEL_WIDTH,
   type AppearanceSettings,
   type BrowserBackendStatus,
+  type ChatFocus,
   type ConversationKey,
   type MarkdownSettings,
   type ModelSelection,
@@ -240,6 +241,20 @@ export function App() {
         : { ...prev, companies: update.filter },
     );
   }, []);
+
+  /**
+   * 把「用户此刻在看什么」（右栏页签 / 是否可见 / 列表筛选）实时推给 main，
+   * 由主 Agent 的 `panel_list` 工具按需查询；不再随每条消息贴进上下文。
+   */
+  useEffect(() => {
+    const focus: ChatFocus = {
+      active: ui.panels.find((panel) => panel.id === ui.activePanelId) ?? null,
+      open: ui.panels,
+      filters: panelFilters,
+      visible: panelsVisible,
+    };
+    window.goodjob.ui.reportFocus(focus);
+  }, [ui.panels, ui.activePanelId, panelFilters, panelsVisible]);
 
   /**
    * Agent 的面板事件在 App 处理：右栏可能正收着（PanelDock 未挂载），
@@ -637,8 +652,6 @@ export function App() {
           <AgentPage
             key={workspaceVersion}
             {...moduleProps}
-            ui={ui}
-            panelFilters={panelFilters}
             draftPrompt={chatDraft}
             onDraftConsumed={() => setChatDraft(null)}
             autoSend={autoSend}

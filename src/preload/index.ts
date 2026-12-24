@@ -9,6 +9,7 @@ import type {
   BrowserAgentSettingsDraft,
   BrowserBackendStatus,
   BrowserGuardStatus,
+  ChatFocus,
   ChatLiveState,
   ChatSendPayload,
   ChatStreamEvent,
@@ -476,6 +477,7 @@ const api: GoodjobApi = {
     get: () => ipcRenderer.invoke(IPC.uiGet) as Promise<WorkspaceUiState>,
     save: (state: WorkspaceUiState) =>
       ipcRenderer.invoke(IPC.uiSave, state) as Promise<WorkspaceUiState>,
+    reportFocus: (focus: ChatFocus) => ipcRenderer.send(IPC.uiFocus, focus),
     onPanelOpen: (listener: (panel: PanelRef) => void) => subscribe(IPC.panelOpen, listener),
     onPanelClose: (listener: (panel: PanelRef) => void) => subscribe(IPC.panelClose, listener),
     onPanelFilter: (listener: (update: PanelFilterUpdate) => void) =>

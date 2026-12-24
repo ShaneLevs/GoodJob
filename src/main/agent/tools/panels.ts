@@ -5,6 +5,7 @@ import {
   PANEL_FILTER_ALL,
   PANEL_FILTER_EMPTY,
   panelIdFor,
+  type ChatFocus,
   type CompaniesPanelFilter,
   type JobsPanelFilter,
   type PanelRef,
@@ -40,6 +41,15 @@ const jobsActivitySchema = z
  */
 export function panelTools(deps: AgentDeps): ToolSet {
   return {
+    panel_list: tool({
+      description:
+        "实时查询用户界面状态（只读）：右栏是否显示、当前正在看哪个页签、还开着哪些页签，" +
+        "以及岗位 / 公司列表当前的筛选条件。用户说「这个岗位」「这份简历」「当前页面」「列表现在筛了什么」" +
+        "或需要确认指代对象时先调用它，不要猜用户在看什么；它不修改任何界面状态。",
+      inputSchema: z.object({}),
+      execute: () => describeFocus(deps, deps.currentFocus()),
+    }),
+
     panel_open: tool({
       description:
         "打开右栏的一个数据面板并切换过去（右栏关着就展开），让用户立刻看到你正在说的对象。" +
@@ -249,4 +259,57 @@ function jobsStatusLabel(
     case "skipped":
       return "已跳过";
   }
+}
+
+/** 把页签引用翻成给模型看的文案：标题与 id 在 main 侧查实体，避免渲染层拼文案。 */
+function describePanelRef(deps: AgentDeps, panel: ChatFocus["open"][number]): string {
+  switch (panel.kind) {
+    case "resume": {
+      const state = deps.resumes.list();
+      const name = state.items.find((item) => item.id === state.currentId)?.name ?? null;
+      return `主简历${name === null ? "" : `《${name}》`}`;
+    }
+    case "jobs":
+      return "岗位列表";
+    case "companies":
+      return "公司列表";
+    case "workflow":
+      return "任务流";
+    case "job": {
+      const job = panel.targetId === undefined ? null : deps.jobs.get(panel.targetId);
+      return job === null
+        ? `岗位 ${panel.targetId ?? ""}（已删除）`
+        : `岗位《${job.title}》 (${job.id})`;
+    }
+    case "company": {
+      const company =
+        panel.targetId === undefined ? null : deps.companies.get(panel.targetId);
+      return company === null
+        ? `公司 ${panel.targetId ?? ""}（已删除）`
+        : `公司《${company.name}》 (${company.id})`;
+    }
+  }
+}
+
+/** `panel_list` 的结果：实时界面状态，不是用户输入。 */
+function describeFocus(deps: AgentDeps, focus: ChatFocus): string {
+  const lines: string[] = [`右栏：${focus.visible === false ? "当前未显示" : "显示中"}`];
+  lines.push(
+    focus.active === null ? "用户正在看：无" : `用户正在看：${describePanelRef(deps, focus.active)}`,
+  );
+  const others = focus.open.filter((panel) => panel.id !== focus.active?.id);
+  if (others.length > 0) {
+    lines.push(`还开着：${others.map((panel) => describePanelRef(deps, panel)).join("、")}`);
+  } else if (focus.open.length === 0) {
+    lines.push("还开着：无");
+  }
+  if (focus.filters !== undefined) {
+    if (focus.open.some((panel) => panel.kind === "jobs")) {
+      lines.push(`岗位列表筛选：${describeJobsFilter(focus.filters.jobs)}`);
+    }
+    if (focus.open.some((panel) => panel.kind === "companies")) {
+      lines.push(`公司列表筛选：${describeCompaniesFilter(focus.filters.companies)}`);
+    }
+  }
+  return `当前界面状态（实时查询，不是用户输入）：\n\n${lines.join("\n")}\n\n用户说「这个岗位」「这份简历」时按这里理解；不确定就问，不要猜对象。用户要求筛选列表时，在现有条件上调整。`;
 }

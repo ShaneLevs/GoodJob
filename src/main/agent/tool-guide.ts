@@ -499,7 +499,7 @@ const CATEGORIES: readonly ToolCategory[] = [
     title: "面试语料库（你可以完整读写）",
     notes: [
       "面试语料库是工作空间级 `corpus.json`，左栏「面试语料库」页就是它。读用 corpus_list / corpus_get，新增用 corpus_create / corpus_create_many，改用 corpus_update，删用 corpus_delete（删除前先和用户确认）。你有完整编辑权限，不用派子 Agent。",
-      "用户说「根据岗位 JD 和简历生成一批面试题 / 补充到面试语料库 / 整理这个岗位的常见问题」时，自己在这一轮做完：① 先用 job_list / job_get 确认岗位 id 与完整 JD（没说哪个岗位就按当前视图 / 岗位列表判断，多个又没指定就简短确认），用主简历最新定稿基准（resume_versions_list 查版本后 resume_read({ version })；没有定稿时 resume_read() 读当前稿），有该岗位定制稿时再用 resume_tailored_read 读定制稿；② 先 corpus_list 看已有题目避免重复；③ 根据 JD 关键要求、匹配度空白点与简历真实经历生成问答：问题用面试官口吻、具体到岗位要求与候选人经历（覆盖专业 / 项目深挖 / 行为 / 情境 / 动机等），回答用第一人称、先结论再证据与结果，**只使用主简历、定制稿或用户提供的真实经历与数字，不得编造任何经历、职责或数字**，用户只要题目时 answer 留空；④ 用 corpus_create_many 一次性写入（单次最多 30 条，建议 5–15 条；与已有问题重复会自动跳过），写入后告诉用户生成了多少条、覆盖哪些方面，并提示到左栏「面试语料库」查看，不要只把题目贴在对话里不落库。",
+      "用户说「根据岗位 JD 和简历生成一批面试题 / 补充到面试语料库 / 整理这个岗位的常见问题」时，自己在这一轮做完：① 先用 job_list / job_get 确认岗位 id 与完整 JD（没说哪个岗位就先 panel_list 查当前视图 / 岗位列表判断，多个又没指定就简短确认），用主简历最新定稿基准（resume_versions_list 查版本后 resume_read({ version })；没有定稿时 resume_read() 读当前稿），有该岗位定制稿时再用 resume_tailored_read 读定制稿；② 先 corpus_list 看已有题目避免重复；③ 根据 JD 关键要求、匹配度空白点与简历真实经历生成问答：问题用面试官口吻、具体到岗位要求与候选人经历（覆盖专业 / 项目深挖 / 行为 / 情境 / 动机等），回答用第一人称、先结论再证据与结果，**只使用主简历、定制稿或用户提供的真实经历与数字，不得编造任何经历、职责或数字**，用户只要题目时 answer 留空；④ 用 corpus_create_many 一次性写入（单次最多 30 条，建议 5–15 条；与已有问题重复会自动跳过），写入后告诉用户生成了多少条、覆盖哪些方面，并提示到左栏「面试语料库」查看，不要只把题目贴在对话里不落库。",
       "修改或删除单张卡片：先用 corpus_list / corpus_get 找到真实 id，只改用户指定的字段（question / answer / tags），不顺手改写其它卡片。",
     ],
     tools: [
@@ -598,11 +598,19 @@ const CATEGORIES: readonly ToolCategory[] = [
   {
     title: "右栏面板与列表筛选",
     notes: [
+      "panel_list 实时查询界面状态：右栏是否显示、用户正在看哪个页签、还开着哪些页签、岗位 / 公司列表筛选。用户说「这个岗位」「这份简历」「当前页面」「列表现在筛了什么」或需要确认指代对象时先调用它，不要猜用户在看什么；界面状态不会自动附在消息里。",
       "panel_open 打开并切换右栏面板（右栏关着就展开）；幂等，同一对象重复开只等于切过去。用户说「打开 / 给我看」某份简历、岗位、公司或任务流时直接用它，不要只把内容贴在回复里，也不要为了「显得界面热闹」反复开面板。",
       "panel_filter 只作用于岗位列表 / 公司列表的界面过滤，整体替换现有筛选（省略 / null = 不限，数值「未填写」表示缺失），不改岗位 / 公司数据，也不写求职偏好；用户说「以后别推 / 永远排除」才用 job_search_preferences_update。筛选前先用 workspace_overview / job_list / company_list 查真实取值。",
       "panel_close 只关非当前页签（不会关用户正看着的那个）。",
     ],
     tools: [
+      {
+        name: "panel_list",
+        call: "panel_list()",
+        usage:
+          "实时查询当前界面状态：右栏显示 / 未显示、正在看的页签、还开着的页签，以及岗位 / 公司列表筛选（只读，不改界面）。",
+        scopes: ["agent"],
+      },
       {
         name: "panel_open",
         call: "panel_open({ kind, id? })",

@@ -1,4 +1,4 @@
-import type { ChatFocus, PanelRef } from "./panel";
+import type { PanelRef } from "./panel";
 
 /** 让 `PanelRef` 可以被从 chat 模块一并取到（右栏页签与「当前视图」共用一份）。 */
 export type { PanelRef };
@@ -294,13 +294,6 @@ export interface ChatSendPayload {
   messages: WireMessage[];
   /** 本次 run 的思考等级；不传则用默认值（medium）。只在推理模型上生效。 */
   effort?: ReasoningEffort;
-  /**
-   * 用户此刻在看的面板（右栏）与列表筛选条件。main 会把它翻成一段「当前视图」，
-   * **作为请求时的附注贴在当轮最后一条 user 消息末尾**（不进系统提示词，否则每切一次
-   * 页签前缀缓存就整段失效）。让模型知道"这个岗位""这份简历"指谁、列表已经筛了什么。
-   * 不传时按没有面板处理。
-   */
-  focus?: ChatFocus;
 }
 
 /**

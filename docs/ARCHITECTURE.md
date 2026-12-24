@@ -232,7 +232,9 @@ main       app/context.ts（store / service 装配）
   内容，对话卡不动；放大时对话 `invisible` 不卸载。右栏只在 `agent` 页展示，
   放大 / 开合按钮都在顶栏。Agent 的 `panel:open` / `panel:close` / `panel:filter` 由常驻的
   App 订阅（右栏收起时也不丢）：`panel_open` 打开并切到目标页签、只在真的换页签时高亮一次；
-  岗位 / 公司列表的筛选状态住在 App 会话里，Agent 可直接整体替换。
+  岗位 / 公司列表的筛选状态住在 App 会话里，Agent 可直接整体替换；界面焦点（页签 / 可见性 /
+  筛选）由 App 经 `ui:focus` 实时推送并存在各工作空间会话内存里，主 Agent 用只读 `panel_list`
+  工具按需查询，不再把「当前视图」附注贴到用户消息末尾（既不额外占上下文，也不干扰用户原话）。
 - 工具注册表按域分组（file / domain / task / notify / browser / skill），入口在
   `agent/tools/index.ts` 的 `toolsFor(key)`，各域工厂在 `agent/tools/` 下按会话类型组装：领域会话拿类型化 CRUD（写操作的枚举 / 引用校验在 store，错误以 tool-error 带回
   模型）；`job:<jobId>` 会话的工具全部锁定该岗位（定制稿 / 话术无 id 参数）；

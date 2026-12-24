@@ -1,12 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 
-import type {
-  ChatFocus,
-  ConversationKey,
-  PanelFilters,
-  UploadedFileMeta,
-  WorkspaceUiState,
-} from "@shared/types";
+import type { ConversationKey, UploadedFileMeta } from "@shared/types";
 
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ConversationPane, type ConversationControl } from "@/components/chat/conversation-pane";
@@ -21,12 +15,10 @@ import type { ModulePageProps } from "../shared/module-page";
  * 它们在右栏的 `PanelDock` 里，两者没有任何共享状态（切页签、开面板都不影响
  * 这里的挂载与流式）。
  *
- * 唯一与右栏有关的往来，是把「用户此刻在看什么」随消息带给 main（`focus`），
- * 让模型知道"这个岗位""这份简历"指谁。它是单向的：只读 `ui`，不改它。
+ * 右栏焦点由 App 实时推给 main，主 Agent 需要时用 `panel_list` 工具查询；
+ * 这一页本身不持有也不改右栏状态。
  */
 export function AgentPage({
-  ui,
-  panelFilters,
   draftPrompt,
   onDraftConsumed,
   autoSend,
@@ -34,9 +26,6 @@ export function AgentPage({
   onActiveKeyChange,
   ...props
 }: ModulePageProps & {
-  ui: WorkspaceUiState;
-  /** 岗位 / 公司列表的筛选条件：随 focus 传给 main，模型才知道"再加一个条件"指什么。 */
-  panelFilters: PanelFilters;
   /** 面板里「让 Agent 起草 / 优化」填进来的提示词；消费一次即清。 */
   draftPrompt: string | null;
   onDraftConsumed: () => void;
@@ -49,27 +38,8 @@ export function AgentPage({
   /** 当前对话 key 变化时上报：右栏任务流页签按它订阅工作流。 */
   onActiveKeyChange?: (key: ConversationKey | null) => void;
 }) {
-  /** 右栏此刻的页签状态 → ChatFocus（只读快照，不参与对话挂载）。 */
-  const focus = useMemo<ChatFocus>(
-    () => ({
-      active: ui.panels.find((panel) => panel.id === ui.activePanelId) ?? null,
-      open: ui.panels,
-      filters: panelFilters,
-    }),
-    [ui.panels, ui.activePanelId, panelFilters],
-  );
-  // transport 只建一次：把快照放在 ref 里，每次发送时取最新的那一份。
-  const focusRef = useRef(focus);
-  focusRef.current = focus;
-  const getFocus = useCallback((): ChatFocus | null => focusRef.current, []);
-
   return (
-    <ConversationPane
-      scope="agent"
-      getFocus={getFocus}
-      queueWhileBusy
-      onActiveKeyChange={onActiveKeyChange}
-    >
+    <ConversationPane scope="agent" queueWhileBusy onActiveKeyChange={onActiveKeyChange}>
       {(chat, conversation) => (
         <AgentSession
           chat={chat}

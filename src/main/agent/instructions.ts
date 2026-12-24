@@ -2,13 +2,8 @@ import {
   conversationScope,
   interviewKeyTarget,
   jobKeyTarget,
-  PANEL_FILTER_ALL,
-  PANEL_FILTER_EMPTY,
-  type ChatFocus,
-  type CompaniesPanelFilter,
   type ConversationKey,
   type InterviewReview,
-  type JobsPanelFilter,
 } from "@shared/types";
 
 import type { AgentDeps } from "./deps";
@@ -97,7 +92,7 @@ export function buildInstructions(
  * 「当前环境」：本地日期 / 时区 / 平台 / GoodJob 版本 / 当前工作空间。
  *
  * 只放静态或「一天一变」的信息，放进 system prompt 才不会每轮破坏供应商的
- * 前缀缓存；精确到分钟的当前时间不在这里（需要时走 appendTextToLastUserMessage）。
+ * 前缀缓存；精确到分钟的当前时间不在这里（更不用说界面状态，由 panel_list 按需查询）。
  * 测试桩可能不提供 workspaceName / appVersion，缺失时跳过对应行。
  */
 function environmentSection(deps: AgentDeps, now: Date = new Date()): string {
@@ -144,119 +139,6 @@ function platformLabel(): string {
       return process.platform;
   }
 }
-
-/**
- * 「当前视图」：用户右栏正在看的面板。标题与 id 在 main 侧用实体查出来，
- * 不让渲染层拼文案（它只有 id）。
- *
- * 它是**每条消息都可能变**的易变上下文，所以不进系统提示词：供应商的前缀缓存
- * 按开头逐字匹配，塞在 system 里会让「切一次页签」连带整段对话历史一起失效。
- * 由 runtime 在组装请求时贴到当轮最后一条 user 消息末尾（不落盘）。
- */
-export function focusNote(deps: AgentDeps, focus: ChatFocus): string {
-  const lines: string[] = [];
-  if (focus.active !== null) {
-    lines.push(`用户正在看：${describePanelRef(deps, focus.active)}`);
-  }
-  const others = focus.open.filter((panel) => panel.id !== focus.active?.id);
-  if (others.length > 0) {
-    lines.push(`还开着：${others.map((panel) => describePanelRef(deps, panel)).join("、")}`);
-  }
-  if (lines.length === 0) return "";
-  if (focus.filters !== undefined) {
-    if (focus.open.some((panel) => panel.kind === "jobs")) {
-      const text = describeJobsFilter(focus.filters.jobs);
-      if (text !== "") lines.push(`岗位列表筛选：${text}`);
-    }
-    if (focus.open.some((panel) => panel.kind === "companies")) {
-      const text = describeCompaniesFilter(focus.filters.companies);
-      if (text !== "") lines.push(`公司列表筛选：${text}`);
-    }
-  }
-  return `【当前视图（界面状态，不是用户输入）】\n\n${lines.join("\n")}\n\n用户说「这个岗位」「这份简历」时优先按上面理解；不确定就问，不要猜对象。用户要求筛选列表时，在现有条件上调整。`;
-}
-
-function describeJobsFilter(filter: JobsPanelFilter): string {
-  const parts: string[] = [];
-  if (filter.query.trim() !== "") parts.push(`搜索「${filter.query.trim()}」`);
-  if (filter.city !== PANEL_FILTER_ALL) {
-    parts.push(`城市=${filter.city === PANEL_FILTER_EMPTY ? "未填写" : filter.city}`);
-  }
-  if (filter.activity !== PANEL_FILTER_ALL) {
-    parts.push(
-      `活跃=${filter.activity === "unknown" ? "识别不了" : `${filter.activity} 日内`}`,
-    );
-  }
-  if (filter.companyScale !== PANEL_FILTER_ALL) {
-    parts.push(
-      `公司规模=${filter.companyScale === PANEL_FILTER_EMPTY ? "未填写" : filter.companyScale}`,
-    );
-  }
-  if (filter.status !== PANEL_FILTER_ALL) {
-    const label =
-      filter.status === "unapplied"
-        ? "未投递"
-        : filter.status === "applied"
-          ? "已投递"
-          : filter.status === "offer"
-            ? "已有 Offer"
-            : filter.status === "unscored"
-              ? "未评估"
-              : filter.status === "scored"
-                ? "已评估"
-                : "已跳过";
-    parts.push(`状态=${label}`);
-  }
-  return parts.join("、");
-}
-
-function describeCompaniesFilter(filter: CompaniesPanelFilter): string {
-  const parts: string[] = [];
-  if (filter.query.trim() !== "") parts.push(`搜索「${filter.query.trim()}」`);
-  if (filter.city !== PANEL_FILTER_ALL) {
-    parts.push(`城市=${filter.city === PANEL_FILTER_EMPTY ? "未填写" : filter.city}`);
-  }
-  if (filter.industry !== PANEL_FILTER_ALL) {
-    parts.push(`行业=${filter.industry === PANEL_FILTER_EMPTY ? "未填写" : filter.industry}`);
-  }
-  if (filter.scale !== PANEL_FILTER_ALL) {
-    parts.push(`规模=${filter.scale === PANEL_FILTER_EMPTY ? "未填写" : filter.scale}`);
-  }
-  if (filter.research !== PANEL_FILTER_ALL) {
-    parts.push(`调研=${filter.research === "has" ? "有快照" : "没有"}`);
-  }
-  return parts.join("、");
-}
-
-function describePanelRef(deps: AgentDeps, panel: ChatFocus["open"][number]): string {
-  switch (panel.kind) {
-    case "resume": {
-      const state = deps.resumes.list();
-      const name = state.items.find((item) => item.id === state.currentId)?.name ?? null;
-      return `主简历${name === null ? "" : `《${name}》`}`;
-    }
-    case "jobs":
-      return "岗位列表";
-    case "companies":
-      return "公司列表";
-    case "workflow":
-      return "任务流";
-    case "job": {
-      const job = panel.targetId === undefined ? null : deps.jobs.get(panel.targetId);
-      return job === null
-        ? `岗位 ${panel.targetId ?? ""}（已删除）`
-        : `岗位《${job.title}》 (${job.id})`;
-    }
-    case "company": {
-      const company =
-        panel.targetId === undefined ? null : deps.companies.get(panel.targetId);
-      return company === null
-        ? `公司 ${panel.targetId ?? ""}（已删除）`
-        : `公司《${company.name}》 (${company.id})`;
-    }
-  }
-}
-
 
 /** 本次选中的 Skill（输入框 `/` 选择）：当轮临时注入，用户没选就不会出现在这里。 */
 function selectedSkillSection(skills: readonly Skill[]): string {

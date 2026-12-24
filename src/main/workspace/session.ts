@@ -1,6 +1,8 @@
 import {
   IPC,
   SUBAGENT_USER_CANCELED_REASON,
+  defaultPanelFilters,
+  type ChatFocus,
   type ConversationKey,
   type DispatchBoardState,
   type DomainEntity,
@@ -108,6 +110,30 @@ export class WorkspaceSession {
   readonly dispatchSnapshot: (key: ConversationKey) => DispatchBoardState;
 
   private disposed = false;
+  /** 渲染层推送的实时界面焦点（不落盘）；panel_list 工具按需读取。 */
+  private uiFocus: ChatFocus | null = null;
+
+  /** 渲染层推送焦点快照（界面状态变化时调用）。 */
+  setUiFocus(focus: ChatFocus | null): void {
+    this.uiFocus = focus;
+  }
+
+  /** 当前界面焦点：优先用渲染层推送的快照，没有时回退到 ui.json + 默认筛选。 */
+  currentUiFocus(): ChatFocus {
+    if (this.uiFocus !== null) return this.uiFocus;
+    const ui = this.ui.get();
+    return {
+      active: ui.panels.find((panel) => panel.id === ui.activePanelId) ?? null,
+      open: ui.panels,
+      filters: defaultPanelFilters(),
+      visible: ui.panelOpen,
+    };
+  }
+
+  /** 乐观更新 main 侧焦点：agent 自己的面板事件立即生效，不等渲染层回推。 */
+  private updateUiFocus(updater: (focus: ChatFocus) => ChatFocus): void {
+    this.uiFocus = updater(this.currentUiFocus());
+  }
 
   constructor(private readonly options: WorkspaceSessionOptions) {
     const { paths, models, browser, browserSettings, notify, systemNotify, onBusyChange } = options;
@@ -307,9 +333,39 @@ export class WorkspaceSession {
           targetPath,
         );
       },
-      openPanel: (panel) => emit(IPC.panelOpen, panel),
-      closePanel: (panel) => emit(IPC.panelClose, panel),
-      setPanelFilter: (update) => emit(IPC.panelFilter, update),
+      currentFocus: () => this.currentUiFocus(),
+      openPanel: (panel) => {
+        this.updateUiFocus((focus) => {
+          const known = focus.open.some((item) => item.id === panel.id);
+          return {
+            ...focus,
+            open: known ? focus.open : [...focus.open, panel],
+            active: panel,
+          };
+        });
+        emit(IPC.panelOpen, panel);
+      },
+      closePanel: (panel) => {
+        this.updateUiFocus((focus) => {
+          if (focus.active?.id === panel.id) return focus;
+          if (!focus.open.some((item) => item.id === panel.id)) return focus;
+          return { ...focus, open: focus.open.filter((item) => item.id !== panel.id) };
+        });
+        emit(IPC.panelClose, panel);
+      },
+      setPanelFilter: (update) => {
+        this.updateUiFocus((focus) => {
+          const filters = focus.filters ?? defaultPanelFilters();
+          return {
+            ...focus,
+            filters:
+              update.kind === "jobs"
+                ? { ...filters, jobs: update.filter }
+                : { ...filters, companies: update.filter },
+          };
+        });
+        emit(IPC.panelFilter, update);
+      },
       systemNotify,
       emitChatProgress: (key, message) =>
         emit(IPC.chatProgress, {

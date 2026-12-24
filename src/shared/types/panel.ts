@@ -138,14 +138,106 @@ export function defaultPanelFilters(): PanelFilters {
 }
 
 /**
- * 用户此刻在看什么：随每条消息带给主 Agent，免得它在"这个岗位""那份简历"上猜。
- * 只有 active 才写进指令；open 用来理解"那几份"指什么。列表页的筛选条件也一起带上，
- * 这样用户说"再加一个条件"时模型知道当前筛的是什么。
+ * 用户此刻在看什么：渲染层在界面状态变化时推给 main（不落盘），
+ * 主 Agent 的 `panel_list` 工具按需实时查询，不再在每条用户消息末尾贴一段易变上下文。
+ *
+ * - active：右栏当前选中的页签；
+ * - open：右栏打开的全部页签；
+ * - filters：岗位 / 公司列表此刻的筛选条件（只影响界面过滤）；
+ * - visible：右栏此刻是否真的显示（展开且在 GoodJob 页）。
  */
 export interface ChatFocus {
   active: PanelRef | null;
   open: PanelRef[];
   filters?: PanelFilters;
+  visible?: boolean;
+}
+
+/** 单个页签引用的宽松读取：类型不合法或实体页缺 targetId 时返回 null。 */
+export function revivePanelRef(raw: unknown): PanelRef | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const item = raw as Record<string, unknown>;
+  const kind = item.kind;
+  if (!isPanelKind(kind)) return null;
+  const targetId = typeof item.targetId === "string" ? item.targetId.trim() : "";
+  if ((kind === "job" || kind === "company") && targetId === "") return null;
+  return kind === "job" || kind === "company"
+    ? { id: panelIdFor(kind, targetId), kind, targetId }
+    : { id: panelIdFor(kind), kind };
+}
+
+function reviveJobsFilter(raw: unknown): JobsPanelFilter {
+  const base = defaultJobsPanelFilter();
+  if (typeof raw !== "object" || raw === null) return base;
+  const record = raw as Record<string, unknown>;
+  const status =
+    record.status === "unapplied" ||
+    record.status === "applied" ||
+    record.status === "offer" ||
+    record.status === "unscored" ||
+    record.status === "scored" ||
+    record.status === "skipped" ||
+    record.status === PANEL_FILTER_ALL
+      ? (record.status as JobsPanelFilter["status"])
+      : base.status;
+  return {
+    query: typeof record.query === "string" ? record.query : base.query,
+    city: typeof record.city === "string" ? record.city : base.city,
+    activity: typeof record.activity === "string" ? record.activity : base.activity,
+    companyScale:
+      typeof record.companyScale === "string" ? record.companyScale : base.companyScale,
+    status,
+  };
+}
+
+function reviveCompaniesFilter(raw: unknown): CompaniesPanelFilter {
+  const base = defaultCompaniesPanelFilter();
+  if (typeof raw !== "object" || raw === null) return base;
+  const record = raw as Record<string, unknown>;
+  const research =
+    record.research === "has" ||
+    record.research === "none" ||
+    record.research === PANEL_FILTER_ALL
+      ? (record.research as CompaniesPanelFilter["research"])
+      : base.research;
+  return {
+    query: typeof record.query === "string" ? record.query : base.query,
+    city: typeof record.city === "string" ? record.city : base.city,
+    industry: typeof record.industry === "string" ? record.industry : base.industry,
+    scale: typeof record.scale === "string" ? record.scale : base.scale,
+    research,
+  };
+}
+
+/** 渲染层推送的焦点快照宽松读取：结构不对返回 null（main 回退到 ui.json + 默认筛选）。 */
+export function reviveChatFocus(raw: unknown): ChatFocus | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const open: PanelRef[] = [];
+  if (Array.isArray(record.open)) {
+    for (const entry of record.open) {
+      const ref = revivePanelRef(entry);
+      if (ref === null || open.some((panel) => panel.id === ref.id)) continue;
+      open.push(ref);
+    }
+  }
+  const activeRef = revivePanelRef(record.active);
+  const active =
+    activeRef !== null && open.some((panel) => panel.id === activeRef.id) ? activeRef : null;
+  const rawFilters = record.filters;
+  const filters =
+    typeof rawFilters === "object" && rawFilters !== null
+      ? {
+          jobs: reviveJobsFilter((rawFilters as Record<string, unknown>).jobs),
+          companies: reviveCompaniesFilter((rawFilters as Record<string, unknown>).companies),
+        }
+      : undefined;
+  return {
+    active,
+    open,
+    ...(filters === undefined ? {} : { filters }),
+    ...(typeof record.visible === "boolean" ? { visible: record.visible } : {}),
+  };
 }
 
 
@@ -174,17 +266,8 @@ export function reviveWorkspaceUi(raw: unknown): WorkspaceUiState {
   const panels: PanelRef[] = [];
   if (Array.isArray(record.panels)) {
     for (const entry of record.panels) {
-      if (typeof entry !== "object" || entry === null) continue;
-      const item = entry as Record<string, unknown>;
-      const kind = item.kind;
-      if (!isPanelKind(kind)) continue;
-      const targetId = typeof item.targetId === "string" ? item.targetId.trim() : "";
-      if ((kind === "job" || kind === "company") && targetId === "") continue;
-      const ref: PanelRef =
-        kind === "job" || kind === "company"
-          ? { id: panelIdFor(kind, targetId), kind, targetId }
-          : { id: panelIdFor(kind), kind };
-      if (panels.some((panel) => panel.id === ref.id)) continue;
+      const ref = revivePanelRef(entry);
+      if (ref === null || panels.some((panel) => panel.id === ref.id)) continue;
       panels.push(ref);
     }
   }

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 
 import type {
-  ChatFocus,
   ConversationKey,
   ConversationScope,
   ConversationThreadStatus,
@@ -33,11 +32,6 @@ export interface ConversationControl {
 
 interface ConversationPaneProps {
   scope: ConversationScope;
-  /**
-   * 「当前视图」快照（只读）：主 Agent 页传，用来在每次发送时告诉 main
-   * 用户右栏在看什么；其他场景不传就没有这一节。
-   */
-  getFocus?: () => ChatFocus | null;
   /** 允许忙碌时继续发送并排队（只有主 Agent 页启用）。 */
   queueWhileBusy?: boolean;
 
@@ -53,7 +47,6 @@ interface ConversationPaneProps {
  */
 export function ConversationPane({
   scope,
-  getFocus,
   queueWhileBusy = false,
   onActiveKeyChange,
   children,
@@ -221,7 +214,6 @@ export function ConversationPane({
       key={activeKey}
       threadKey={activeKey}
       control={control}
-      getFocus={getFocus}
       queueWhileBusy={queueWhileBusy}
     >
       {children}
@@ -236,13 +228,11 @@ export function ConversationPane({
 function ConversationThreadView({
   threadKey,
   control,
-  getFocus,
   queueWhileBusy,
   children,
 }: {
   threadKey: ConversationKey;
   control: ConversationControl;
-  getFocus?: () => ChatFocus | null;
   queueWhileBusy: boolean;
   children: ConversationPaneProps["children"];
 }) {
@@ -253,7 +243,6 @@ function ConversationThreadView({
       threadKey={threadKey}
       initialMessages={initial}
       control={control}
-      getFocus={getFocus}
       queueWhileBusy={queueWhileBusy}
     >
       {children}
@@ -265,18 +254,16 @@ function ConversationThreadLoaded({
   threadKey,
   initialMessages,
   control,
-  getFocus,
   queueWhileBusy,
   children,
 }: {
   threadKey: ConversationKey;
   initialMessages: Parameters<typeof useModuleChat>[1];
   control: ConversationControl;
-  getFocus?: () => ChatFocus | null;
   queueWhileBusy: boolean;
   children: ConversationPaneProps["children"];
 }) {
-  const chat = useModuleChat(threadKey, initialMessages, getFocus, { queueWhileBusy });
+  const chat = useModuleChat(threadKey, initialMessages, { queueWhileBusy });
   return <>{children(chat, control)}</>;
 }
 

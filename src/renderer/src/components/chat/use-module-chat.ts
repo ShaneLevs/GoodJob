@@ -8,7 +8,6 @@ import {
 } from "ai";
 
 import type {
-  ChatFocus,
   ConversationKey,
   InboxState,
   MessageMeta,
@@ -180,10 +179,6 @@ export interface ModuleChat {
  * 消息装配以 AI SDK 的 reducer 为准，main 只做持久化。
  * sendAutomaticallyWhen 兑现 toolApproval 界面审批（P1 预留位）：批准 / 拒绝后自动续跑。
  *
- * `getFocus` 是主 Agent 页传进来的「右栏此刻在看什么」：每次发送时取一次，
- * main 据此把「当前视图」贴到当轮用户消息末尾（不进系统提示词，保住前缀缓存）。
- * 其他会话不传，就没有这一节。
- *
  * `queueWhileBusy` 打开 AI SDK 的 `experimental_queue`：忙碌时发送的消息进入队列，
  * 一轮结束后由 SDK 逐条送出；停止 / 出错会暂停队列，直到下一次发送或「中断并发送」。
  * 只有主 Agent 页打开；模拟面试保持关掉。
@@ -191,15 +186,11 @@ export interface ModuleChat {
 export function useModuleChat(
   key: ConversationKey,
   initialMessages: UIMessage[],
-  getFocus?: () => ChatFocus | null,
   options?: { queueWhileBusy?: boolean },
 ): ModuleChat {
   const queueWhileBusy = options?.queueWhileBusy === true;
   // 当前思考等级：随发送带出去，不在会话里持久化（重启回落默认值）。
   const effortRef = useRef<ReasoningEffort>(DEFAULT_REASONING_EFFORT);
-  // 焦点同理：transport 只建一次，靠 ref 读最新快照。
-  const focusRef = useRef(getFocus);
-  focusRef.current = getFocus;
   /*
    * 这份会话属于哪个工作空间：写回 / 接管时带回 main 校验。
    * 声明在 transport 之前，卸载清理（layout effect）才能按空间精确投递。
@@ -219,7 +210,6 @@ export function useModuleChat(
       createIpcChatTransport(
         key,
         () => effortRef.current,
-        () => focusRef.current?.() ?? null,
         () => mountFlag.detaching,
         () => {
           runStartedAtRef.current = performance.now();

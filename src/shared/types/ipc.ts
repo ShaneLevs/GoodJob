@@ -23,7 +23,7 @@ import type {
   WireMessage,
 } from "./chat";
 import type { MarkdownSettings } from "./document";
-import type { PanelFilterUpdate, PanelRef, WorkspaceUiState } from "./panel";
+import type { ChatFocus, PanelFilterUpdate, PanelRef, WorkspaceUiState } from "./panel";
 import type {
   CorpusDraft,
   CorpusItem,
@@ -301,6 +301,8 @@ export const IPC = {
   // 右栏页签（工作空间级 ui.json）：读写整份状态；Agent 打开面板 / 设置列表筛选是单向推送。
   uiGet: "ui:get",
   uiSave: "ui:save",
+  // 渲染层实时推送「用户此刻在看什么」：main 的 panel_list 工具按需查询（不落盘）。
+  uiFocus: "ui:focus",
   panelOpen: "panel:open",
   panelClose: "panel:close",
   panelFilter: "panel:filter",
@@ -752,6 +754,8 @@ export interface GoodjobApi {
   ui: {
     get: () => Promise<WorkspaceUiState>;
     save: (state: WorkspaceUiState) => Promise<WorkspaceUiState>;
+    /** 推送此刻右栏页签 / 可见性 / 列表筛选快照；main 用它在 `panel_list` 里实时回答。 */
+    reportFocus: (focus: ChatFocus) => void;
     /** Agent 调 `panel_open` 时推送：打开并切到该页签，只在需要时高亮一次。 */
     onPanelOpen: (listener: (panel: PanelRef) => void) => () => void;
     /** Agent 调 `panel_close` 时推送：只关非当前页签。 */

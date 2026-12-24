@@ -1,6 +1,6 @@
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
 
-import type { ChatFocus, ChatStreamEvent, ConversationKey, ReasoningEffort, WireMessage } from "@shared/types";
+import type { ChatStreamEvent, ConversationKey, ReasoningEffort, WireMessage } from "@shared/types";
 import { repairStaleToolParts } from "@shared/types";
 
 /**
@@ -9,13 +9,12 @@ import { repairStaleToolParts } from "@shared/types";
  * `chat:chunk` 事件回来，这里拼成 ReadableStream 交给 useChat 消费。
  * Agent 永远跑在 main（Key 不出 main），渲染层只拿 chunk。
  *
- * 思考等级与「当前视图」都用 getter 传：它们随时会变，但 transport 一旦重建，
- * useChat 的流就会断——所以只在每次发送时取一次当前值。
+ * 思考等级用 getter 传：它随时会变，但 transport 一旦重建，useChat 的流就会断——
+ * 所以只在每次发送时取一次当前值。界面状态由 App 单独经 `ui:focus` 实时推送。
  */
 export function createIpcChatTransport(
   key: ConversationKey,
   getEffort?: () => ReasoningEffort,
-  getFocus?: () => ChatFocus | null,
   /** 组件正在卸载（切空间 / 换线程 / 重载）：本地流要断，但 main 的 run 不能停。 */
   isDetaching?: () => boolean,
   /** 真正发出请求时回调（排队消息插队后发出也会走这里），用来记录本轮耗时起点。 */
@@ -74,7 +73,6 @@ export function createIpcChatTransport(
           repairActiveToolInput: true,
         }),
         effort: getEffort?.(),
-        focus: getFocus?.() ?? undefined,
       });
 
       return new ReadableStream<UIMessageChunk>({
