@@ -1,7 +1,7 @@
 /**
  * 合并成一份可直接部署到 GitHub Pages 的目录：website/dist。
  *
- *   website/dist/index.html          产品首页（site/，taste-skill 静态页）
+ *   website/dist/index.html          产品首页（home/，Vue 单页 + vue-bits 组件，预渲染）
  *   website/dist/assets/…            首页的 kit 与真机截图
  *   website/dist/docs/…              用户手册（VitePress，base = /GoodJob/docs/）
  *   website/dist/docs/dev/…          开发文档
@@ -15,7 +15,7 @@ import path from "node:path";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const WEBSITE = path.resolve(HERE, "..");
-const SITE = path.join(WEBSITE, "site");
+const SITE = path.join(WEBSITE, "home", "dist");
 const DOCS = path.join(WEBSITE, ".vitepress", "docs-dist");
 const OUT = path.join(WEBSITE, "dist");
 

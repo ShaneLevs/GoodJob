@@ -6,11 +6,17 @@
   "scripts": {
     "dev:docs": "vitepress dev --port 5175",
     "build:docs": "vitepress build",
-    "build": "vitepress build && node scripts/assemble-site.mjs",
+    "build": "npm run build:home && vitepress build && node scripts/assemble-site.mjs",
     "preview": "vitepress preview --port 5175",
-    "shots": "node scripts/capture-shots.mjs"
+    "shots": "node scripts/capture-shots.mjs",
+    "dev:home": "vite --port 5174",
+    "build:home": "vite build && vite build --ssr src/entry-server.js --outDir .ssr && node scripts/prerender-home.mjs",
+    "preview:home": "vite preview --port 5174"
   },
   "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.2",
+    "gsap": "^3.15.1",
+    "vite": "^7.3.0",
     "vitepress": "^1.6.4",
     "vue": "^3.5.47"
   }

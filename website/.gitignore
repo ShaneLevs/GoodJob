@@ -1,6 +1,8 @@
 node_modules
 .vitepress/cache
 .vitepress/dist
+home/dist
+home/.ssr
 .vitepress/docs-dist
 dist
 
@@ -10,4 +12,4 @@ dist
 
 # 真机截图流水线的隔离数据与中间文件
 .tmp/
-site/.taste-skill/
+home/.taste-skill/

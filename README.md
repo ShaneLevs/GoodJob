@@ -31,15 +31,15 @@
 ## 界面速览
 
 <p align="center">
-  <a href="https://shanelevs.github.io/GoodJob/"><img src="website/site/assets/captures/agent-job-light.jpg" alt="GoodJob 主界面：左栏模块、中间唯一的 Agent 对话、右栏岗位工作台" width="880" /></a>
+  <a href="https://shanelevs.github.io/GoodJob/"><img src="website/home/public/assets/captures/agent-job-light.jpg" alt="GoodJob 主界面：左栏模块、中间唯一的 Agent 对话、右栏岗位工作台" width="880" /></a>
 </p>
 
 <p align="center"><sub>左边选模块，中间跟 Agent 说话，右边直接看结果。点图去官网看完整演示；截图用的是演示工作空间（公司与岗位均属虚构）。</sub></p>
 
 |  |  |
 | --- | --- |
-| <img src="website/site/assets/captures/card-resume.jpg" alt="简历页签：编辑 / 预览切换、完整性评测、一键导出 PDF" width="416" /><br /><sub><b>简历</b> · 人机共编的 Markdown，预览即所见</sub> | <img src="website/site/assets/captures/card-jobs.jpg" alt="岗位页签：匹配度评分、投递阶段、按更新时间筛选" width="416" /><br /><sub><b>岗位</b> · 一个岗位一张档案卡，匹配度与阶段一眼看到</sub> |
-| <img src="website/site/assets/captures/card-workflow.jpg" alt="任务流页签：多个子 Agent 并行任务与各自的交付摘要" width="416" /><br /><sub><b>任务流</b> · 子 Agent 并行干活，进度和交付摘要都可见</sub> | <img src="website/site/assets/captures/card-approval.jpg" alt="对话里的浏览器操作审批卡：拒绝 / 批准，批准后才执行" width="416" /><br /><sub><b>写动作审批</b> · 点网页、投简历之前，先把要做的操作给你看</sub> |
+| <img src="website/home/public/assets/captures/card-resume.jpg" alt="简历页签：编辑 / 预览切换、完整性评测、一键导出 PDF" width="416" /><br /><sub><b>简历</b> · 人机共编的 Markdown，预览即所见</sub> | <img src="website/home/public/assets/captures/card-jobs.jpg" alt="岗位页签：匹配度评分、投递阶段、按更新时间筛选" width="416" /><br /><sub><b>岗位</b> · 一个岗位一张档案卡，匹配度与阶段一眼看到</sub> |
+| <img src="website/home/public/assets/captures/card-workflow.jpg" alt="任务流页签：多个子 Agent 并行任务与各自的交付摘要" width="416" /><br /><sub><b>任务流</b> · 子 Agent 并行干活，进度和交付摘要都可见</sub> | <img src="website/home/public/assets/captures/card-approval.jpg" alt="对话里的浏览器操作审批卡：拒绝 / 批准，批准后才执行" width="416" /><br /><sub><b>写动作审批</b> · 点网页、投简历之前，先把要做的操作给你看</sub> |
 
 ## 下载安装
 

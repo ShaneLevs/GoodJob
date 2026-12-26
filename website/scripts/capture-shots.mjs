@@ -3,7 +3,7 @@
  *
  *   node website/scripts/capture-shots.mjs
  *
- * 需要先 `pnpm build`（读 out/）。输出到 website/site/assets/captures/（2x，1440x900）。
+ * 需要先 `pnpm build`（读 out/）。输出到 website/home/public/assets/captures/（2x，1440x900）。
  * 每次运行都会重建 .tmp/site-shots 下的数据目录，不碰 ~/.goodjob。
  */
 import { spawn } from "node:child_process";
@@ -13,7 +13,7 @@ import path from "node:path";
 
 const REPO = path.resolve(new URL("../..", import.meta.url).pathname);
 const HOME = path.join(REPO, ".tmp", "site-shots");
-const OUT = path.join(REPO, "website", "site", "assets", "captures");
+const OUT = path.join(REPO, "website", "home", "public", "assets", "captures");
 const THEMES = ["light", "dark"];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
