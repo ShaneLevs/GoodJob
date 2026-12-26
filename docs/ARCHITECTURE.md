@@ -73,7 +73,8 @@ main       app/context.ts（store / service 装配）
     <workspaceId>/                        0700  目录名 `ws_` + 12 位 hex；人类可读名字只在索引里
       conversations/                      0700  一条对话一个 <key>.json（key = scope 或 scope#threadId，
                                                 encodeURIComponent；UIMessage[] + 摘要 + summarizedFrom +
-                                                标题）+ threads.json 索引（标题 / 时间 / 条数 / 归档时间；
+                                                标题 + To Do 清单 plan（主 Agent 长任务的工作计划，
+                                                输入框上方实时显示、可折叠；没有 / 清空时缺省））+ threads.json 索引（标题 / 时间 / 条数 / 归档时间；
                                                 普通列表只显示未归档，永久删除只在设置 → 归档记录，
                                                 支持单条删除与一次清空全部工作空间的归档）+
                                                 <key>.inbox.json 子任务回执
@@ -348,6 +349,27 @@ AgentRuntime ◀── steering.queue(回执) ◀── InboxStore（conversatio
 - **CDP 安全**：全部约束见 BROWSER-AGENT.md；P4 已按其落地——随机空闲端口（命令行
   已带 --remote-debugging-port 时沿用）在 app.ready 前写入、仅回环、tab 锁定、命令白名单、
   审计、中止与退出兜底清理。
+
+## 4.2 任务清单（To Do 清单）：对话里的长任务计划
+
+主 Agent 执行长任务时自己维护的步骤清单（类似 Claude Code 的 todo list），在输入框上方实时显示、
+可折叠；**不是**左栏「待办」（`todos.json` 是带时间提醒的用户待办）：
+
+- **工具**（仅主 Agent）：`plan_write` 整体写入 / 替换清单（`title?` + `items: [{ content, status?, id? }]`，
+  `status = pending | in_progress | done`，`items: []` 清空）、`plan_read` 读当前清单。子 Agent 不挂 `plan_*`
+  工具：清单始终由主 Agent 维护，子 Agent 只执行并返回结果，主 Agent 收到回执后核对结果再更新清单。
+- **落盘**：存在对话文件 `conversations/<key>.json` 的 `plan` 字段（`Stores/ConversationsStore.setPlan`，
+  与消息同生命周期：归档保留、删除 / 删除工作空间一起清；旧文件无该字段读成 null）。写入后经
+  `chat:plan` 事件推给渲染层；挂载 / 切对话时用 `chat:plan-get` 拉当前值。
+- **界面**（`components/chat/PlanBar.tsx` + `use-task-plan.ts`，挂在 `ChatPanel` 输入框上方、
+  派发活动条之上）：标题 + 已完成 / 总数进度，折叠时显示当前进行中条目；展开后逐条列状态图标与文案
+  （done 划线）。没有清单时不占位。
+- **提示词（硬性规则）**：写在 `agent/tool-guide.ts` 的「任务清单」类别 + `instructions.ts` 主 Agent 总纲，
+  以及 `orchestrator.ts` 的派发工具描述——何时建（3 步以上 / 多轮工具 / 会派发 / 多对象 / 长任务）、
+  执行中何时更新状态、收尾前必须 `plan_read` 逐条对账（本轮能做完的全打勾；需要用户确认才能继续的
+  保留 pending 并停下问）、派发子 Agent 时由主 Agent 维护清单、小任务不建清单、旧清单与本轮无关时清空。
+  同一套手册里把「复杂 / 长任务优先派发」写成明确触发条件（≥ 3 步、批量对象、网页调研、大段产出、
+  预计几分钟以上），只有一两步的小事才自己直接做。
 
 ## 5. Markdown 人机共编协议
 

@@ -65,6 +65,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p38-theme-color-smoke.mjs` | 自定义主题色 | 色值归一化（大小写 / 可选 # / 3 位缩写 / 非法拒绝）、前景对比色（白 / 黑，任意底色 >=4.5）、浅深主题自适应校正（对比度 >=4.5）与 4 个 CSS 变量、preferences 旧数据回落与 custom 落盘 |
 | `p39-archive-purge-smoke.mjs` | 归档记录全部删除 | 一次清空当前工作空间全部归档（跨 scope）、保留未归档对话与磁盘文件、索引同步、晚到 sync 不复活、重复调用幂等、重新加载一致 |
 | `p40-todo-smoke.mjs` | 待办 / 面试阶段定时提醒 | 默认流水线一面·二面·终面与旧「面试中」迁移（pipeline + 岗位时间线）、TodosStore 校验 / 0600 / 提醒标记清空、未来面试阶段自动生成待办、提前提醒与开始时间双触发 + 去重 + 邮件失败兜底、主 Agent `todo_*` 完整 CRUD |
+| `p41-plan-smoke.mjs` | 任务清单（To Do 清单） | 清单存在对话文件 `plan` 字段（落盘 0600 / 重读 / 旧文件兼容 / 归档保留 / 删除跟着清 / 已删不复活 / 同步消息不覆盖）、归一（项数上限 / 单条裁剪 / id 去重 / 仅一条 `in_progress`）、主 Agent `plan_write` / `plan_read`（按内容沿用 id / 整体替换 / 空数组清空 / 推送事件与摘要）、子 Agent 不挂 `plan_*` |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 
@@ -87,6 +88,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p10-log-ui-smoke.mjs` | — | 运行日志页（本地假模型完整一轮） |
 | `p10-message-meta-ui-smoke.mjs` | — | 消息时间元信息与复制 |
 | `p11-dispatch-bar-ui-smoke.mjs` | — | 输入框上方派发活动条 |
+| `p42-plan-bar-ui-smoke.mjs` | `light|dark` | 输入框上方的 To Do 清单条：`plan_write` 写入后出现、默认展开与条目状态、第二次写入实时刷新进度、折叠 / 展开、本轮结束后保留、浅深色截图；假模型两次 `plan_write` 后给答复 |
 | `p15-memory-smoke.mjs` | — | 旧 `memory.md` 迁成 `Memory/Memory.md`、记忆与日志日期、按日期读日志、保存落盘、无模型时生成日志如实报错；留浅/深截图 |
 | `p16-workspaces-smoke.mjs` | `light|dark` | 本地假模型 + CDP：新建即切换、改名、输入完整名字才可删、最后一个禁删、A 空间运行中切 B 不中断且 A 结果落盘、列表「工作中」、删除运行中空间会中止 |
 | `p24-resume-pdf-dialog-smoke.mjs` | — | 导出弹层 / 真实分页预览 / 纸张与字体进 PDF / 压页收敛；截图到 `.tmp/p24-resume-pdf-shots/` |

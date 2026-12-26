@@ -24,6 +24,7 @@ import type {
 } from "./chat";
 import type { MarkdownSettings } from "./document";
 import type { ChatFocus, PanelFilterUpdate, PanelRef, WorkspaceUiState } from "./panel";
+import type { TaskPlanEvent, TaskPlanState } from "./plan";
 import type {
   CorpusDraft,
   CorpusItem,
@@ -133,6 +134,9 @@ export const IPC = {
   chatUpload: "chat:upload",
   chatUploadPasted: "chat:upload-pasted",
   chatUploadPreview: "chat:upload-preview",
+  // 任务清单（To Do 清单）：按对话拉当前清单 + 写入 / 清空单向推送。
+  chatPlanGet: "chat:plan-get",
+  chatPlan: "chat:plan",
   conversationsGet: "conversations:get",
   conversationsSync: "conversations:sync",
   conversationsList: "conversations:list",
@@ -382,6 +386,10 @@ export interface GoodjobApi {
      * 图片本体留在当前对话的 uploads/<key>/，只在展示时取一次。
      */
     uploadPreview: (key: ConversationKey, fileName: string) => Promise<string | null>;
+    /** 当前对话的 To Do 清单（主 Agent 维护的长任务清单；没有时 plan=null）。 */
+    plan: (key: ConversationKey) => Promise<TaskPlanState>;
+    /** 清单写入 / 清空时推送（只推给活动工作空间）。 */
+    onPlan: (listener: (event: TaskPlanEvent) => void) => () => void;
   };
   conversations: {
     /** 模块滚动会话：挂载时取初始消息，随消息变化增量落盘（流式期间节流）。 */

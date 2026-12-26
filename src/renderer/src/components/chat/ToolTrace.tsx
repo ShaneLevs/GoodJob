@@ -152,6 +152,9 @@ const TOOL_SPECIAL: Record<string, string> = {
   workflow_dispatch: "派发工作流",
   workflow_run: "等待工作流",
   workspace_overview: "盘点工作空间",
+  // 任务清单（To Do 清单）：主 Agent 长任务的步骤清单。
+  plan_write: "更新 To Do 清单",
+  plan_read: "读取 To Do 清单",
   // 技能：内置 / 用户 Skill 读取与主 Agent 的用户 Skill 管理。
   skill_read: "读取技能",
   skill_list: "查看 Skill",

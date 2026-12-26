@@ -78,6 +78,8 @@ import type {
   ScriptDoc,
   SkillInfo,
   TailoredDoc,
+  TaskPlanEvent,
+  TaskPlanState,
   TaskEvent,
   TaskRunOptions,
   TaskState,
@@ -154,6 +156,10 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.chatUploadPasted, key, files) as Promise<UploadedFileMeta[]>,
     uploadPreview: (key: ConversationKey, fileName: string) =>
       ipcRenderer.invoke(IPC.chatUploadPreview, key, fileName) as Promise<string | null>,
+    /** 当前对话的 To Do 清单（主 Agent 长任务的工作计划）。 */
+    plan: (key: ConversationKey) =>
+      ipcRenderer.invoke(IPC.chatPlanGet, key) as Promise<TaskPlanState>,
+    onPlan: (listener: (event: TaskPlanEvent) => void) => subscribe(IPC.chatPlan, listener),
     onChunk: (listener: (event: ChatStreamEvent) => void) =>
       subscribe(IPC.chatChunk, listener),
     /** 这条会话是否还有后台接管的 run（切回工作空间时补齐）。 */

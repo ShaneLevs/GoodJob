@@ -5,9 +5,14 @@ import path from "node:path";
 import {
   conversationKeyFor,
   conversationScope,
+  MAX_PLAN_ITEM_CHARS,
+  MAX_PLAN_ITEMS,
   type ConversationKey,
   type ConversationScope,
   type ConversationThreadSummary,
+  type PlanItem,
+  type PlanItemStatus,
+  type TaskPlan,
   type WireMessage,
 } from "@shared/types";
 
@@ -39,6 +44,11 @@ export interface ConversationDoc {
   updatedAt: string | null;
   /** 归档时间（ISO）。归档对话不出现在普通列表，只在设置 → 归档记录里。 */
   archivedAt: string | null;
+  /**
+   * To Do 清单（主 Agent 长任务的工作计划，见 `shared/types/plan.ts`）。
+   * 跟对话走：存在同一个会话文件里，删除 / 归档连带走；旧文件没有这个字段时读成 null。
+   */
+  plan: TaskPlan | null;
 }
 
 interface ThreadIndex {
@@ -140,6 +150,7 @@ export class ConversationsStore {
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
+      plan: null,
     };
     this.cache.set(key, doc);
     this.persist(doc);
@@ -148,6 +159,25 @@ export class ConversationsStore {
     this.index!.threads = [summary, ...this.index!.threads.filter((thread) => thread.key !== key)];
     this.persistIndex();
     return { ...summary };
+  }
+
+  /**
+   * 写入 / 清空当前对话的 To Do 清单（主 Agent 的 plan_write / plan_clear 工具调）。
+   * 不动 updatedAt：清单进度变化不改变对话列表排序，也不触发归档状态变化。
+   * 返回归一后真正落盘的清单（`deleted` 的对话不复活，返回 null）。
+   */
+  setPlan(key: ConversationKey, plan: TaskPlan | null): TaskPlan | null {
+    if (this.deleted.has(key)) return null;
+    const doc = this.get(key);
+    const next = plan === null ? null : normalizePlan(plan);
+    const before = doc.plan === null ? null : JSON.stringify(doc.plan);
+    const after = next === null ? null : JSON.stringify(next);
+    if (before === after) return doc.plan;
+    doc.plan = next;
+    this.cache.set(key, doc);
+    this.persist(doc);
+    this.notifyChanged();
+    return doc.plan;
   }
 
   /** 一次 run 开始/结束时的落盘：直接以渲染层装配好的完整历史为准。 */
@@ -449,6 +479,7 @@ function emptyDoc(key: ConversationKey): ConversationDoc {
     createdAt: null,
     updatedAt: null,
     archivedAt: null,
+    plan: null,
   };
 }
 
@@ -507,7 +538,70 @@ function parseDoc(key: ConversationKey, value: unknown): ConversationDoc {
     createdAt: typeof record.createdAt === "string" ? record.createdAt : updatedAt,
     updatedAt,
     archivedAt: typeof record.archivedAt === "string" ? record.archivedAt : null,
+    plan: parsePlan(record.plan),
   };
+}
+
+/** 旧的对话文件没有 `plan` 字段；内容不对就当成没有清单。 */
+function parsePlan(value: unknown): TaskPlan | null {
+  if (!isRecord(value)) return null;
+  if (!Array.isArray(value.items)) return null;
+  const items: PlanItem[] = [];
+  for (const raw of value.items) {
+    if (!isRecord(raw)) continue;
+    const id = typeof raw.id === "string" ? raw.id : "";
+    const content = typeof raw.content === "string" ? raw.content : "";
+    const status = raw.status;
+    if (id === "" || content === "") continue;
+    if (status !== "pending" && status !== "in_progress" && status !== "done") continue;
+    items.push({ id, content, status });
+  }
+  if (items.length === 0) return null;
+  return normalizePlan({
+    title: typeof value.title === "string" ? value.title : null,
+    items,
+    updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : new Date(0).toISOString(),
+  });
+}
+
+/** 清单归一：项数 / 内容长度裁剪、id 去重、最多保留一条 in_progress。 */
+function normalizePlan(plan: TaskPlan): TaskPlan | null {
+  const seen = new Set<string>();
+  const items: PlanItem[] = [];
+  let active = false;
+  for (const item of plan.items) {
+    if (items.length >= MAX_PLAN_ITEMS) break;
+    const content = clipPlanItem(item.content);
+    if (content === "") continue;
+    let id = item.id;
+    if (id === "" || seen.has(id)) id = `p${items.length + 1}`;
+    while (seen.has(id)) id = `${id}_`;
+    seen.add(id);
+    let status: PlanItemStatus = item.status;
+    if (status === "in_progress") {
+      if (active) status = "pending";
+      else active = true;
+    }
+    items.push({ id, content, status });
+  }
+  if (items.length === 0) return null;
+  const title = typeof plan.title === "string" ? plan.title.trim().slice(0, 60) : "";
+  return {
+    title: title === "" ? null : title,
+    items,
+    updatedAt:
+      typeof plan.updatedAt === "string" && plan.updatedAt !== ""
+        ? plan.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+function clipPlanItem(text: string): string {
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  if (chars.length === 0) return "";
+  return chars.length <= MAX_PLAN_ITEM_CHARS
+    ? chars.join("")
+    : `${chars.slice(0, MAX_PLAN_ITEM_CHARS - 1).join("")}…`;
 }
 
 function compareThreads(a: ConversationThreadSummary, b: ConversationThreadSummary): number {

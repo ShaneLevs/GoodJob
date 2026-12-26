@@ -19,6 +19,7 @@ import { interviewReadTools, interviewSessionTools } from "./interview";
 import { jobWorkbenchTools } from "./job";
 import { mainAgentTools } from "./orchestrator";
 import { panelTools } from "./panels";
+import { planTools } from "./plan";
 import { preferenceTools } from "./preferences";
 import { resumeTools, scoringTools, skillTools } from "./resume";
 import {
@@ -93,6 +94,8 @@ export function toolsFor(
     ...interviewReadTools(deps),
     // 派发（workspace_overview + 后台 / 阻塞两种派发 + 状态 / 中止）
     ...mainAgentTools(deps, key),
+    // 任务清单（To Do 清单）：主 Agent 长任务的工作计划，显示在输入框上方
+    ...planTools(deps, key),
     // 面板
     ...panelTools(deps),
     // 求职偏好

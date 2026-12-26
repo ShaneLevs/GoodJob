@@ -36,6 +36,7 @@ import { ConversationToolbar } from "./conversation-toolbar";
 import type { ConversationControl } from "./conversation-pane";
 import { DispatchBar } from "./DispatchBar";
 import { MessageMeta, StreamingStatus } from "./MessageMeta";
+import { PlanBar } from "./PlanBar";
 import type { QueuedMessageDraft } from "./QueuedMessageEditor";
 import { QueuedMessages, type QueuedMessageItem } from "./QueuedMessages";
 import { SubagentLiveDialog } from "./SubagentLiveDialog";
@@ -43,6 +44,7 @@ import { groupTraceParts, WorkBlock, type ToolPartView } from "./ToolTrace";
 import { SkillChip } from "./SkillChip";
 import { UploadAttachment } from "./UploadAttachment";
 import { useDispatchBoard } from "./use-dispatch-board";
+import { useTaskPlan } from "./use-task-plan";
 
 interface ChatPanelProps {
   messages: UIMessage[];
@@ -363,6 +365,8 @@ export function ChatPanel({
   );
 
   const empty = messages.length === 0;
+  // To Do 清单：主 Agent 长任务的工作计划，显示在输入框上方（可折叠）。
+  const plan = useTaskPlan(conversationKey);
   // 后台派发活动：派发那一刻就出现，活干完、回执带进对话后退场。
   const activities = useDispatchBoard(conversationKey)?.activities ?? [];
   // 实时运行弹窗：按活动 id 打开（可带子任务 id 定位）；活动退场后弹窗自己保留最后一份快照。
@@ -638,6 +642,15 @@ export function ChatPanel({
 
       <div className="px-4 pb-4">
         <div className="mx-auto w-full max-w-3xl">
+          {/*
+            To Do 清单钉在输入框上方（不随消息滚动）：主 Agent 执行长任务时用 plan_write
+            维护的步骤清单，实时显示进度、可折叠 / 展开。没有清单时不占位。
+          */}
+          {plan !== null && (
+            <div className="mb-2">
+              <PlanBar plan={plan} />
+            </div>
+          )}
           {/*
             派发活动条钉在输入框上方（不随消息滚动）：主 Agent 把活派出去的那一刻就可见，
             之后任务每变一次状态跟着变，不用等结果回来才知道有东西在跑。活干完、回执带进

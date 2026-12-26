@@ -113,7 +113,7 @@ export function mainAgentTools(deps: AgentDeps, key: ConversationKey): ToolSet {
 
     subagent_dispatch: tool({
       description:
-        "把单一角色的任务派到后台，立刻返回（不等待）。子 agent 跑完后你会收到一条「子任务回执」，在那一轮里继续处理。只处理一个角色能独立完成的事；需要多角色或先后依赖时用 workflow_dispatch。",
+        "把单一角色的任务派到后台，立刻返回（不等待）。长任务（多步 / 多对象 / 网页调研 / 大段生成）优先用它派给子 Agent，不要在主对话里一步步硬做；子 agent 跑完后你会收到一条「子任务回执」，在那一轮里继续核对结果并更新 To Do 清单。需要多角色或先后依赖时用 workflow_dispatch。",
       inputSchema: z
         .object({
           agent: roleSchema.describe("执行角色"),
@@ -146,7 +146,7 @@ export function mainAgentTools(deps: AgentDeps, key: ConversationKey): ToolSet {
 
     workflow_dispatch: tool({
       description:
-        "把多角色、或有先后依赖的任务拆成工作流派到后台，立刻返回。右侧流程图会实时更新；整条工作流结束时你会收到一条「子任务回执」。只有一个任务时用 subagent_dispatch。" +
+        "把多角色、或有先后依赖的多步任务拆成工作流派到后台，立刻返回。复杂长任务优先用它；右侧流程图会实时更新；整条工作流结束时你会收到一条「子任务回执」。只有一个任务时用 subagent_dispatch。" +
         "大批量 / 耗时的调研可以按对象或分片拆成多个任务，各给不同的 parallelKey 让它们并行跑。",
       inputSchema: z.object({
         title: z.string().min(1).max(100).describe("工作流标题（给用户看）"),

@@ -400,6 +400,8 @@ export class WorkspaceSession {
           owned: true,
           message,
         }),
+      emitPlan: (key, plan) =>
+        emit(IPC.chatPlan, { key, workspaceId: paths.id, plan }),
       notifyBusy: () => {
         this.markActivity();
         onBusyChange();

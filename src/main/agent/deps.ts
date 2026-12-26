@@ -4,6 +4,7 @@ import type {
   PanelFilterUpdate,
   PanelRef,
   PdfExportPayload,
+  TaskPlan,
 } from "@shared/types";
 import type { UIMessage } from "ai";
 
@@ -148,6 +149,8 @@ export interface AgentDeps {
    * 只有该工作空间是活动空间时才会真正送进渲染层。
    */
   emitChatProgress: (key: ConversationKey, message: UIMessage) => void;
+  /** 任务清单（To Do 清单）写入 / 清空：推给渲染层更新输入框上方的清单面板。 */
+  emitPlan: (key: ConversationKey, plan: TaskPlan | null) => void;
   /** run / 任务 / 工作流的忙碌状态变了：重算工作空间列表里的「工作中」。 */
   notifyBusy: () => void;
   /** 某条对话的 run 状态变了（开始 / 结束）：历史列表的「进行中」角标据此刷新。 */

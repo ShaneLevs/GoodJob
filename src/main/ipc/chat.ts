@@ -111,6 +111,12 @@ export function registerChatIpc(deps: IpcDeps, sendToUi: SendToUi): void {
     return { ...runtime.liveSnapshot(key), workspaceId: session.paths.id };
   });
   ipcMain.handle(IPC.chatContext, (_event, key: ConversationKey) => active().runtime.context(key));
+  // 当前对话的 To Do 清单（主 Agent 长任务的工作计划）：挂载时拉一次，
+  // 之后写入 / 清空走 chat:plan 单向推送（见 session.ts 的 emitPlan）。
+  ipcMain.handle(IPC.chatPlanGet, (_event, key: ConversationKey) => {
+    const session = active();
+    return { key, plan: session.conversations.get(key).plan ?? null };
+  });
   ipcMain.handle(IPC.chatCompact, (_event, key: ConversationKey) => active().runtime.compact(key));
 
   // GoodJob 工作流：渲染层按当前对话 key 拉最近一次快照；执行中的增量走 workflow:event。

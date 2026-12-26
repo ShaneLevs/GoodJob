@@ -20,6 +20,7 @@ export * from "./models";
 export * from "./notify";
 export * from "./onboarding";
 export * from "./panel";
+export * from "./plan";
 export * from "./resume";
 export * from "./skill";
 export * from "./tasks";
