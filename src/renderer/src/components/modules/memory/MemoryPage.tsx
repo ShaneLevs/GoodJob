@@ -149,7 +149,7 @@ export function MemoryPage() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       <div className="flex shrink-0 flex-wrap items-start gap-3 border-b border-border/60 px-6 py-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-sm font-medium">记忆</h1>
@@ -227,7 +227,7 @@ export function MemoryPage() {
         </nav>
 
         <div className="min-h-0 min-w-0 flex-1 p-3">
-          <div className="h-full min-h-0 overflow-hidden rounded-xl bg-muted/25">
+          <div className="h-full min-h-0 overflow-hidden rounded-lg bg-muted/25">
             {loading ? (
               <div className="grid h-full place-items-center text-xs text-muted-foreground">
                 <LoaderCircle className="size-4 animate-spin" />

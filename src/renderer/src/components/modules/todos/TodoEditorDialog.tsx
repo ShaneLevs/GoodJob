@@ -456,7 +456,7 @@ export function TodoEditorDialog({
               />
             </div>
 
-            <div className="grid min-w-0 gap-2 rounded-xl border border-border/60 bg-muted/20 p-2.5">
+            <div className="grid min-w-0 gap-2 rounded-lg border border-border/60 bg-muted/20 p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-medium text-muted-foreground">备注按钮（可点击跳转）</div>
                 <Button variant="outline" size="xs" onClick={addAction}>
@@ -511,7 +511,7 @@ export function TodoEditorDialog({
                             variant="outline"
                             size="sm"
                             data-todo-target-picker
-                            className="h-8 w-full min-w-0 justify-between gap-2 rounded-2xl border-transparent bg-input/50 px-3 text-left font-normal hover:bg-input/70"
+                            className="h-8 w-full min-w-0 justify-between gap-2 rounded-xl border-transparent bg-input/50 px-3 text-left font-normal hover:bg-input/70"
                             onClick={() => setPickerIndex(index)}
                           >
                             <span

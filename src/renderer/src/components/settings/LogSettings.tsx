@@ -183,7 +183,7 @@ export function LogSettings() {
             )}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border">
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border">
             {page === null ? (
               <p className="p-4 text-xs text-muted-foreground">正在读取…</p>
             ) : page.entries.length === 0 ? (

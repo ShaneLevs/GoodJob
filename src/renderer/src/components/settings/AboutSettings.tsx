@@ -98,7 +98,7 @@ export function AboutSettings() {
       <h1 className="text-lg font-semibold tracking-tight">关于</h1>
       <p className="mt-1 text-sm text-muted-foreground">版本信息、官方网站、开源仓库与自动更新。</p>
 
-      <div className="mt-6 flex items-center gap-3 rounded-xl border p-4">
+      <div className="mt-6 flex items-center gap-3 rounded-lg border p-4">
         <img src={bee} alt="" className="size-12 shrink-0" />
         <div className="min-w-0">
           <p className="text-sm font-semibold">GoodJob</p>
@@ -109,7 +109,7 @@ export function AboutSettings() {
         </Badge>
       </div>
 
-      <div className="mt-4 divide-y rounded-xl border">
+      <div className="mt-4 divide-y rounded-lg border">
         <div className="flex items-center justify-between gap-6 p-4">
           <div className="min-w-0">
             <Label className="text-sm font-medium">版本</Label>

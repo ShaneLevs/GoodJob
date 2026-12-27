@@ -265,8 +265,8 @@ function ModeButton({
       onClick={onClick}
       className={
         selected
-          ? "flex flex-col items-start gap-1 rounded-xl border border-ring bg-muted/60 p-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
-          : "flex flex-col items-start gap-1 rounded-xl border border-dashed border-border/60 p-3 text-left text-muted-foreground outline-none hover:bg-muted/30 focus-visible:ring-[3px] focus-visible:ring-ring/30"
+          ? "flex flex-col items-start gap-1 rounded-lg border border-ring bg-muted/60 p-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+          : "flex flex-col items-start gap-1 rounded-lg border border-dashed border-border/60 p-3 text-left text-muted-foreground outline-none hover:bg-muted/30 focus-visible:ring-[3px] focus-visible:ring-ring/30"
       }
     >
       {icon}

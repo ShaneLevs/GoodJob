@@ -533,7 +533,7 @@ export function VoiceSettings() {
           </span>
         </div>
 
-        <TabsList className="mt-4 h-9 rounded-xl p-1">
+        <TabsList className="mt-4 h-9 rounded-lg p-1">
           <TabsTrigger value="asr" className="h-full rounded-lg px-3">
             <Mic />
             语音识别
@@ -566,7 +566,7 @@ export function VoiceSettings() {
               <SlidersHorizontal className="size-3.5" />
               参数配置
             </div>
-            <div className="divide-y rounded-xl border">
+            <div className="divide-y rounded-lg border">
               {form.asr.provider === "bailian" && (
                 <ConfigRow
                   label="接入域名"
@@ -640,7 +640,7 @@ export function VoiceSettings() {
             </div>
           </section>
 
-          <section className="rounded-xl border p-4">
+          <section className="rounded-lg border p-4">
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-medium">麦克风</h3>
@@ -739,7 +739,7 @@ export function VoiceSettings() {
               <SlidersHorizontal className="size-3.5" />
               参数配置
             </div>
-            <div className="divide-y rounded-xl border">
+            <div className="divide-y rounded-lg border">
               {form.tts.provider === "bailian" && (
                 <ConfigRow
                   label="接入域名"
@@ -984,7 +984,7 @@ export function VoiceSettings() {
             </div>
           </section>
 
-          <section className="rounded-xl border p-4">
+          <section className="rounded-lg border p-4">
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-medium">语音自检</h3>
@@ -1510,7 +1510,7 @@ function ApiKeyInput({
 
 function EngineInfo({ settings }: { settings: VoiceSettingsState }) {
   return (
-    <div className="rounded-xl bg-muted/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+    <div className="rounded-lg bg-muted/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
       <p>
         音频引擎：AOQ（本机采集 / 播放）{settings.sdkVersion ?? "未加载"}
         {settings.sdkError !== null && <span className="text-destructive"> · {settings.sdkError}</span>}

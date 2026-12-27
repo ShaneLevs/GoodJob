@@ -218,7 +218,7 @@ export function UsageSettings() {
       )}
 
       {error !== null && (
-        <div className="mt-4 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div className="mt-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span>{error}</span>
         </div>
@@ -522,7 +522,7 @@ function BreakdownCard({ summary }: { summary: UsageSummary }) {
           aria-label="输入 / 输出 / 缓存 Token 占比"
           aria-valuemin={0}
           aria-valuemax={100}
-          className="flex h-2.5 w-full overflow-hidden rounded-2xl bg-muted"
+          className="flex h-2.5 w-full overflow-hidden rounded-xl bg-muted"
         >
           {TOKEN_KINDS.map((item) => {
             const value = summary.totals[item.kind];

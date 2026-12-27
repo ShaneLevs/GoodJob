@@ -201,7 +201,7 @@ export function StatusHistoryDialog({
 
           {job !== null && (
             <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
-              <section className="grid gap-2 rounded-xl border border-border/60 bg-muted/20 p-3">
+              <section className="grid gap-2 rounded-lg border border-border/60 bg-muted/20 p-3">
                 <h3 className="text-xs font-medium text-muted-foreground">推进状态</h3>
                 {currentEntry !== null && currentFinal ? (
                   <p className="text-xs text-muted-foreground">

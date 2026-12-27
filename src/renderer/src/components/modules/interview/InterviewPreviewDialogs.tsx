@@ -61,7 +61,7 @@ export function JobPreviewDialog({
             </DialogDescription>
           </DialogHeader>
         </div>
-        <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border/60">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border/60">
           {job !== null && (
             <DocumentPreview markdown={job.jd} emptyText="这个岗位还没有填 JD。" />
           )}
@@ -201,7 +201,7 @@ export function ResumePreviewDialog({
             </DialogDescription>
           </DialogHeader>
         </div>
-        <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border/60">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border/60">
           {loading ? (
             <div className="grid h-full place-items-center text-sm text-muted-foreground">
               <span className="flex items-center gap-2">

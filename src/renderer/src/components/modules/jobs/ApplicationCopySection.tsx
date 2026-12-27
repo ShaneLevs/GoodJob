@@ -25,7 +25,7 @@ function CopyStatus({ value }: { value: Job["greeting"] | Job["selfIntro"] }) {
 export function ApplicationCopySection({ job, onOpen }: { job: Job; onOpen: () => void }) {
   return (
     <DetailSection title="投递文案">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-muted/40 p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-muted/40 p-3 text-xs">
         <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="text-muted-foreground">招呼语</span>
           <CopyStatus value={job.greeting} />

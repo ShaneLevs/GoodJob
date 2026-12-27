@@ -98,7 +98,7 @@ export function ReviewPanel({
 
 function GeneratingReviewCard() {
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
         <span className="text-sm font-medium">复盘</span>
         <Badge variant="secondary" className="gap-1">
@@ -134,7 +134,7 @@ function FailedReviewCard({
   onRetry: () => void;
 }) {
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
         <span className="text-sm font-medium">复盘</span>
         <Badge variant="destructive" className="gap-1">
@@ -166,7 +166,7 @@ function LegacyReviewCard({
   review: InterviewReview;
 }) {
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
         <span className="text-sm font-medium">总评</span>
         <ReviewScoreBadge score={review.score} />
@@ -175,7 +175,7 @@ function LegacyReviewCard({
         </span>
       </div>
       <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-auto p-3">
-        <section className="overflow-hidden rounded-xl border border-border/60">
+        <section className="overflow-hidden rounded-lg border border-border/60">
           <DocumentPreview markdown={review.overall} emptyText="总评正文为空。" />
         </section>
 
@@ -248,7 +248,7 @@ function StructuredReviewCard({
   const roundsByNo = new Map(interview.rounds.map((round) => [round.no, round]));
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       <div className="shrink-0 border-b border-border/60 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-sm font-medium">复盘总评</span>
@@ -337,7 +337,7 @@ function DimensionCard({
   return (
     <div
       className={cn(
-        "min-w-0 rounded-xl border p-2.5",
+        "min-w-0 rounded-lg border p-2.5",
         unassessed
           ? "border-dashed border-border/60 bg-muted/30 text-muted-foreground"
           : "border-border/60 bg-card",
@@ -440,7 +440,7 @@ function RoundAssessmentCard({
   const meta = VERDICT_META[assessment.verdict] ?? VERDICT_META.mixed;
   const [referenceOpen, setReferenceOpen] = useState(false);
   return (
-    <li className="min-w-0 rounded-xl border border-border/60 p-2.5">
+    <li className="min-w-0 rounded-lg border border-border/60 p-2.5">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="text-xs font-medium text-muted-foreground">
           第 {assessment.roundNo} {unit}

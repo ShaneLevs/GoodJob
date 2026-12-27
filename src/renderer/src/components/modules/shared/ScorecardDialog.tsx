@@ -254,7 +254,7 @@ function HtmlReport({ html }: { html: string }) {
       sandbox="allow-same-origin"
       srcDoc={srcDoc}
       onLoad={measure}
-      className="w-full rounded-xl border bg-white"
+      className="w-full rounded-lg border bg-white"
       style={{ height }}
     />
   );
@@ -271,7 +271,7 @@ function ReportBody({
   const trace = report.kind === "job" ? (report.report.trace ?? null) : null;
   return (
     <>
-      <div className="mb-4 flex items-center gap-4 rounded-2xl bg-muted/40 p-4">
+      <div className="mb-4 flex items-center gap-4 rounded-xl bg-muted/40 p-4">
         <ScoreDial score={data.score} />
         <div className="min-w-0 flex-1">
           {trace !== null && trace.rawScore !== trace.finalScore && (
@@ -292,7 +292,7 @@ function ReportBody({
               <TraceDimension key={label} label={label} component={component} />
             ))
           : dimensions.map((dimension) => (
-              <div key={dimension.name} className="rounded-xl border border-border/60 p-3">
+              <div key={dimension.name} className="rounded-lg border border-border/60 p-3">
                 <div className="mb-1.5 flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{dimension.name}</span>
                   <Badge
@@ -324,7 +324,7 @@ function ReportBody({
 
       {trace !== null &&
         (trace.caps.length > 0 || trace.hardGaps.length > 0 || trace.missing !== "") && (
-          <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+          <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
             <p className="text-xs font-medium">投递判断</p>
             {trace.missing !== "" && (
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -362,14 +362,14 @@ function ReportBody({
 function FallbackReport({ fallback }: { fallback: JobMatchFallback }) {
   return (
     <>
-      <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
+      <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
         <p className="text-sm font-medium">本次评估未生成匹配度分数</p>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
           模型输出没有通过评分结构或数据完整性校验，已按纯文本保留原文供参考
           {fallback.reason !== "" ? `（${fallback.reason}）` : ""}。需要分数可以点「重新评估」。
         </p>
       </div>
-      <pre className="max-h-[56vh] overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-3 text-xs leading-relaxed break-words whitespace-pre-wrap">
+      <pre className="max-h-[56vh] overflow-y-auto rounded-lg border border-border/60 bg-muted/30 p-3 text-xs leading-relaxed break-words whitespace-pre-wrap">
         {fallback.text.trim() === "" ? "（模型没有返回可展示的文本）" : fallback.text}
       </pre>
       <p className="mt-4 pb-1 text-[11px] text-muted-foreground">
@@ -381,7 +381,7 @@ function FallbackReport({ fallback }: { fallback: JobMatchFallback }) {
 
 function FallbackTextBlock({ fallback }: { fallback: JobMatchFallback }) {
   return (
-    <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+    <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
       <p className="text-xs font-medium">最近一次评估仅返回纯文本</p>
       <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
         没有通过评分结构或数据完整性校验，未生成新分数
@@ -397,7 +397,7 @@ function FallbackTextBlock({ fallback }: { fallback: JobMatchFallback }) {
 function TraceDimension({ label, component }: { label: string; component: JobMatchComponent }) {
   const percent = Math.round((component.score / component.maxScore) * 100);
   return (
-    <div className="rounded-xl border border-border/60 p-3">
+    <div className="rounded-lg border border-border/60 p-3">
       <div className="mb-1.5 flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
         <span className="text-xs text-muted-foreground tabular-nums">

@@ -76,6 +76,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
@@ -1119,6 +1120,7 @@ function ModelEditor({
   /** 新模型只自动填一次：用户之后手动改的字段不再被查询结果覆盖。 */
   const appliedFor = useRef<string | null>(null);
   const lookupSeq = useRef(0);
+  const idInputRef = useRef<HTMLInputElement | null>(null);
   const vision = inputModalities.includes("image");
 
   // 模型 ID 的可选项：从供应商接口读一次，选完不重复读（要重读有刷新按钮）。
@@ -1126,7 +1128,8 @@ function ModelEditor({
   const [remote, setRemote] = useState<RemoteModelInfo[] | null>(null);
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
+  /** 键盘上下选中的候选下标；-1 表示没有。 */
+  const [activeIndex, setActiveIndex] = useState(-1);
 
   // 每次打开都用当前模型重置表单。
   useEffect(() => {
@@ -1150,7 +1153,7 @@ function ModelEditor({
     setRemote(null);
     setFetchError(null);
     setFetching(false);
-    setQuery("");
+    setActiveIndex(-1);
     setCatalog(null);
     setCatalogState("idle");
     setCatalogError(null);
@@ -1243,9 +1246,18 @@ function ModelEditor({
       setContextWindow(String(item.contextWindow));
     }
     setPickerOpen(false);
+    setActiveIndex(-1);
+    idInputRef.current?.focus();
   };
 
-  const keyword = query.trim().toLowerCase();
+  /** 展开候选面板；首次展开时从供应商接口拉一次模型列表。 */
+  const openPicker = (): void => {
+    setPickerOpen(true);
+    if (remote === null && !fetching && onFetchModels !== undefined) void loadModels();
+  };
+
+  // 输入内容本身就是筛选词（同时允许手动填写任意 ID）。
+  const keyword = id.trim().toLowerCase();
   const candidates =
     remote === null
       ? []
@@ -1256,6 +1268,35 @@ function ModelEditor({
               item.id.toLowerCase().includes(keyword) ||
               item.name.toLowerCase().includes(keyword),
           );
+
+  // 输入变化后候选变了，旧的键盘选中下标不再可靠。
+  useEffect(() => {
+    setActiveIndex(-1);
+  }, [id, remote]);
+
+  const handleIdKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!pickerOpen) {
+        openPicker();
+        return;
+      }
+      if (candidates.length > 0) {
+        setActiveIndex((prev) => (prev < 0 ? 0 : Math.min(prev + 1, candidates.length - 1)));
+      }
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (pickerOpen && candidates.length > 0) {
+        setActiveIndex((prev) => (prev <= 0 ? candidates.length - 1 : prev - 1));
+      }
+    } else if (event.key === "Enter") {
+      const active = activeIndex >= 0 ? candidates[activeIndex] : undefined;
+      if (pickerOpen && active !== undefined) {
+        event.preventDefault();
+        pick(active);
+      }
+    }
+  };
 
   const submit = (): void => {
     const trimmedId = id.trim();
@@ -1299,123 +1340,125 @@ function ModelEditor({
             <Label htmlFor="model-id" className="text-xs text-muted-foreground">
               模型 ID
             </Label>
-            {/* 输入框 + 下拉：可以直接手填，也可以从供应商的 /models 里选一个。 */}
-            <div className="flex items-center gap-1.5">
-              <Input
-                id="model-id"
-                spellCheck={false}
-                className="flex-1"
-                value={id}
-                placeholder="例如 gpt-4o、claude-sonnet-4-5"
-                onChange={(event) => {
-                  appliedFor.current = null;
-                  setId(event.target.value);
-                }}
-              />
-              <Popover
-                open={pickerOpen}
-                onOpenChange={(next) => {
-                  setPickerOpen(next);
-                  if (next && remote === null) void loadModels();
-                }}
-              >
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="从接口选择模型"
-                    title="从接口读取模型列表"
-                    disabled={onFetchModels === undefined}
-                  >
-                    <ChevronDown />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" side="bottom" className="w-80 gap-2 p-2">
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-xs text-muted-foreground">
-                      {fetchError !== null
-                        ? "读取失败"
-                        : remote === null
-                          ? "从接口读取模型"
-                          : keyword === ""
-                            ? `共 ${remote.length} 个模型`
-                            : `${candidates.length} / ${remote.length}`}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="重新获取模型列表"
-                      title="重新获取"
-                      disabled={fetching}
-                      onClick={() => void loadModels()}
-                    >
-                      <RefreshCw className={cn(fetching && "animate-spin")} />
-                    </Button>
-                  </div>
-
+            {/* 输入框 + autocomplete：点击 / 聚焦自动展开候选，输入即筛选，也可手动填任意 ID。 */}
+            <Popover
+              open={pickerOpen}
+              onOpenChange={(next) => setPickerOpen(next)}
+            >
+              <PopoverAnchor asChild>
+                <div className="relative flex-1">
                   <Input
-                    autoFocus
+                    id="model-id"
                     spellCheck={false}
-                    className="h-7"
-                    value={query}
-                    placeholder="筛选模型…"
-                    onChange={(event) => setQuery(event.target.value)}
+                    autoComplete="off"
+                    role="combobox"
+                    aria-expanded={pickerOpen}
+                    aria-controls="model-id-options"
+                    aria-autocomplete="list"
+                    className="w-full pr-8"
+                    ref={idInputRef}
+                    value={id}
+                    placeholder="例如 gpt-4o、claude-sonnet-4-5"
+                    onClick={openPicker}
+                    onKeyDown={handleIdKeyDown}
+                    onChange={(event) => {
+                      appliedFor.current = null;
+                      setId(event.target.value);
+                      if (!pickerOpen) openPicker();
+                    }}
                   />
-
-                  {fetchError !== null && (
-                    <p className="px-1 text-xs leading-relaxed break-words text-destructive">
-                      {fetchError}
-                    </p>
-                  )}
-
-                  {fetching && remote === null ? (
-                    <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
-                      <LoaderCircle className="size-3.5 animate-spin" />
-                      正在读取…
-                    </div>
-                  ) : candidates.length === 0 ? (
-                    <p className="px-1 py-4 text-center text-xs text-muted-foreground">
-                      {fetchError !== null
-                        ? "可以直接手填模型 ID。"
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                </div>
+              </PopoverAnchor>
+              <PopoverContent
+                align="start"
+                side="bottom"
+                className="w-(--radix-popover-anchor-width) max-w-[calc(100vw-2rem)] gap-2 p-2"
+                onOpenAutoFocus={(event) => event.preventDefault()}
+                onCloseAutoFocus={(event) => event.preventDefault()}
+              >
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <span className="text-xs text-muted-foreground">
+                    {fetchError !== null
+                      ? "读取失败"
+                      : remote === null
+                        ? "从接口读取模型"
                         : keyword === ""
-                          ? "没有可选的模型，可以直接手填模型 ID。"
-                          : "没有匹配的模型。"}
-                    </p>
-                  ) : (
-                    <div className="max-h-64 overflow-y-auto">
-                      {candidates.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => pick(item)}
-                          className={cn(
-                            "flex w-full flex-col items-start gap-0.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent",
-                            item.id === id.trim() && "bg-accent",
-                          )}
-                        >
-                          <span className="flex w-full items-center gap-2">
-                            <span className="min-w-0 flex-1 truncate text-xs font-medium">
-                              {item.name}
-                            </span>
-                            {item.contextWindow !== undefined && (
-                              <span className="shrink-0 text-[10px] text-muted-foreground">
-                                {formatContext(item.contextWindow)}
-                              </span>
-                            )}
+                          ? `共 ${remote.length} 个模型`
+                          : `${candidates.length} / ${remote.length}`}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="重新获取模型列表"
+                    title="重新获取"
+                    disabled={fetching || onFetchModels === undefined}
+                    onClick={() => void loadModels()}
+                  >
+                    <RefreshCw className={cn(fetching && "animate-spin")} />
+                  </Button>
+                </div>
+
+                {fetchError !== null && (
+                  <p className="px-1 text-xs leading-relaxed break-words text-destructive">
+                    {fetchError}
+                  </p>
+                )}
+
+                {fetching && remote === null ? (
+                  <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                    正在读取…
+                  </div>
+                ) : candidates.length === 0 ? (
+                  <p className="px-1 py-4 text-center text-xs text-muted-foreground">
+                    {fetchError !== null
+                      ? "可以直接手填模型 ID。"
+                      : keyword === ""
+                        ? "没有可选的模型，可以直接手填模型 ID。"
+                        : "没有匹配的模型，可直接按输入的 ID 保存。"}
+                  </p>
+                ) : (
+                  <div
+                    id="model-id-options"
+                    role="listbox"
+                    className="max-h-64 overflow-y-auto"
+                  >
+                    {candidates.map((item, index) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={item.id === id.trim()}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => pick(item)}
+                        className={cn(
+                          "flex w-full flex-col items-start gap-0.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent",
+                          (index === activeIndex || item.id === id.trim()) && "bg-accent",
+                        )}
+                      >
+                        <span className="flex w-full items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                            {item.name}
                           </span>
-                          {/* 展示名和 ID 一样时不重复写两行。 */}
-                          {item.name !== item.id && (
-                            <span className="w-full truncate font-mono text-[11px] text-muted-foreground">
-                              {item.id}
+                          {item.contextWindow !== undefined && (
+                            <span className="shrink-0 text-[10px] text-muted-foreground">
+                              {formatContext(item.contextWindow)}
                             </span>
                           )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </PopoverContent>
-              </Popover>
-            </div>
+                        </span>
+                        {/* 展示名和 ID 一样时不重复写两行。 */}
+                        {item.name !== item.id && (
+                          <span className="w-full truncate font-mono text-[11px] text-muted-foreground">
+                            {item.id}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </PopoverContent>
+            </Popover>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               可以从接口读取列表里选，也可以直接手填任意模型 ID。匹配到 models.dev
               的模型会自动补全名称、窗口与能力。

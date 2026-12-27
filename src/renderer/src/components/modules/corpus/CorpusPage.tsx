@@ -500,7 +500,7 @@ export function CorpusPage() {
                       key={option.key}
                       htmlFor={inputId}
                       data-testid={`corpus-tag-option-${option.name}`}
-                      className="flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-muted/60"
+                      className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-muted/60"
                     >
                       <Checkbox
                         id={inputId}
@@ -621,7 +621,7 @@ export function CorpusPage() {
         {loadError !== null && (
           <div
             role="alert"
-            className="mb-3 flex items-center gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+            className="mb-3 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
           >
             <CircleAlert className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 break-words">{loadError}</span>
@@ -633,7 +633,7 @@ export function CorpusPage() {
         {notice !== null && (
           <div
             role="alert"
-            className="mb-3 flex items-center gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+            className="mb-3 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
           >
             <CircleAlert className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 break-words">{notice}</span>
@@ -694,7 +694,7 @@ export function CorpusPage() {
   })();
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       {header}
       {toolbar}
       {body}
@@ -807,7 +807,7 @@ function CorpusSuggestionBanner({
   if (item.suggestion === null) return null;
   return (
     <div
-      className="rounded-xl border border-primary/20 bg-primary/5 p-2.5"
+      className="rounded-lg border border-primary/20 bg-primary/5 p-2.5"
       data-testid="corpus-suggestion-banner"
     >
       <p className="flex items-center gap-1.5 text-xs font-medium">
@@ -959,7 +959,7 @@ function CorpusCard({
           onOpen();
         }
       }}
-      className="min-w-0 cursor-pointer rounded-2xl border border-border/60 bg-background p-3.5 shadow-xs transition-colors hover:border-border hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className="min-w-0 cursor-pointer rounded-xl border border-border/60 bg-background p-3.5 shadow-xs transition-colors hover:border-border hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     >
       <Badge
         variant="outline"
@@ -1014,7 +1014,7 @@ function CorpusCard({
 
       {hasSuggestion && (
         <div
-          className="mt-3 rounded-xl border border-primary/20 bg-primary/5 p-2.5"
+          className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-2.5"
           data-testid="corpus-suggestion-banner"
         >
           <p className="flex items-center gap-1.5 text-xs font-medium">
@@ -1127,7 +1127,7 @@ function CorpusDetailDialog({
                   ) : (
                     <div
                       data-testid="corpus-detail-answer"
-                      className="rounded-2xl bg-muted/40 p-4 text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90"
+                      className="rounded-xl bg-muted/40 p-4 text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90"
                     >
                       {item.answer}
                     </div>
@@ -1281,7 +1281,7 @@ function CardEditorDialog({
             <label htmlFor="corpus-editor-tags" className="text-xs font-medium">
               标签（可选）
             </label>
-            <div className="flex min-h-8 flex-wrap items-center gap-1.5 rounded-2xl border border-transparent bg-input/50 px-2 py-1.5 transition-[color,box-shadow] duration-200 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30">
+            <div className="flex min-h-8 flex-wrap items-center gap-1.5 rounded-xl border border-transparent bg-input/50 px-2 py-1.5 transition-[color,box-shadow] duration-200 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30">
               {tags.map((tag) => (
                 <Badge key={tag} variant="secondary" className="gap-1 pr-1 font-normal">
                   <span className="max-w-40 truncate">{tag}</span>
@@ -1512,7 +1512,7 @@ function ReviewSuggestionDialog({
               <p className="text-xs font-medium text-muted-foreground">原回答（只读）</p>
               <div
                 data-testid="corpus-original-answer"
-                className="max-h-36 overflow-y-auto rounded-2xl bg-muted/50 p-3 text-sm leading-relaxed break-words whitespace-pre-wrap"
+                className="max-h-36 overflow-y-auto rounded-xl bg-muted/50 p-3 text-sm leading-relaxed break-words whitespace-pre-wrap"
               >
                 {reviewing.originalAnswer.trim() === "" ? (
                   <span className="text-muted-foreground">还没有回答</span>
@@ -1536,7 +1536,7 @@ function ReviewSuggestionDialog({
               />
             </div>
 
-            <div className="rounded-2xl border border-border/60 bg-muted/30 p-3 text-xs leading-relaxed">
+            <div className="rounded-xl border border-border/60 bg-muted/30 p-3 text-xs leading-relaxed">
               <p className="font-medium text-foreground">参考来源</p>
               {source !== null && (
                 <ul className="mt-1.5 grid list-disc gap-1 pl-4 text-muted-foreground">

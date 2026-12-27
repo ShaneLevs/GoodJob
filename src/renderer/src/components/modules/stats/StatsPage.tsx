@@ -146,7 +146,7 @@ export function StatsPage() {
   );
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       <header className="flex shrink-0 flex-wrap items-start gap-3 border-b border-border/60 px-6 py-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-sm font-medium">求职面板</h1>

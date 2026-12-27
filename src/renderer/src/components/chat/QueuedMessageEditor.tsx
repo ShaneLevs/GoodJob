@@ -130,7 +130,7 @@ export function QueuedMessageEditor({
 
   return (
     <form
-      className="rounded-xl border border-border/70 bg-card p-2 shadow-sm"
+      className="rounded-lg border border-border/70 bg-card p-2 shadow-sm"
       onSubmit={(event) => {
         event.preventDefault();
         save();

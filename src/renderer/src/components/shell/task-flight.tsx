@@ -143,7 +143,7 @@ function Ghost({ flight, onArrive }: { flight: Flight; onArrive: () => void }) {
     <span
       ref={ref}
       style={{ left: startX, top: startY }}
-      className="absolute inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-md"
+      className="absolute inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-md"
     >
       <Sparkles className="size-3 text-muted-foreground" />
       {flight.label}

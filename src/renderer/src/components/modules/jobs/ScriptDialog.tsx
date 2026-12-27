@@ -163,7 +163,7 @@ export function ScriptDialog({
               )}
             </div>
 
-            <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border/60">
+            <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border/60">
               {mode === "preview" ? (
                 <DocumentPreview
                   markdown={content}

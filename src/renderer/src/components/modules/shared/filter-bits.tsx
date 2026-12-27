@@ -36,7 +36,7 @@ export function FilterSelect({
         size="sm"
         aria-label={ariaLabel}
         className={cn(
-          "h-7 w-auto min-w-0 max-w-44 gap-1 rounded-xl border-border/50 bg-card px-2 text-xs text-muted-foreground data-[size=sm]:h-7 [&_svg]:size-3",
+          "h-7 w-auto min-w-0 max-w-44 gap-1 rounded-lg border-border/50 bg-card px-2 text-xs text-muted-foreground data-[size=sm]:h-7 [&_svg]:size-3",
           value !== FILTER_ALL && "border-border text-foreground",
           className,
         )}
@@ -72,7 +72,7 @@ export function FilterSearch({
         value={value}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="h-7 rounded-xl border-border/50 bg-card pr-7 pl-7 text-xs"
+        className="h-7 rounded-lg border-border/50 bg-card pr-7 pl-7 text-xs"
         onChange={(event) => onChange(event.target.value)}
       />
       {value !== "" && (

@@ -83,14 +83,14 @@ export function ExportSettings() {
       </div>
 
       {folders.length === 0 ? (
-        <div className="mt-4 flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
+        <div className="mt-4 flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-6 py-10 text-center">
           <FolderX className="size-6 text-muted-foreground" />
           <p className="text-sm text-muted-foreground">
             添加一个文件夹后，就可以在对话里让 Agent 导出 PDF / Word / Excel / CSV 了。
           </p>
         </div>
       ) : (
-        <ul className="mt-4 divide-y rounded-xl border">
+        <ul className="mt-4 divide-y rounded-lg border">
           {folders.map((folder) => {
             const isDefault = folder.key === defaultKey;
             return (
@@ -137,7 +137,7 @@ export function ExportSettings() {
 
       {error !== null && <p className="mt-3 text-xs text-destructive">操作失败：{error}</p>}
 
-      <div className="mt-8 rounded-xl border bg-muted/30 p-4 text-xs text-muted-foreground">
+      <div className="mt-8 rounded-lg border bg-muted/30 p-4 text-xs text-muted-foreground">
         <p className="font-medium text-foreground">支持的格式</p>
         <p className="mt-1">
           PDF（Markdown 排版）、Word（.docx）、Excel（.xlsx）、CSV、Markdown、JSON。

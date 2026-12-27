@@ -498,7 +498,7 @@ export function Composer({
         <div
           role="listbox"
           aria-label="选择 Skill"
-          className="absolute inset-x-0 bottom-full z-50 mb-2 overflow-hidden rounded-2xl border border-border/70 bg-popover p-1.5 text-popover-foreground shadow-lg"
+          className="absolute inset-x-0 bottom-full z-50 mb-2 overflow-hidden rounded-xl border border-border/70 bg-popover p-1.5 text-popover-foreground shadow-lg"
         >
           <div className="px-2.5 pt-1 pb-1 text-xs font-medium text-muted-foreground">Skill</div>
           {filteredSkills.length === 0 ? (
@@ -516,7 +516,7 @@ export function Composer({
                     role="option"
                     aria-selected={active}
                     className={cn(
-                      "flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left outline-none transition-colors",
+                      "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
                       active ? "bg-foreground/[0.07]" : "hover:bg-muted",
                     )}
                     onMouseDown={(event) => event.preventDefault()}
@@ -810,7 +810,7 @@ export function Composer({
                 side="top"
                 align="end"
                 sideOffset={8}
-                className="w-72 gap-0 rounded-2xl p-0"
+                className="w-72 gap-0 rounded-xl p-0"
               >
                 <div className="flex items-center justify-between gap-2 py-1.5 pr-1.5 pl-3">
                   <span className="text-xs font-medium text-muted-foreground">模型</span>
@@ -863,7 +863,7 @@ export function Composer({
                               type="button"
                               aria-pressed={selected}
                               className={cn(
-                                "flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:bg-muted",
+                                "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:bg-muted",
                                 selected && "bg-foreground/[0.06]",
                               )}
                               onClick={() => onSelectModel(option.selection)}

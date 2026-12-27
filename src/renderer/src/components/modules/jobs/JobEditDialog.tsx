@@ -275,7 +275,7 @@ export function JobEditDialog({
             />
           </div>
 
-          <div className="grid gap-3 rounded-xl border border-border/60 bg-muted/30 p-3">
+          <div className="grid gap-3 rounded-lg border border-border/60 bg-muted/30 p-3">
             <div className="grid gap-1.5">
               <Label htmlFor="job-note">投递备注</Label>
               <Textarea

@@ -22,7 +22,7 @@ export function ConversationToolbar({ control }: { control: ConversationControl 
             <History />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={6} className="w-80 gap-0 rounded-2xl p-1">
+        <PopoverContent align="start" sideOffset={6} className="w-80 gap-0 rounded-xl p-1">
           <div className="flex items-center justify-between px-2 py-1.5">
             <span className="text-xs font-medium text-muted-foreground">历史对话</span>
             <span className="text-xs tabular-nums text-muted-foreground/70">
@@ -63,7 +63,7 @@ export function ConversationToolbar({ control }: { control: ConversationControl 
                   <div
                     key={thread.key}
                     className={cn(
-                      "group flex w-full items-center rounded-xl transition-colors hover:bg-foreground/[0.06]",
+                      "group flex w-full items-center rounded-lg transition-colors hover:bg-foreground/[0.06]",
                       active && "bg-foreground/[0.06]",
                     )}
                   >

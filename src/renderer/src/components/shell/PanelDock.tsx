@@ -714,7 +714,7 @@ export function PanelDock({
 
       <section
         ref={sectionRef}
-        className="flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card shadow-sm"
+        className="flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-sm"
         aria-label="数据面板"
       >
         {/*

@@ -41,7 +41,7 @@ export function VoiceInterviewBar({
         : "border-border/50 bg-muted/25";
 
   return (
-    <div className={cn("w-full rounded-t-2xl border-b px-3 py-2 text-xs", tone)}>
+    <div className={cn("w-full rounded-t-xl border-b px-3 py-2 text-xs", tone)}>
       <div className="flex items-center gap-2">
         <StatusIcon phase={phase} busy={busy} level={voice.level} />
         <p

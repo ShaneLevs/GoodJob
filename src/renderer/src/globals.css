@@ -331,19 +331,17 @@ html.dark[data-color="violet"] {
   --color-sidebar-ring: var(--sidebar-ring);
 
   /* 圆角刻度：全站唯一种子是 `:root { --radius }`（10px），下面全是它的表达式，
-     所以改 --radius 一处就能带动整条链。
-     2xl 以上必须在这里定义：不定义就退回 Tailwind 默认的 1rem / 1.5rem / 2rem，
-     链在 2xl 处断掉，卡片、输入框、按钮不再跟着 --radius 走。
+     所以改 --radius 一处就能带动整条链。组件统一用 shadcn 默认档位：
+     控件 / 按钮 / 输入框 / 菜单 rounded-md，对话框 / 标签栏 rounded-lg，
+     卡片 rounded-xl，徽章 / 开关 / 滑块 rounded-full；不要再写 2xl / 3xl。
      （`@theme inline` 会把表达式内联进 utility；只有被 `rounded-[...]` 任意值引用的
-     那一档才会作为变量同时写进 :root，例如 --radius-4xl。） */
+     那一档才会作为变量同时写进 :root。） */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
-  /* dialog / alert-dialog 写的是 `min(var(--radius-4xl), 24px)`：链条再长也封顶 24px。 */
-  --radius-4xl: calc(var(--radius) + 16px);
 
   /* 字号刻度跟着“界面字号”走：改的是字，不是间距（和旧 antd fontSize token 同语义）。 */
   --text-xs: calc(var(--font-base) - 2px);

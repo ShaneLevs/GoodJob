@@ -84,7 +84,7 @@ export function PickerDialog({
             />
           </div>
 
-          <div className="max-h-[50vh] min-h-0 overflow-y-auto rounded-xl border border-border/60 bg-muted/15 p-1">
+          <div className="max-h-[50vh] min-h-0 overflow-y-auto rounded-lg border border-border/60 bg-muted/15 p-1">
             {filtered.length === 0 ? (
               <div className="grid place-items-center px-3 py-10 text-center text-xs text-muted-foreground">
                 {emptyText}

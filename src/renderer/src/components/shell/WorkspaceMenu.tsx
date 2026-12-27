@@ -172,7 +172,7 @@ export function WorkspaceMenu({
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            className="h-8 min-w-0 flex-1 justify-between gap-2 rounded-xl px-2.5 font-normal text-muted-foreground"
+            className="h-8 min-w-0 flex-1 justify-between gap-2 rounded-lg px-2.5 font-normal text-muted-foreground"
             aria-label="切换工作空间"
           >
             <span className="truncate">{current?.name ?? "工作空间"}</span>

@@ -40,9 +40,9 @@ export function PlanBar({ plan }: { plan: TaskPlan }) {
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="rounded-xl border border-border/70 bg-muted/25" data-slot="plan-bar">
+      <div className="rounded-lg border border-border/70 bg-muted/25" data-slot="plan-bar">
         <CollapsibleTrigger
-          className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/30"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/30"
           aria-label={`${title}，${done}/${total} 已完成，${open ? "收起" : "展开"}`}
         >
           {allDone ? (

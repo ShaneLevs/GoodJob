@@ -27,7 +27,7 @@ export interface ModulePageProps {
 
 export function ModuleLoadingCard() {
   return (
-    <div className="flex h-full items-center justify-center rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full items-center justify-center rounded-xl bg-card shadow-sm">
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" />
         正在加载…

@@ -199,7 +199,7 @@ export function InterviewPage({
   return (
     <ResizablePanelGroup orientation="horizontal">
       <ResizablePanel id="interview-list" minSize={LIST_MIN_WIDTH} defaultSize="26%">
-        <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+        <div className="flex h-full flex-col overflow-hidden rounded-xl bg-card shadow-sm">
           <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
             <span className="text-sm font-medium">模拟面试</span>
             {interviews !== null && (
@@ -249,7 +249,7 @@ export function InterviewPage({
       <ResizableHandle className={INTERVIEW_RESIZE_HANDLE_CLASS} />
       <ResizablePanel id="interview-chat" minSize={CHAT_MIN_WIDTH} defaultSize="46%">
         {selected === null ? (
-          <div className="grid h-full place-items-center rounded-2xl bg-card text-sm text-muted-foreground shadow-sm">
+          <div className="grid h-full place-items-center rounded-xl bg-card text-sm text-muted-foreground shadow-sm">
             从左边选一场面试
           </div>
         ) : (
@@ -561,7 +561,7 @@ function InterviewChatLoaded({
     : "还没有可用的模型：在下方选择或去设置配置一个，面试官会自动开始提问。";
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       <div className="shrink-0 border-b border-border/60">
         <div className="flex min-h-11 items-center gap-2 px-3">
           <span className="min-w-0 truncate text-sm font-medium">

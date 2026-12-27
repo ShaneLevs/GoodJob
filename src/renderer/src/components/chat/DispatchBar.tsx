@@ -196,9 +196,9 @@ function ActivityRow({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="rounded-xl border border-border/70 bg-muted/25">
+      <div className="rounded-lg border border-border/70 bg-muted/25">
         <div className="flex items-center gap-1 pr-2">
-          <CollapsibleTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/30">
+          <CollapsibleTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/30">
             {running ? (
               <LoaderCircle className="size-3.5 shrink-0 animate-spin text-primary" />
             ) : failed ? (

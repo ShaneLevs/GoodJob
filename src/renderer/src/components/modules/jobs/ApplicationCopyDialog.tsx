@@ -244,7 +244,7 @@ function CopyFieldEditor({
     <section
       aria-label={`${meta.label}字段`}
       data-copy-field={field}
-      className="grid gap-2 rounded-xl bg-muted/35 p-3"
+      className="grid gap-2 rounded-lg bg-muted/35 p-3"
     >
       <div className="flex flex-wrap items-center gap-1.5">
         {status === "empty" ? (

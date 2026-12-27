@@ -44,7 +44,7 @@ export function MarkdownSettings({ settings, onChange }: MarkdownSettingsProps) 
         简历、话术、调研快照等文档的预览与 PDF 导出排版。
       </p>
 
-      <div className="mt-6 divide-y rounded-xl border">
+      <div className="mt-6 divide-y rounded-lg border">
         <div className="flex items-center justify-between gap-6 p-4">
           <div className="min-w-0">
             <Label className="text-sm font-medium">主题</Label>
@@ -74,7 +74,7 @@ export function MarkdownSettings({ settings, onChange }: MarkdownSettingsProps) 
           示例文档，切换主题后立即生效；深色纸面由「外观」里的预览开关控制。
         </p>
         {/* 高度随内容走：示例完整展示，不在预览框里再套一层滚动。 */}
-        <div className="mt-3 overflow-hidden rounded-xl border">
+        <div className="mt-3 overflow-hidden rounded-lg border">
           <DocumentPreview
             markdown={SAMPLE}
             templateId={settings.themeId}

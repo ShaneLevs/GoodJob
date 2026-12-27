@@ -175,7 +175,7 @@ function WorkflowGraph({
   const layout = useMemo(() => layoutWorkflow(tasks), [tasks]);
 
   return (
-    <div className="overflow-auto rounded-xl border bg-muted/15 p-3">
+    <div className="overflow-auto rounded-lg border bg-muted/15 p-3">
       <div
         className="relative mx-auto"
         style={{ width: layout.width, height: layout.height }}
@@ -227,7 +227,7 @@ function WorkflowGraph({
               title="查看这个子 Agent 的运行结果"
               aria-pressed={selected}
               className={cn(
-                "absolute flex cursor-pointer flex-col justify-between rounded-xl border px-3 py-2 text-left transition-[box-shadow,border-color,background-color] outline-none",
+                "absolute flex cursor-pointer flex-col justify-between rounded-lg border px-3 py-2 text-left transition-[box-shadow,border-color,background-color] outline-none",
                 "focus-visible:ring-[3px] focus-visible:ring-ring/30",
                 statusTone(task.status),
                 selected && "ring-2 ring-primary/25",
@@ -424,7 +424,7 @@ function WorkflowDetail({
           />
 
           {selected !== null && (
-            <div className="rounded-xl border bg-card p-3">
+            <div className="rounded-lg border bg-card p-3">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-medium text-muted-foreground">
                   {AGENT_LABELS[selected.agent]}

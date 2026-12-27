@@ -392,7 +392,7 @@ export function TodoPage({
   return (
     <div className="flex h-full min-h-0">
       {expanded ? (
-        <section className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+        <section className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-sm">
           <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-3">
             <div className="flex items-center gap-1.5">
               <CalendarDays className="size-4 text-muted-foreground" />
@@ -457,7 +457,7 @@ export function TodoPage({
           </div>
         </section>
       ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden rounded-2xl bg-card shadow-sm">
+        <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl bg-card shadow-sm">
           <section className="flex w-[348px] min-w-[280px] max-w-[45%] shrink-0 flex-col border-r border-border/60">
             <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
               <CalendarDays className="size-4 text-muted-foreground" />
@@ -546,7 +546,7 @@ function TodoRow({
       <ContextMenuTrigger asChild>
         <li
           className={cn(
-            "rounded-xl border border-border/60 bg-background/60 p-2.5 transition-colors",
+            "rounded-lg border border-border/60 bg-background/60 p-2.5 transition-colors",
             done && "bg-muted/25",
           )}
         >

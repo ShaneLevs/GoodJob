@@ -85,7 +85,7 @@ function AgentSession({
   }, [autoSend, chat, onAutoSendConsumed]);
 
   return (
-    <div className="h-full overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="h-full overflow-hidden rounded-xl bg-card shadow-sm">
       <ChatPanel
         messages={chat.messages}
         status={chat.status}

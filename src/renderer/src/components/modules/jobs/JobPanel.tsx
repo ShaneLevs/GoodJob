@@ -22,6 +22,7 @@ import { DocumentPreview } from "@/components/document/DocumentPreview";
 import { useTaskLaunch } from "@/components/shell/use-task-launch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatTime } from "@/lib/format";
 import { formatJobLocation, jobMapUrl } from "@/lib/job-location";
@@ -233,50 +234,54 @@ export function JobPanel({
           </div>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           {/* 只保留一个评估按钮：跳过态优先，点击按当前状态决定是否带 force。 */}
-          <Button
-            ref={evaluateTask.buttonRef}
-            variant="outline"
-            size="sm"
-            disabled={evaluateBusy}
-            aria-busy={evaluateBusy}
-            title={
-              forced ? "忽略求职偏好里的硬筛条件，本次强制调用模型评估" : undefined
-            }
-            onClick={evaluate}
-          >
-            {evaluateBusy ? (
-              <LoaderCircle className="animate-spin" />
-            ) : forced ? (
-              <RotateCw />
-            ) : (
-              <Sparkles />
-            )}
-            {evaluateBusy
-              ? "评估中…"
-              : forced
-                ? "强制重跑"
-                : job.matchReport === null && job.matchFallback == null
-                  ? "简历评估"
-                  : "重新评估"}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setInterviewJob(job)}>
-            <Users />
-            模拟面试
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setScriptJob(job)}>
-            <MessageSquareText />
-            话术
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setHistoryOpen(true)}>
-            <Send />
-            状态推进
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setEditing(job)}>
-            <Pencil />
-            编辑
-          </Button>
+          <ButtonGroup>
+            <Button
+              ref={evaluateTask.buttonRef}
+              variant="outline"
+              size="sm"
+              disabled={evaluateBusy}
+              aria-busy={evaluateBusy}
+              title={
+                forced ? "忽略求职偏好里的硬筛条件，本次强制调用模型评估" : undefined
+              }
+              onClick={evaluate}
+            >
+              {evaluateBusy ? (
+                <LoaderCircle className="animate-spin" />
+              ) : forced ? (
+                <RotateCw />
+              ) : (
+                <Sparkles />
+              )}
+              {evaluateBusy
+                ? "评估中…"
+                : forced
+                  ? "强制重跑"
+                  : job.matchReport === null && job.matchFallback == null
+                    ? "简历评估"
+                    : "重新评估"}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setInterviewJob(job)}>
+              <Users />
+              模拟面试
+            </Button>
+          </ButtonGroup>
+          <ButtonGroup>
+            <Button variant="outline" size="sm" onClick={() => setScriptJob(job)}>
+              <MessageSquareText />
+              话术
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setHistoryOpen(true)}>
+              <Send />
+              状态推进
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setEditing(job)}>
+              <Pencil />
+              编辑
+            </Button>
+          </ButtonGroup>
           <Button
             variant="ghost"
             size="sm"
@@ -408,7 +413,7 @@ export function JobPanel({
 
           {job.offer !== null && (
             <DetailSection title="Offer">
-              <div className="grid gap-1 rounded-xl bg-muted/40 p-3 text-sm">
+              <div className="grid gap-1 rounded-lg bg-muted/40 p-3 text-sm">
                 <span>薪资：{job.offer.salary === "" ? "—" : job.offer.salary}</span>
                 <span>期权 / 其他：{job.offer.equity === "" ? "—" : job.offer.equity}</span>
                 {job.offer.note !== "" && (
@@ -446,7 +451,7 @@ export function JobPanel({
           )}
 
           <DetailSection title="JD 原文">
-            <div className="h-72 overflow-hidden rounded-xl border border-border/60">
+            <div className="h-72 overflow-hidden rounded-lg border border-border/60">
               <DocumentPreview markdown={job.jd} emptyText="还没有填 JD。" />
             </div>
           </DetailSection>
@@ -479,7 +484,7 @@ export function JobPanel({
             </Button>
           </div>
         </div>
-        <div className="h-[calc(100%-2.5rem)] overflow-hidden rounded-xl border border-border/60">
+        <div className="h-[calc(100%-2.5rem)] overflow-hidden rounded-lg border border-border/60">
           <ResumeEditorCard
             target={{ kind: "tailored", name: job.id }}
             emptyText="还没有定制稿：在左边对话里让 Agent 基于 JD 和主简历起草一份，或直接在这里写。"

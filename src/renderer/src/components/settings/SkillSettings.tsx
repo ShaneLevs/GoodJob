@@ -160,7 +160,7 @@ export function SkillSettings() {
       )}
 
       {skills.length === 0 ? (
-        <div className="mt-6 flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-12 text-center">
+        <div className="mt-6 flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-6 py-12 text-center">
           <Sparkles className="size-6 text-muted-foreground" />
           <p className="text-sm font-medium">还没有用户 Skill</p>
           <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
@@ -279,7 +279,7 @@ function SkillCard({
     skill.files.find((file) => file.path === activePath) ?? skill.files[0] ?? null;
 
   return (
-    <section className="rounded-xl border">
+    <section className="rounded-lg border">
       <div className="flex items-start gap-2 p-4">
         <button
           type="button"

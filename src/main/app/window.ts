@@ -86,7 +86,12 @@ export function createMainWindow({
   win.on("restore", repaint);
   win.on("focus", repaint);
 
-  win.once("ready-to-show", () => win.show());
+  win.once("ready-to-show", () => {
+    win.show();
+    // 启动即最大化（macOS 上是铺满工作区的 zoom，不是原生全屏）；
+    // 渲染层通过 IPC.windowStateGet / windowState 同步窗控图标。
+    if (!win.isMaximized()) win.maximize();
+  });
 
   /*
    * 托盘模式：叉掉窗口只是隐藏，进程与正在跑的对话继续。

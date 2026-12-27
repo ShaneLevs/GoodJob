@@ -269,7 +269,7 @@ export function NotifySettings() {
             )}
           </section>
 
-          <section className="flex flex-col gap-4 rounded-xl border p-4">
+          <section className="flex flex-col gap-4 rounded-lg border p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <Label className="text-sm font-medium">发信邮箱</Label>

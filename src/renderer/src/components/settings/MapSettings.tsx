@@ -145,7 +145,7 @@ export function MapSettings() {
           </Button>
         </div>
 
-        <div className="rounded-xl border">
+        <div className="rounded-lg border">
           <div className="grid gap-3 p-4">
             <div className="grid gap-1.5">
               <Label htmlFor="map-amap-key">API Key</Label>
@@ -214,7 +214,7 @@ export function MapSettings() {
           </div>
         </div>
 
-        <div className="rounded-xl bg-muted/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+        <div className="rounded-lg bg-muted/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
           <p className="font-medium text-foreground">怎么申请 Key</p>
           <ol className="mt-1 list-decimal space-y-0.5 pl-4">
             <li>打开高德开放平台控制台，注册 / 登录后进入「应用管理」。</li>

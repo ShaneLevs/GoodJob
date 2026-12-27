@@ -37,7 +37,7 @@ export function Sidebar({
     <aside className="flex h-full w-full select-none flex-col px-3 pb-2 pt-1">
       {/* 模块菜单：品牌位（GoodJob）就是第一项，用 Logo + 字标呈现，
       	点它回到 Agent 首页——一列只出现一次 GoodJob。结构与 shadcn sidebar
-      	的 menu-button 一致（rounded-xl / data-active 加底色和 medium），底色按
+      	的 menu-button 一致（rounded-lg / data-active 加底色和 medium），底色按
       	项目约定用 foreground 透明度——--sidebar-accent 在 shell 底色上不可见。 */}
       <nav className="flex flex-col gap-0.5">
         {MODULES.map((item) => {
@@ -49,7 +49,7 @@ export function Sidebar({
               aria-current={active ? "page" : undefined}
               data-active={active || undefined}
               className={cn(
-                "flex w-full items-center gap-2 rounded-xl text-left whitespace-nowrap transition-colors outline-none",
+                "flex w-full items-center gap-2 rounded-lg text-left whitespace-nowrap transition-colors outline-none",
                 "[&_svg]:size-4 [&_svg]:shrink-0 [&>span]:truncate",
                 item.brand
                   ? "h-10 px-2 text-[17px] leading-none font-semibold tracking-tight text-foreground"

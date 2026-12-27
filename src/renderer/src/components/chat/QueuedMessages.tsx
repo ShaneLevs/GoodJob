@@ -57,7 +57,7 @@ export function QueuedMessages({
     <Card
       size="sm"
       aria-label="已排队的消息"
-      className="mb-2 gap-0 rounded-2xl py-0 shadow-sm ring-foreground/10"
+      className="mb-2 gap-0 rounded-xl py-0 shadow-sm ring-foreground/10"
     >
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger asChild>
@@ -110,7 +110,7 @@ export function QueuedMessages({
               return (
                 <div
                   key={item.id}
-                  className="group flex items-start gap-2 rounded-xl px-2 py-1.5 text-sm transition-colors hover:bg-foreground/[0.04]"
+                  className="group flex items-start gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-foreground/[0.04]"
                 >
                   <ListPlus className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">

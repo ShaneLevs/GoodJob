@@ -493,7 +493,7 @@ export function JobSearchPage() {
 
   if (loadError !== null) {
     return (
-      <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+      <div className="flex h-full flex-col overflow-hidden rounded-xl bg-card shadow-sm">
         <PageHeader />
         <div className="min-h-0 flex-1 overflow-y-auto border-t p-6">
           <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -507,7 +507,7 @@ export function JobSearchPage() {
 
   if (prefs === null || form === null) {
     return (
-      <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+      <div className="flex h-full flex-col overflow-hidden rounded-xl bg-card shadow-sm">
         <PageHeader />
         <div className="min-h-0 flex-1 overflow-y-auto border-t p-6">
           <p className="text-sm text-muted-foreground">正在读取求职偏好…</p>
@@ -525,7 +525,7 @@ export function JobSearchPage() {
   const error = actionError ?? autosave.error;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
+    <div className="flex h-full flex-col overflow-hidden rounded-xl bg-card shadow-sm">
       <PageHeader />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -537,7 +537,7 @@ export function JobSearchPage() {
             </div>
           )}
 
-          <section className="flex flex-col gap-3 rounded-xl border p-4">
+          <section className="flex flex-col gap-3 rounded-lg border p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <Label className="text-sm font-medium">偏好方案</Label>
@@ -647,7 +647,7 @@ export function JobSearchPage() {
             )}
           </section>
 
-          <section className="flex flex-col gap-4 rounded-xl border p-4">
+          <section className="flex flex-col gap-4 rounded-lg border p-4">
             <SectionHeader
               title="薪资期望（月薪，单位 K）"
               description="岗位上限低于期望下限、或岗位下限高于期望上限 1.5 倍的，会被跳过。日薪 / 周薪 / 时薪无法与月薪比较，按「无法解析」处理。只填一边时，另一边不设限。"
@@ -694,7 +694,7 @@ export function JobSearchPage() {
             />
           </section>
 
-          <section className="flex flex-col gap-4 rounded-xl border p-4">
+          <section className="flex flex-col gap-4 rounded-lg border p-4">
             <SectionHeader
               title="岗位排除条件"
               description="只看岗位本身：类型、标题 / JD 里的词、招聘者活跃度、Base 地。这部分全部用岗位记录里的字段判断，数据都在。"
@@ -771,7 +771,7 @@ export function JobSearchPage() {
             )}
           </section>
 
-          <section className="flex flex-col gap-4 rounded-xl border p-4">
+          <section className="flex flex-col gap-4 rounded-lg border p-4">
             <SectionHeader
               title="企业排除条件"
               description="看公司档案与 JD 里的公司信息：规模来自公司档案，双休与上下班时间只能从 JD 文字里识别，劳动争议来自公司司法风险调研。识别不到的统一由最后那个开关决定。"
@@ -876,7 +876,7 @@ export function JobSearchPage() {
             />
           </section>
 
-          <section className="flex flex-col gap-4 rounded-xl border p-4">
+          <section className="flex flex-col gap-4 rounded-lg border p-4">
             <SectionHeader
               title="搜索关键词"
               description="不会触发自动搜索。关键词会在生成招呼语与自我介绍时作为关注点带给模型。"
@@ -893,7 +893,7 @@ export function JobSearchPage() {
           </section>
 
           {!cityScope && (
-            <section className="flex flex-col gap-4 rounded-xl border p-4">
+            <section className="flex flex-col gap-4 rounded-lg border p-4">
               <div className="min-w-0">
                 <Label className="text-sm font-medium">评分</Label>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">

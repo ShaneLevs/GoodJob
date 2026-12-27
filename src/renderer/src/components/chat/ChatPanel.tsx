@@ -220,7 +220,7 @@ function InboxReceipt({ headline, text }: { headline?: string; text: string }) {
   const body = text.trim();
   const title = headline?.trim() !== undefined && headline.trim() !== "" ? headline : "子任务回执";
   return (
-    <div className="mx-auto w-full max-w-xl rounded-xl border border-border/70 bg-muted/25 px-3 py-2 text-xs">
+    <div className="mx-auto w-full max-w-xl rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-xs">
       <button
         type="button"
         className="flex w-full items-center gap-2 text-left text-muted-foreground"

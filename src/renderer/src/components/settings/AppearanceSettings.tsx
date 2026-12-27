@@ -97,7 +97,7 @@ function CustomColorControl({
     <div className="flex items-center gap-2">
       <label
         title="从色盘选择颜色"
-        className="relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border border-border shadow-xs transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30"
+        className="relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-border shadow-xs transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30"
         style={{ backgroundColor: current.toLowerCase() }}
       >
         <input
@@ -150,7 +150,7 @@ export function AppearanceSettings({ appearance, onChange }: AppearanceSettingsP
       <h1 className="text-lg font-semibold tracking-tight">外观</h1>
       <p className="mt-1 text-sm text-muted-foreground">设置应用主题和界面文字大小。</p>
 
-      <div className="mt-6 divide-y rounded-xl border">
+      <div className="mt-6 divide-y rounded-lg border">
         <div className="flex items-center justify-between gap-6 p-4">
           <div className="min-w-0">
             <Label className="text-sm font-medium">界面主题</Label>

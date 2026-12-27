@@ -237,7 +237,7 @@ export function OnboardingDialog({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-10">
               <div className="flex items-center gap-3">
-                <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <StepIcon step={step} />
                 </div>
                 <div className="min-w-0">
@@ -258,7 +258,7 @@ export function OnboardingDialog({
                 {stepDescription(step)}
               </p>
 
-              <div className="rounded-2xl border bg-card p-5">
+              <div className="rounded-xl border bg-card p-5">
                 {step === 0 && (
                   <div className="flex flex-col gap-4">
                     <StatusLine

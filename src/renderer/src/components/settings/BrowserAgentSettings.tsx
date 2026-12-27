@@ -234,7 +234,7 @@ export function BrowserAgentSettings() {
 
       <div className="min-h-0 flex-1 overflow-y-auto border-t p-6">
         <div className="flex flex-col gap-6">
-          <section className="flex items-center justify-between gap-4 rounded-xl border p-4">
+          <section className="flex items-center justify-between gap-4 rounded-lg border p-4">
             <div className="min-w-0">
               <Label className="text-sm font-medium">启用浏览器自动化</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -251,7 +251,7 @@ export function BrowserAgentSettings() {
             />
           </section>
 
-          <section className="flex flex-col gap-3 rounded-xl border p-4">
+          <section className="flex flex-col gap-3 rounded-lg border p-4">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <Label className="text-sm font-medium">EGO LITE 检测</Label>
@@ -316,7 +316,7 @@ export function BrowserAgentSettings() {
             )}
           </section>
 
-          <section className="flex items-center justify-between gap-4 rounded-xl border p-4">
+          <section className="flex items-center justify-between gap-4 rounded-lg border p-4">
             <div className="min-w-0">
               <Label className="text-sm font-medium">自动通过所有请求</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -331,7 +331,7 @@ export function BrowserAgentSettings() {
             />
           </section>
 
-          <section className="flex items-center justify-between gap-4 rounded-xl border p-4">
+          <section className="flex items-center justify-between gap-4 rounded-lg border p-4">
             <div className="min-w-0">
               <Label className="text-sm font-medium">永久允许浏览器操作</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -348,7 +348,7 @@ export function BrowserAgentSettings() {
             />
           </section>
 
-          <section className="flex flex-col gap-4 rounded-xl border p-4">
+          <section className="flex flex-col gap-4 rounded-lg border p-4">
             <div className="min-w-0">
               <Label className="text-sm font-medium">投递护栏</Label>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -555,7 +555,7 @@ export function BrowserAgentSettings() {
             </div>
           </section>
 
-          <section className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-xs leading-relaxed">
+          <section className="flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 text-xs leading-relaxed">
             <div className="flex items-center gap-2 font-medium text-foreground">
               <CircleAlert className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               风险与边界（请阅读）

@@ -300,7 +300,7 @@ export function ResumeEditorCard({
   return (
     <div
       className={cn(
-        "flex h-full min-w-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm",
+        "flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-sm",
         className,
       )}
     >
@@ -313,7 +313,7 @@ export function ResumeEditorCard({
               {readOnlyLabel ?? "只读"}
             </span>
           ) : (
-            <div className="flex items-center rounded-xl bg-foreground/[0.06] p-0.5" role="group" aria-label="简历视图">
+            <div className="flex items-center rounded-lg bg-foreground/[0.06] p-0.5" role="group" aria-label="简历视图">
               <ModeButton active={mode === "edit"} onClick={() => setMode("edit")}>
                 编辑
               </ModeButton>

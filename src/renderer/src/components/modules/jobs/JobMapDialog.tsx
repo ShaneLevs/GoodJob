@@ -827,7 +827,7 @@ export function JobMapDialog({
 
               <section className="grid gap-2 border-t border-border/60 pt-4">
                 {crossCity && homePlace !== null && workPlace !== null ? (
-                  <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs leading-relaxed">
+                  <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs leading-relaxed">
                     <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" />
                     <span>
                       居住地（{homePlace.city}）与工作地点（{workPlace.city}）不在同一城市，
@@ -835,7 +835,7 @@ export function JobMapDialog({
                     </span>
                   </div>
                 ) : visibleRoute !== null ? (
-                  <div className="grid gap-1.5 rounded-xl bg-muted/40 p-3">
+                  <div className="grid gap-1.5 rounded-lg bg-muted/40 p-3">
                     <div className="flex items-baseline gap-2">
                       <span className="text-lg font-semibold tracking-tight tabular-nums">
                         {formatMapDuration(visibleRoute.durationSeconds)}
