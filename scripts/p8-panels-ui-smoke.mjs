@@ -485,10 +485,11 @@ try {
       (node) => (node.textContent ?? "").includes("面板走查科技"),
     );
     if (!button) return "no row";
+    if (!(button.textContent ?? "").includes("2 个岗位")) return "no count";
     window.__tap(button);
     return "ok";
   })()`);
-  assertEqual(companyRow, "ok", "公司列表里有走查公司");
+  assertEqual(companyRow, "ok", "公司列表里有走查公司且显示 2 个岗位");
   await sleep(900);
   layout = await evaluate(LAYOUT_EXPR);
   assertEqual(layout.activeTab, "面板走查科技", "点公司行新开 company 页签");
@@ -502,6 +503,7 @@ try {
     "注册地",
     "劳动争议",
     "1 件",
+    "查看岗位（2）",
   ]) {
     assert(profileText.includes(label), `公司资料里有「${label}」`);
   }
@@ -588,6 +590,36 @@ try {
   })()`);
   assertEqual(closedEdit, "ok", "编辑弹窗能取消");
   await sleep(500);
+
+  // 跳岗位：公司详情点「查看岗位」，切到岗位列表并把公司名筛进搜索框。
+  console.log("③-c 公司详情跳岗位");
+  const jumpedToJobs = await evaluate(`(() => {
+    const button = [...document.querySelectorAll('section[aria-label="数据面板"] button')].find(
+      (node) => (node.textContent ?? "").trim().startsWith("查看岗位"),
+    );
+    if (!button) return "no button";
+    window.__tap(button);
+    return "ok";
+  })()`);
+  assertEqual(jumpedToJobs, "ok", "公司详情有「查看岗位」按钮");
+  await sleep(700);
+  layout = await evaluate(LAYOUT_EXPR);
+  assertEqual(layout.activeTab, "岗位", "点「查看岗位」后切到岗位列表页签");
+  const jumpedFilter = await evaluate(`(() => {
+    const input = document.querySelector('section[aria-label="数据面板"] input[aria-label="搜岗位 / 公司 / JD"]');
+    const rows = [...document.querySelectorAll('section[aria-label="数据面板"] li')];
+    return {
+      value: input ? input.value : null,
+      rows: rows.length,
+      text: rows.map((row) => row.textContent ?? "").join("|"),
+    };
+  })()`);
+  assertEqual(jumpedFilter.value, "面板走查科技", "岗位搜索框里显示公司名");
+  assertEqual(jumpedFilter.rows, 2, "岗位列表筛出这家公司的两个岗位");
+  assert(
+    jumpedFilter.text.includes("后端") && jumpedFilter.text.includes("前端"),
+    "筛出来的正是这家公司的岗位",
+  );
 
   // ———————————————— ④ 页签幂等 ————————————————
   console.log("④ 页签幂等");

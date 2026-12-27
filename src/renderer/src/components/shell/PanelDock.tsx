@@ -25,7 +25,12 @@ import type {
   PanelRef,
   WorkspaceUiState,
 } from "@shared/types";
-import { DEFAULT_PANEL_WIDTH, MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "@shared/types";
+import {
+  DEFAULT_PANEL_WIDTH,
+  MAX_PANEL_WIDTH,
+  MIN_PANEL_WIDTH,
+  defaultJobsPanelFilter,
+} from "@shared/types";
 
 import { SubagentLiveDialog } from "@/components/chat/SubagentLiveDialog";
 import { useDispatchBoard } from "@/components/chat/use-dispatch-board";
@@ -662,7 +667,18 @@ export function PanelDock({
         }
       />
     ) : active.kind === "company" && active.targetId !== undefined ? (
-      <CompanyPanel companyId={active.targetId} onCloseSelf={panelHost.onCloseSelf} />
+      <CompanyPanel
+        companyId={active.targetId}
+        onCloseSelf={panelHost.onCloseSelf}
+        onOpenJobs={(companyName) => {
+          // 跳到岗位列表：搜索框里填公司名，其余筛选复位，避免旧筛选把这家公司的岗位藏掉。
+          onFilterChange({
+            kind: "jobs",
+            filter: { ...defaultJobsPanelFilter(), query: companyName },
+          });
+          openPanel({ id: "jobs", kind: "jobs" });
+        }}
+      />
     ) : active.kind === "workflow" ? (
       <WorkflowPanel
         workflow={workflow}

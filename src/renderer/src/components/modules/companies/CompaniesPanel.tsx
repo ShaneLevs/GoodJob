@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Building2, LoaderCircle, Plus } from "lucide-react";
+import { Briefcase, Building2, LoaderCircle, Plus } from "lucide-react";
 
 import {
   defaultCompaniesPanelFilter,
   type CompaniesPanelFilter,
   type Company,
+  type Job,
 } from "@shared/types";
 
 import { DocumentPreview } from "@/components/document/DocumentPreview";
@@ -40,13 +41,15 @@ import { useDomainChange } from "../shared/use-domain-change";
 import { ResumeMarkdownEditor } from "../shared/ResumeMarkdownEditor";
 import { DetailGrid, DetailItem, DetailSection, ExternalLink } from "../shared/detail-bits";
 
-/** 公司数据的读取与订阅（列表面板与详情面板共用）。 */
+/** 公司数据的读取与订阅（列表面板与详情面板共用）；岗位只用来统计每家公司的岗位数。 */
 function useCompanies(): {
   companies: Company[] | null;
+  jobs: Job[] | null;
   error: string | null;
   reload: () => void;
 } {
   const [companies, setCompanies] = useState<Company[] | null>(null);
+  const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback((): void => {
     setError(null);
@@ -56,11 +59,25 @@ function useCompanies(): {
       .catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : String(cause));
       });
+    void window.goodjob.jobs
+      .list()
+      .then(setJobs)
+      .catch(() => setJobs([]));
   }, []);
   useEffect(() => reload(), [reload]);
-  // Agent 建档岗位时可能顺手建了公司：这里跟着刷新，不用切面板。
-  useDomainChange(["companies"], reload);
-  return { companies, error, reload };
+  // Agent 建档岗位时可能顺手建了公司，或新增了岗位：两类变化都刷新，岗位数跟着更新。
+  useDomainChange(["companies", "jobs"], reload);
+  return { companies, jobs, error, reload };
+}
+
+/** 每家公司的岗位数（job.companyId 指向公司；悬空引用不计入）。 */
+function jobCountsOf(jobs: readonly Job[] | null): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const job of jobs ?? []) {
+    if (job.companyId === null) continue;
+    counts.set(job.companyId, (counts.get(job.companyId) ?? 0) + 1);
+  }
+  return counts;
 }
 
 /**
@@ -76,7 +93,8 @@ export function CompaniesPanel({
   onFilterChange: (next: CompaniesPanelFilter) => void;
   onOpenCompany: (companyId: string) => void;
 }) {
-  const { companies, error, reload } = useCompanies();
+  const { companies, jobs, error, reload } = useCompanies();
+  const jobCounts = useMemo(() => jobCountsOf(jobs), [jobs]);
   const [creating, setCreating] = useState(false);
   // 筛选条件住在 App 里：切页签 / 收起右栏不丢，Agent 也能通过 panel_filter 改。
   const { query, city: cityFilter, industry: industryFilter } = filter;
@@ -253,9 +271,12 @@ export function CompaniesPanel({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{company.name}</span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-                      <span>{company.industry === "" ? "未填行业" : company.industry}</span>
+                      {company.industry === "" ? "未填行业" : company.industry}
                       {company.city !== "" && <span>{company.city}</span>}
                       {company.scale !== "" && <span>{company.scale}</span>}
+                      {jobs !== null && (
+                        <span>{jobCounts.get(company.id) ?? 0} 个岗位</span>
+                      )}
                       {company.research.trim() !== "" && <span>有调研</span>}
                       {company.legal.laborDisputeCount !== null && company.legal.laborDisputeCount > 0 && (
                         <span className="text-warning">劳动争议 {company.legal.laborDisputeCount}</span>
@@ -552,11 +573,18 @@ export function CompanyEditDialog({
 export function CompanyPanel({
   companyId,
   onCloseSelf,
+  onOpenJobs,
 }: {
   companyId: string;
   onCloseSelf: () => void;
+  /** 跳到岗位列表并把搜索框筛成这家公司的名字。 */
+  onOpenJobs: (companyName: string) => void;
 }) {
-  const { companies, reload } = useCompanies();
+  const { companies, jobs, reload } = useCompanies();
+  const jobCount = useMemo(() => {
+    if (jobs === null) return null;
+    return jobs.filter((job) => job.companyId === companyId).length;
+  }, [jobs, companyId]);
   const company = useMemo(
     () => (companies === null ? null : (companies.find((item) => item.id === companyId) ?? null)),
     [companies, companyId],
@@ -642,6 +670,15 @@ export function CompanyPanel({
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <Button variant="outline" size="sm" onClick={() => setEditing(company)}>
             编辑资料
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenJobs(company.name)}
+            title="在岗位列表里筛选这家公司的岗位"
+          >
+            <Briefcase />
+            {jobCount === null ? "查看岗位" : `查看岗位（${jobCount}）`}
           </Button>
           <Button
             variant="ghost"
