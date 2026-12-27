@@ -367,7 +367,8 @@ AgentRuntime ◀── steering.queue(回执) ◀── InboxStore（conversatio
 - **提示词（硬性规则）**：写在 `agent/tool-guide.ts` 的「任务清单」类别 + `instructions.ts` 主 Agent 总纲，
   以及 `orchestrator.ts` 的派发工具描述——何时建（3 步以上 / 多轮工具 / 会派发 / 多对象 / 长任务）、
   执行中何时更新状态、收尾前必须 `plan_read` 逐条对账（本轮能做完的全打勾；需要用户确认才能继续的
-  保留 pending 并停下问）、派发子 Agent 时由主 Agent 维护清单、小任务不建清单、旧清单与本轮无关时清空。
+  保留 pending 并停下问）、对账后清单全 done 时必须 `plan_write({ items: [] })` 清空让清单条消失
+  （还有 pending 才保留）、派发子 Agent 时由主 Agent 维护清单、小任务不建清单、旧清单与本轮无关时清空。
   同一套手册里把「复杂 / 长任务优先派发」写成明确触发条件（≥ 3 步、批量对象、网页调研、大段产出、
   预计几分钟以上），只有一两步的小事才自己直接做。
 

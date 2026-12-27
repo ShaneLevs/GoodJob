@@ -56,8 +56,8 @@ export function planTools(deps: AgentDeps, key: ConversationKey): ToolSet {
     plan_write: tool({
       description:
         "整体写入 / 替换当前对话的 To Do 清单（界面对话框上方实时显示，用户可折叠）。" +
-        "items 是完整清单：省略的旧条目会被删掉；传空数组清空清单。" +
-        "长任务动手前先列清单（2–7 项，每项是一步可验证的产出），开始做某步改成 in_progress（最多一条），做完立刻改成 done；收尾前逐条核对。",
+        "items 是完整清单：省略的旧条目会被删掉；传空数组清空清单（界面上的清单条随之消失）。" +
+        "长任务动手前先列清单（2–7 项，每项是一步可验证的产出），开始做某步改成 in_progress（最多一条），做完立刻改成 done；收尾前逐条核对，清单已全部 done 时用空数组清空，只有还有待用户确认的 pending 才保留。",
       inputSchema: z.object({
         title: z.string().min(1).max(60).optional().describe("可选清单标题（给用户看，如「岗位批量评估」）；省略沿用上一次的标题"),
         items: z
