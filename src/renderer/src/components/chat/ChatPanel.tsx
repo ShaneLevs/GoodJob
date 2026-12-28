@@ -417,7 +417,7 @@ export function ChatPanel({
                   <MessageCircleDashed />
                 </EmptyMedia>
                 <EmptyTitle>{emptyTitle}</EmptyTitle>
-                <EmptyDescription>{emptyDescription}</EmptyDescription>
+                {emptyDescription ? <EmptyDescription>{emptyDescription}</EmptyDescription> : null}
               </EmptyHeader>
             </Empty>
           </div>

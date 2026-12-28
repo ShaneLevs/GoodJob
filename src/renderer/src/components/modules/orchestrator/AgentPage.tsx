@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import type { ConversationKey, UploadedFileMeta } from "@shared/types";
 
@@ -7,6 +7,8 @@ import { ConversationPane, type ConversationControl } from "@/components/chat/co
 import type { ModuleChat } from "@/components/chat/use-module-chat";
 
 import type { ModulePageProps } from "../shared/module-page";
+
+import { agentGreeting } from "./empty-greeting";
 
 /**
  * 「GoodJob」主 Agent 页：整个应用唯一的对话入口。
@@ -84,6 +86,8 @@ function AgentSession({
     onAutoSendConsumed?.();
   }, [autoSend, chat, onAutoSendConsumed]);
 
+  const greeting = useMemo(() => agentGreeting(conversation.activeKey), [conversation.activeKey]);
+
   return (
     <div className="h-full overflow-hidden rounded-xl bg-card shadow-sm">
       <ChatPanel
@@ -91,8 +95,7 @@ function AgentSession({
         status={chat.status}
         errorText={chat.errorText}
         models={props.models}
-        emptyTitle="把目标交给 GoodJob"
-        emptyDescription="简历、岗位、公司都在右边。你可以直接让我改简历、整理岗位、查公司，或把一件事拆给几个子 Agent 并行做。"
+        emptyTitle={greeting}
         placeholder="例如：把这个岗位的 JD 存进岗位库，再按它改一版定制简历"
         onSelectModel={props.onSelectModel}
         onOpenModelSettings={props.onOpenModelSettings}
