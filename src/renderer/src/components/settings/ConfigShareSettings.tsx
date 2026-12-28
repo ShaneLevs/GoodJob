@@ -91,16 +91,11 @@ export function ConfigShareSettings({ onSaved }: ConfigShareSettingsProps) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6">
       <h1 className="text-lg font-semibold tracking-tight">配置分享</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        把模型供应商和语音模型的配置导出成一串文本发给别人；对方在下面粘贴导入，
-        不用再一项项填就能直接对话和语音面试。
-      </p>
 
       <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed">
         <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
         <span>
-          <strong>分享字符串里含明文 API Key</strong>
-          （只做简单编码，不是安全保护）。任何拿到这串的人都能直接使用你的模型 /
+          <strong>分享字符串里含明文 API Key</strong>。任何拿到这串的人都能直接使用你的模型 /
           语音额度，请只发给信任的人，别贴到公开群、截图或代码仓库。
           怀疑泄露时去对应供应商后台吊销或更换 Key。导入不会覆盖你本地的供应商，
           语音配置则会被替换。
