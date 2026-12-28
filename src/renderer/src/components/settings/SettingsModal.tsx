@@ -15,6 +15,7 @@ import {
   Palette,
   Plug,
   ScrollText,
+  Share2,
   Sparkles,
 } from "lucide-react";
 
@@ -32,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { AboutSettings } from "./AboutSettings";
 import { AppearanceSettings as AppearanceSettingsPane } from "./AppearanceSettings";
 import { BrowserAgentSettings } from "./BrowserAgentSettings";
+import { ConfigShareSettings } from "./ConfigShareSettings";
 import { ConversationArchiveSettings } from "./ConversationArchiveSettings";
 import { ExportSettings } from "./ExportSettings";
 import { LogSettings } from "./LogSettings";
@@ -50,6 +52,7 @@ export type SettingsSection =
   | "archive"
   | "models"
   | "voice"
+  | "configShare"
   | "skills"
   | "browser"
   | "exports"
@@ -83,6 +86,7 @@ const NAV_GROUPS: {
       { key: "models", label: "模型设置", icon: <Plug /> },
       { key: "usage", label: "用量统计", icon: <ChartBar /> },
       { key: "voice", label: "语音模型", icon: <AudioLines /> },
+      { key: "configShare", label: "配置分享", icon: <Share2 /> },
       { key: "skills", label: "Skill 管理", icon: <Sparkles /> },
       { key: "browser", label: "浏览器", icon: <Globe /> },
       { key: "exports", label: "导出位置", icon: <FolderOutput /> },
@@ -234,6 +238,8 @@ export function SettingsModal({
               <ExportSettings />
             ) : section === "voice" ? (
               <VoiceSettings />
+            ) : section === "configShare" ? (
+              <ConfigShareSettings onSaved={onSaved} />
             ) : section === "skills" ? (
               <SkillSettings />
             ) : models === null ? (

@@ -66,6 +66,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p39-archive-purge-smoke.mjs` | 归档记录全部删除 | 一次清空当前工作空间全部归档（跨 scope）、保留未归档对话与磁盘文件、索引同步、晚到 sync 不复活、重复调用幂等、重新加载一致 |
 | `p40-todo-smoke.mjs` | 待办 / 面试阶段定时提醒 | 默认流水线一面·二面·终面与旧「面试中」迁移（pipeline + 岗位时间线）、TodosStore 校验 / 0600 / 提醒标记清空、未来面试阶段自动生成待办、提前提醒与开始时间双触发 + 去重 + 邮件失败兜底、主 Agent `todo_*` 完整 CRUD |
 | `p41-plan-smoke.mjs` | 任务清单（To Do 清单） | 清单存在对话文件 `plan` 字段（落盘 0600 / 重读 / 旧文件兼容 / 归档保留 / 删除跟着清 / 已删不复活 / 同步消息不覆盖）、归一（项数上限 / 单条裁剪 / id 去重 / 仅一条 `in_progress`）、主 Agent `plan_write` / `plan_read`（按内容沿用 id / 整体替换 / 空数组清空 / 推送事件与摘要）、子 Agent 不挂 `plan_*` |
+| `p43-config-share-smoke.mjs` | 配置分享（模型 + 语音导出 / 导入） | 导出为短 `GJ1.` 串（不含明文 Key / 供应商名）、新环境导入后默认模型与 TTS / ASR Key 可直接用且落盘仍是密文、同 id 导入不复用 / 不改写本地供应商（不把本机 Key 引到新端点）、篡改 / 截断 / 错误前缀 / 非 https Base URL / 非法语音域名被拒 |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 

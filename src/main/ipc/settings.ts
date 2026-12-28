@@ -20,6 +20,7 @@ import {
 import { resolveExportTemplateId } from "../services/export-template";
 import { listSystemFonts } from "../services/fonts";
 import { exportPdf, fitPdfToOnePage, previewPdf } from "../services/pdf-export";
+import { decodeConfigBundle, encodeConfigBundle, type ConfigBundle } from "../services/config-bundle";
 import { lookupModelCatalog } from "../services/model-catalog";
 import { readUsageStats } from "../services/usage-stats";
 import { fetchModelList, testModel } from "../services/model-probe";
@@ -113,6 +114,37 @@ export function registerSettingsIpc(deps: IpcDeps): void {
     browserSettings.guardStatus(Date.now(), browser.currentHost() || null),
   );
   ipcMain.handle(IPC.agentGuardUnlock, () => browserSettings.unlockGuard());
+
+  // —— 配置分享：模型 + 语音（内含明文 Key）编成一段可粘贴字符串，只在 main 编解码 ——
+  ipcMain.handle(IPC.configShareExport, async () => {
+    const bundle: ConfigBundle = {};
+    const sharedModels = await models.exportConfig();
+    if (sharedModels !== null) bundle.models = sharedModels;
+    const sharedVoice = await deps.voiceSettings.exportConfig();
+    if (sharedVoice !== null) bundle.voice = sharedVoice;
+    if (bundle.models === undefined && bundle.voice === undefined) {
+      throw new Error("还没有可导出的模型或语音配置。");
+    }
+    return encodeConfigBundle(bundle);
+  });
+  ipcMain.handle(IPC.configShareImport, async (_event, text: unknown) => {
+    if (typeof text !== "string") throw new Error("先粘贴配置分享字符串。");
+    const bundle = decodeConfigBundle(text);
+    const modelStats =
+      bundle.models === undefined ? null : await models.importConfig(bundle.models);
+    const voiceStats =
+      bundle.voice === undefined ? null : await deps.voiceSettings.importConfig(bundle.voice);
+    return {
+      models: await models.toPublic(),
+      voice: await deps.voiceSettings.toPublic(),
+      summary: {
+        providers: modelStats?.providers ?? 0,
+        models: modelStats?.models ?? 0,
+        voice: voiceStats !== null,
+        keys: (modelStats?.keys ?? 0) + (voiceStats?.keys ?? 0),
+      },
+    };
+  });
 
   ipcMain.handle(IPC.modelsGet, () => models.toPublic());
   ipcMain.handle(IPC.modelsSave, (_event, draft: ModelsDraft) => models.save(draft));

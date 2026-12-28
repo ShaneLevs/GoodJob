@@ -23,6 +23,13 @@ import {
   VOLCENGINE_DEFAULT_VOICE,
 } from "../services/voice/catalog";
 import { writeJsonFile, type RootPaths } from "../workspace/paths";
+import {
+  MAX_LABEL_CHARS,
+  MAX_SECRET_CHARS,
+  MAX_URL_CHARS,
+  type SharedVoice,
+  type SharedVoiceModel,
+} from "../services/config-bundle";
 
 const VERSION = 1;
 
@@ -126,6 +133,86 @@ export class VoiceSettingsStore {
       microphone: this.micAccess(),
       sdkVersion: sdk.version,
       sdkError: sdk.error,
+    };
+  }
+
+  /**
+   * 导出分享用语音配置（含明文 API Key）。TTS / ASR 都没配 Key 时返回 null，
+   * 这样调用方可以省掉 voice 段，导入时也不会把对方的语音配置清掉。
+   */
+  async exportConfig(): Promise<SharedVoice | null> {
+    const ttsKey =
+      this.doc.tts.apiKeyEncrypted === null
+        ? null
+        : await this.decrypt(this.doc.tts.apiKeyEncrypted);
+    const asrKey =
+      this.doc.asr.apiKeyEncrypted === null
+        ? null
+        : await this.decrypt(this.doc.asr.apiKeyEncrypted);
+    if (ttsKey === null && asrKey === null) return null;
+    return {
+      tts: {
+        provider: this.doc.tts.provider,
+        endpoint: this.doc.tts.endpoint,
+        model: this.doc.tts.model,
+        voice: this.doc.tts.voice,
+        speed: this.doc.tts.speed,
+        apiKey: ttsKey,
+      },
+      asr: {
+        provider: this.doc.asr.provider,
+        endpoint: this.doc.asr.endpoint,
+        model: this.doc.asr.model,
+        voice: "",
+        speed: VOICE_SPEED.default,
+        apiKey: asrKey,
+      },
+    };
+  }
+
+  /** 导入分享配置：整份替换 TTS / ASR 当前配置，Key 用本机 safeStorage 重新加密落盘。 */
+  async importConfig(bundle: SharedVoice): Promise<{ keys: number }> {
+    if (!isVoiceBundle(bundle)) throw new Error("配置里的语音数据不合法。");
+    const tts = await this.importModel("tts", bundle.tts);
+    const asr = await this.importModel("asr", bundle.asr);
+    this.doc = { version: VERSION, tts, asr };
+    await this.persist();
+    return {
+      keys: [tts, asr].filter((item) => item.apiKeyEncrypted !== null).length,
+    };
+  }
+
+  private async importModel(
+    kind: "tts" | "asr",
+    input: SharedVoiceModel,
+  ): Promise<StoredVoiceModel> {
+    const provider = requireProvider(input.provider, kind);
+    const fallback = defaultModel(kind, provider);
+    const rawKey =
+      typeof input.apiKey === "string" && input.apiKey.trim() !== "" ? input.apiKey.trim() : null;
+    if (rawKey !== null && rawKey.length > MAX_SECRET_CHARS) {
+      throw new Error("语音 API Key 过长。");
+    }
+    const endpoint = provider === "bailian" ? normalizeImportedEndpoint(input.endpoint) : "";
+    const model = normalizeImportedLabel(input.model, fallback.model);
+    const voice = kind === "tts" ? normalizeImportedLabel(input.voice, fallback.voice) : "";
+    const speed =
+      kind === "tts" && provider !== "assemblyai"
+        ? normalizeSpeed(input.speed, fallback.speed)
+        : VOICE_SPEED.default;
+    const encrypted = rawKey === null ? null : await this.encrypt(rawKey);
+    return {
+      provider,
+      endpoint,
+      model,
+      voice,
+      speed,
+      apiKeyEncrypted: encrypted,
+      keys: {
+        bailian: provider === "bailian" ? encrypted : null,
+        volcengine: provider === "volcengine" ? encrypted : null,
+        assemblyai: provider === "assemblyai" ? encrypted : null,
+      },
     };
   }
 
@@ -453,6 +540,31 @@ export const VOICE_DEFAULTS = {
     asrModel: ASSEMBLYAI_DEFAULT_ASR_MODEL,
   },
 } as const;
+
+
+function isVoiceBundle(value: unknown): value is SharedVoice {
+  return isRecord(value) && isRecord(value.tts) && isRecord(value.asr);
+}
+
+function requireProvider(input: unknown, kind: "tts" | "asr"): VoiceProvider {
+  if (input === "bailian" || input === "volcengine" || input === "assemblyai") return input;
+  throw new Error(`${kind === "tts" ? "语音合成" : "语音识别"}的供应商不认识。`);
+}
+
+function normalizeImportedEndpoint(value: unknown): string {
+  const endpoint = typeof value === "string" ? normalizeEndpoint(value) : "";
+  if (endpoint === "") throw new Error("语音配置缺少接入域名。");
+  if (endpoint.length > MAX_URL_CHARS || !/^[a-z0-9.-]+(:[0-9]{1,5})?$/i.test(endpoint)) {
+    throw new Error(`语音接入域名不合法：${endpoint.slice(0, 60)}`);
+  }
+  return endpoint;
+}
+
+function normalizeImportedLabel(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const text = value.trim().slice(0, MAX_LABEL_CHARS);
+  return text === "" ? fallback : text;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

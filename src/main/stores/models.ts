@@ -23,6 +23,15 @@ import {
 } from "@shared/types";
 
 import { writeJsonFile, type RootPaths } from "../workspace/paths";
+import {
+  MAX_LABEL_CHARS,
+  MAX_MODELS_PER_PROVIDER,
+  MAX_PROVIDERS,
+  MAX_SECRET_CHARS,
+  MAX_URL_CHARS,
+  type SharedModels,
+  type SharedProvider,
+} from "../services/config-bundle";
 
 const VERSION = 1;
 
@@ -149,6 +158,141 @@ export class ModelsStore {
       autoFallback: this.doc.autoFallback,
       canStoreKey: this.keyStorageAvailable !== false,
     };
+  }
+
+  /**
+   * 导出分享用配置（含明文 API Key）。没有任何供应商时返回 null，
+   * 这样调用方可以把整个 models 段省掉。只在 main 内存里出现，绝不回渲染层。
+   */
+  async exportConfig(): Promise<SharedModels | null> {
+    if (this.doc.providers.length === 0) return null;
+    const providers: SharedProvider[] = [];
+    for (const provider of this.doc.providers) {
+      providers.push({ ...toProviderConfig(provider), apiKey: await this.decrypt(provider) });
+    }
+    return {
+      providers,
+      defaultModel: copySelection(this.doc.defaultModel),
+      subagentModel: copySelection(this.doc.subagentModel),
+      compactionThreshold: this.doc.compactionThreshold,
+      autoFallback: this.doc.autoFallback,
+    };
+  }
+
+  /**
+   * 导入分享配置：每次都给导入的供应商生成新 id 并追加到现有列表，
+   * 不改动本地已有供应商的端点 / Key（避免构造恶意分享串把本机 Key 引到别的地址）。
+   * 默认模型指向导入的供应商时一起切换过去。
+   */
+  async importConfig(
+    bundle: SharedModels,
+  ): Promise<{ providers: number; models: number; keys: number }> {
+    if (!isRecord(bundle) || !Array.isArray(bundle.providers)) {
+      throw new Error("配置里的模型数据不合法。");
+    }
+    if (bundle.providers.length > MAX_PROVIDERS) {
+      throw new Error(`一次最多导入 ${MAX_PROVIDERS} 个模型供应商。`);
+    }
+    const idMap = new Map<string, string>();
+    const imported: StoredProvider[] = [];
+    let modelCount = 0;
+    let keyCount = 0;
+
+    for (const input of bundle.providers) {
+      if (!isRecord(input)) throw new Error("配置里的供应商数据不合法。");
+      const oldId = typeof input.id === "string" ? input.id.trim() : "";
+      const name = readLabel(input.name, "未命名供应商");
+      const protocol = normalizeProtocol(input.protocol);
+      const baseURL = validateImportedBaseURL(input.baseURL, name);
+      const rawModels = Array.isArray(input.models) ? input.models : [];
+      if (rawModels.length > MAX_MODELS_PER_PROVIDER) {
+        throw new Error(`供应商「${name}」的模型超过 ${MAX_MODELS_PER_PROVIDER} 个。`);
+      }
+      const models: ModelEntry[] = [];
+      for (const raw of rawModels) {
+        if (!isRecord(raw)) throw new Error(`供应商「${name}」的模型数据不合法。`);
+        const id = readLabel(raw.id, "");
+        if (id === "") throw new Error(`供应商「${name}」有模型缺少 ID。`);
+        const entry = normalizeModel({
+          id,
+          name: readLabel(raw.name, ""),
+          enabled: raw.enabled !== false,
+          contextWindow:
+            typeof raw.contextWindow === "number" ? raw.contextWindow : DEFAULT_CONTEXT_WINDOW,
+          maxOutputTokens:
+            typeof raw.maxOutputTokens === "number"
+              ? raw.maxOutputTokens
+              : DEFAULT_MAX_OUTPUT_TOKENS,
+          vision: raw.vision === true,
+          reasoning: raw.reasoning === true,
+          inputModalities: readModelModalities(raw.inputModalities),
+          outputModalities: readModelModalities(raw.outputModalities),
+          toolCall: typeof raw.toolCall === "boolean" ? raw.toolCall : undefined,
+          structuredOutput: raw.structuredOutput === true,
+        });
+        if (models.some((item) => item.id === entry.id)) continue;
+        models.push(entry);
+      }
+
+      const rawKey =
+        typeof input.apiKey === "string" && input.apiKey.trim() !== ""
+          ? input.apiKey.trim()
+          : null;
+      if (rawKey !== null && rawKey.length > MAX_SECRET_CHARS) {
+        throw new Error(`供应商「${name}」的 API Key 过长。`);
+      }
+      const encrypted = rawKey === null ? null : await this.encrypt(rawKey);
+      if (encrypted !== null) keyCount += 1;
+
+      const id = randomUUID();
+      if (oldId !== "") idMap.set(oldId, id);
+      imported.push({
+        id,
+        name,
+        protocol,
+        baseURL,
+        enabled: input.enabled !== false,
+        models,
+        apiKeyEncrypted: encrypted,
+      });
+      modelCount += models.length;
+    }
+
+    const mapSelection = (selection: unknown): ModelSelection | null => {
+      if (!isRecord(selection)) return null;
+      const oldProviderId =
+        typeof selection.providerId === "string" ? selection.providerId : "";
+      const modelId = typeof selection.modelId === "string" ? selection.modelId : "";
+      const newProviderId = idMap.get(oldProviderId);
+      if (newProviderId === undefined) return null;
+      const provider = imported.find((item) => item.id === newProviderId);
+      return provider?.models.some((item) => item.id === modelId) === true
+        ? { providerId: newProviderId, modelId }
+        : null;
+    };
+
+    const mappedDefault = mapSelection(bundle.defaultModel);
+    const mappedSubagent = mapSelection(bundle.subagentModel);
+
+    this.doc = {
+      version: VERSION,
+      providers: [...this.doc.providers, ...imported],
+      defaultModel: mappedDefault ?? this.doc.defaultModel,
+      subagentModel:
+        bundle.subagentModel === null
+          ? null
+          : (mappedSubagent ?? this.doc.subagentModel),
+      compactionThreshold:
+        typeof bundle.compactionThreshold === "number"
+          ? normalizeCompactionThreshold(bundle.compactionThreshold)
+          : this.doc.compactionThreshold,
+      autoFallback:
+        typeof bundle.autoFallback === "boolean"
+          ? bundle.autoFallback
+          : this.doc.autoFallback,
+    };
+    await this.persist();
+    return { providers: imported.length, models: modelCount, keys: keyCount };
   }
 
   /** 全局自动切换开关（`models.json` 里的值，默认开）。 */
@@ -698,6 +842,39 @@ function requiresApiKey(baseURL: string): boolean {
     return false;
   }
   return HOSTS_REQUIRING_KEY.some((pattern) => pattern.test(host));
+}
+
+
+function readLabel(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const text = value.trim();
+  if (text === "") return fallback;
+  return text.slice(0, MAX_LABEL_CHARS);
+}
+
+function readModelModalities(input: unknown): ModelModality[] | undefined {
+  if (!Array.isArray(input)) return undefined;
+  return input.filter((item): item is ModelModality => MODALITIES.includes(item as ModelModality));
+}
+
+/** 导入校验：Base URL 必须是 https（本机地址才允许 http），挡住把 Key 发到明文链路。 */
+function validateImportedBaseURL(value: unknown, providerName: string): string {
+  const raw = typeof value === "string" ? normalizeBaseURL(value) : "";
+  if (raw === "") throw new Error(`供应商「${providerName}」缺少 Base URL。`);
+  if (raw.length > MAX_URL_CHARS) throw new Error(`供应商「${providerName}」的 Base URL 过长。`);
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`供应商「${providerName}」的 Base URL 不合法。`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const local =
+    host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
+    throw new Error(`供应商「${providerName}」的 Base URL 必须使用 https://（本机地址除外）。`);
+  }
+  return raw;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

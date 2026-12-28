@@ -15,6 +15,7 @@ import type {
   ChatStreamEvent,
   Company,
   CompanyPatch,
+  ConfigShareImportResult,
   ContextUsage,
   ConversationChangedEvent,
   ConversationKey,
@@ -389,6 +390,11 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.modelsCatalog, query) as Promise<ModelCatalogInfo | null>,
     setCompactionThreshold: (value: number) =>
       ipcRenderer.invoke(IPC.modelsSetCompaction, value) as Promise<ModelsConfig>,
+  },
+  configShare: {
+    export: () => ipcRenderer.invoke(IPC.configShareExport) as Promise<string>,
+    import: (text: string) =>
+      ipcRenderer.invoke(IPC.configShareImport, text) as Promise<ConfigShareImportResult>,
   },
   appearance: {
     get: () => ipcRenderer.invoke(IPC.appearanceGet) as Promise<AppearanceSettings>,

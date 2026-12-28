@@ -22,6 +22,7 @@ import type {
   UploadedFileMeta,
   WireMessage,
 } from "./chat";
+import type { ConfigShareImportResult } from "./config-share";
 import type { MarkdownSettings } from "./document";
 import type { ChatFocus, PanelFilterUpdate, PanelRef, WorkspaceUiState } from "./panel";
 import type { TaskPlanEvent, TaskPlanState } from "./plan";
@@ -237,6 +238,8 @@ export const IPC = {
   notifyGet: "notify:get",
   notifySave: "notify:save",
   notifyTest: "notify:test",
+  configShareExport: "config-share:export",
+  configShareImport: "config-share:import",
   modelsGet: "models:get",
   modelsSave: "models:save",
   modelsSelect: "models:select",
@@ -640,6 +643,14 @@ export interface GoodjobApi {
     catalog: (query: ModelCatalogQuery) => Promise<ModelCatalogInfo | null>;
     /** 全局自动压缩阈值（百分比 10–95）。 */
     setCompactionThreshold: (value: number) => Promise<ModelsConfig>;
+  };
+  /**
+   * 配置分享（设置 → 配置分享）：导出一串模型 + 语音配置（内含 API Key），
+   * 别人粘贴导入即可直接用。字符串只在 main 编解码，Key 不回渲染层。
+   */
+  configShare: {
+    export: () => Promise<string>;
+    import: (text: string) => Promise<ConfigShareImportResult>;
   };
   appearance: {
     get: () => Promise<AppearanceSettings>;
