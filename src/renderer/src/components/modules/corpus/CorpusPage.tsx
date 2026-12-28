@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ChevronDown,
@@ -112,8 +112,8 @@ function sourceLabelOf(item: CorpusItem, jobs: Job[], interviews: Interview[]): 
 /**
  * 「面试语料库」模块页：占满主区，不占右栏页签。
  *
- * 瀑布流用 CSS 多列实现：卡片等宽、高度随内容自然变化、不按行对齐、不拆列；
- * 窄窗 1 列、中等 2–3 列、宽屏 3–4 列。页面纵向滚动，底部哨兵触发每批 20 张的分批加载。
+ * 信息全是文字，按一行一条的列表排布：问题 / 回答单行预览 / 来源·时间·标签元信息 + 右侧操作；
+ * 点击行空白处打开详情弹窗。页面纵向滚动，底部哨兵触发每批 20 条的分批加载。
  */
 export function CorpusPage() {
   const [snapshot, setSnapshot] = useState<CorpusSnapshot | null>(null);
@@ -201,7 +201,7 @@ export function CorpusPage() {
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   }, [items]);
 
-  // 卡片被删或标签改名后，清掉已经不存在于任何卡片上的筛选条件。
+  // 条目被删或标签改名后，清掉已经不存在于任何条目上的筛选条件。
   const tagOptionsKey = useMemo(() => tagOptions.map((entry) => entry.key).join("\u0001"), [tagOptions]);
   useEffect(() => {
     const available = new Set(tagOptionsKey === "" ? [] : tagOptionsKey.split("\u0001"));
@@ -643,14 +643,11 @@ export function CorpusPage() {
           </div>
         )}
 
-        {/* CSS 多列瀑布流：等宽列、卡片高度自适应、不拆列、不按行对齐。 */}
-        <div
-          className="columns-1 gap-4 md:columns-2 xl:columns-3 2xl:columns-4"
-          data-testid="corpus-masonry"
-        >
+        {/* 一行一条：问题 / 回答单行预览 / 元信息在左，操作在右；条与条之间用分隔线。 */}
+        <ul className="divide-y divide-border/50" data-testid="corpus-list">
           {visibleItems.map((item) => (
-            <div key={item.id} className="mb-4 break-inside-avoid">
-              <CorpusCard
+            <li key={item.id}>
+              <CorpusRow
                 item={item}
                 sourceLabel={sourceLabelOf(item, jobs, interviews)}
                 running={optimizeTasksFor(item.id).running}
@@ -662,9 +659,9 @@ export function CorpusPage() {
                 onIgnore={() => ignoreSuggestion(item)}
                 onOpen={() => setViewingId(item.id)}
               />
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
 
         {loadingMore && (
           <div className="flex flex-col items-center gap-2 py-3" data-testid="corpus-loading-more">
@@ -895,8 +892,8 @@ function CorpusActionBar({
   );
 }
 
-/** 单张语料卡片：问题 / 回答摘要 / 来源徽标 / 更新时间 / 待确认建议 / 底部操作；点击卡片打开全文弹窗。 */
-function CorpusCard({
+/** 单条语料（一行）：问题 / 回答单行预览 / 来源·时间·标签 + 右侧操作；点击行空白处打开详情弹窗。 */
+function CorpusRow({
   item,
   sourceLabel,
   running,
@@ -921,25 +918,6 @@ function CorpusCard({
 }) {
   const hasSuggestion = item.suggestion !== null;
   const emptyAnswer = item.answer.trim() === "";
-  const answerPreviewRef = useRef<HTMLParagraphElement | null>(null);
-  const [answerClamped, setAnswerClamped] = useState(false);
-
-  // 回答预览固定最大高度；超出时加淡出和「点击查看全文」提示（测量实际溢出）。
-  useLayoutEffect(() => {
-    const node = answerPreviewRef.current;
-    if (node === null || emptyAnswer) {
-      setAnswerClamped(false);
-      return;
-    }
-    const measure = (): void => {
-      setAnswerClamped(node.scrollHeight > node.clientHeight + 1);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [item.answer, emptyAnswer]);
 
   return (
     <article
@@ -959,96 +937,86 @@ function CorpusCard({
           onOpen();
         }
       }}
-      className="min-w-0 cursor-pointer rounded-xl border border-border/60 bg-background p-3.5 shadow-xs transition-colors hover:border-border hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className="flex min-w-0 cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
     >
-      <Badge
-        variant="outline"
-        className="max-w-full font-normal text-muted-foreground"
-        title={sourceLabel}
-      >
-        <span className="truncate">{sourceLabel}</span>
-      </Badge>
+      <div className="min-w-0 flex-1">
+        <h2
+          className="min-w-0 truncate text-sm font-medium leading-relaxed"
+          title={item.question}
+        >
+          {item.question}
+        </h2>
 
-      {item.tags.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1" data-testid="corpus-card-tags">
-          {item.tags.map((tag) => (
-            <Badge key={tag} variant="secondary" className="max-w-full font-normal">
-              <span className="truncate">{tag}</span>
-            </Badge>
-          ))}
+        <p
+          data-testid="corpus-card-answer"
+          title={emptyAnswer ? undefined : item.answer}
+          className={cn(
+            "mt-1 truncate text-xs leading-relaxed",
+            emptyAnswer ? "text-muted-foreground" : "text-foreground/85",
+          )}
+        >
+          {emptyAnswer ? "还没有回答" : item.answer}
+        </p>
+
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+          <span className="min-w-0 max-w-full truncate" title={sourceLabel}>
+            {sourceLabel}
+          </span>
+          <span className="shrink-0 tabular-nums">更新于 {formatTime(item.updatedAt)}</span>
+          {item.tags.length > 0 && (
+            <span className="flex min-w-0 flex-wrap items-center gap-1" data-testid="corpus-card-tags">
+              {item.tags.map((tag) => (
+                <Badge
+                  key={tag}
+                  variant="secondary"
+                  className="h-4 max-w-full px-1.5 text-[10px] font-normal"
+                >
+                  <span className="truncate">{tag}</span>
+                </Badge>
+              ))}
+            </span>
+          )}
         </div>
-      )}
 
-      <h2 className="mt-2.5 text-sm font-semibold leading-relaxed break-words whitespace-pre-wrap">
-        {item.question}
-      </h2>
+        {taskError !== null && (
+          <p className="mt-1.5 text-xs leading-relaxed break-words text-destructive" role="alert">
+            {taskError}
+          </p>
+        )}
 
-      <div className="mt-2">
-        {emptyAnswer ? (
-          <p className="text-sm text-muted-foreground">还没有回答</p>
-        ) : (
-          <>
-            <div className="relative">
-              <p
-                ref={answerPreviewRef}
-                data-testid="corpus-card-answer"
-                className="max-h-40 overflow-hidden text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90"
-              >
-                {item.answer}
-              </p>
-              {answerClamped && (
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-background to-transparent"
-                />
-              )}
+        {hasSuggestion && (
+          <div
+            className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2"
+            data-testid="corpus-suggestion-banner"
+          >
+            <p className="flex items-center gap-1.5 text-xs font-medium">
+              <Sparkles className="size-3.5 shrink-0" />
+              优化建议已生成
+            </p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              原回答还没有改动，查看并确认后才会覆盖。
+            </p>
+            <div className="flex items-center gap-1.5 sm:ml-auto">
+              <Button size="xs" variant="outline" onClick={onReview}>
+                查看并编辑
+              </Button>
+              <Button size="xs" variant="ghost" onClick={onIgnore}>
+                忽略
+              </Button>
             </div>
-            {answerClamped && (
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                回答较长，点击卡片查看全文
-              </p>
-            )}
-          </>
+          </div>
         )}
       </div>
 
-      {hasSuggestion && (
-        <div
-          className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-2.5"
-          data-testid="corpus-suggestion-banner"
-        >
-          <p className="flex items-center gap-1.5 text-xs font-medium">
-            <Sparkles className="size-3.5 shrink-0" />
-            优化建议已生成
-          </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            原回答还没有改动，查看并确认后才会覆盖。
-          </p>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <Button size="xs" variant="outline" onClick={onReview}>
-              查看并编辑
-            </Button>
-            <Button size="xs" variant="ghost" onClick={onIgnore}>
-              忽略
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <p className="mt-3 text-[11px] text-muted-foreground tabular-nums">
-        更新于 {formatTime(item.updatedAt)}
-      </p>
-
-      <div className="mt-2 border-t border-border/40 pt-2">
-        <CorpusActionBar
-          hasSuggestion={hasSuggestion}
-          running={running}
-          taskError={taskError}
-          onOptimize={onOptimize}
-          onEdit={onEdit}
-          onDelete={onDelete}
-        />
-      </div>
+      <CorpusActionBar
+        hasSuggestion={hasSuggestion}
+        running={running}
+        taskError={null}
+        onOptimize={onOptimize}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        className="shrink-0"
+      />
     </article>
   );
 }

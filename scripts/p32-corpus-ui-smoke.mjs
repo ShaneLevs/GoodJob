@@ -3,10 +3,10 @@
  * 用法：pnpm build && node scripts/p32-corpus-ui-smoke.mjs
  *
  * 覆盖：左栏菜单进入语料库 → 空态（浅/深）→ 新增校验 / 保存 / 编辑 / 取消 / 删除确认 →
- * 本地种子 65 张多列不等高瀑布流、首批 20、滚动分批 20 / 20 / 5 与「没有更多了」→
- * 卡片优化弹窗填写方向 / 要求并进入提示词、运行中禁用、另卡并行、建议到达待确认、失败人话报错不改旧稿 →
+ * 本地种子 65 条单列一行一条列表、首批 20、滚动分批 20 / 20 / 5 与「没有更多了」→
+ * 条目优化弹窗填写方向 / 要求并进入提示词、运行中禁用、另条并行、建议到达待确认、失败人话报错不改旧稿 →
  * 弹窗原文只读 / 建议可编辑 / 覆盖取消丢弃 / 二次编辑覆盖 →
- * 已结束面试页「整理到面试语料库」运行态、完成「已整理 N 题」、语料库出现带来源的卡片。
+ * 已结束面试页「整理到面试语料库」运行态、完成「已整理 N 题」、语料库出现带来源的条目。
  * 浅色 / 深色截图：.tmp/p32-corpus-ui-shots/；运行日志：logs/p32-corpus-ui-smoke.log。
  */
 import { spawn } from "node:child_process";
@@ -432,7 +432,7 @@ async function waitCondition(check, label, timeoutMs = 8000) {
   throw new Error(`等待超时：${label}`);
 }
 
-/** 给种子数据里的 65 张卡片准备不同长度、多段落与空回答，验证瀑布流不等高。 */
+/** 给种子数据里的 65 条语料准备不同长度、多段落与空回答，验证单行预览截断。 */
 const WATERFALL = Array.from({ length: 65 }, (_, index) => {
   const n = index + 1;
   const tag = String(n).padStart(2, "0");
@@ -582,8 +582,8 @@ try {
   assert(await evaluate(`window.__dialogButton("删除", "alertdialog")`), "确认删除");
   await waitFor(`window.__cards().length === 0 && window.__activeText().includes("还没有面试问答")`, 6000, "确认删除后回到空态");
 
-  // ———————————————— 3. 种子 65 张：瀑布流 / 分批 / 顺序 ————————————————
-  console.log("③ 本地种子 65 张：多列不等高瀑布流、首批 20、滚动分批与「没有更多了」");
+  // ———————————————— 3. 种子 65 张：列表 / 分批 / 顺序 ————————————————
+  console.log("③ 本地种子 65 条：单列一行一条列表、首批 20、滚动分批与「没有更多了」");
   await evaluate(`(async () => {
     const items = ${JSON.stringify(WATERFALL)};
     for (const item of items) {
@@ -595,9 +595,12 @@ try {
   await waitFor(`window.__scrollInfo()?.total === 65 && window.__cards().length === 20`, 8000, "65 张卡片刷新后首批渲染 20 张");
   state = await evaluate(`window.__scrollInfo()`);
   assert(state.total === 65 && state.cardCount === 20, "总数 65，首批只渲染 20 张");
-  assert(state.columns.length >= 2, `宽屏面板呈多列瀑布流（实际 ${state.columns.length} 列）`);
-  assert(state.widths.length === 1, `各列卡片等宽（宽度集合 ${state.widths.join(",")}）`);
-  assert(state.heights.length >= 3, `卡片高度随内容自然变化、不等高（${state.heights.length} 种高度）`);
+  assert(state.columns.length === 1, `宽屏面板呈单列行列表（实际 ${state.columns.length} 列）`);
+  assert(state.widths.length === 1, `各行等宽铺满（宽度集合 ${state.widths.join(",")}）`);
+  assert(
+    state.boxes.every((box, index) => index === 0 || box.top > state.boxes[index - 1].top),
+    "各行自上而下依次排布",
+  );
   assert(!state.bodyOverflow && state.scrollWidth <= state.clientWidth + 1, "页面纵向滚动且没有横向溢出");
   assert(!state.endText.includes("没有更多了"), "还有更多时未提前显示「没有更多了」");
   const topQuestion = await evaluate(`window.__cards()[0]?.querySelector("h2")?.textContent ?? ""`);
@@ -628,8 +631,8 @@ try {
   state = await evaluate(`window.__scrollInfo()`);
   assert(state.cardCount === 65 && state.endText.includes("没有更多了"), "全部加载后显示「没有更多了」");
 
-  // 长回答卡片预览限高；点击卡片空白处打开大弹窗看全文。
-  const clampInfo = await evaluate(`(() => {
+  // 回答单行预览：长回答横向截断、不撑高行；点击行空白处打开大弹窗看全文。
+  const previewInfo = await evaluate(`(() => {
     const card = window.__cardByQuestion("瀑布流问题 64");
     const preview = card?.querySelector('[data-testid="corpus-card-answer"]');
     if (!card || !preview) return null;
@@ -637,34 +640,33 @@ try {
     const box = card.getBoundingClientRect();
     return {
       text: card.innerText,
-      maxHeight: style.maxHeight,
+      whiteSpace: style.whiteSpace,
+      textOverflow: style.textOverflow,
       clientHeight: preview.clientHeight,
-      scrollHeight: preview.scrollHeight,
+      clientWidth: preview.clientWidth,
+      scrollWidth: preview.scrollWidth,
       cardHeight: box.height,
     };
   })()`);
-  assert(clampInfo !== null, "找到长回答卡片 64");
+  assert(previewInfo !== null, "找到长回答条目 64");
   assert(
-    clampInfo.maxHeight !== "none" && clampInfo.clientHeight <= 170,
-    `长回答卡片预览受限高（max-height=${clampInfo.maxHeight}，实际 ${clampInfo.clientHeight}px）`,
+    previewInfo.whiteSpace === "nowrap" && previewInfo.textOverflow === "ellipsis",
+    "回答预览单行不换行（nowrap + ellipsis）",
   );
-  assert(clampInfo.scrollHeight > clampInfo.clientHeight + 1, "长回答全文在卡片里被折叠");
-  assert(clampInfo.text.includes("点击卡片查看全文"), "长回答卡片提示点击查看全文");
-  assert(clampInfo.cardHeight < 420, `长回答卡片被限制在合理高度（实际 ${Math.round(clampInfo.cardHeight)}px）`);
+  assert(previewInfo.clientHeight <= 24, `回答预览保持单行行高（实际 ${previewInfo.clientHeight}px）`);
+  assert(previewInfo.scrollWidth > previewInfo.clientWidth + 1, "长回答横向溢出被截断");
+  assert(!previewInfo.text.includes("点击卡片查看全文"), "不再显示旧的查看全文提示");
+  assert(previewInfo.cardHeight < 120, `长回答条目保持紧凑行高（实际 ${Math.round(previewInfo.cardHeight)}px）`);
   const shortPreview = await evaluate(`(() => {
     const card = window.__cardByQuestion("瀑布流问题 65");
     const preview = card?.querySelector('[data-testid="corpus-card-answer"]');
     return card && preview
-      ? {
-          clamped: card.innerText.includes("点击卡片查看全文"),
-          scrollHeight: preview.scrollHeight,
-          clientHeight: preview.clientHeight,
-        }
+      ? { scrollWidth: preview.scrollWidth, clientWidth: preview.clientWidth }
       : null;
   })()`);
   assert(
-    shortPreview !== null && shortPreview.clamped === false && shortPreview.scrollHeight <= shortPreview.clientHeight + 1,
-    "短回答不被截断也不显示全文提示",
+    shortPreview !== null && shortPreview.scrollWidth <= shortPreview.clientWidth + 1,
+    "短回答完整显示且不溢出",
   );
   assert(
     await evaluate(`(() => {
@@ -803,9 +805,9 @@ try {
     return true;
   })()`);
   await sleep(400);
-  await shot("light-waterfall.png");
+  await shot("light-corpus-list.png");
   await darkOn();
-  await shot("dark-waterfall.png");
+  await shot("dark-corpus-list.png");
   await darkOff();
 
   // ———————————————— 4. 单卡优化：运行、并行、失败、建议弹窗与覆盖 ————————————————
