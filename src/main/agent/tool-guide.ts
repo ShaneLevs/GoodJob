@@ -397,7 +397,7 @@ const CATEGORIES: readonly ToolCategory[] = [
       {
         name: "job_list",
         call: "job_list()",
-        usage: "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 详细地点 / 匹配度 / 当前投递阶段 / Offer / 更新时间）。",
+        usage: "列出全部岗位（id / 标题 / 公司 / 薪资带 / Base地 / 详细地点 / 岗位来源 / 匹配度 / 当前投递阶段 / Offer / 更新时间）。",
         scopes: ["agent", "resume", "jobs"],
       },
       {
@@ -414,16 +414,16 @@ const CATEGORIES: readonly ToolCategory[] = [
       },
       {
         name: "job_create",
-        call: "job_create({ title, companyName?, companyId?, url?, salaryBand?, baseLocation?, locationDetail?, mapUrl?, jd?, hrActive?, note? })",
+        call: "job_create({ title, companyName?, companyId?, url?, sourcePlatform?, salaryBand?, baseLocation?, locationDetail?, mapUrl?, jd?, hrActive?, note? })",
         usage:
-          "新建岗位（标题必填）；JD 原文整理成 Markdown 存 jd，保留要求原文；抓取的岗位补 hrActive（「3 日内活跃」这类活跃度文案）与 url；companyName 自动去重入库。",
+          "新建岗位（标题必填）；JD 原文整理成 Markdown 存 jd，保留要求原文；抓取的岗位补 hrActive（「3 日内活跃」这类活跃度文案）与 url；岗位来源默认按 url 自动识别（常见招聘站 / 其他网站归企业官网），确知时用 sourcePlatform 显式传；companyName 自动去重入库。",
         scopes: ["agent", "jobs"],
       },
       {
         name: "job_update",
-        call: "job_update({ id, companyName?, companyId?, title?, url?, salaryBand?, baseLocation?, locationDetail?, mapUrl?, jd?, hrActive?, note?, offer?, timeline? })",
+        call: "job_update({ id, companyName?, companyId?, title?, url?, sourcePlatform?, salaryBand?, baseLocation?, locationDetail?, mapUrl?, jd?, hrActive?, note?, offer?, timeline? })",
         usage:
-          "更新岗位资料，只传要改的字段。给未关联公司的岗位补 companyName；offer 传对象或 null 清空；timeline 仅在用户明确要求时修正历史。不要手改 matchReport。",
+          "更新岗位资料，只传要改的字段。给未关联公司的岗位补 companyName；岗位来源用 sourcePlatform（zhipin / zhaopin / liepin / 51job / lagou / maimai / linkedin / indeed / kanzhun / official，也接受中文名；空串按链接自动识别）；offer 传对象或 null 清空；timeline 仅在用户明确要求时修正历史。不要手改 matchReport。",
         scopes: ["agent", "jobs"],
       },
       {
@@ -672,7 +672,7 @@ const CATEGORIES: readonly ToolCategory[] = [
     notes: [
       "panel_list 实时查询界面状态：右栏是否显示、用户正在看哪个页签、还开着哪些页签、岗位 / 公司列表筛选。用户说「这个岗位」「这份简历」「当前页面」「列表现在筛了什么」或需要确认指代对象时先调用它，不要猜用户在看什么；界面状态不会自动附在消息里。",
       "panel_open 打开并切换右栏面板（右栏关着就展开）；幂等，同一对象重复开只等于切过去。用户说「打开 / 给我看」某份简历、岗位、公司或任务流时直接用它，不要只把内容贴在回复里，也不要为了「显得界面热闹」反复开面板。",
-      "panel_filter 只作用于岗位列表 / 公司列表的界面过滤，整体替换现有筛选（省略 / null = 不限，数值「未填写」表示缺失），不改岗位 / 公司数据，也不写求职偏好；用户说「以后别推 / 永远排除」才用 job_search_preferences_update。筛选前先用 workspace_overview / job_list / company_list 查真实取值。",
+      "panel_filter 只作用于岗位列表 / 公司列表的界面过滤，整体替换现有筛选（省略 / null = 不限，「未填写」表示缺失），不改岗位 / 公司数据，也不写求职偏好；用户说「以后别推 / 永远排除」才用 job_search_preferences_update。筛选前先用 workspace_overview / job_list / company_list 查真实取值。",
       "panel_close 只关非当前页签（不会关用户正看着的那个）。",
     ],
     tools: [
@@ -692,9 +692,9 @@ const CATEGORIES: readonly ToolCategory[] = [
       },
       {
         name: "panel_filter",
-        call: "panel_filter({ kind, query?, city?, activity?, companyScale?, status?, industry?, scale?, research? })",
+        call: "panel_filter({ kind, query?, city?, source?, activity?, companyScale?, status?, industry?, scale?, research? })",
         usage:
-          "设置并打开岗位列表（kind=jobs）或公司列表（kind=companies）的筛选；本次调用整体替换旧筛选，未传 / null 表示不限。status = unapplied | applied | offer | unscored | scored | skipped；activity = 1 | 3 | 7 | 14 | 30 | unknown；research = has | none。",
+          "设置并打开岗位列表（kind=jobs）或公司列表（kind=companies）的筛选；本次调用整体替换旧筛选，未传 / null 表示不限。source = zhipin | zhaopin | liepin | 51job | lagou | maimai | linkedin | indeed | kanzhun | official（企业官网，也接受中文名；未填写=手工录入）；status = unapplied | applied | offer | unscored | scored | skipped；activity = 1 | 3 | 7 | 14 | 30 | unknown；research = has | none。",
         scopes: ["agent"],
       },
       {

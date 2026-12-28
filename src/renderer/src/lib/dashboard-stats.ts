@@ -1,3 +1,4 @@
+import { jobSourceLabel } from "@shared/job-source";
 import type {
   Company,
   CorpusSnapshot,
@@ -565,19 +566,7 @@ export function buildCompanyStats(
   };
 }
 
-// —— 岗位画像（来源平台 / Base 地）——
-
-const PLATFORM_LABELS: Record<string, string> = {
-  zhipin: "BOSS 直聘",
-  liepin: "猎聘",
-  "51job": "前程无忧",
-  zhaopin: "智联招聘",
-  lagou: "拉勾",
-  maimai: "脉脉",
-  linkedin: "领英",
-  indeed: "Indeed",
-  kanzhun: "看准网",
-};
+// —— 岗位画像（岗位来源 / Base 地）——
 
 export interface JobBreakdown {
   platforms: RankedCount[];
@@ -590,10 +579,7 @@ export function buildJobBreakdown(
 ): JobBreakdown {
   return {
     platforms: buildRanking(
-      jobs.map((job) => {
-        const platform = job.sourcePlatform.trim();
-        return platform === "" ? "手工录入" : (PLATFORM_LABELS[platform] ?? platform);
-      }),
+      jobs.map((job) => jobSourceLabel(job.sourcePlatform)),
       null,
     ),
     cities: buildRanking(

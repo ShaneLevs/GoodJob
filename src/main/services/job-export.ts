@@ -2,6 +2,7 @@ import fs from "node:fs";
 
 import { dialog, type BrowserWindow } from "electron";
 
+import { jobSourceLabel } from "@shared/job-source";
 import type {
   Company,
   Job,
@@ -88,7 +89,7 @@ export function jobTableData(
     { key: "offerSalary", label: "Offer 薪资" },
     { key: "url", label: "链接" },
     { key: "note", label: "备注" },
-    { key: "sourcePlatform", label: "来源平台" },
+    { key: "sourcePlatform", label: "来源" },
     { key: "updatedAt", label: "更新时间" },
   ];
   const rows = jobs.map((job) => {
@@ -108,7 +109,8 @@ export function jobTableData(
       offerSalary: job.offer?.salary ?? "",
       url: job.url,
       note: job.note,
-      sourcePlatform: job.sourcePlatform,
+      sourcePlatform:
+        job.sourcePlatform === "" ? "" : jobSourceLabel(job.sourcePlatform),
       updatedAt: job.updatedAt,
     } satisfies Record<string, string | number | null>;
   });

@@ -84,6 +84,8 @@ export type JobsStatusFilter =
 export interface JobsPanelFilter {
   query: string;
   city: string;
+  /** 岗位来源 key（zhipin / zhaopin / liepin / … / official）或 `PANEL_FILTER_EMPTY`（手工录入）。 */
+  source: string;
   /** 招聘者活跃度上限（1 / 3 / 7 / 14 / 30 天）或 `unknown`。 */
   activity: string;
   companyScale: string;
@@ -114,6 +116,7 @@ export function defaultJobsPanelFilter(): JobsPanelFilter {
   return {
     query: "",
     city: PANEL_FILTER_ALL,
+    source: PANEL_FILTER_ALL,
     activity: PANEL_FILTER_ALL,
     companyScale: PANEL_FILTER_ALL,
     status: PANEL_FILTER_ALL,
@@ -183,6 +186,7 @@ function reviveJobsFilter(raw: unknown): JobsPanelFilter {
   return {
     query: typeof record.query === "string" ? record.query : base.query,
     city: typeof record.city === "string" ? record.city : base.city,
+    source: typeof record.source === "string" ? record.source : base.source,
     activity: typeof record.activity === "string" ? record.activity : base.activity,
     companyScale:
       typeof record.companyScale === "string" ? record.companyScale : base.companyScale,

@@ -149,11 +149,16 @@ export function jobIdentity(input: {
   return null;
 }
 
-/** 建档时的身份推导：从链接现算平台与平台内 id（旧数据与手工补链接都走这里）。 */
+/**
+ * 建档时的身份推导：从链接现算平台与平台内 id（旧数据与手工补链接都走这里）。
+ * 已知招聘站归到平台 key；其他有效链接归为「企业官网」（official），
+ * 解析不出域名的空链接 / 非法链接仍为手工录入（空串）。
+ */
 export function deriveSource(url: string): { sourcePlatform: string; sourceJobId: string } {
   const parsed = parseUrl(url);
   const host = parsed?.host ?? "";
-  const sourcePlatform = platformOfHost(host);
-  const sourceJobId = sourcePlatform === "" ? "" : platformJobId(url, sourcePlatform);
-  return { sourcePlatform, sourceJobId };
+  if (host === "") return { sourcePlatform: "", sourceJobId: "" };
+  const platform = platformOfHost(host);
+  if (platform === "") return { sourcePlatform: "official", sourceJobId: "" };
+  return { sourcePlatform: platform, sourceJobId: platformJobId(url, platform) };
 }

@@ -1,6 +1,7 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
+import { jobSourceLabel, normalizeJobSource } from "@shared/job-source";
 import {
   PANEL_FILTER_ALL,
   PANEL_FILTER_EMPTY,
@@ -102,6 +103,13 @@ export function panelTools(deps: AgentDeps): ToolSet {
           .nullable()
           .optional()
           .describe("城市名（如 上海）；null / 省略 = 不限；传「未填写」= 没有城市"),
+        source: z
+          .string()
+          .nullable()
+          .optional()
+          .describe(
+            "岗位来源：zhipin / zhaopin / liepin / 51job / lagou / maimai / linkedin / indeed / kanzhun / official（企业官网），也接受中文名；null / 省略 = 不限；传「未填写」= 没有来源（手工录入）",
+          ),
         activity: jobsActivitySchema.nullable().optional(),
         companyScale: z
           .string()
@@ -127,9 +135,16 @@ export function panelTools(deps: AgentDeps): ToolSet {
       }),
       execute: (input) => {
         if (input.kind === "jobs") {
+          const sourceRaw = input.source?.trim() ?? "";
           const filter: JobsPanelFilter = {
             query: input.query?.trim() ?? "",
             city: normalizeFilterValue(input.city),
+            source:
+              sourceRaw === "" || sourceRaw === PANEL_FILTER_ALL
+                ? PANEL_FILTER_ALL
+                : sourceRaw === "未填写" || sourceRaw === PANEL_FILTER_EMPTY
+                  ? PANEL_FILTER_EMPTY
+                  : normalizeJobSource(sourceRaw),
             activity: input.activity ?? PANEL_FILTER_ALL,
             companyScale: normalizeFilterValue(input.companyScale),
             status: input.status ?? PANEL_FILTER_ALL,
@@ -207,6 +222,9 @@ function describeJobsFilter(filter: JobsPanelFilter): string {
   if (filter.query !== "") parts.push(`搜索「${filter.query}」`);
   if (filter.city !== PANEL_FILTER_ALL) {
     parts.push(`城市=${filter.city === PANEL_FILTER_EMPTY ? "未填写" : filter.city}`);
+  }
+  if (filter.source !== PANEL_FILTER_ALL) {
+    parts.push(`来源=${filter.source === PANEL_FILTER_EMPTY ? "手工录入" : jobSourceLabel(filter.source)}`);
   }
   if (filter.activity !== PANEL_FILTER_ALL) {
     parts.push(

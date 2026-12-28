@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 
+import { jobSourceLabel } from "@shared/job-source";
 import type { Job } from "@shared/types";
 
 import { DocumentPreview } from "@/components/document/DocumentPreview";
@@ -384,6 +385,13 @@ export function JobPanel({
                   <span>
                     {script.modifiedSinceFinal ? "已定稿但有修改" : script.final ? "已定稿" : "草稿"}
                   </span>
+                )}
+              </DetailItem>
+              <DetailItem label="来源">
+                {job.sourcePlatform === "" ? (
+                  <span className="text-muted-foreground">手工录入</span>
+                ) : (
+                  <span>{jobSourceLabel(job.sourcePlatform)}</span>
                 )}
               </DetailItem>
               <DetailItem label="链接">

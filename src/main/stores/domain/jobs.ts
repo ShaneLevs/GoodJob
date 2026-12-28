@@ -9,6 +9,8 @@ import type {
   OfferInfo,
 } from "@shared/types";
 
+import { jobSourceLabel, normalizeJobSource } from "@shared/job-source";
+
 import type { WorkspacePaths } from "../../workspace/paths";
 import { greetingOpener } from "../../services/scoring/greeting";
 import { isRecord, JsonCollectionStore, newId, nullableStr, nowIso, str } from "../json-collection";
@@ -86,8 +88,9 @@ export class JobsStore {
   ensure(patch: JobPatch): JobCreateResult {
     const url = (patch.url ?? "").trim();
     const derived = deriveSource(url);
-    const sourcePlatform = derived.sourcePlatform;
-    const sourceJobId = derived.sourceJobId;
+    const source = resolveSource(patch, derived);
+    const sourcePlatform = source.sourcePlatform;
+    const sourceJobId = source.sourceJobId;
 
     const keys = identityKeys({ url, sourcePlatform, sourceJobId });
     for (const key of keys) {
@@ -112,6 +115,7 @@ export class JobsStore {
     const companyId = this.normalizeRef(patch.companyId, "company_list");
     const url = (patch.url ?? "").trim();
     const derived = deriveSource(url);
+    const source = resolveSource(patch, derived);
     const now = nowIso();
     const job: Job = {
       id: newId("job_"),
@@ -123,8 +127,8 @@ export class JobsStore {
       baseLocation: (patch.baseLocation ?? "").trim(),
       locationDetail: (patch.locationDetail ?? "").trim(),
       mapUrl: (patch.mapUrl ?? "").trim(),
-      sourcePlatform: (patch.sourcePlatform ?? "").trim() || derived.sourcePlatform,
-      sourceJobId: (patch.sourceJobId ?? "").trim() || derived.sourceJobId,
+      sourcePlatform: source.sourcePlatform,
+      sourceJobId: source.sourceJobId,
       hrActive: normalizeHrActive(patch.hrActive),
       matchReport: null,
       matchFallback: null,
@@ -164,8 +168,14 @@ export class JobsStore {
       next.sourcePlatform = derived.sourcePlatform;
       next.sourceJobId = derived.sourceJobId;
     }
-    // 显式给了非空的来源字段才覆盖；空串表示「保持推导结果」。
-    if ((patch.sourcePlatform ?? "").trim() !== "") next.sourcePlatform = patch.sourcePlatform!.trim();
+    // 显式传了 sourcePlatform：非空 = 手动指定来源；空串 = 按链接自动识别
+    // （没有链接 / 链接识别不了时就是手工录入）。
+    if (patch.sourcePlatform !== undefined) {
+      const derived = deriveSource(next.url);
+      const normalized = normalizeJobSource(patch.sourcePlatform);
+      next.sourcePlatform = normalized || derived.sourcePlatform;
+      next.sourceJobId = next.sourcePlatform === derived.sourcePlatform ? derived.sourceJobId : "";
+    }
     if ((patch.sourceJobId ?? "").trim() !== "") next.sourceJobId = patch.sourceJobId!.trim();
     if (patch.salaryBand !== undefined) next.salaryBand = patch.salaryBand.trim();
     if (patch.baseLocation !== undefined) next.baseLocation = patch.baseLocation.trim();
@@ -360,6 +370,7 @@ function reviveJob(raw: unknown, file: string): Job | null {
   const url = str(raw.url);
   // 旧数据没有来源字段：用链接现算，索引照样能建起来（不写回磁盘，读取无副作用）。
   const derived = deriveSource(url);
+  const sourcePlatform = normalizeJobSource(str(raw.sourcePlatform)) || derived.sourcePlatform;
   return {
     id,
     companyId: nullableStr(raw.companyId),
@@ -370,8 +381,10 @@ function reviveJob(raw: unknown, file: string): Job | null {
     baseLocation: str(raw.baseLocation),
     locationDetail: str(raw.locationDetail),
     mapUrl: str(raw.mapUrl),
-    sourcePlatform: str(raw.sourcePlatform).trim() || derived.sourcePlatform,
-    sourceJobId: str(raw.sourceJobId).trim() || derived.sourceJobId,
+    sourcePlatform,
+    sourceJobId:
+      str(raw.sourceJobId).trim() ||
+      (sourcePlatform === derived.sourcePlatform ? derived.sourceJobId : ""),
     hrActive: normalizeHrActive(raw.hrActive),
     matchReport: report,
     matchFallback: isRecord(raw.matchFallback) ? reviveMatchFallback(raw.matchFallback) : null,
@@ -418,23 +431,22 @@ function identityKeys(job: { url: string; sourcePlatform?: string; sourceJobId?:
 /** 命中判重的依据（给人看的一句话；模型会照抄进回执）。 */
 function duplicateLabel(key: string, platform: string): string {
   if (key.startsWith("platform:")) {
-    const name = PLATFORM_LABELS[platform] ?? platform;
-    return `同一平台岗位（${name}）已建档`;
+    return `同一平台岗位（${jobSourceLabel(platform)}）已建档`;
   }
   return "同一链接已建档";
 }
 
-const PLATFORM_LABELS: Record<string, string> = {
-  zhipin: "BOSS 直聘",
-  liepin: "猎聘",
-  "51job": "前程无忧",
-  zhaopin: "智联招聘",
-  lagou: "拉勾",
-  maimai: "脉脉",
-  linkedin: "LinkedIn",
-  indeed: "Indeed",
-  kanzhun: "看准网",
-};
+/** 合并显式来源与链接推导结果：显式 key 优先，平台 id 只在来源仍匹配推导平台时沿用。 */
+function resolveSource(
+  patch: Pick<JobPatch, "url" | "sourcePlatform" | "sourceJobId">,
+  derived: { sourcePlatform: string; sourceJobId: string },
+): { sourcePlatform: string; sourceJobId: string } {
+  const sourcePlatform = normalizeJobSource(patch.sourcePlatform ?? "") || derived.sourcePlatform;
+  const explicitJobId = (patch.sourceJobId ?? "").trim();
+  const sourceJobId =
+    explicitJobId || (sourcePlatform === derived.sourcePlatform ? derived.sourceJobId : "");
+  return { sourcePlatform, sourceJobId };
+}
 
 function reviveTimeline(raw: unknown): JobTimelineEntry[] {
   if (!Array.isArray(raw)) return [];

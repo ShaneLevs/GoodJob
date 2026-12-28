@@ -103,10 +103,12 @@ assert.deepEqual(deriveSource("https://www.zhipin.com/job_detail/abc123def.html"
   sourcePlatform: "zhipin",
   sourceJobId: "abc123def",
 });
-assert.deepEqual(deriveSource("https://example.com/job/1"), {
-  sourcePlatform: "",
-  sourceJobId: "",
-});
+assert.deepEqual(
+  deriveSource("https://example.com/job/1"),
+  { sourcePlatform: "official", sourceJobId: "" },
+  "非招聘站的有效链接归为企业官网",
+);
+assert.deepEqual(deriveSource(""), { sourcePlatform: "", sourceJobId: "" }, "无链接仍是手工录入");
 
 // ———————————————— Store：ensure 判重 ————————————————
 
@@ -142,6 +144,19 @@ assert.equal(
   false,
   "平台字段为空时靠归一化链接命中",
 );
+
+// 企业官网链接：来源归 official；显式来源可覆盖（中文名也归一）。
+const officialJob = jobs.ensure({
+  title: "官网岗位",
+  url: "https://careers.acme.example/job/1",
+});
+assert.equal(officialJob.job.sourcePlatform, "official");
+const overriddenSource = jobs.update(officialJob.job.id, { sourcePlatform: "企业官网" });
+assert.equal(overriddenSource.sourcePlatform, "official");
+const manualSource = jobs.create({ title: "内推岗位", sourcePlatform: "智联招聘" });
+assert.equal(manualSource.sourcePlatform, "zhaopin", "手动选择来源支持中文名归一");
+const resetAuto = jobs.update(officialJob.job.id, { sourcePlatform: "" });
+assert.equal(resetAuto.sourcePlatform, "official", "空串按链接自动识别");
 
 // 手工录入（无链接）两条同名：不合并。
 const manualA = jobs.ensure({ title: "前端工程师" });

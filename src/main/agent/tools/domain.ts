@@ -139,6 +139,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
         "公司优先用 companyName 传你从 JD / 页面识别出的公司名：main 会按名字去重关联，" +
         "公司库里没有就自动建一条（返回里会说明是新建还是关联）。companyId 只在已经确定要关联哪条档案时用。" +
         "从招聘页面抓的岗位要一并传 hrActive（页面上「N 日内活跃」这类文案），求职偏好的活跃度筛选要用。" +
+        "岗位来源默认由 url 自动识别（BOSS 直聘 / 智联招聘 / 猎聘 / 前程无忧 / 拉勾等，其他网站归企业官网）；" +
+        "用户明确说是官网或链接识别不了时用 sourcePlatform 传 official / zhipin / zhaopin / liepin / 51job / lagou / maimai / linkedin / indeed / kanzhun。" +
         "工作地点尽量补明确：baseLocation 写城市（筛选用），locationDetail 只从页面 / JD 抄详细地址（区 / 街道 / 写字楼，不要自己编），" +
         "mapUrl 优先用页面自带的「查看地图 / 导航」链接；只有地址时去百度地图搜「城市 + 地址」，把 POI 详情页链接存进 mapUrl；都没有就省略，界面会按地点生成百度地图搜索入口。" +
         "传了 url 时 main 会按平台 + 平台内 id（或归一化链接）判重：同一岗位已建档就返回原记录（created=false），" +
@@ -151,6 +153,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
         url: z.string().optional(),
         salaryBand: z.string().optional(),
         baseLocation: z.string().optional(),
+        /** 岗位来源：zhipin / zhaopin / liepin / 51job / lagou / maimai / linkedin / indeed / kanzhun / official（企业官网），也接受中文名；不传就按链接自动识别。 */
+        sourcePlatform: z.string().optional(),
         /** 比 Base地 更明确的工作地点（区 / 街道 / 写字楼），从岗位页或 JD 抄录。 */
         locationDetail: z.string().optional(),
         /** 招聘页的地图链接或百度地图 POI 详情页（https）；没有就省略，界面会按地点生成百度搜索。 */
@@ -171,7 +175,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
         "更新岗位资料，只传要改的字段。匹配度报告由评估任务写入，不在这里改。" +
         "给没关联公司的岗位补关联时传 companyName（同名去重，没有就建）。" +
         "补 Offer 用 offer（salary / equity / note；传 null 清空），投递备注用 note；" +
-        "修正历史时间线用 timeline（只建议在用户明确要求时改）。",
+        "修正历史时间线用 timeline（只建议在用户明确要求时改）。" +
+        "岗位来源改错时用 sourcePlatform（zhipin / zhaopin / liepin / 51job / lagou / maimai / linkedin / indeed / kanzhun / official，也接受中文名；空串按链接自动识别）。",
       inputSchema: z.object({
         id: z.string(),
         companyName: z.string().optional(),
@@ -180,6 +185,8 @@ export function jobTools(deps: AgentDeps): ToolSet {
         url: z.string().optional(),
         salaryBand: z.string().optional(),
         baseLocation: z.string().optional(),
+        /** 岗位来源：zhipin / zhaopin / liepin / 51job / lagou / maimai / linkedin / indeed / kanzhun / official（企业官网），也接受中文名；空串表示按链接自动识别。 */
+        sourcePlatform: z.string().optional(),
         /** 详细工作地点（区 / 街道 / 写字楼）。 */
         locationDetail: z.string().optional(),
         /** 地图 / 导航链接（https，优先招聘页的，其次百度地图 POI 详情页）。 */

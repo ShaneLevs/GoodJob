@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { CircleAlert } from "lucide-react";
 
+import { JOB_SOURCE_OPTIONS, jobSourceLabel } from "@shared/job-source";
 import type { Company, Job } from "@shared/types";
 
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,9 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
+/** 下拉里的「自动识别」哨兵值：选中时按链接推导来源，不直接持久化。 */
+const AUTO_SOURCE = "__auto__";
+
 export function JobEditDialog({
   target,
   companies,
@@ -41,6 +45,7 @@ export function JobEditDialog({
     title: "",
     companyId: "none",
     url: "",
+    sourcePlatform: "",
     salaryBand: "",
     baseLocation: "",
     locationDetail: "",
@@ -65,6 +70,7 @@ export function JobEditDialog({
         title: "",
         companyId: "none",
         url: "",
+        sourcePlatform: "",
         salaryBand: "",
         baseLocation: "",
         locationDetail: "",
@@ -81,6 +87,7 @@ export function JobEditDialog({
       title: target.title,
       companyId: target.companyId ?? "none",
       url: target.url,
+      sourcePlatform: target.sourcePlatform,
       salaryBand: target.salaryBand,
       baseLocation: target.baseLocation,
       locationDetail: target.locationDetail,
@@ -104,10 +111,23 @@ export function JobEditDialog({
     }
     setSaving(true);
     setError(null);
+    const url = draft.url.trim();
+    const selectedSource = draft.sourcePlatform === AUTO_SOURCE ? "" : draft.sourcePlatform;
+    // 来源只在用户真的改过（或新建时选了具体来源）才显式提交；否则交给 main 按链接自动识别，
+    // 避免只改链接却把旧来源（比如 BOSS 直聘）带过去覆盖新链接的推导结果。
+    const sourcePatch =
+      isNew
+        ? selectedSource === ""
+          ? {}
+          : { sourcePlatform: selectedSource }
+        : selectedSource !== (target as Job).sourcePlatform
+          ? { sourcePlatform: selectedSource }
+          : {};
     const patch = {
       title: draft.title.trim(),
       companyId: draft.companyId === "none" ? null : draft.companyId,
-      url: draft.url.trim(),
+      url,
+      ...sourcePatch,
       salaryBand: draft.salaryBand.trim(),
       baseLocation: draft.baseLocation.trim(),
       locationDetail: draft.locationDetail.trim(),
@@ -258,6 +278,37 @@ export function JobEditDialog({
                 placeholder="https://…"
                 onChange={(event) => setDraft((prev) => ({ ...prev, url: event.target.value }))}
               />
+            </div>
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label>岗位来源</Label>
+              <Select
+                value={draft.sourcePlatform === "" ? AUTO_SOURCE : draft.sourcePlatform}
+                onValueChange={(value) =>
+                  setDraft((prev) => ({ ...prev, sourcePlatform: value }))
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="自动识别（按链接）" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTO_SOURCE}>自动识别（按链接）</SelectItem>
+                  {JOB_SOURCE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                  {draft.sourcePlatform !== "" &&
+                    draft.sourcePlatform !== AUTO_SOURCE &&
+                    !JOB_SOURCE_OPTIONS.some((option) => option.value === draft.sourcePlatform) && (
+                      <SelectItem value={draft.sourcePlatform}>
+                        {jobSourceLabel(draft.sourcePlatform)}
+                      </SelectItem>
+                    )}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                默认按链接自动识别（BOSS 直聘 / 智联招聘 / 猎聘等）；其他网站归为「企业官网」，也可手动选择。
+              </p>
             </div>
           </div>
 

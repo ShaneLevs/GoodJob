@@ -1010,14 +1010,14 @@ function JobProfileCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs
   return (
     <Panel
       title="岗位来源与 Base 地"
-      description="按来源平台与 Base 地（只取城市首段）统计当前全部岗位，最多展示前 8 项。"
+      description="按岗位来源与 Base 地（只取城市首段）统计当前全部岗位，最多展示前 8 项。"
     >
       {totalJobs === 0 ? (
         <EmptyHint text="还没有岗位数据。" />
       ) : (
         <div className="grid min-w-0 gap-5 sm:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-2.5">
-            <span className="text-xs font-medium">来源平台</span>
+            <span className="text-xs font-medium">岗位来源</span>
             <BarList
               items={stats.jobs.platforms.map((item) => ({
                 label: item.label,

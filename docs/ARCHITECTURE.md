@@ -160,7 +160,9 @@ main       app/context.ts（store / service 装配）
   被建成「字节跳动」「字节跳动有限公司」两条。只做确定性匹配，不做模糊打分。
 - 岗位判重靠身份键，不靠标题：`sourcePlatform + sourceJobId`（由链接推出）优先，其次归一化
   链接（丢 `utm_*` / `securityId` 等追踪参数、参数排序）；两者都没有（手工录入）永不判重。
-  Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。
+  Agent 的 `job_create` 与用户手点新建都走 `JobsStore.ensure`。岗位来源默认按链接 host 识别
+  （BOSS 直聘 / 智联招聘 / 猎聘 / 前程无忧 / 拉勾等），其他有效链接归为 `official`（企业官网），
+  无链接为空；也可在编辑岗位时手动选择来源，标签统一由 `src/shared/job-source.ts` 维护。
 - 集合写入广播：`json-collection.ts` 的 `onCollectionChanged` 在每次 `put` / `remove`
   之后把集合名推给渲染层（`domain:changed`），模块页据此重拉——Agent 在右边对话里建的
   岗位 / 公司不必等切模块才出现。`JobSearchStore.save` 走同一个通道推 `job-search`：
@@ -505,8 +507,9 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
 **岗位链路加固（P6-B/C/D/E，2026-12-04）**
 
 - **判重（B）**：`stores/domain/job-identity.ts` 从链接推出 `sourcePlatform + sourceJobId`
-  （BOSS 的 `securityId` 每次会话重签，必须丢），没有平台 id 时退回归一化链接；
-  两者都没有（手工录入）**永不判重**。`JobsStore` 内建身份索引，`ensure()` 命中返回原记录
+  （BOSS 的 `securityId` 每次会话重签，必须丢；非招聘站的有效链接归为 `official` 企业官网），
+  没有平台 id 时退回归一化链接；两者都没有（手工录入）**永不判重**。来源也可在岗位编辑里手动指定
+  （`sourcePlatform`，支持中文名归一）。`JobsStore` 内建身份索引，`ensure()` 命中返回原记录
   （`created=false` + `duplicateOf`），Agent 建档与用户手点新建共用这一条路径。
   不做跨平台归一（同一岗位在 BOSS / 智联各存一行，对齐 BossHunter 口径）。
 - **预筛（C）**：`services/scoring/prefilter.ts` 在调模型之前做确定性硬筛（实习 / 屏蔽公司 /

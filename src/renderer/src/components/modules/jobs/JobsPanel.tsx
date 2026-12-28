@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import { CircleAlert, Download, FileText, History, LoaderCircle, Plus, Settings2, Star, TrendingUp } from "lucide-react";
 
+import { JOB_SOURCE_OPTIONS, jobSourceLabel, normalizeJobSource } from "@shared/job-source";
 import {
   defaultJobsPanelFilter,
   type Company,
@@ -29,6 +30,7 @@ import {
   FILTER_ALL,
   FILTER_EMPTY,
   matchesActivity,
+  type FilterOption,
 } from "../shared/list-filters";
 import { JobEditDialog } from "./JobEditDialog";
 import { MatchBadge } from "./MatchBadge";
@@ -90,7 +92,7 @@ export function JobsPanel({
   const [starError, setStarError] = useState<string | null>(null);
   // 列表筛选（渲染层内存过滤）：搜索 + 城市 + 活跃度 + 公司规模 + 进度状态。
   // 条件住在 App 里：切页签、收起右栏不丢，Agent 也能通过 panel_filter 改。
-  const { query, city: cityFilter, activity: activityFilter } = filter;
+  const { query, city: cityFilter, source: sourceFilter, activity: activityFilter } = filter;
   const { companyScale: companyScaleFilter, status: statusFilter } = filter;
 
   const patchFilter = (patch: Partial<JobsPanelFilter>): void => {
@@ -108,6 +110,30 @@ export function JobsPanel({
     () => buildCityOptions((jobs ?? []).map((job) => job.baseLocation)),
     [jobs],
   );
+  const sourceOptions = useMemo<FilterOption[]>(() => {
+    const seen = new Set<string>();
+    for (const job of jobs ?? []) {
+      const key = normalizeJobSource(job.sourcePlatform);
+      seen.add(key === "" ? FILTER_EMPTY : key);
+    }
+    const options: FilterOption[] = [{ value: FILTER_ALL, label: "来源：全部" }];
+    for (const option of JOB_SOURCE_OPTIONS) {
+      if (seen.has(option.value)) {
+        options.push({ value: option.value, label: `来源：${option.label}` });
+      }
+    }
+    for (const value of seen) {
+      if (value === FILTER_EMPTY || JOB_SOURCE_OPTIONS.some((option) => option.value === value)) {
+        continue;
+      }
+      options.push({ value, label: `来源：${jobSourceLabel(value)}` });
+    }
+    if (seen.has(FILTER_EMPTY)) {
+      options.push({ value: FILTER_EMPTY, label: "来源：手工录入" });
+    }
+    return options;
+  }, [jobs]);
+
   const companyScaleOptions = useMemo(
     () =>
       buildFilterOptions(
@@ -123,6 +149,7 @@ export function JobsPanel({
   const hasFilters =
     query.trim() !== "" ||
     cityFilter !== FILTER_ALL ||
+    sourceFilter !== FILTER_ALL ||
     activityFilter !== FILTER_ALL ||
     companyScaleFilter !== FILTER_ALL ||
     statusFilter !== FILTER_ALL;
@@ -160,6 +187,14 @@ export function JobsPanel({
         if (cityFilter === FILTER_EMPTY) {
           if (city !== "") return false;
         } else if (city !== cityFilter) {
+          return false;
+        }
+      }
+      if (sourceFilter !== FILTER_ALL) {
+        const source = normalizeJobSource(job.sourcePlatform);
+        if (sourceFilter === FILTER_EMPTY) {
+          if (source !== "") return false;
+        } else if (source !== sourceFilter) {
           return false;
         }
       }
@@ -201,6 +236,7 @@ export function JobsPanel({
         job.baseLocation,
         job.salaryBand,
         job.hrActive,
+        jobSourceLabel(job.sourcePlatform),
         job.note,
         job.jd,
       ]
@@ -338,6 +374,12 @@ export function JobsPanel({
           ariaLabel="按城市筛选"
         />
         <FilterSelect
+          value={sourceFilter}
+          options={sourceOptions}
+          onChange={(next) => patchFilter({ source: next })}
+          ariaLabel="按岗位来源筛选"
+        />
+        <FilterSelect
           value={activityFilter}
           options={ACTIVITY_OPTIONS}
           onChange={(next) => patchFilter({ activity: next })}
@@ -453,6 +495,7 @@ export function JobsPanel({
                           </span>
                         )}
                         {job.hrActive !== "" && <span>{job.hrActive}</span>}
+                        {job.sourcePlatform !== "" && <span>{jobSourceLabel(job.sourcePlatform)}</span>}
                       </span>
                     </span>
                     <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">

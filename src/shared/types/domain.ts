@@ -268,8 +268,9 @@ export interface Job {
    */
   mapUrl: string;
   /**
-   * 来源平台（zhipin / liepin / 51job / zhaopin / …）：由岗位链接的 host 推出，
-   * 手工录入为空。与 sourceJobId 一起构成跨会话不变的岗位身份（P6-B）。
+   * 岗位来源（zhipin / zhaopin / liepin / 51job / lagou / … / official=企业官网）：
+   * 带链接时默认由 host 推出（非招聘站的有效链接归为 official），也可手动指定；
+   * 无链接的手工录入为空。与 sourceJobId 一起构成跨会话不变的岗位身份（P6-B）。
    */
   sourcePlatform: string;
   /** 平台内的岗位 id（能从链接提取才有）；与 sourcePlatform 一起判重。 */
@@ -338,7 +339,7 @@ export interface JobPatch {
   locationDetail?: string;
   /** 地图链接（招聘页自带的地图 / 导航地址，https）。 */
   mapUrl?: string;
-  /** 来源平台 / 平台内 id：通常由链接推出，只在调用方已经确知时传。 */
+  /** 岗位来源（zhipin / zhaopin / liepin / 51job / … / official=企业官网）：通常由链接推出；显式传非空值可覆盖，空串表示按链接自动识别。 */
   sourcePlatform?: string;
   sourceJobId?: string;
   /** 招聘者活跃度原文（如「3 日内活跃」）：抓取岗位页时一并带上。 */
