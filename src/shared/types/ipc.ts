@@ -310,7 +310,11 @@ export const IPC = {
   liveAssistOverlayResize: "live-assist:overlay-resize",
   liveAssistHideOverlay: "live-assist:hide-overlay",
   liveAssistShortcutSave: "live-assist:shortcut-save",
+  liveAssistOverlayShortcutSave: "live-assist:overlay-shortcut-save",
   liveAssistSetEnabled: "live-assist:set-enabled",
+  liveAssistStartRunning: "live-assist:start-running",
+  liveAssistStopRunning: "live-assist:stop-running",
+  liveAssistToggleOverlay: "live-assist:toggle-overlay",
   liveAssistState: "live-assist:state",
   chatLive: "chat:live",
   chatDetach: "chat:detach",
@@ -787,13 +791,22 @@ export interface GoodjobApi {
     start: () => Promise<LiveAssistState>;
     stop: () => Promise<LiveAssistState>;
     toggle: () => Promise<LiveAssistState>;
+    /** 进入运行态：显示悬浮窗并开始录音（语料库页「提词器」按钮）。 */
+    startRunning: () => Promise<LiveAssistState>;
+    /** 手动关闭运行态：停止录音并隐藏悬浮窗（「停止运行提词器」按钮）。 */
+    stopRunning: () => Promise<LiveAssistState>;
+    /** 显隐悬浮窗；隐藏后后台录音 / 检索继续。 */
+    toggleOverlay: () => Promise<LiveAssistState>;
     selectMatch: (index: number) => Promise<LiveAssistState>;
-    /** 打开/隐藏悬浮答案窗（与采集开关相互独立）。 */
+    /** 打开/隐藏悬浮答案窗（隐藏不停止采集，后台继续）。 */
     showOverlay: () => void;
     hideOverlay: () => void;
     /** 悬浮窗右下角拖拽调整大小（CSS 像素 / DIP，main 会按屏幕范围收敛）。 */
     resizeOverlay: (width: number, height: number) => void;
+    /** 录音（开始 / 暂停）快捷键。 */
     saveShortcut: (accelerator: string) => Promise<LiveAssistState>;
+    /** 悬浮窗显隐快捷键。 */
+    saveOverlayShortcut: (accelerator: string) => Promise<LiveAssistState>;
     /** 设置页总开关：默认关闭；开启后才注册快捷键 / 允许采集 / 打开悬浮窗。 */
     setEnabled: (enabled: boolean) => Promise<LiveAssistState>;
     onState: (listener: (state: LiveAssistState) => void) => () => void;

@@ -5,6 +5,7 @@ import {
   type AppearanceSettings,
   type LiveAssistPreferences,
   type MarkdownSettings,
+  DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT,
   DEFAULT_LIVE_ASSIST_SHORTCUT,
   type OnboardingState,
   type ThemeColor,
@@ -44,7 +45,7 @@ interface PreferencesDoc {
   updates: UpdatePreferences;
   /** 新手引导完成标记：看过一次后不再自动打开。 */
   onboarding: OnboardingState;
-  /** 提词器：功能开关（默认关闭）与全局快捷键偏好。 */
+  /** 提词器：功能开关（默认关闭）、录音快捷键与悬浮窗显隐快捷键。 */
   liveAssist: LiveAssistPreferences;
 }
 
@@ -61,6 +62,7 @@ const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true, prerelease: false 
 const LIVE_ASSIST_DEFAULTS: LiveAssistPreferences = {
   enabled: false,
   shortcut: DEFAULT_LIVE_ASSIST_SHORTCUT,
+  overlayShortcut: DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT,
 };
 const ONBOARDING_DEFAULTS: OnboardingState = {
   version: VERSION,
@@ -105,13 +107,15 @@ export class PreferencesStore {
   }
 
   saveLiveAssist(patch: Partial<LiveAssistPreferences>): LiveAssistPreferences {
-    const shortcut =
-      normalizeLiveAssistShortcut(patch.shortcut) ?? this.doc.liveAssist.shortcut;
     const enabled =
       typeof patch.enabled === "boolean" ? patch.enabled : this.doc.liveAssist.enabled;
+    const shortcut =
+      normalizeLiveAssistShortcut(patch.shortcut) ?? this.doc.liveAssist.shortcut;
+    const overlayShortcut =
+      normalizeLiveAssistShortcut(patch.overlayShortcut) ?? this.doc.liveAssist.overlayShortcut;
     this.doc = {
       ...this.doc,
-      liveAssist: { enabled, shortcut },
+      liveAssist: { enabled, shortcut, overlayShortcut },
     };
     writeJsonFile(this.root.preferences, this.doc);
     return this.doc.liveAssist;
@@ -215,6 +219,8 @@ export class PreferencesStore {
         liveAssist: normalizeLiveAssist({
           enabled: typeof liveAssist.enabled === "boolean" ? liveAssist.enabled : undefined,
           shortcut: typeof liveAssist.shortcut === "string" ? liveAssist.shortcut : undefined,
+          overlayShortcut:
+            typeof liveAssist.overlayShortcut === "string" ? liveAssist.overlayShortcut : undefined,
         }),
       };
     } catch {
@@ -273,11 +279,21 @@ function normalizeUpdates(input: Partial<UpdatePreferences>): UpdatePreferences 
 }
 
 function normalizeLiveAssist(raw: Partial<LiveAssistPreferences>): LiveAssistPreferences {
+  const shortcut =
+    normalizeLiveAssistShortcut(raw.shortcut) ?? LIVE_ASSIST_DEFAULTS.shortcut;
+  let overlayShortcut =
+    normalizeLiveAssistShortcut(raw.overlayShortcut) ?? LIVE_ASSIST_DEFAULTS.overlayShortcut;
+  // 旧数据 / 手改文件里两个快捷键相同：显隐快捷键回落到另一个默认值。
+  if (overlayShortcut === shortcut) {
+    overlayShortcut =
+      shortcut === DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT
+        ? DEFAULT_LIVE_ASSIST_SHORTCUT
+        : DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT;
+  }
   return {
     enabled: raw.enabled === true,
-    shortcut:
-      normalizeLiveAssistShortcut(raw.shortcut) ??
-      LIVE_ASSIST_DEFAULTS.shortcut,
+    shortcut,
+    overlayShortcut,
   };
 }
 

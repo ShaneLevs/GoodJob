@@ -470,8 +470,13 @@ const api: GoodjobApi = {
     hideOverlay: () => ipcRenderer.send(IPC.liveAssistHideOverlay),
     resizeOverlay: (width: number, height: number) =>
       ipcRenderer.send(IPC.liveAssistOverlayResize, width, height),
+    startRunning: () => ipcRenderer.invoke(IPC.liveAssistStartRunning) as Promise<LiveAssistState>,
+    stopRunning: () => ipcRenderer.invoke(IPC.liveAssistStopRunning) as Promise<LiveAssistState>,
+    toggleOverlay: () => ipcRenderer.invoke(IPC.liveAssistToggleOverlay) as Promise<LiveAssistState>,
     saveShortcut: (accelerator: string) =>
       ipcRenderer.invoke(IPC.liveAssistShortcutSave, accelerator) as Promise<LiveAssistState>,
+    saveOverlayShortcut: (accelerator: string) =>
+      ipcRenderer.invoke(IPC.liveAssistOverlayShortcutSave, accelerator) as Promise<LiveAssistState>,
     setEnabled: (enabled: boolean) =>
       ipcRenderer.invoke(IPC.liveAssistSetEnabled, enabled) as Promise<LiveAssistState>,
     onState: (listener: (state: LiveAssistState) => void) =>

@@ -3,7 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Copy, LoaderCircle, TriangleAlert, X } from "lucide-react";
 
 import type { AppearanceSettings, LiveAssistState } from "@shared/types";
-import { DEFAULT_LIVE_ASSIST_SHORTCUT } from "@shared/types";
+import {
+  DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT,
+  DEFAULT_LIVE_ASSIST_SHORTCUT,
+} from "@shared/types";
 import { formatLiveAssistShortcut } from "@shared/live-assist";
 import { DEFAULT_CUSTOM_COLOR } from "@shared/theme-color";
 
@@ -219,7 +222,10 @@ export function LiveAssistOverlay() {
             variant="ghost"
             className="no-drag -mr-1 text-muted-foreground"
             aria-label="隐藏悬浮窗"
-            title="隐藏（不停止聆听）"
+            title={`隐藏（不停止录音，后台继续）· ${formatLiveAssistShortcut(
+              state?.overlayShortcut ?? DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT,
+              platform,
+            )} 可重新显示`}
             onClick={() => window.goodjob.liveAssist.hideOverlay()}
           >
             <X />
@@ -358,7 +364,12 @@ export function LiveAssistOverlay() {
             {listening
               ? `按 ${formatLiveAssistShortcut(state?.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT, platform)} 暂停并搜题`
               : `按 ${formatLiveAssistShortcut(state?.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT, platform)} 开始提词`}
-            {" · ← → 切换 · ↑ ↓ 滚动"}
+            {" · "}
+            {formatLiveAssistShortcut(
+              state?.overlayShortcut ?? DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT,
+              platform,
+            )}{" "}
+            显隐窗口 · ← → 切换 · ↑ ↓ 滚动
           </span>
           <span className="shrink-0">GoodJob</span>
         </footer>

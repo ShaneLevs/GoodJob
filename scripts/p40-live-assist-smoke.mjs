@@ -133,7 +133,7 @@ await check("语料库检索：中文 bigram BM25 + 整题加权 + 标签", () =
 
 await check("提词器总开关：默认关闭 → 不注册 / 不启动 / 不开悬浮窗，手动打开后才生效", async () => {
   const preferences = {
-    liveAssist: { enabled: false, shortcut: "Alt+Space" },
+    liveAssist: { enabled: false, shortcut: "Alt+Space", overlayShortcut: "Alt+Shift+Space" },
     saveLiveAssist(patch) {
       this.liveAssist = { ...this.liveAssist, ...patch };
       return this.liveAssist;
@@ -162,6 +162,8 @@ await check("提词器总开关：默认关闭 → 不注册 / 不启动 / 不�
   const init = service.init();
   assert.equal(init.enabled, false, "默认关闭");
   assert.equal(init.shortcutActive, false);
+  assert.equal(init.overlayShortcutActive, false);
+  assert.equal(init.running, false);
   assert.equal(registered.size, 0, "关闭时不注册全局快捷键");
   service.showOverlay();
   assert.equal(calls.show, 0, "关闭时不打开悬浮窗");
@@ -172,16 +174,36 @@ await check("提词器总开关：默认关闭 → 不注册 / 不启动 / 不�
   const enabled = service.setEnabled(true);
   assert.equal(enabled.enabled, true);
   assert.equal(enabled.shortcutActive, true);
-  assert.ok(registered.has("Alt+Space"));
+  assert.equal(enabled.overlayShortcutActive, true);
+  assert.ok(registered.has("Alt+Space"), "录音快捷键");
+  assert.ok(registered.has("Alt+Shift+Space"), "窗口显隐快捷键");
   assert.equal(preferences.liveAssist.enabled, true);
   service.showOverlay();
   assert.equal(calls.show, 1);
+  assert.equal(service.getState().overlayVisible, true);
+  assert.equal(service.getState().running, true, "悬浮窗可见即运行态");
+
+  // 显隐快捷键：隐藏窗口不结束运行
+  service.toggleOverlay();
+  assert.equal(calls.hide, 1, "隐藏窗口");
+  assert.equal(service.getState().overlayVisible, false);
+  assert.equal(service.getState().running, false, "没有录音且窗口隐藏 → 非运行态");
+  service.toggleOverlay();
+  assert.equal(calls.show, 2, "再次显示");
+  assert.equal(service.getState().overlayVisible, true);
+
+  // 手动停止运行态：隐藏窗口
+  const stopped = service.stopRunning();
+  assert.equal(stopped.running, false);
+  assert.equal(stopped.overlayVisible, false);
+  assert.equal(calls.hide, 2);
 
   const disabled = service.setEnabled(false);
   assert.equal(disabled.enabled, false);
   assert.equal(disabled.shortcutActive, false);
-  assert.equal(registered.size, 0, "关闭后注销快捷键");
-  assert.equal(calls.hide, 1, "关闭后隐藏悬浮窗");
+  assert.equal(disabled.overlayShortcutActive, false);
+  assert.equal(registered.size, 0, "关闭后注销两个快捷键");
+  assert.equal(calls.hide, 3, "关闭后隐藏悬浮窗");
   assert.equal(preferences.liveAssist.enabled, false);
   service.dispose();
 });
@@ -189,7 +211,7 @@ await check("提词器总开关：默认关闭 → 不注册 / 不启动 / 不�
 await check("LiveAssistService：热键开关 → 采集 → 识别 → 匹配 → 备选 → 停止", async () => {
   const saved = [];
   const preferences = {
-    liveAssist: { enabled: true, shortcut: "Alt+Space" },
+    liveAssist: { enabled: true, shortcut: "Alt+Space", overlayShortcut: "Alt+Shift+Space" },
     saveLiveAssist(patch) {
       this.liveAssist = { ...this.liveAssist, ...patch };
       saved.push(patch);
@@ -281,20 +303,44 @@ await check("LiveAssistService：热键开关 → 采集 → 识别 → 匹配 �
   const init = service.init();
   assert.equal(init.shortcut, "Alt+Space");
   assert.equal(init.shortcutActive, true);
+  assert.equal(init.overlayShortcut, "Alt+Shift+Space");
+  assert.equal(init.overlayShortcutActive, true);
   assert.ok(registered.has("Alt+Space"));
+  assert.ok(registered.has("Alt+Shift+Space"));
 
   const renamed = service.saveShortcut("Meta+Shift+K");
   assert.equal(renamed.shortcut, "Command+Shift+K");
   assert.ok(registered.has("Command+Shift+K"));
   assert.ok(!registered.has("Alt+Space"));
+  assert.ok(registered.has("Alt+Shift+Space"), "改录音快捷键不影响窗口显隐快捷键");
   assert.deepEqual(saved, [{ shortcut: "Command+Shift+K" }]);
   assert.throws(() => service.saveShortcut("Space"), /快捷键无效/);
+  assert.throws(() => service.saveShortcut("Alt+Shift+Space"), /不能相同/);
+
+  // 保存窗口显隐快捷键：不改动录音快捷键
+  const renamedOverlay = service.saveOverlayShortcut("Meta+Alt+H");
+  assert.equal(renamedOverlay.overlayShortcut, "Command+Alt+H");
+  assert.ok(registered.has("Command+Alt+H"));
+  assert.ok(!registered.has("Alt+Shift+Space"));
+  assert.ok(registered.has("Command+Shift+K"), "录音快捷键保持注册");
+  assert.deepEqual(saved, [
+    { shortcut: "Command+Shift+K" },
+    { overlayShortcut: "Command+Alt+H" },
+  ]);
 
   const started = await service.start();
   assert.equal(started.phase, "listening");
   assert.equal(calls.overlayShow, 0, "快捷键开关不控制悬浮窗显隐");
+  assert.equal(started.running, true, "录音中即运行态");
+  assert.equal(started.overlayVisible, false);
   service.showOverlay();
   assert.equal(calls.overlayShow, 1);
+  assert.equal(service.getState().overlayVisible, true);
+  service.toggleOverlay();
+  assert.equal(calls.overlayHide, 1, "显隐快捷键只隐藏窗口");
+  assert.equal(service.getState().phase, "listening", "隐藏窗口不停止录音");
+  assert.equal(service.getState().running, true, "录音继续 → 仍是运行态");
+  service.showOverlay();
   service.resizeOverlay(520, 640);
   assert.deepEqual(calls.resize, { width: 520, height: 640 });
   assert.equal(calls.asrStart, 1);
@@ -314,7 +360,7 @@ await check("LiveAssistService：热键开关 → 采集 → 识别 → 匹配 �
   assert.equal(stopped.phase, "idle");
   assert.equal(calls.helperStop, 1);
   assert.equal(calls.asrStop, 1);
-  assert.equal(calls.overlayHide, 0, "暂停不应收起悬浮窗");
+  assert.equal(calls.overlayHide, 1, "暂停不应收起悬浮窗（只有显隐快捷键那次隐藏）");
   assert.equal(service.getState().question, "请介绍一下你最有成就感的项目。", "暂停后保留已匹配的问题与答案");
 
   // 暂停即搜题：还没到 700ms 静默就按暂停，也立即检索当前缓冲
@@ -327,13 +373,28 @@ await check("LiveAssistService：热键开关 → 采集 → 识别 → 匹配 �
   assert.equal(paused.question, "再说说你的职业规划吧");
   assert.equal(paused.interim, "");
 
+  // 手动停止运行：停录音 + 隐藏悬浮窗
+  await service.start();
+  assert.equal(service.getState().running, true);
+  const stoppedRunning = service.stopRunning();
+  assert.equal(stoppedRunning.phase, "idle");
+  assert.equal(stoppedRunning.running, false);
+  assert.equal(stoppedRunning.overlayVisible, false);
+  assert.equal(calls.overlayHide, 2, "停止运行会隐藏悬浮窗");
+  assert.ok(calls.asrAbort >= 1);
+  assert.ok(registered.has("Command+Shift+K"), "停止运行不注销录音快捷键");
+  assert.ok(registered.has("Command+Alt+H"), "停止运行不注销显隐快捷键");
+
   // 再启一次后 dispose 强杀并收回悬浮窗
   await service.start();
+  const killsBefore = calls.helperKill;
+  const hidesBefore = calls.overlayHide;
   service.dispose();
-  assert.equal(calls.helperKill, 1);
+  assert.equal(calls.helperKill, killsBefore + 1);
   assert.ok(calls.asrAbort >= 1);
-  assert.equal(calls.overlayHide, 1);
+  assert.equal(calls.overlayHide, hidesBefore + 1);
   assert.ok(!registered.has("Command+Shift+K"));
+  assert.ok(!registered.has("Command+Alt+H"));
 });
 
 await check("真实 helper 二进制启停契约（存在时）", async () => {

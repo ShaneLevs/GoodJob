@@ -46,7 +46,7 @@ main       app/context.ts（store / service 装配）
   workspaces.json                         0600  工作空间索引：items[]（id / name / createdAt）+ currentId
   preferences.json                        0600  基础设置：界面主题（深浅色 · 主题色）、字号、深色文档预览、
                                                 简历主题、自动检查更新、关闭窗口时留在后台（托盘 / 菜单栏）、
-                                                新手引导完成标记、提词器总开关（liveAssist.enabled，默认关闭）与全局快捷键（liveAssist.shortcut）
+                                                新手引导完成标记、提词器总开关（liveAssist.enabled，默认关闭）、录音快捷键（liveAssist.shortcut）与窗口显隐快捷键（liveAssist.overlayShortcut）
   models.json                             0600  Agent 设置：模型供应商 + 模型能力 + 对话默认模型 +
                                                 子 Agent 默认模型（空 = 跟随对话）+
                                                 全局自动压缩阈值（默认 50%）+ safeStorage 加密 Key
@@ -421,7 +421,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 持久化 | `src/main/stores/json-collection.ts` + `stores/`（conversations / resumes / models / corpus / skills 等；`corpus.ts` 读写工作空间级 `corpus.json`） |
 | 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
 | 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts`；语料纯逻辑在 `services/corpus.ts` |
-| 提词器 | `services/live-assist/`：spawn `resources/bin/system-audio-tap`（`native/system-audio/main.swift`，macOS 14.2+ Core Audio Process Tap 抓全系统输出，16k 单声道 s16le）→ 复用 `services/voice/` 的流式 ASR 会话（百炼走 AOQ 外部音频流）→ `QuestionTracker` 切问句 → `searchCorpus` 本地 bigram BM25 → 主窗口与悬浮答案窗（`app/overlay.ts`，`#live-assist` 路由，置顶不抢焦点 / `setContentProtection` 尽力防录屏）。总开关默认关闭（`preferences.json` 的 `liveAssist.enabled`，需在 设置 → 提词器 手动打开；关闭时不注册快捷键、不允许采集、不打开悬浮窗）；快捷键（默认 `Alt+Space`，存 `preferences.json`）只控制采集开关：按一下开始提词、再按一下暂停并立即检索当前问题；悬浮窗由语料库页「提词器」按钮打开、右上角关闭按钮隐藏，显隐与采集互不绑定；右下角可拖拽调整大小，聚焦悬浮窗后 ← → 切换备选问题、↑ ↓ 滚动回答内容；状态只在内存，音频不落盘。 |
+| 提词器 | `services/live-assist/`：spawn `resources/bin/system-audio-tap`（`native/system-audio/main.swift`，macOS 14.2+ Core Audio Process Tap 抓全系统输出，16k 单声道 s16le）→ 复用 `services/voice/` 的流式 ASR 会话（百炼走 AOQ 外部音频流）→ `QuestionTracker` 切问句 → `searchCorpus` 本地 bigram BM25 → 主窗口与悬浮答案窗（`app/overlay.ts`，`#live-assist` 路由，置顶不抢焦点 / `setContentProtection` 尽力防录屏）。总开关默认关闭（`preferences.json` 的 `liveAssist.enabled`，需在 设置 → 提词器 手动打开；关闭时不注册快捷键、不允许采集、不打开悬浮窗）；两个全局快捷键（录音默认 `Alt+Space`、窗口显隐默认 `Alt+Shift+Space`，存 `preferences.json`，不能相同）：录音快捷键按一下开始提词、再按一下暂停并立即检索当前问题；窗口显隐快捷键切换悬浮窗显示 / 隐藏，隐藏只是收起窗口、后台录音与检索继续。运行态 = 录音中或悬浮窗可见；语料库页「提词器」按钮进入运行态（显示悬浮窗并开始录音），运行中变为「停止运行提词器」（停止录音并隐藏悬浮窗）、右上角关闭按钮只隐藏窗口；右下角可拖拽调整大小，聚焦悬浮窗后 ← → 切换备选问题、↑ ↓ 滚动回答内容；状态只在内存，音频不落盘。 |
 | 其他服务 | `services/scoring/`（评分 / 预筛 / 薪资 / 复核 / 招呼语 / 失败分级）、`interview-review.ts`（面试独立复盘评估器）、`job-export.ts` / `export/`（PDF·Word·Excel·CSV 生成与授权目录安全校验）/ `export-template.ts`、`model-catalog.ts` / `model-probe.ts`、`worklog.ts`、`updater.ts` / `updater-cache.ts`、`favicon.ts`、`fonts.ts`、`email-template.ts`、`voice/`（TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 + 官方模型 / 音色清单；火山引擎与 AssemblyAI 走官方 WebSocket 实时协议） |
 | IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `skills.ts` / `workspace.ts` / `live-assist.ts` |
 | 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |

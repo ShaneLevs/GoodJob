@@ -135,14 +135,14 @@ function createWindow(): void {
     onClosed: () => {
       mainWindow = null;
       // 窗口关掉后（macOS 应用还活着）也必须停麦克风 / 断开语音连接。
+      // 提词器是独立的运行态：隐藏 / 关闭主窗口不停止系统音频采集，只有手动「停止运行提词器」
+      // 或关闭总开关才结束。
       context?.voice.dispose();
-      // 窗口销毁后也不该继续采集系统音频（快捷键仍可重新启动）。
-      void context?.liveAssist.stop();
     },
     onHidden: () => {
       // 窗口藏进托盘后同样要停麦克风 / 断开语音：藏起来的窗口不该还在录音。
       context?.voice.dispose();
-      void context?.liveAssist.stop();
+      // 提词器运行态继续（悬浮窗与全局快捷键不受主窗口显隐影响）。
       // 第一次被叉掉进托盘时提示一次，别让用户以为程序退了。
       if (trayHinted) return;
       trayHinted = true;

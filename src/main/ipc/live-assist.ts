@@ -10,6 +10,9 @@ export function registerLiveAssistIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.liveAssistStart, () => deps.liveAssist.start());
   ipcMain.handle(IPC.liveAssistStop, () => deps.liveAssist.stop());
   ipcMain.handle(IPC.liveAssistToggle, () => deps.liveAssist.toggle());
+  ipcMain.handle(IPC.liveAssistStartRunning, () => deps.liveAssist.startRunning());
+  ipcMain.handle(IPC.liveAssistStopRunning, () => deps.liveAssist.stopRunning());
+  ipcMain.handle(IPC.liveAssistToggleOverlay, () => deps.liveAssist.toggleOverlay());
   ipcMain.handle(IPC.liveAssistSelectMatch, (_event, index: unknown) =>
     deps.liveAssist.selectMatch(typeof index === "number" ? index : -1),
   );
@@ -25,6 +28,9 @@ export function registerLiveAssistIpc(deps: IpcDeps): void {
   );
   ipcMain.handle(IPC.liveAssistShortcutSave, (_event, accelerator: unknown) =>
     deps.liveAssist.saveShortcut(typeof accelerator === "string" ? accelerator : ""),
+  );
+  ipcMain.handle(IPC.liveAssistOverlayShortcutSave, (_event, accelerator: unknown) =>
+    deps.liveAssist.saveOverlayShortcut(typeof accelerator === "string" ? accelerator : ""),
   );
   ipcMain.handle(IPC.liveAssistSetEnabled, (_event, enabled: unknown) =>
     deps.liveAssist.setEnabled(enabled === true),
