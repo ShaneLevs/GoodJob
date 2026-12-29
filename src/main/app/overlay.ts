@@ -6,6 +6,8 @@ export interface LiveAssistOverlayOptions {
   rendererDevUrl: string | undefined;
   preloadPath: string;
   rendererFile: string;
+  /** 悬浮窗经系统路径（如 ⌘W / 外部销毁）隐藏时回调，供服务层同步 overlayVisible。 */
+  onHide?: () => void;
 }
 
 const OVERLAY_WIDTH = 452;
@@ -117,9 +119,14 @@ export class LiveAssistOverlay {
       event.preventDefault();
       this.wantVisible = false;
       win.hide();
+      this.options.onHide?.();
     });
     win.on("closed", () => {
       if (this.win === win) this.win = null;
+      if (!this.destroying) {
+        this.wantVisible = false;
+        this.options.onHide?.();
+      }
     });
     win.webContents.on("did-finish-load", () => {
       this.loaded = true;

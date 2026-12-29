@@ -13,7 +13,10 @@ import {
   type UpdatePreferences,
 } from "@shared/types";
 import { DEFAULT_CUSTOM_COLOR, normalizeHexColor } from "@shared/theme-color";
-import { normalizeLiveAssistShortcut } from "@shared/live-assist";
+import {
+  normalizeLiveAssistShortcut,
+  sameLiveAssistShortcut,
+} from "@shared/live-assist";
 
 import { createRootPaths, writeJsonFile, type RootPaths } from "../workspace/paths";
 
@@ -283,12 +286,16 @@ function normalizeLiveAssist(raw: Partial<LiveAssistPreferences>): LiveAssistPre
     normalizeLiveAssistShortcut(raw.shortcut) ?? LIVE_ASSIST_DEFAULTS.shortcut;
   let overlayShortcut =
     normalizeLiveAssistShortcut(raw.overlayShortcut) ?? LIVE_ASSIST_DEFAULTS.overlayShortcut;
-  // 旧数据 / 手改文件里两个快捷键相同：显隐快捷键回落到另一个默认值。
-  if (overlayShortcut === shortcut) {
-    overlayShortcut =
-      shortcut === DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT
-        ? DEFAULT_LIVE_ASSIST_SHORTCUT
-        : DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT;
+  // 旧数据 / 手改文件里两个快捷键相同（含 CommandOrControl / Command 别名撞车）：
+  // 显隐快捷键回落到另一个默认值。
+  if (sameLiveAssistShortcut(overlayShortcut, shortcut, process.platform)) {
+    overlayShortcut = sameLiveAssistShortcut(
+      shortcut,
+      DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT,
+      process.platform,
+    )
+      ? DEFAULT_LIVE_ASSIST_SHORTCUT
+      : DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT;
   }
   return {
     enabled: raw.enabled === true,

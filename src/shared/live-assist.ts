@@ -95,6 +95,27 @@ export function normalizeLiveAssistShortcut(raw: unknown): string | null {
   return [...ordered, key].join("+");
 }
 
+/**
+ * 两个 accelerator 在当前平台是否指向同一组合键。
+ * `CommandOrControl` 在 macOS 是 Command、其它平台是 Control：别名撞车时
+ * Electron 的 globalShortcut 会当成同一个快捷键，去重必须先按平台折算。
+ */
+export function sameLiveAssistShortcut(a: string, b: string, platform: string): boolean {
+  return platformShortcutKey(a, platform) === platformShortcutKey(b, platform);
+}
+
+function platformShortcutKey(accelerator: string, platform: string): string {
+  const isMac = platform === "darwin";
+  const parts = accelerator.split("+").filter((part) => part !== "");
+  const key = parts.pop() ?? "";
+  const modifiers = new Set<string>();
+  for (const part of parts) {
+    if (part === "CommandOrControl") modifiers.add(isMac ? "Command" : "Control");
+    else modifiers.add(part);
+  }
+  return [...MODIFIER_ORDER.filter((modifier) => modifiers.has(modifier)), key].join("+");
+}
+
 /** 展示用文案：macOS 用符号（⌥ Space），其它平台用 Ctrl / Alt 字样。 */
 export function formatLiveAssistShortcut(accelerator: string, platform: string): string {
   const parts = accelerator.split("+").filter((part) => part !== "");

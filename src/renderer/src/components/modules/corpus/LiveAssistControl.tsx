@@ -31,7 +31,11 @@ export function LiveAssistControl() {
         if (alive) setState(next);
       })
       .catch(() => undefined);
-    const off = window.goodjob.liveAssist.onState((next) => setState(next));
+    const off = window.goodjob.liveAssist.onState((next) => {
+      setState(next);
+      // main 推了新状态说明 IPC 已恢复，本地 IPC 错误不再显示（main 自己的错误在 state.error）。
+      setError(null);
+    });
     return () => {
       alive = false;
       off();
@@ -50,7 +54,8 @@ export function LiveAssistControl() {
   const platform = window.goodjob.app.platform;
   const shortcutLabel = formatLiveAssistShortcut(shortcut, platform);
   const overlayShortcutLabel = formatLiveAssistShortcut(overlayShortcut, platform);
-  const message = error ?? (state.error !== null && state.error !== "" ? state.error : null);
+  const stateError = state.error !== null && state.error !== "" ? state.error : null;
+  const message = error ?? stateError;
 
   const toggleRunning = (): void => {
     setError(null);

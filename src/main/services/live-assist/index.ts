@@ -6,7 +6,10 @@ import { app } from "electron";
 
 import type { LiveAssistState } from "@shared/types";
 import { createIdleLiveAssistState } from "@shared/types";
-import { normalizeLiveAssistShortcut } from "@shared/live-assist";
+import {
+  normalizeLiveAssistShortcut,
+  sameLiveAssistShortcut,
+} from "@shared/live-assist";
 
 import { log } from "../../logging/service";
 import type { PreferencesStore } from "../../stores/preferences";
@@ -233,7 +236,7 @@ export class LiveAssistService {
     }
     const other =
       kind === "record" ? this.state.overlayShortcut : this.state.shortcut;
-    if (normalized === other) {
+    if (sameLiveAssistShortcut(normalized, other, process.platform)) {
       throw new Error("录音快捷键和窗口显隐快捷键不能相同，换一个组合试试。");
     }
     if (!this.state.enabled) {
@@ -415,6 +418,9 @@ export class LiveAssistService {
       return this.getState();
     }
     this.edit({ phase: "stopping" });
+    // stopRunning / setEnabled(false) / dispose 会 +1 token 并清掉状态；收尾阶段必须校验，
+    // 否则旧的 stop() 回来会把新会话的 phase 踩回 idle（或把已清空的问题填回来）。
+    const token = this.token;
     const helper = this.helper;
     const asr = this.asr;
     this.stopPolling();
@@ -436,6 +442,8 @@ export class LiveAssistService {
         asr.abort();
       }
     }
+    // 收尾期间用户点了「停止运行」或直接重新开始：这次 stop 的结果已作废。
+    if (token !== this.token) return this.getState();
     // 暂停即搜题：不等自动静默判定，直接把当前缓冲 / 临时文本尾巴拿去检索。
     const candidate = this.tracker.takeNow();
     if (candidate !== null && candidate.trim() !== "") {

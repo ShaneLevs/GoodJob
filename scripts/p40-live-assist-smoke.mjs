@@ -19,8 +19,12 @@ const jiti = createJiti(here, {
   },
 });
 
-const { normalizeLiveAssistShortcut, formatLiveAssistShortcut, shortcutFromKeyEvent } =
-  await jiti.import("../src/shared/live-assist.ts");
+const {
+  normalizeLiveAssistShortcut,
+  formatLiveAssistShortcut,
+  sameLiveAssistShortcut,
+  shortcutFromKeyEvent,
+} = await jiti.import("../src/shared/live-assist.ts");
 const { QuestionTracker, looksLikeQuestion } = await jiti.import(
   "../src/main/services/live-assist/question.ts",
 );
@@ -48,6 +52,18 @@ await check("快捷键归一化 / 展示 / 按键录制", () => {
   assert.equal(normalizeLiveAssistShortcut("K"), null, "裸字母不允许");
   assert.equal(normalizeLiveAssistShortcut(""), null);
   assert.equal(formatLiveAssistShortcut("Alt+Space", "darwin"), "⌥Space");
+  assert.equal(
+    sameLiveAssistShortcut("CommandOrControl+K", "Command+K", "darwin"),
+    true,
+    "macOS 上 CommandOrControl 就是 Command",
+  );
+  assert.equal(
+    sameLiveAssistShortcut("CommandOrControl+K", "Command+K", "win32"),
+    false,
+    "Windows 上 CommandOrControl 是 Ctrl",
+  );
+  assert.equal(sameLiveAssistShortcut("CommandOrControl+K", "Control+K", "win32"), true);
+  assert.equal(sameLiveAssistShortcut("Alt+Space", "Alt+Shift+Space", "darwin"), false);
   assert.equal(formatLiveAssistShortcut("CommandOrControl+Shift+K", "darwin"), "⌘⇧K");
   assert.equal(formatLiveAssistShortcut("CommandOrControl+Shift+K", "win32"), "Ctrl+Shift+K");
   assert.equal(
@@ -395,6 +411,75 @@ await check("LiveAssistService：热键开关 → 采集 → 识别 → 匹配 �
   assert.equal(calls.overlayHide, hidesBefore + 1);
   assert.ok(!registered.has("Command+Shift+K"));
   assert.ok(!registered.has("Command+Alt+H"));
+});
+
+await check("LiveAssistService：stopRunning 之后旧 stop 的收尾不踩新会话", async () => {
+  const preferences = {
+    liveAssist: { enabled: true, shortcut: "Alt+Space", overlayShortcut: "Alt+Shift+Space" },
+    saveLiveAssist(patch) {
+      this.liveAssist = { ...this.liveAssist, ...patch };
+      return this.liveAssist;
+    },
+  };
+  let asrCallbacks = null;
+  let stopGate = null;
+  const service = new LiveAssistService({
+    preferences,
+    voiceSettings: {
+      resolveAsr: async () => ({
+        provider: "volcengine",
+        endpoint: "",
+        model: "asr-test",
+        voice: "",
+        speed: 1,
+        apiKey: "k",
+      }),
+    },
+    voice: { getState: () => ({ phase: "idle" }), dispose: () => undefined },
+    corpus: () => ({ list: () => [] }),
+    workDir: () => "/tmp",
+    helperPath: "/nonexistent/system-audio-tap",
+    emit: () => undefined,
+    showOverlay: () => undefined,
+    hideOverlay: () => undefined,
+    registerShortcut: () => true,
+    unregisterShortcut: () => undefined,
+    createAsr: (_target, callbacks) => {
+      asrCallbacks = callbacks;
+      return {
+        start: async () => undefined,
+        append: () => undefined,
+        stop: async () => {
+          if (stopGate !== null) await stopGate.promise;
+        },
+        abort: () => undefined,
+      };
+    },
+    createHelper: () => ({
+      start: async () => undefined,
+      stop: async () => undefined,
+      kill: () => undefined,
+    }),
+  });
+
+  service.init();
+  await service.start();
+  asrCallbacks.onUpdate({ interim: "", transcript: "请介绍一下你最有成就感的项目。", final: true });
+
+  let resolveStop = null;
+  stopGate = { promise: new Promise((resolve) => (resolveStop = resolve)) };
+  const staleStop = service.stop();
+  await sleep(10);
+  service.stopRunning();
+  const restarted = await service.start();
+  assert.equal(restarted.phase, "listening", "停止运行后立即重新开始");
+  assert.equal(restarted.question, null);
+
+  resolveStop();
+  await staleStop;
+  assert.equal(service.getState().phase, "listening", "旧 stop 收尾不改新会话 phase");
+  assert.equal(service.getState().question, null, "旧 stop 收尾不回填旧问题");
+  service.dispose();
 });
 
 await check("真实 helper 二进制启停契约（存在时）", async () => {

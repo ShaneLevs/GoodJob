@@ -203,6 +203,8 @@ if (!app.requestSingleInstanceLock()) {
       rendererDevUrl,
       preloadPath: path.join(here, "../preload/index.cjs"),
       rendererFile: path.join(here, "../renderer/index.html"),
+      // 悬浮窗被系统路径（⌘W 等）隐藏时同步服务状态，否则 overlayVisible 会失步。
+      onHide: () => context?.liveAssist.hideOverlay(),
     });
     const overlay = liveAssistOverlay;
     const appContext = createAppContext({

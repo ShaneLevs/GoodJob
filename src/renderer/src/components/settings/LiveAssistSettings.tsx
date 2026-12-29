@@ -7,7 +7,11 @@ import {
   DEFAULT_LIVE_ASSIST_OVERLAY_SHORTCUT,
   DEFAULT_LIVE_ASSIST_SHORTCUT,
 } from "@shared/types";
-import { formatLiveAssistShortcut, shortcutFromKeyEvent } from "@shared/live-assist";
+import {
+  formatLiveAssistShortcut,
+  sameLiveAssistShortcut,
+  shortcutFromKeyEvent,
+} from "@shared/live-assist";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -222,6 +226,9 @@ export function LiveAssistSettings() {
           ]
         ).map((item) => {
           const recording = recordingKind === item.kind;
+          const otherShortcut = item.kind === "record" ? overlayShortcut : shortcut;
+          // 另一项正占着默认组合（例如两个键互换过），点「恢复默认」会撞键。
+          const resetBlocked = sameLiveAssistShortcut(item.fallback, otherShortcut, platform);
           return (
             <section key={item.kind} className="rounded-xl border border-border/70 p-4">
               <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -257,7 +264,8 @@ export function LiveAssistSettings() {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  disabled={busy || !enabled || item.value === item.fallback}
+                  disabled={busy || !enabled || item.value === item.fallback || resetBlocked}
+                  title={resetBlocked ? "另一个快捷键正在使用这个组合，先把另一项改掉" : undefined}
                   onClick={() => void saveShortcut(item.kind, item.fallback)}
                 >
                   恢复默认
