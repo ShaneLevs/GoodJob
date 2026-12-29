@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 
 import { DeleteDialog } from "../shared/DeleteDialog";
 import { ClearFilters, FilterSearch, FilterSelect } from "../shared/filter-bits";
+import { useRestoredListScroll } from "../shared/list-scroll";
 import {
   buildCityOptions,
   buildFilterOptions,
@@ -94,6 +95,7 @@ export function CompaniesPanel({
   onOpenCompany: (companyId: string) => void;
 }) {
   const { companies, jobs, error, reload } = useCompanies();
+  const scroll = useRestoredListScroll("companies", companies !== null);
   const jobCounts = useMemo(() => jobCountsOf(jobs), [jobs]);
   const [creating, setCreating] = useState(false);
   // 筛选条件住在 App 里：切页签 / 收起右栏不丢，Agent 也能通过 panel_filter 改。
@@ -229,7 +231,7 @@ export function CompaniesPanel({
         {hasFilters && <ClearFilters onClear={clearFilters} />}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-y-auto">
         {rows === null ? (
           <div className="grid h-full place-items-center text-sm text-muted-foreground">
             正在加载…

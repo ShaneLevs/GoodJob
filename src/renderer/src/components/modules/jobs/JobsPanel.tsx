@@ -22,6 +22,7 @@ import { formatJobLocation } from "@/lib/job-location";
 import { cn } from "@/lib/utils";
 
 import { ClearFilters, FilterSearch, FilterSelect } from "../shared/filter-bits";
+import { useRestoredListScroll } from "../shared/list-scroll";
 import {
   ACTIVITY_OPTIONS,
   buildCityOptions,
@@ -80,7 +81,8 @@ export function JobsPanel({
   onOpenCompany: (companyId: string) => void;
 }) {
   const view = useJobsView();
-  const sort = useTableSort<JobField>("updatedAt", "desc");
+  const sort = useTableSort<JobField>("updatedAt", "desc", "jobs");
+  const scroll = useRestoredListScroll("jobs", view.jobs !== null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pipelineOpen, setPipelineOpen] = useState(false);
   const [historyJobId, setHistoryJobId] = useState<string | null>(null);
@@ -402,7 +404,7 @@ export function JobsPanel({
         {hasFilters && <ClearFilters onClear={clearFilters} />}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-y-auto">
         {rows === null ? (
           <div className="grid h-full place-items-center text-sm text-muted-foreground">
             正在加载…

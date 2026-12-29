@@ -20,26 +20,40 @@ export interface TableSort<K extends string> {
   toggle: (key: K) => void;
 }
 
+/**
+ * 排序状态按 key 留一份在内存里：右栏切到详情页签会把列表卸载，回来时
+ * 排序不应跟着组件重新挂载一起回到默认值。
+ */
+const savedSorts = new Map<string, { sortKey: string; direction: SortDirection }>();
+
 export function useTableSort<K extends string>(
   defaultKey: K,
   defaultDirection: SortDirection = "desc",
+  persistKey?: string,
 ): TableSort<K> {
-  const [sortKey, setSortKey] = useState<K>(defaultKey);
-  const [direction, setDirection] = useState<SortDirection>(defaultDirection);
+  const [state, setState] = useState<{ sortKey: K; direction: SortDirection }>(() => {
+    if (persistKey !== undefined) {
+      const saved = savedSorts.get(persistKey);
+      if (saved !== undefined) return { sortKey: saved.sortKey as K, direction: saved.direction };
+    }
+    return { sortKey: defaultKey, direction: defaultDirection };
+  });
 
   const toggle = useCallback(
     (key: K) => {
-      if (key === sortKey) {
-        setDirection((prev) => (prev === "asc" ? "desc" : "asc"));
-        return;
-      }
-      setSortKey(key);
-      setDirection("asc");
+      setState((prev) => {
+        const next: { sortKey: K; direction: SortDirection } =
+          key === prev.sortKey
+            ? { sortKey: prev.sortKey, direction: prev.direction === "asc" ? "desc" : "asc" }
+            : { sortKey: key, direction: "asc" };
+        if (persistKey !== undefined) savedSorts.set(persistKey, next);
+        return next;
+      });
     },
-    [sortKey],
+    [persistKey],
   );
 
-  return { sortKey, direction, toggle };
+  return { sortKey: state.sortKey, direction: state.direction, toggle };
 }
 
 /** 可排序列头：当前排序列给方向箭头，其余悬停时给淡淡的提示。 */

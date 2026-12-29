@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
-import { ArrowLeftRight, BellRing, CircleAlert, MessageCircleDashed } from "lucide-react";
+import { ArrowLeftRight, BellRing, ChevronDown, ChevronUp, CircleAlert, MessageCircleDashed } from "lucide-react";
 
 import type { ChatStatus, UIMessage } from "ai";
 import type {
@@ -87,6 +87,8 @@ interface ChatPanelProps {
   allowUpload?: boolean;
   /** 主 Agent 页启用 `/` Skill 选择框；模拟面试等会话保持关闭。 */
   allowSkills?: boolean;
+  /** 主 Agent 页：过长的用户消息默认折叠到 8 行，气泡内给展开按钮；模拟面试不折叠。 */
+  collapseLongUserMessages?: boolean;
   /**
    * 工具审批（P3 M3）：「等待批准」的工具在上面的卡片上给批准 / 拒绝按钮，回填后自动续跑。
    * 不传时等待态只显示状态、不给按钮。
@@ -261,6 +263,62 @@ function useBusySeconds(busy: boolean): number {
   return seconds;
 }
 
+/**
+ * 用户消息正文。主 Agent 对话里超过 8 行的长消息默认折叠，气泡内给展开 / 收起图标按钮；
+ * 模拟面试（collapsible=false）原样展示。
+ */
+function UserBubbleText({ text, collapsible }: { text: string; collapsible: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  const textRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!collapsible) {
+      setOverflow(false);
+      return;
+    }
+    const el = textRef.current;
+    if (el === null) return;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const fontSize = parseFloat(style.fontSize) || 14;
+      const lineHeight = parseFloat(style.lineHeight) || fontSize * 1.625;
+      setOverflow(el.getBoundingClientRect().height > lineHeight * 8 + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [collapsible, text]);
+
+  const collapsed = collapsible && overflow && !expanded;
+
+  return (
+    <div className="min-w-0">
+      <div
+        style={collapsed ? { maxHeight: "calc(8 * 1.625em)", overflow: "hidden" } : undefined}
+      >
+        <span ref={textRef} className="whitespace-pre-wrap leading-relaxed">
+          {text}
+        </span>
+      </div>
+      {collapsible && overflow && (
+        <div className="mt-1 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setExpanded((value) => !value)}
+            aria-label={expanded ? "收起消息" : "展开消息"}
+            title={expanded ? "收起" : "展开全部"}
+            className="inline-flex size-6 items-center justify-center rounded-md opacity-80 transition-colors hover:bg-white/15 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30"
+          >
+            {expanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ChatPanel({
   messages,
   status,
@@ -286,6 +344,7 @@ export function ChatPanel({
   placeholder = "说说你想找什么岗位，或者直接问我",
   allowUpload = true,
   allowSkills = false,
+  collapseLongUserMessages = false,
   onApprovalResponse,
   onApprovalAlwaysAllow,
   conversationKey,
@@ -472,7 +531,12 @@ export function ChatPanel({
                                     蓝 / 绿主题下跟着强调色走。 */}
                                 {text !== "" && (
                                   <Bubble align="end" variant="default">
-                                    <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
+                                    <BubbleContent>
+                                      <UserBubbleText
+                                        text={text}
+                                        collapsible={collapseLongUserMessages}
+                                      />
+                                    </BubbleContent>
                                   </Bubble>
                                 )}
                                 {uploads.map((file, partIndex) => (

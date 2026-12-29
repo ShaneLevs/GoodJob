@@ -100,6 +100,7 @@ function AgentSession({
         onSelectModel={props.onSelectModel}
         onOpenModelSettings={props.onOpenModelSettings}
         allowSkills
+        collapseLongUserMessages
         queueWhileBusy={chat.queueWhileBusy}
         queuedMessages={chat.queuedMessages}
         onRemoveQueuedMessage={chat.removeQueuedMessage}
