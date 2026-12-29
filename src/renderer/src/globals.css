@@ -456,6 +456,13 @@ html.dark[data-color="lime"] {
     margin: 0;
   }
 
+  /* 悬浮答案窗：BrowserWindow 透明，去掉根节点的背景色才能露出圆角与阴影。 */
+  html.overlay-root,
+  html.overlay-root body,
+  html.overlay-root #root {
+    background: transparent;
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);

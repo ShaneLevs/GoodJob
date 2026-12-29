@@ -51,6 +51,9 @@ else
   step "跳过类型检查（--no-check）"
 fi
 
+step "编译系统音频 helper（Swift）"
+./scripts/build-system-audio.sh
+
 step "编译（electron-vite build）"
 pnpm build
 

@@ -51,6 +51,7 @@ import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { useDomainChange } from "../shared/use-domain-change";
+import { LiveAssistControl } from "./LiveAssistControl";
 import { latestTaskFor, useTaskFeed } from "./use-corpus-tasks";
 
 const PAGE_SIZE = 20;
@@ -421,10 +422,13 @@ export function CorpusPage() {
           {total}
         </span>
       )}
-      <Button size="sm" className="ml-auto" onClick={() => setEditor({ mode: "create" })}>
-        <Plus />
-        新增问题
-      </Button>
+      <div className="ml-auto flex min-w-0 items-center gap-2">
+        <LiveAssistControl />
+        <Button size="sm" onClick={() => setEditor({ mode: "create" })}>
+          <Plus />
+          新增问题
+        </Button>
+      </div>
     </div>
   );
 

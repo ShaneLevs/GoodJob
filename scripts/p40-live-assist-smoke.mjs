@@ -1,0 +1,302 @@
+/**
+ * P40 实时听题冒烟（纯 Node + jiti，不启动 Electron、不联网、不录真实音频）：
+ * 快捷键归一化 / 展示 / 按键录制、问题切分（停顿、多句、增量）、语料库本地检索、
+ * LiveAssistService 状态机（热键开关 / helper PCM → ASR / 检索 / 备选 / 停止 / 释放），
+ * 以及真实 helper 二进制的启停契约（存在且可执行时）。
+ *
+ * 运行：node scripts/p40-live-assist-smoke.mjs
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createJiti } from "../node_modules/.pnpm/jiti@2.7.0/node_modules/jiti/lib/jiti.mjs";
+
+const here = new URL(".", import.meta.url).pathname;
+const jiti = createJiti(here, {
+  alias: {
+    electron: path.join(here, "p3-smoke-electron-stub.mjs"),
+    "@shared": path.join(here, "..", "src", "shared"),
+  },
+});
+
+const { normalizeLiveAssistShortcut, formatLiveAssistShortcut, shortcutFromKeyEvent } =
+  await jiti.import("../src/shared/live-assist.ts");
+const { QuestionTracker, looksLikeQuestion } = await jiti.import(
+  "../src/main/services/live-assist/question.ts",
+);
+const { searchCorpus, tokenize } = await jiti.import("../src/main/services/live-assist/matcher.ts");
+const { LiveAssistService } = await jiti.import("../src/main/services/live-assist/index.ts");
+const { spawnAudioHelper } = await jiti.import("../src/main/services/live-assist/helper.ts");
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let checks = 0;
+async function check(name, fn) {
+  await fn();
+  checks += 1;
+  console.log(`  ✓ ${name}`);
+}
+
+console.log("实时听题冒烟");
+
+await check("快捷键归一化 / 展示 / 按键录制", () => {
+  assert.equal(normalizeLiveAssistShortcut("Option+Space"), "Alt+Space");
+  assert.equal(normalizeLiveAssistShortcut("option + space"), "Alt+Space");
+  assert.equal(normalizeLiveAssistShortcut("Meta+Shift+k"), "Command+Shift+K");
+  assert.equal(normalizeLiveAssistShortcut("CmdOrCtrl+Option+2"), "CommandOrControl+Alt+2");
+  assert.equal(normalizeLiveAssistShortcut("F13"), "F13");
+  assert.equal(normalizeLiveAssistShortcut("Space"), null, "裸空格不允许");
+  assert.equal(normalizeLiveAssistShortcut("K"), null, "裸字母不允许");
+  assert.equal(normalizeLiveAssistShortcut(""), null);
+  assert.equal(formatLiveAssistShortcut("Alt+Space", "darwin"), "⌥Space");
+  assert.equal(formatLiveAssistShortcut("CommandOrControl+Shift+K", "darwin"), "⌘⇧K");
+  assert.equal(formatLiveAssistShortcut("CommandOrControl+Shift+K", "win32"), "Ctrl+Shift+K");
+  assert.equal(
+    shortcutFromKeyEvent(
+      { key: " ", code: "Space", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false },
+      "darwin",
+    ),
+    "CommandOrControl+Space",
+  );
+  assert.equal(
+    shortcutFromKeyEvent(
+      { key: " ", code: "Space", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false },
+      "darwin",
+    ),
+    null,
+  );
+  assert.equal(
+    shortcutFromKeyEvent(
+      { key: "k", code: "KeyK", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false },
+      "darwin",
+    ),
+    "CommandOrControl+Alt+K",
+  );
+});
+
+await check("问题切分：停顿后吐问句、增量拼接、闲聊丢弃", () => {
+  assert.equal(looksLikeQuestion("请先做一个自我介绍。"), true);
+  assert.equal(looksLikeQuestion("你在项目里负责哪部分？"), true);
+  assert.equal(looksLikeQuestion("好的，那我们开始吧。"), false);
+  assert.equal(looksLikeQuestion("嗯。"), false);
+
+  const tracker = new QuestionTracker();
+  tracker.observe("请先", "", 0);
+  tracker.observe("请先做一个自我介绍。", "", 100);
+  assert.equal(tracker.poll(500), null, "还没静默够 700ms");
+  assert.equal(tracker.poll(900), "请先做一个自我介绍。");
+
+  // 闲聊攒着，长时间静默后丢弃；随后的问题照常弹出。
+  tracker.observe("我们公司主要是做电商的。", "", 1000);
+  assert.equal(tracker.poll(1800), null);
+  assert.equal(tracker.poll(3400), null);
+  tracker.observe("我们公司主要是做电商的。你了解我们公司吗？", "", 3500);
+  assert.equal(tracker.poll(4300), "你了解我们公司吗？");
+
+  // 累计文本中途被重置也按新文本重新攒。
+  tracker.observe("请说说你的职业规划。", "", 5000);
+  assert.equal(tracker.poll(5800), "请说说你的职业规划。");
+});
+
+await check("语料库检索：中文 bigram BM25 + 整题加权 + 标签", () => {
+  const now = new Date().toISOString();
+  const item = (id, question, answer, tags = []) => ({
+    id,
+    question,
+    answer,
+    tags,
+    source: "manual",
+    sourceInterviewId: null,
+    sourceJobId: null,
+    suggestion: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const items = [
+    item("ci_project", "介绍一个你最有成就感的项目", "我做过一个推荐系统重构项目，提升了点击率 12%。", ["项目"]),
+    item("ci_plan", "你的职业规划是什么？", "未来三年深耕后端工程化与稳定性建设。", ["职业规划"]),
+    item("ci_weakness", "你最大的缺点是什么？", "有时过于关注细节，现在用优先级清单来平衡。", ["性格"]),
+    item("ci_company", "为什么想加入我们公司？", "我关注贵公司的产品与技术方向。", ["动机"]),
+  ];
+  assert.ok(tokenize("介绍项目 k8s 优化").includes("项目"));
+  const project = searchCorpus(items, "请介绍一下你最有成就感的项目", 3);
+  assert.equal(project[0].itemId, "ci_project");
+  const plan = searchCorpus(items, "未来几年的职业规划", 3);
+  assert.equal(plan[0].itemId, "ci_plan");
+  const company = searchCorpus(items, "为什么选择我们公司", 3);
+  assert.equal(company[0].itemId, "ci_company");
+  assert.equal(company[0].answer, "我关注贵公司的产品与技术方向。");
+  const none = searchCorpus(items, "今天午餐吃什么", 3);
+  assert.equal(none.length, 0);
+  const limited = searchCorpus(items, "项目 职业规划 缺点", 2);
+  assert.equal(limited.length, 2);
+});
+
+await check("LiveAssistService：热键开关 → 采集 → 识别 → 匹配 → 备选 → 停止", async () => {
+  const saved = [];
+  const preferences = {
+    liveAssist: { shortcut: "Alt+Space" },
+    saveLiveAssist(patch) {
+      this.liveAssist = { ...this.liveAssist, ...patch };
+      saved.push(patch);
+      return this.liveAssist;
+    },
+  };
+  const registered = new Map();
+  const calls = { asrStart: 0, asrStop: 0, asrAbort: 0, helperStart: 0, helperStop: 0, helperKill: 0, overlayShow: 0, overlayHide: 0, resize: null };
+  const appended = [];
+  let asrCallbacks = null;
+  let helperHandlers = null;
+  const emitted = [];
+  const now = new Date().toISOString();
+  const corpus = {
+    list: () => [
+      {
+        id: "ci_project",
+        question: "介绍一个你最有成就感的项目",
+        answer: "我做过一个推荐系统重构项目。",
+        tags: ["项目"],
+        source: "manual",
+        sourceInterviewId: null,
+        sourceJobId: null,
+        suggestion: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  };
+  const service = new LiveAssistService({
+    preferences,
+    voiceSettings: {
+      resolveAsr: async () => ({
+        provider: "volcengine",
+        endpoint: "",
+        model: "asr-test",
+        voice: "",
+        speed: 1,
+        apiKey: "k",
+      }),
+    },
+    voice: { getState: () => ({ phase: "idle" }), dispose: () => undefined },
+    corpus: () => corpus,
+    workDir: () => "/tmp",
+    helperPath: "/nonexistent/system-audio-tap",
+    emit: (state) => emitted.push(state),
+    showOverlay: () => (calls.overlayShow += 1),
+    hideOverlay: () => (calls.overlayHide += 1),
+    resizeOverlay: (width, height) => (calls.resize = { width, height }),
+    registerShortcut: (accelerator) => {
+      if (registered.has(accelerator)) return false;
+      registered.set(accelerator, true);
+      return true;
+    },
+    unregisterShortcut: (accelerator) => {
+      registered.delete(accelerator);
+    },
+    createAsr: (_target, callbacks) => {
+      asrCallbacks = callbacks;
+      return {
+        start: async () => {
+          calls.asrStart += 1;
+        },
+        append: (pcm) => appended.push(pcm.byteLength),
+        stop: async () => {
+          calls.asrStop += 1;
+        },
+        abort: () => {
+          calls.asrAbort += 1;
+        },
+      };
+    },
+    createHelper: (handlers) => {
+      helperHandlers = handlers;
+      return {
+        start: async () => {
+          calls.helperStart += 1;
+        },
+        stop: async () => {
+          calls.helperStop += 1;
+        },
+        kill: () => {
+          calls.helperKill += 1;
+        },
+      };
+    },
+  });
+
+  const init = service.init();
+  assert.equal(init.shortcut, "Alt+Space");
+  assert.equal(init.shortcutActive, true);
+  assert.ok(registered.has("Alt+Space"));
+
+  const renamed = service.saveShortcut("Meta+Shift+K");
+  assert.equal(renamed.shortcut, "Command+Shift+K");
+  assert.ok(registered.has("Command+Shift+K"));
+  assert.ok(!registered.has("Alt+Space"));
+  assert.deepEqual(saved, [{ shortcut: "Command+Shift+K" }]);
+  assert.throws(() => service.saveShortcut("Space"), /快捷键无效/);
+
+  const started = await service.start();
+  assert.equal(started.phase, "listening");
+  assert.equal(calls.overlayShow, 0, "快捷键开关不控制悬浮窗显隐");
+  service.showOverlay();
+  assert.equal(calls.overlayShow, 1);
+  service.resizeOverlay(520, 640);
+  assert.deepEqual(calls.resize, { width: 520, height: 640 });
+  assert.equal(calls.asrStart, 1);
+  assert.equal(calls.helperStart, 1);
+  // 采集 PCM 喂给 ASR
+  helperHandlers.onPcm(new Uint8Array(640));
+  assert.deepEqual(appended, [640]);
+  // ASR 吐出识别文本，等 poll 把问题切出来并检索匹配
+  asrCallbacks.onUpdate({ interim: "", transcript: "请介绍一下你最有成就感的项目。", final: true });
+  await sleep(950);
+  assert.equal(service.getState().question, "请介绍一下你最有成就感的项目。");
+  assert.equal(service.getState().matches.length, 1);
+  assert.equal(service.getState().matches[0].itemId, "ci_project");
+  assert.equal(service.getState().selectedIndex, 0);
+
+  const stopped = await service.stop();
+  assert.equal(stopped.phase, "idle");
+  assert.equal(calls.helperStop, 1);
+  assert.equal(calls.asrStop, 1);
+  assert.equal(calls.overlayHide, 0, "暂停不应收起悬浮窗");
+  assert.equal(service.getState().question, "请介绍一下你最有成就感的项目。", "暂停后保留已匹配的问题与答案");
+
+  // 暂停即搜题：还没到 700ms 静默就按暂停，也立即检索当前缓冲
+  const resumed = await service.start();
+  assert.equal(resumed.phase, "listening");
+  assert.equal(resumed.question, null, "重新开始会清空上一轮");
+  asrCallbacks.onUpdate({ interim: "", transcript: "再说说你的职业规划吧", final: true });
+  const paused = await service.stop();
+  assert.equal(paused.phase, "idle");
+  assert.equal(paused.question, "再说说你的职业规划吧");
+  assert.equal(paused.interim, "");
+
+  // 再启一次后 dispose 强杀并收回悬浮窗
+  await service.start();
+  service.dispose();
+  assert.equal(calls.helperKill, 1);
+  assert.ok(calls.asrAbort >= 1);
+  assert.equal(calls.overlayHide, 1);
+  assert.ok(!registered.has("Command+Shift+K"));
+});
+
+await check("真实 helper 二进制启停契约（存在时）", async () => {
+  const binary = path.join(here, "..", "resources", "bin", "system-audio-tap");
+  if (process.platform !== "darwin" || !fs.existsSync(binary)) {
+    console.log("    （跳过：非 macOS 或未编译 helper）");
+    return;
+  }
+  let exited = false;
+  const helper = spawnAudioHelper(binary, {
+    onPcm: () => undefined,
+    onExit: () => {
+      exited = true;
+    },
+  });
+  await helper.start();
+  await helper.stop();
+  assert.equal(exited, false, "正常 stop 不应触发意外退出回调");
+});
+
+console.log(`\n通过 ${checks} 项检查。`);

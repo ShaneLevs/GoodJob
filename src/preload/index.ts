@@ -31,6 +31,7 @@ import type {
   InboxItem,
   InboxState,
   IntegrityReport,
+  LiveAssistState,
   InterviewCreateInput,
   GreetingDraft,
   SelfIntroDraft,
@@ -457,6 +458,22 @@ const api: GoodjobApi = {
   },
   activity: {
     days: () => ipcRenderer.invoke(IPC.activityDays) as Promise<string[]>,
+  },
+  liveAssist: {
+    getState: () => ipcRenderer.invoke(IPC.liveAssistGetState) as Promise<LiveAssistState>,
+    start: () => ipcRenderer.invoke(IPC.liveAssistStart) as Promise<LiveAssistState>,
+    stop: () => ipcRenderer.invoke(IPC.liveAssistStop) as Promise<LiveAssistState>,
+    toggle: () => ipcRenderer.invoke(IPC.liveAssistToggle) as Promise<LiveAssistState>,
+    selectMatch: (index: number) =>
+      ipcRenderer.invoke(IPC.liveAssistSelectMatch, index) as Promise<LiveAssistState>,
+    showOverlay: () => ipcRenderer.send(IPC.liveAssistShowOverlay),
+    hideOverlay: () => ipcRenderer.send(IPC.liveAssistHideOverlay),
+    resizeOverlay: (width: number, height: number) =>
+      ipcRenderer.send(IPC.liveAssistOverlayResize, width, height),
+    saveShortcut: (accelerator: string) =>
+      ipcRenderer.invoke(IPC.liveAssistShortcutSave, accelerator) as Promise<LiveAssistState>,
+    onState: (listener: (state: LiveAssistState) => void) =>
+      subscribe(IPC.liveAssistState, listener),
   },
   voice: {
     getSettings: () => ipcRenderer.invoke(IPC.voiceSettingsGet) as Promise<VoiceSettings>,

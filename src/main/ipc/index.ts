@@ -15,6 +15,7 @@ import { registerSettingsIpc } from "./settings";
 import { registerSkillsIpc } from "./skills";
 import { registerUiIpc } from "./ui";
 import { registerUpdateIpc } from "./update";
+import { registerLiveAssistIpc } from "./live-assist";
 import { registerVoiceIpc } from "./voice";
 import { registerWindowControlIpc } from "./window-controls";
 import { registerTodosIpc } from "./todos";
@@ -41,6 +42,7 @@ export function registerIpc(deps: IpcDeps): void {
   registerSkillsIpc(deps);
   registerExportIpc(deps);
   registerVoiceIpc(deps);
+  registerLiveAssistIpc(deps);
   registerLogsIpc();
   registerActivityIpc(deps);
   registerMemoryIpc(deps);

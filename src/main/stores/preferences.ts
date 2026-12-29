@@ -3,13 +3,16 @@ import fs from "node:fs";
 import {
   DEFAULT_MARKDOWN_THEME_ID,
   type AppearanceSettings,
+  type LiveAssistPreferences,
   type MarkdownSettings,
+  DEFAULT_LIVE_ASSIST_SHORTCUT,
   type OnboardingState,
   type ThemeColor,
   type ThemeMode,
   type UpdatePreferences,
 } from "@shared/types";
 import { DEFAULT_CUSTOM_COLOR, normalizeHexColor } from "@shared/theme-color";
+import { normalizeLiveAssistShortcut } from "@shared/live-assist";
 
 import { createRootPaths, writeJsonFile, type RootPaths } from "../workspace/paths";
 
@@ -41,6 +44,8 @@ interface PreferencesDoc {
   updates: UpdatePreferences;
   /** 新手引导完成标记：看过一次后不再自动打开。 */
   onboarding: OnboardingState;
+  /** 实时听题：全局快捷键偏好。 */
+  liveAssist: LiveAssistPreferences;
 }
 
 const DEFAULTS: AppearanceSettings = {
@@ -53,6 +58,9 @@ const DEFAULTS: AppearanceSettings = {
 };
 const MARKDOWN_DEFAULTS: MarkdownSettings = { themeId: DEFAULT_MARKDOWN_THEME_ID };
 const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true, prerelease: false };
+const LIVE_ASSIST_DEFAULTS: LiveAssistPreferences = {
+  shortcut: DEFAULT_LIVE_ASSIST_SHORTCUT,
+};
 const ONBOARDING_DEFAULTS: OnboardingState = {
   version: VERSION,
   completed: false,
@@ -89,6 +97,21 @@ export class PreferencesStore {
 
   get onboarding(): OnboardingState {
     return this.doc.onboarding;
+  }
+
+  get liveAssist(): LiveAssistPreferences {
+    return this.doc.liveAssist;
+  }
+
+  saveLiveAssist(patch: Partial<LiveAssistPreferences>): LiveAssistPreferences {
+    const shortcut =
+      normalizeLiveAssistShortcut(patch.shortcut) ?? this.doc.liveAssist.shortcut;
+    this.doc = {
+      ...this.doc,
+      liveAssist: { shortcut },
+    };
+    writeJsonFile(this.root.preferences, this.doc);
+    return this.doc.liveAssist;
   }
 
   saveAppearance(patch: Partial<AppearanceSettings>): AppearanceSettings {
@@ -154,6 +177,10 @@ export class PreferencesStore {
         typeof record.onboarding === "object" && record.onboarding !== null
           ? (record.onboarding as Record<string, unknown>)
           : {};
+      const liveAssist =
+        typeof record.liveAssist === "object" && record.liveAssist !== null
+          ? (record.liveAssist as Record<string, unknown>)
+          : {};
       return {
         version: VERSION,
         appearance: normalizeAppearance({
@@ -182,6 +209,9 @@ export class PreferencesStore {
           completedAt:
             typeof onboarding.completedAt === "string" ? onboarding.completedAt : undefined,
         }),
+        liveAssist: normalizeLiveAssist({
+          shortcut: typeof liveAssist.shortcut === "string" ? liveAssist.shortcut : undefined,
+        }),
       };
     } catch {
       return {
@@ -190,6 +220,7 @@ export class PreferencesStore {
         markdown: { ...MARKDOWN_DEFAULTS },
         updates: { ...UPDATE_DEFAULTS },
         onboarding: { ...ONBOARDING_DEFAULTS },
+        liveAssist: { ...LIVE_ASSIST_DEFAULTS },
       };
     }
   }
@@ -234,6 +265,14 @@ function normalizeUpdates(input: Partial<UpdatePreferences>): UpdatePreferences 
       typeof input.autoCheck === "boolean" ? input.autoCheck : UPDATE_DEFAULTS.autoCheck,
     prerelease:
       typeof input.prerelease === "boolean" ? input.prerelease : UPDATE_DEFAULTS.prerelease,
+  };
+}
+
+function normalizeLiveAssist(raw: Partial<LiveAssistPreferences>): LiveAssistPreferences {
+  return {
+    shortcut:
+      normalizeLiveAssistShortcut(raw.shortcut) ??
+      LIVE_ASSIST_DEFAULTS.shortcut,
   };
 }
 

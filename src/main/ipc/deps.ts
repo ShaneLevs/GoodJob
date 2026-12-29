@@ -4,6 +4,7 @@ import type { BrowserAutomationService } from "../browser/automation/controller"
 import type { BrowserAgentSettingsStore } from "../browser/automation/settings-store";
 import type { NotifyService } from "../services/notify";
 import type { MapService } from "../services/map";
+import type { LiveAssistService } from "../services/live-assist";
 import type { VoiceService } from "../services/voice";
 import type { WorklogService } from "../services/worklog";
 import type { UpdateService } from "../services/updater";
@@ -40,6 +41,7 @@ export interface IpcDeps {
   /** 语音模型设置与语音会话（TTS / ASR，原生 AOQ 引擎只在 main）。 */
   voice: VoiceService;
   voiceSettings: VoiceSettingsStore;
+  liveAssist: LiveAssistService;
   /** 浏览器自动化（P4）：审计日志 / 中止 / 重放 + 设置读写。 */
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;

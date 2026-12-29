@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   AudioLines,
   ChartBar,
+  Ear,
   FileText,
   FolderOutput,
   Globe,
@@ -36,6 +37,7 @@ import { BrowserAgentSettings } from "./BrowserAgentSettings";
 import { ConfigShareSettings } from "./ConfigShareSettings";
 import { ConversationArchiveSettings } from "./ConversationArchiveSettings";
 import { ExportSettings } from "./ExportSettings";
+import { LiveAssistSettings } from "./LiveAssistSettings";
 import { LogSettings } from "./LogSettings";
 import { MapSettings } from "./MapSettings";
 import { MarkdownSettings as ResumeThemeSettingsPane } from "./MarkdownSettings";
@@ -53,6 +55,7 @@ export type SettingsSection =
   | "models"
   | "voice"
   | "configShare"
+  | "liveAssist"
   | "skills"
   | "browser"
   | "exports"
@@ -87,6 +90,7 @@ const NAV_GROUPS: {
       { key: "usage", label: "用量统计", icon: <ChartBar /> },
       { key: "voice", label: "语音模型", icon: <AudioLines /> },
       { key: "configShare", label: "配置分享", icon: <Share2 /> },
+      { key: "liveAssist", label: "提词器", icon: <Ear /> },
       { key: "skills", label: "Skill 管理", icon: <Sparkles /> },
       { key: "browser", label: "浏览器", icon: <Globe /> },
       { key: "exports", label: "导出位置", icon: <FolderOutput /> },
@@ -240,6 +244,8 @@ export function SettingsModal({
               <VoiceSettings />
             ) : section === "configShare" ? (
               <ConfigShareSettings onSaved={onSaved} />
+            ) : section === "liveAssist" ? (
+              <LiveAssistSettings />
             ) : section === "skills" ? (
               <SkillSettings />
             ) : models === null ? (
