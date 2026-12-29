@@ -136,7 +136,7 @@ export function LiveAssistSettings() {
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-6">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-6">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-lg font-semibold tracking-tight">提词器</h1>
         {!enabled ? (
@@ -157,13 +157,13 @@ export function LiveAssistSettings() {
           </Badge>
         )}
       </div>
-      <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
         在线面试时，抓取整个系统的输出声音（只含面试官），流式转成文字并自动在「面试语料库」里匹配最相关的回答，
         显示在一个置顶悬浮窗里。音频只在内存里流转，不写磁盘；按一下快捷键开始提词，再按一下暂停，暂停时会自动检索当前问题。
         悬浮窗由「面试语料库」页的「提词器」按钮打开，右上角关闭按钮只隐藏窗口，不影响提词开关。
       </p>
 
-      <div className="mt-6 grid max-w-2xl gap-5">
+      <div className="mt-6 flex w-full flex-col gap-5">
         <section className="rounded-xl border border-border/70 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -251,7 +251,7 @@ export function LiveAssistSettings() {
             打开悬浮窗后，播放任意有声音的视频或会议音频，按快捷键开始提词；再按一次暂停并自动检索。
             也可以从「面试语料库」页头点「提词器」打开悬浮窗。
           </p>
-          <div className="mt-3 flex items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
