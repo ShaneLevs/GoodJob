@@ -91,6 +91,51 @@ function decodeHtmlEntities(text: string): string {
   });
 }
 
+/** 读取主简历最近一份完整性报告，统一返回给 report_read 与 check 两个工具。 */
+function latestIntegrityReportPayload(resumes: AgentDeps["resumes"]) {
+  const current = resumes.list().currentId;
+  if (current === null) {
+    return {
+      available: false as const,
+      message: "还没有主简历，无法读取完整性报告。",
+    };
+  }
+  const reports =
+    typeof resumes.listIntegrityReports === "function"
+      ? resumes.listIntegrityReports(current).slice().sort((a, b) => {
+          const byCreated = (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+          return byCreated !== 0 ? byCreated : b.file.localeCompare(a.file);
+        })
+      : [];
+  const latest = reports[0] ?? null;
+  if (latest === null) {
+    return {
+      available: false as const,
+      message:
+        "主简历还没有完整性报告。请先调用 resume_integrity_check() 发起评测，完成后再次调用本工具读取。",
+    };
+  }
+  const text = latest.html === undefined ? "" : integrityHtmlToText(latest.html);
+  const clipped =
+    text.length > INTEGRITY_REPORT_TEXT_LIMIT
+      ? `${text.slice(0, INTEGRITY_REPORT_TEXT_LIMIT)}\n…（报告文本过长，已截断）`
+      : text;
+  return {
+    available: true as const,
+    file: latest.file,
+    score: latest.score,
+    createdAt: latest.createdAt,
+    dimensions: latest.dimensions ?? [],
+    conclusion: latest.conclusion ?? "",
+    text: clipped,
+    htmlAvailable: latest.html !== undefined,
+    note:
+      latest.html === undefined
+        ? "这是旧版结构化报告，没有整页 HTML，只返回总分与七维分。"
+        : "每维的原始满分与依据已在 dimensions 的 comment 中；text 是整页 HTML 报告的可读正文。",
+  };
+}
+
 export function resumeTools(deps: AgentDeps): ToolSet {
   const { resumes } = deps;
 
@@ -141,53 +186,11 @@ export function resumeTools(deps: AgentDeps): ToolSet {
     resume_integrity_report_read: tool({
       description:
         "读取主简历最近一次「完整性评估」报告（后台任务 resume-integrity 写入）。" +
-        "返回总分、七个维度得分与依据、评测时间，以及根据整页 HTML 报告提取的可读纯文本（包含结论、优先改进项、改写示例与缺失信息）。" +
+        "返回总分、七个维度得分与依据、评测时间，以及根据整页 HTML 报告提取的可读纯文本（包含结论、优先改进项、追问三层风险、改写示例与缺失信息）。" +
         "用户问简历完整性报告、想基于报告改简历或复盘短板时调用；它只读，不重新发起评测，也不修改报告。" +
         "还没有报告时返回 available=false，并提示先调用 resume_integrity_check 生成。",
       inputSchema: z.object({}),
-      execute: () => {
-        const current = resumes.list().currentId;
-        if (current === null) {
-          return {
-            available: false as const,
-            message: "还没有主简历，无法读取完整性报告。",
-          };
-        }
-        const reports =
-          typeof resumes.listIntegrityReports === "function"
-            ? resumes.listIntegrityReports(current).slice().sort((a, b) => {
-                const byCreated = (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
-                return byCreated !== 0 ? byCreated : b.file.localeCompare(a.file);
-              })
-            : [];
-        const latest = reports[0] ?? null;
-        if (latest === null) {
-          return {
-            available: false as const,
-            message:
-              "主简历还没有完整性报告。请先调用 resume_integrity_check() 发起评测，完成后再次调用本工具读取。",
-          };
-        }
-        const text = latest.html === undefined ? "" : integrityHtmlToText(latest.html);
-        const clipped =
-          text.length > INTEGRITY_REPORT_TEXT_LIMIT
-            ? `${text.slice(0, INTEGRITY_REPORT_TEXT_LIMIT)}\n…（报告文本过长，已截断）`
-            : text;
-        return {
-          available: true as const,
-          file: latest.file,
-          score: latest.score,
-          createdAt: latest.createdAt,
-          dimensions: latest.dimensions ?? [],
-          conclusion: latest.conclusion ?? "",
-          text: clipped,
-          htmlAvailable: latest.html !== undefined,
-          note:
-            latest.html === undefined
-              ? "这是旧版结构化报告，没有整页 HTML，只返回总分与七维分。"
-              : "每维的原始满分与依据已在 dimensions 的 comment 中；text 是整页 HTML 报告的可读正文。",
-        };
-      },
+      execute: () => latestIntegrityReportPayload(resumes),
     }),
     resume_write: tool({
       description:
@@ -367,13 +370,28 @@ export function scoringTools(deps: AgentDeps): ToolSet {
     }),
     resume_integrity_check: tool({
       description:
-        "发起主简历完整性评分后台任务：按 Resume Review 的评分细则生成评分报告，完成后在简历页的「评测」里看得到。",
+        "运行主简历完整性评分（Resume Review 统一七维细则）：发起后台 resume-integrity 任务并等待完成，结果写入简历页「评测」报告；" +
+        "返回任务结果与最新报告（score / dimensions / text）。用户要判断主简历好不好、能打几分、做简历诊断时必须调用它——" +
+        "对话诊断与后台评测同一口径，不要另算一套分；用户只要已有报告内容时用 resume_integrity_report_read。",
       inputSchema: z.object({}),
-      execute: async () => {
+      execute: async (_input, { abortSignal }) => {
         const currentId = resumes.list().currentId;
         if (currentId === null) throw new Error("还没有简历。");
-        const task = await tasks.run("resume-integrity", currentId);
-        return `任务已发起（${task.id}），完成后在简历页的「评测」里查看。`;
+        const previous = tasks.latest("resume-integrity", currentId);
+        const task =
+          previous !== null && previous.status === "running"
+            ? previous
+            : await tasks.run("resume-integrity", currentId);
+        const finished = await tasks.wait(task.id, { signal: abortSignal });
+        if (finished.status !== "done") {
+          throw new Error(finished.error ?? "主简历完整性评估失败。");
+        }
+        return {
+          taskId: finished.id,
+          result: finished.result,
+          report: latestIntegrityReportPayload(resumes),
+          hint: "报告已写入简历页「评测」。请基于 report 的总分、七维依据与正文做诊断；不要另算一套分或伪造报告。",
+        };
       },
     }),
   };

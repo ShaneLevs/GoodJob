@@ -80,6 +80,7 @@ try {
   ok(!text.includes("alert("), "去掉 script 内容");
 
   console.log("② 工具已挂载且只读");
+  let integrityRuns = 0;
   const deps = {
     resumes: store,
     models: {},
@@ -90,7 +91,29 @@ try {
     jobSearch: { get: () => null },
     pipeline: {},
     interviews: { list: () => [] },
-    tasks: {},
+    tasks: {
+      latest: () => null,
+      run: async (type, target) => {
+        integrityRuns += 1;
+        return { id: "task_p44", type, target, status: "running" };
+      },
+      wait: async (id) => {
+        const resumeId = store.list().currentId;
+        assert.ok(resumeId, "评测目标简历存在");
+        store.saveIntegrityReport(resumeId, {
+          score: 74,
+          html: "<!doctype html><html><body><h1>最新报告</h1><p>对话诊断写入</p></body></html>",
+          dimensions: [{ name: "证据链与可追问性", score: 64, comment: "16/25 · 缺结果口径" }],
+        });
+        return {
+          id,
+          type: "resume-integrity",
+          target: resumeId,
+          status: "done",
+          result: "完整性 74/100。报告在简历页的「评测」里可以看。",
+        };
+      },
+    },
     notify: {},
     browser: { isEnabled: () => false, currentHost: () => "", currentHostFor: () => "" },
     browserSettings: { isAutoApprove: () => false, ensurePlaybooks: () => "" },
@@ -155,6 +178,22 @@ try {
     overviewWithReport.resumes.latestIntegrity?.score === 88 &&
       overviewWithReport.resumes.latestIntegrity?.createdAt === latest.createdAt,
     "workspace_overview 暴露最近完整性分数与时间",
+  );
+
+  console.log("④.5 对话诊断：resume_integrity_check 等待评测、写报告并回传最新报告");
+  const checked = await mainTools.resume_integrity_check.execute(
+    {},
+    { toolCallId: "t2c", messages: [], abortSignal: new AbortController().signal },
+  );
+  ok(integrityRuns === 1, "诊断工具会发起一次 resume-integrity 任务");
+  ok(checked.result?.includes("完整性 74/100"), "返回任务结果摘要");
+  ok(
+    checked.report?.available === true && checked.report.score === 74,
+    "返回刚写入的最新报告（score=74）",
+  );
+  ok(
+    checked.report?.text?.includes("最新报告") && checked.report.text.includes("对话诊断写入"),
+    "返回报告可读正文，可直接用于对话诊断",
   );
 
   console.log("⑤ 旧版结构化报告兼容");

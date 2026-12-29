@@ -287,15 +287,20 @@ main       app/context.ts（store / service 装配）
   `browserTools(..., "read-only")`（受控动作，main 生成脚本）——AI SDK 的子 agent
   没有 `toolApproval`，脚本与写动作进来会绕过审批门（决策 9）。子 agent 的浏览器任务
   key 是 `subagentBrowserKey(...)`，与模块会话分开。
-- 后台 `resume-integrity` 任务直接复用 `resume-review` 的 `references/scoring-rubric.md`
-  作为评分规则，输出 `score` + 整页 HTML；评分卡在 sandbox iframe 里渲染，
-  渲染前经 DOMPurify 清洗并注入 CSP。评分本身是服务内 `ToolLoopAgent`：
-  `resume_read` 读最新主简历 + `submit_integrity_report` 工具提交，工具侧校验分数范围与
-  报告正文、校验错误回传模型自纠（最多 4 步）；模型只回正文 JSON 时按兜底解析落库。
-  主 Agent 与 `resume` 子 Agent 通过只读工具 `resume_integrity_report_read` 读取最新报告：
-  返回总分、七维分、评测时间，以及从整页 HTML 提取的可读纯文本（去 script / style，
-  保留标题、表格依据与改写示例）；无报告时返回 `available=false` 并引导先运行
-  `resume_integrity_check`。该工具不暴露报告写入入口。
+- 后台 `resume-integrity` 任务与对话内简历诊断共用 `resume-review` 的统一口径：
+  `references/scoring-rubric.md` 是评分规则，`rubric.ts` 声明七维 key / 名称 / 满分
+  （基本信息与定位 10、工作经历质量 25（含业务复杂度与判断取舍）、专业深度与广度 20、
+  证据链与可追问性 25（含量化规模与可被追问三层）、教育背景 5、个人影响力 5、
+  表达与结构 10），任务提交 schema 与提示词都从这份声明生成，不另写硬编码维度。
+  输出 `score` + 整页 HTML；评分卡在 sandbox iframe 里渲染，渲染前经 DOMPurify 清洗并注入 CSP。
+  评分本身是服务内 `ToolLoopAgent`：`resume_read` 读最新主简历 + `submit_integrity_report`
+  工具提交，工具侧校验分数范围与报告正文、校验错误回传模型自纠（最多 4 步）；模型只回
+  正文 JSON 时按兜底解析落库。主 Agent 与 `resume` 子 Agent 的 `resume_integrity_check`
+  会发起并等待同一任务完成、写入报告并回传最新报告（score / dimensions / 可读正文），
+  对话里的诊断必须基于这份报告而不是另算分；只读工具 `resume_integrity_report_read`
+  仍用于读取已有最新报告（总分、七维分、评测时间、整页 HTML 提取的可读纯文本，保留标题、
+  表格依据、追问风险与改写示例），无报告时返回 `available=false` 并引导先生成；
+  两个工具都不暴露直接写报告文件的入口。
 - 审批分级：只读自动放行；工作空间内写文件自动放行但先快照到 `history/`；
   邮件外发、浏览器脚本 `ego_run` 走 `toolApproval` 界面审批（每次弹，展示 purpose
   与代码片段）；导出始终审批。

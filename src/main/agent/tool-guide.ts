@@ -248,7 +248,7 @@ const CATEGORIES: readonly ToolCategory[] = [
     notes: [
       "主简历只有一份：resume.md 是当前工作稿（resume_read / resume_write，写入前系统自动快照）；定稿版本是定稿抽出的不可变快照（v1、v2…）。resume_read 不传 version 读当前工作稿，传 version 读指定定稿；修改前先读最新当前稿，每次写入必须是完整文件、不要只写片段，大改前用一两句话说明打算怎么改。",
       "对外使用（投递附件、岗位定制、招呼语 / 自我介绍 / 匹配度评估 / 语料优化 / 面试基准）一律以最新定稿为准，没有定稿时才回退当前工作稿。需要取最新定稿时：先 resume_versions_list 查 latestVersion，再 resume_read({ version })；没有任何定稿版本时才用 resume_read() 读当前稿。定稿后继续修改只改当前工作稿，不影响已定稿版本；需要生成新定稿时调用 resume_finalize（内容与最新定稿一致不会重复生成）。",
-      "主简历完整性报告由后台任务写入，不要手改；用户问「完整性报告说了什么」「按评测报告改简历」时，先用 resume_integrity_report_read() 读最新报告（含总分、七维依据与 HTML 正文提取的可读文本），再结合简历正文操作；还没有报告就让用户先点简历页的「评测」或调用 resume_integrity_check，不要假装已经读过。",
+      "主简历完整性报告由后台任务写入，不要手改，且与对话内诊断同一口径（Resume Review 七维细则）：用户要判断简历好不好 / 打几分 / 做诊断时，先调用 resume_integrity_check() 跑同一评测并等它写完报告，再基于返回报告（score / dimensions / text）解读，不要在对话里另算一套分；用户只问「最近报告说了什么」「按报告改简历」时用 resume_integrity_report_read() 读最新报告；还没有报告就生成，不要假装已经读过。",
       "岗位定制简历与岗位 1:1，文件名就是岗位 jobId：先读主简历（最新定稿基准），针对 JD 取舍改写，用 resume_tailored_write 按 jobId 存（旧版按岗位名存的文件用 migrateFrom 一次性迁移）。改完说明你做了哪些取舍。",
       "面试话术也按 jobId 存（结构固定「自我介绍 / 项目深挖 / 反问环节」）；定稿锁定供面试 / 投递引用的版本。定稿后仍可编辑，改过会提示重新定稿。",
       "**写入在线简历**：用户要把简历写到招聘网站的在线简历时，先确认目标网站（BOSS 直聘 / 智联招聘 / 猎聘 / 前程无忧 / 拉勾等）。用户没指定就只问「要写到哪个招聘网站的在线简历」，不要默认 BOSS 直聘，也不要先打开浏览器。确认后按该站的「我的简历 → 在线简历」入口处理：先读最新定稿主简历（resume_versions_list / resume_read；没有定稿时读当前稿），只改正文，主简历里没有的信息留空不编造，每段保存前给摘要，不改隐私 / 公开状态、不上传站内附件。",
@@ -372,8 +372,9 @@ const CATEGORIES: readonly ToolCategory[] = [
   {
     title: "简历评估与完整性后台任务",
     notes: [
-      "评估是后台任务：发起后不用等它，完成后告诉用户在界面上哪里看（岗位表的匹配度分数点开是评分卡；主简历页的「评测」）。不要为这类一步操作派子 Agent。",
-      "匹配度报告 matchReport 由后台任务写入，不要手改；被求职偏好硬筛跳过时，用户明确要求「强制重跑 / 不管硬筛条件」才传 force=true。",
+      "resume_job_evaluate 是后台任务：发起后不用等它，完成后告诉用户在界面上哪里看（岗位表的匹配度分数点开是评分卡）；被求职偏好硬筛跳过时，用户明确要求「强制重跑 / 不管硬筛条件」才传 force=true。不要为这类一步操作派子 Agent。",
+      "resume_integrity_check 用于主简历诊断：会等待后台完整性评测完成并返回报告（同一份评分写入简历页「评测」）。用户要诊断 / 打分时直接调用，再基于报告输出；不要另起一套维度。",
+      "匹配度报告 matchReport 由后台任务写入，不要手改；简历完整性报告同样不要手改。",
     ],
     tools: [
       {
@@ -385,7 +386,8 @@ const CATEGORIES: readonly ToolCategory[] = [
       {
         name: "resume_integrity_check",
         call: "resume_integrity_check()",
-        usage: "发起主简历完整性评分后台任务；完成后在简历页的「评测」里查看评分报告。",
+        usage:
+          "运行主简历完整性评分（Resume Review 统一七维细则）：发起并等待后台任务完成，写入简历页「评测」报告；返回 taskId、结果摘要与最新报告（score / dimensions / text）。对话内诊断必须调用它并基于报告回复，不要另算一套分。",
         scopes: ["agent", "resume"],
       },
     ],

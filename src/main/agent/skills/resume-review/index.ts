@@ -5,9 +5,21 @@ import scoringRubricMd from "./references/scoring-rubric.md?raw";
 import writingStandardsMd from "./references/writing-standards.md?raw";
 
 import type { Skill } from "../types";
+import type { ResumeReviewDimension, ResumeReviewDimensionKey } from "./rubric";
+import {
+  RESUME_REVIEW_DIMENSIONS,
+  RESUME_REVIEW_TOTAL_SCORE,
+  resumeReviewDimensionPromptLine,
+} from "./rubric";
 
-/** 后台「完整性」评测直接复用这份评分细则，保证对话与任务同一套口径。 */
+/** 后台「完整性」评测直接复用这份评分细则与结构化维度，保证对话与任务同一套口径。 */
 export const RESUME_REVIEW_RUBRIC = scoringRubricMd;
+export {
+  RESUME_REVIEW_DIMENSIONS,
+  RESUME_REVIEW_TOTAL_SCORE,
+  resumeReviewDimensionPromptLine,
+};
+export type { ResumeReviewDimension, ResumeReviewDimensionKey };
 
 export const resumeReviewSkill: Skill = {
   name: "resume-review",

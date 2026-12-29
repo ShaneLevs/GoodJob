@@ -21,7 +21,13 @@ import type {
 } from "@shared/types";
 
 import { createLanguageModel, requireActiveModel } from "../agent/model-provider";
-import { RESUME_REVIEW_RUBRIC } from "../agent/skills/resume-review";
+import {
+  RESUME_REVIEW_DIMENSIONS,
+  RESUME_REVIEW_RUBRIC,
+  RESUME_REVIEW_TOTAL_SCORE,
+  resumeReviewDimensionPromptLine,
+  type ResumeReviewDimensionKey,
+} from "../agent/skills/resume-review";
 import type { ConversationsStore } from "../stores/conversations";
 import type { CorpusStore } from "../stores/corpus";
 import type { CompaniesStore } from "../stores/domain/companies";
@@ -98,35 +104,21 @@ export interface TaskDeps {
 }
 
 
-/** 简历评分细则的七个维度与各自满分（与内置技能 resume-review 的 rubric 对齐）。 */
-const INTEGRITY_DIMENSION_SPECS = [
-  { key: "basicInfo", name: "基本信息完整性", maxScore: 15 },
-  { key: "quantification", name: "成果量化程度", maxScore: 25 },
-  { key: "expertise", name: "专业深度与广度", maxScore: 20 },
-  { key: "experience", name: "工作经历质量", maxScore: 20 },
-  { key: "education", name: "教育背景", maxScore: 8 },
-  { key: "influence", name: "个人影响力", maxScore: 7 },
-  { key: "expression", name: "表达能力", maxScore: 5 },
-] as const;
-
 const integrityDimensionItemSchema = z.object({
   score: z.number().min(0),
   comment: z.string(),
 });
 
+/** 维度 key 与满分由 resume-review 的 rubric.ts 统一声明，任务与技能文本不会两套漂移。 */
+const integrityDimensionShape = Object.fromEntries(
+  RESUME_REVIEW_DIMENSIONS.map((spec) => [spec.key, integrityDimensionItemSchema] as const),
+) as Record<ResumeReviewDimensionKey, typeof integrityDimensionItemSchema>;
+
 /** 完整性报告改成整页 HTML：分数仍单独留字段，七维分供求职面板雷达图使用。 */
 const integrityReportSchema = z.object({
-  score: z.number().min(0).max(100),
+  score: z.number().min(0).max(RESUME_REVIEW_TOTAL_SCORE),
   html: z.string().min(1),
-  dimensions: z.object({
-    basicInfo: integrityDimensionItemSchema,
-    quantification: integrityDimensionItemSchema,
-    expertise: integrityDimensionItemSchema,
-    experience: integrityDimensionItemSchema,
-    education: integrityDimensionItemSchema,
-    influence: integrityDimensionItemSchema,
-    expression: integrityDimensionItemSchema,
-  }),
+  dimensions: z.object(integrityDimensionShape),
 });
 
 type IntegrityReportInput = z.infer<typeof integrityReportSchema>;
@@ -190,6 +182,24 @@ export class TaskManager {
   /** 新任务排前面；渲染层拿去渲染「任务」角标与重跑入口。 */
   list(): TaskState[] {
     return [...this.registry.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /**
+   * 等待指定任务结束（完成或失败）。
+   *
+   * 会话内的 resume_integrity_check 需要等评测写完报告后当场做诊断；任务仍走
+   * 后台通道（进度 / 任务角标照常），这里只负责等它收尾。调用方中止（用户停止本轮）
+   * 只结束等待，不取消后台任务——任务自己会把报告写完。
+   */
+  async wait(id: string, options: { signal?: AbortSignal } = {}): Promise<TaskState> {
+    const task = this.registry.get(id);
+    if (task === undefined) throw new Error(`任务不存在：${id}`);
+    while (task.status === "running") {
+      if (options.signal?.aborted === true) throw new Error("已中止等待简历评测。");
+      if (!this.registry.has(id)) throw new Error("简历评测已被取消或工作空间已关闭。");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return task;
   }
 
   /** 有没有正在跑的后台任务。 */
@@ -947,7 +957,8 @@ export class TaskManager {
     });
     const result = await agent.generate({
       prompt: [
-        "你是简历顾问，请严格按下面的评分细则审查这份求职简历，找出最影响投递效果的问题。",
+        "你是简历顾问，请严格按 Resume Review 的统一评分细则审查这份求职简历，找出最影响投递效果的问题。",
+        "这份评测同时用于后台「主简历完整性」报告与对话内诊断，必须使用同一套七维口径。",
         "",
         "【评分细则】",
         RESUME_REVIEW_RUBRIC.trim(),
@@ -958,20 +969,23 @@ export class TaskManager {
         [
           `使用工具：完成审查后调用 ${INTEGRITY_SUBMIT_TOOL} 提交 { score, dimensions, html }；工具返回 ok=false 时按 errors 修正后再次调用；不要重复提交。只有在无法调用工具时才直接输出一个包含 score、dimensions 与 html 字段的 JSON 对象（不要 Markdown 代码块或额外解释）。`,
           "输出要求：",
-          "- score：按评分细则的七个维度与权重算出的总分（0-100 整数），必须与 HTML 报告里的总分一致。",
+          `- score：按评分细则的七个维度与权重算出的总分（0-${RESUME_REVIEW_TOTAL_SCORE} 整数），必须与 HTML 报告里的总分一致。`,
           "- dimensions：七维各自的原始得分（不超过满分）与一句依据，字段与满分固定为：",
-          "  basicInfo 基本信息完整性 ≤ 15；quantification 成果量化程度 ≤ 25；expertise 专业深度与广度 ≤ 20；experience 工作经历质量 ≤ 20；education 教育背景 ≤ 8；influence 个人影响力 ≤ 7；expression 表达能力 ≤ 5。",
+          `  ${resumeReviewDimensionPromptLine()}。`,
           "  每维写成 { \"score\": 数字, \"comment\": \"一句依据\" }，与 HTML 报告里的七维评分一一对应。",
+          "- 判断时逐条检查证据链（业务场景 + 复杂度 + 关键动作/取舍 + 落地范围 + 可验证结果）与「可被追问三层」：业务对象与场景 → 复杂度在哪 → 具体动作/取舍/落地范围/结果如何验证。",
+          "- 业务复杂度与判断取舍要按细则中的标准评：多组织、多角色、权限、审批流、异常流程、数据口径、系统集成、合规，以及标准化 vs 定制、优先级、排期砍需求等；不要只数关键词，按证据判断。",
           "- html：一份完整、可直接在浏览器打开的 HTML 报告（包含 <!doctype html>、<head>、<style>、<body>），简体中文。",
           "  报告结构：",
           "  1. 头部：简历标题、评测时间、总分（大号数字或环形）、一句话结论；",
-          "  2. 七维评分：每个维度的得分 / 满分 / 依据（引用简历原句或指出缺失）；",
+          "  2. 七维评分：每个维度的得分 / 满分 / 依据（引用简历原句或指出缺失；写清复杂度、决策取舍、证据链与追问三层的缺口）；",
           "  3. 最值得先改的三件事，按影响排序；",
-          "  4. 2-3 组改写示例（原句 → 改写），只改表述、不新增事实；",
-          "  5. 仍然缺失、需要用户补充的信息清单。",
+          "  4. 待追问风险：列出关键经历经不起「三层追问」的地方（缺对象/复杂度/动作取舍/落地范围/可验证结果中的哪一层）；",
+          "  5. 2-3 组改写示例（原句 → 改写），只改表述、不新增事实；",
+          "  6. 仍然缺失、需要用户补充的信息清单。",
           "  设计要求：白底深色文字，内容最大宽度 720px 居中，留白充足，使用系统字体，强调色 #2563eb，表格用浅灰边框；适合桌面阅读和打印。",
           "  禁止：script、iframe、表单、外部 CSS / JS / 字体 / 图片、动画；所有样式写在 <style> 里。",
-          "只评论已有内容的完整度与说服力，不要替用户编造经历；分数克制，证据不足的维度给低分。",
+          "只评论已有内容的完整度与说服力，不要替用户编造经历或数据；没有精确数据时按细则用规模值/复杂度值/过程值判断；分数克制，证据不足的维度给低分。",
         ].join("\n"),
       ].join("\n"),
       abortSignal: signal,
@@ -1028,7 +1042,7 @@ function normalizeIntegrityReport(report: IntegrityReportInput): NormalizedInteg
   const html = stripCodeFence(report.html);
   if (html === "") return null;
   const dimensions: JobMatchDimension[] = [];
-  for (const spec of INTEGRITY_DIMENSION_SPECS) {
+  for (const spec of RESUME_REVIEW_DIMENSIONS) {
     const raw = report.dimensions[spec.key];
     if (raw === undefined || !Number.isFinite(raw.score)) return null;
     const rawScore = Math.round(raw.score);

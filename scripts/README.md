@@ -54,7 +54,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p26-prerelease-update-smoke.mjs` | 预览版更新 | preferences 归一化、allowPrerelease、立即检查、并发保护、CI prerelease 判定 |
 | `p27-updater-cache-smoke.mjs` | 在线更新缓存清理 | `app-update.yml` 解析拒绝路径穿越、下载完成写版本标记、版本一致才清缓存、无标记/损坏保留 |
 | `p28-interview-review-smoke.mjs` | 模拟面试复盘评估 | 输出解析、归一化校验、失败重试一次、并发幂等、取消晚到不写回、重启中断、旧记录读取；服务内 ToolLoopAgent 只读工具 + `submit_interview_review` 工具校验挡回后自我修正提交、正文 JSON 兜底 |
-| `p29-job-eval-force-smoke.mjs` | 岗位评估强制重跑 | 普通评估命中硬筛写 prefilterSkip 不调模型、强制评估成功清跳过标记、强制/普通失败保留原跳过标记与原因；模型通过 `submit_match_report` 工具提交结果、工具报错后模型自我修正重提、连续不合法退回纯文本兜底（不伪造分数且保留跳过标记）、兜底后成功重跑清兜底；`resume-integrity` 服务内 ToolLoopAgent 经 `submit_integrity_report` 提交流程（校验挡回自我修正 / 正文 JSON 兜底） |
+| `p29-job-eval-force-smoke.mjs` | 岗位评估强制重跑 | 普通评估命中硬筛写 prefilterSkip 不调模型、强制评估成功清跳过标记、强制/普通失败保留原跳过标记与原因；模型通过 `submit_match_report` 工具提交结果、工具报错后模型自我修正重提、连续不合法退回纯文本兜底（不伪造分数且保留跳过标记）、兜底后成功重跑清兜底；`resume-integrity` 服务内 ToolLoopAgent 经 `submit_integrity_report` 提交流程（统一七维新维度与满分、校验挡回自我修正 / 正文 JSON 兜底） |
 | `p30-application-copy-smoke.mjs` | 投递文案后端 | 招呼语 + 自我介绍独立字段、CAS、确认锁定、后台任务 |
 | `p32-corpus-smoke.mjs` | 面试语料库后端 | CorpusStore 持久化 / 旧空间为空 / 工作空间隔离 / 手动 CRUD 与 CAS 建议、导入面试 finished 校验与去重、零问答/失败/取消不写、优化选材上限、提示词约束、失败不写回、同卡去重与不同卡并行、删卡取消且不复活 |
 | `p33-tool-guide-smoke.mjs` | 工具手册 / 工具面 | 主 Agent / 面试官 / 四种子 Agent 角色 / 工作日志任务的工具手册与真实工具集一一对应（浏览器停用时去掉 `browser_read`/`browser_tab`）、每份系统提示只出现一份「工具调用手册（按类别）」 |
@@ -67,7 +67,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p40-todo-smoke.mjs` | 待办 / 面试阶段定时提醒 | 默认流水线一面·二面·终面与旧「面试中」迁移（pipeline + 岗位时间线）、TodosStore 校验 / 0600 / 提醒标记清空、未来面试阶段自动生成待办、提前提醒与开始时间双触发 + 去重 + 邮件失败兜底、主 Agent `todo_*` 完整 CRUD |
 | `p41-plan-smoke.mjs` | 任务清单（To Do 清单） | 清单存在对话文件 `plan` 字段（落盘 0600 / 重读 / 旧文件兼容 / 归档保留 / 删除跟着清 / 已删不复活 / 同步消息不覆盖）、归一（项数上限 / 单条裁剪 / id 去重 / 仅一条 `in_progress`）、主 Agent `plan_write` / `plan_read`（按内容沿用 id / 整体替换 / 空数组清空 / 推送事件与摘要）、子 Agent 不挂 `plan_*` |
 | `p43-config-share-smoke.mjs` | 配置分享（模型 + 语音导出 / 导入） | 导出为短 `GJ1.` 串（不含明文 Key / 供应商名）、新环境导入后默认模型与 TTS / ASR Key 可直接用且落盘仍是密文、同 id 导入不复用 / 不改写本地供应商（不把本机 Key 引到新端点）、篡改 / 截断 / 错误前缀 / 非 https Base URL / 非法语音域名被拒 |
-| `p44-resume-integrity-report-smoke.mjs` | 简历完整性报告 Agent 读取 | 整页 HTML → 可读纯文本（去 script/style、表格与实体还原）、HTML 转义还原；主 Agent / 简历子 Agent 挂载 `resume_integrity_report_read` 且无写入入口；`workspace_overview` 带最近完整性分数；最新报告优先（score / dimensions / createdAt / text）、无报告 `available=false` 并提示 `resume_integrity_check`、旧版无 HTML 结构化报告兼容 |
+| `p44-resume-integrity-report-smoke.mjs` | 简历完整性报告 Agent 读取 / 诊断 | 整页 HTML → 可读纯文本（去 script/style、表格与实体还原）、HTML 转义还原；主 Agent / 简历子 Agent 挂载 `resume_integrity_report_read` 且无写入入口；`resume_integrity_check` 等待评测完成、写报告并回传最新报告（对话诊断与后台统一口径）；`workspace_overview` 带最近完整性分数；最新报告优先（score / dimensions / createdAt / text）、无报告 `available=false` 并提示 `resume_integrity_check`、旧版无 HTML 结构化报告兼容 |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 

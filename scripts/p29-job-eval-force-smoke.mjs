@@ -94,13 +94,13 @@ function respondReportToolCall(res, report = VALID_REPORT) {
 
 const VALID_INTEGRITY_HTML = "<!doctype html>\n<html><body><h1>简历完整性报告</h1></body></html>";
 const VALID_INTEGRITY_DIMENSIONS = {
-  basicInfo: { score: 12, comment: "联系方式齐全" },
-  quantification: { score: 20, comment: "有量化结果" },
+  basicInfo: { score: 8, comment: "联系方式与定位清楚" },
+  experience: { score: 20, comment: "有业务复杂度与取舍" },
   expertise: { score: 16, comment: "技术栈清晰" },
-  experience: { score: 16, comment: "项目完整" },
-  education: { score: 7, comment: "本科" },
+  evidence: { score: 20, comment: "有量化结果且经得起追问" },
+  education: { score: 4, comment: "本科" },
   influence: { score: 4, comment: "有开源" },
-  expression: { score: 4, comment: "结构清楚" },
+  expression: { score: 8, comment: "结构清楚" },
 };
 function respondIntegrityToolCall(
   res,
@@ -488,9 +488,11 @@ console.log("岗位评估强制重跑 / 失败保留跳过态冒烟");
     assert.equal(integrityReports[0].score, 88);
     assert.match(integrityReports[0].html, /<!doctype html>/);
     assert.equal(integrityReports[0].dimensions.length, 7);
-    assert.equal(integrityReports[0].dimensions[0].name, "基本信息完整性");
+    assert.equal(integrityReports[0].dimensions[0].name, "基本信息与定位");
     assert.equal(integrityReports[0].dimensions[0].score, 80, "七维原始分按各自满分折算成 0–100");
+    assert.equal(integrityReports[0].dimensions[1].name, "工作经历质量");
     assert.equal(integrityReports[0].dimensions[1].score, 80);
+    assert.equal(integrityReports[0].dimensions[3].name, "证据链与可追问性");
     assert.equal(modelCalls - before, 1, "工具提交一次成功只调用一次模型");
   });
 
