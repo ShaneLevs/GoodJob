@@ -221,16 +221,26 @@ function buildReportDocument(raw: string): string {
   });
   // DOMPurify 可能丢掉 doctype；补回来，避免 iframe 落进怪异模式。
   const doc = /^<!doctype/i.test(clean) ? clean : `<!doctype html>${clean}`;
+  // 报告只由外层弹窗滚动；在文档里强制隐藏内部滚动条，避免超长内容再出现第二根。
+  const layout = `<style>html,body{max-width:100%;overflow:hidden!important}body{margin:0}table,img{max-width:100%}</style>`;
   if (/<head[^>]*>/i.test(doc)) {
-    return doc.replace(/<head([^>]*)>/i, `<head$1>${REPORT_CSP}`);
+    return doc.replace(/<head([^>]*)>/i, `<head$1>${REPORT_CSP}${layout}`);
   }
   if (/<html[^>]*>/i.test(doc)) {
-    return doc.replace(/<html([^>]*)>/i, `<html$1><head>${REPORT_CSP}</head>`);
+    return doc.replace(/<html([^>]*)>/i, `<html$1><head>${REPORT_CSP}${layout}</head>`);
   }
-  return `<!doctype html><html><head>${REPORT_CSP}</head><body>${doc}</body></html>`;
+  return `<!doctype html><html><head>${REPORT_CSP}${layout}</head><body>${doc}</body></html>`;
 }
 
-/** 新版 HTML 报告：等宽纸面 + 自动高度；内容自带样式，外层只负责边框和滚动。 */
+/**
+ * 新版 HTML 报告：等宽纸面 + 自动高度；内容自带样式，外层只负责边框和滚动。
+ *
+ * 关键：iframe 高度必须跟报告内容真实高度一致，不能封顶。封顶后 iframe 内部
+ * 会自己出现滚动条，外层 ReportShell 又有滚动条，就会出现双滚动条。这里让
+ * iframe 本身不滚动（scrolling="no"），高度由文档 scrollHeight 决定，超长弹窗
+ * 只由最外层 ReportShell 滚动。报告里的异常横向溢出也在 iframe 内裁掉，避免
+ * 第二根横向滚动条。
+ */
 function HtmlReport({ html }: { html: string }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(560);
@@ -239,22 +249,43 @@ function HtmlReport({ html }: { html: string }) {
   const measure = useCallback(() => {
     const doc = frameRef.current?.contentDocument;
     if (!doc) return;
-    const next = Math.ceil(doc.documentElement.scrollHeight);
+    const next = Math.max(
+      Math.ceil(doc.documentElement.scrollHeight),
+      Math.ceil(doc.body?.scrollHeight ?? 0),
+    );
     if (Number.isFinite(next) && next > 0) {
-      // 报告整页交给外层弹窗滚动：iframe 本身不再套一层滚动条。
-      // 多留 48px，避免「刚好差一点 → 出现滚动条 → 重排变高」的循环。
-      setHeight(Math.min(Math.max(next + 48, 360), 4000));
+      // 报告整页交给外层弹窗滚动：iframe 不设高度上限，多留 48px 避免
+      // 字体 / 排版落定后刚好差一点，重新出现内部滚动条。
+      setHeight((previous) => {
+        const wanted = Math.max(next + 48, 360);
+        return previous === wanted ? previous : wanted;
+      });
     }
   }, []);
+
+  const handleLoad = useCallback(() => {
+    measure();
+    // 报告不执行脚本，但系统字体替换 / 内嵌图片解码可能晚于 load；再量一次兜底。
+    const fonts = frameRef.current?.contentDocument?.fonts;
+    if (fonts !== undefined) void fonts.ready.then(measure).catch(() => undefined);
+  }, [measure]);
+
+  // 弹窗宽度随窗口变化，报告换行后高度也会变；iframe 必须跟着重新量高，
+  // 否则 overflow hidden 下会裁掉底部内容。
+  useEffect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
 
   return (
     <iframe
       ref={frameRef}
       title="简历完整性报告"
       sandbox="allow-same-origin"
+      scrolling="no"
       srcDoc={srcDoc}
-      onLoad={measure}
-      className="w-full rounded-lg border bg-white"
+      onLoad={handleLoad}
+      className="block w-full overflow-hidden rounded-lg border bg-white"
       style={{ height }}
     />
   );

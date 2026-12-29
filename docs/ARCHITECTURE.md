@@ -292,6 +292,10 @@ main       app/context.ts（store / service 装配）
   渲染前经 DOMPurify 清洗并注入 CSP。评分本身是服务内 `ToolLoopAgent`：
   `resume_read` 读最新主简历 + `submit_integrity_report` 工具提交，工具侧校验分数范围与
   报告正文、校验错误回传模型自纠（最多 4 步）；模型只回正文 JSON 时按兜底解析落库。
+  主 Agent 与 `resume` 子 Agent 通过只读工具 `resume_integrity_report_read` 读取最新报告：
+  返回总分、七维分、评测时间，以及从整页 HTML 提取的可读纯文本（去 script / style，
+  保留标题、表格依据与改写示例）；无报告时返回 `available=false` 并引导先运行
+  `resume_integrity_check`。该工具不暴露报告写入入口。
 - 审批分级：只读自动放行；工作空间内写文件自动放行但先快照到 `history/`；
   邮件外发、浏览器脚本 `ego_run` 走 `toolApproval` 界面审批（每次弹，展示 purpose
   与代码片段）；导出始终审批。

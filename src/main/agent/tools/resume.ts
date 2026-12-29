@@ -9,6 +9,88 @@ import { jobSummaries } from "../instructions";
 import { resumePdfBaseName } from "@shared/resume-name";
 import { uploadImageUrls } from "./upload-images";
 
+const INTEGRITY_REPORT_TEXT_LIMIT = 24_000;
+
+/**
+ * 将完整性报告里的整页 HTML 转成 Agent 可读的纯文本。
+ * 只保留可见文字，并在表格单元格、块级元素之间补换行；
+ * 不依赖 DOM / 第三方解析器，main 与冒烟脚本都可直接运行。
+ */
+export function integrityHtmlToText(html: string): string {
+  const stripped = html
+    .replace(/<!doctype[^>]*>/gi, "")
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(td|th)>/gi, " | ")
+    .replace(
+      /<\/(p|div|section|article|header|footer|h[1-6]|li|tr|table|ul|ol|blockquote|pre|dl|dt|dd)>/gi,
+      "\n",
+    )
+    .replace(
+      /<(p|div|section|article|header|footer|h[1-6]|li|tr|table|ul|ol|blockquote|pre|dl|dt|dd)\b[^>]*>/gi,
+      "\n",
+    )
+    .replace(/<[^>]+>/g, "");
+
+  const decoded = decodeHtmlEntities(stripped).replace(/\r\n?/g, "\n");
+  const lines = decoded.split("\n").map((line) =>
+    line
+      .replace(/[ \t\f\v]+/g, " ")
+      .replace(/\s*\|\s*$/g, "")
+      .trim(),
+  );
+  const out: string[] = [];
+  for (const line of lines) {
+    if (line === "") {
+      if (out.length > 0 && out[out.length - 1] !== "") out.push("");
+    } else {
+      out.push(line);
+    }
+  }
+  return out.join("\n").trim();
+}
+
+function decodeHtmlEntities(text: string): string {
+  const named: Record<string, string> = {
+    nbsp: " ",
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    mdash: "—",
+    ndash: "–",
+    hellip: "…",
+    middot: "·",
+    ldquo: "“",
+    rdquo: "”",
+    lsquo: "‘",
+    rsquo: "’",
+    copy: "©",
+    reg: "®",
+    times: "×",
+    divide: "÷",
+    bull: "•",
+  };
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/gi, (match, code: string) => {
+    if (code.startsWith("#")) {
+      const numeric =
+        code[1]?.toLowerCase() === "x"
+          ? Number.parseInt(code.slice(2), 16)
+          : Number.parseInt(code.slice(1), 10);
+      if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 0x10ffff) return match;
+      try {
+        return String.fromCodePoint(numeric);
+      } catch {
+        return match;
+      }
+    }
+    return named[code.toLowerCase()] ?? match;
+  });
+}
+
 export function resumeTools(deps: AgentDeps): ToolSet {
   const { resumes } = deps;
 
@@ -53,6 +135,57 @@ export function resumeTools(deps: AgentDeps): ToolSet {
             finalizedAt,
             sha256,
           })),
+        };
+      },
+    }),
+    resume_integrity_report_read: tool({
+      description:
+        "读取主简历最近一次「完整性评估」报告（后台任务 resume-integrity 写入）。" +
+        "返回总分、七个维度得分与依据、评测时间，以及根据整页 HTML 报告提取的可读纯文本（包含结论、优先改进项、改写示例与缺失信息）。" +
+        "用户问简历完整性报告、想基于报告改简历或复盘短板时调用；它只读，不重新发起评测，也不修改报告。" +
+        "还没有报告时返回 available=false，并提示先调用 resume_integrity_check 生成。",
+      inputSchema: z.object({}),
+      execute: () => {
+        const current = resumes.list().currentId;
+        if (current === null) {
+          return {
+            available: false as const,
+            message: "还没有主简历，无法读取完整性报告。",
+          };
+        }
+        const reports =
+          typeof resumes.listIntegrityReports === "function"
+            ? resumes.listIntegrityReports(current).slice().sort((a, b) => {
+                const byCreated = (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+                return byCreated !== 0 ? byCreated : b.file.localeCompare(a.file);
+              })
+            : [];
+        const latest = reports[0] ?? null;
+        if (latest === null) {
+          return {
+            available: false as const,
+            message:
+              "主简历还没有完整性报告。请先调用 resume_integrity_check() 发起评测，完成后再次调用本工具读取。",
+          };
+        }
+        const text = latest.html === undefined ? "" : integrityHtmlToText(latest.html);
+        const clipped =
+          text.length > INTEGRITY_REPORT_TEXT_LIMIT
+            ? `${text.slice(0, INTEGRITY_REPORT_TEXT_LIMIT)}\n…（报告文本过长，已截断）`
+            : text;
+        return {
+          available: true as const,
+          file: latest.file,
+          score: latest.score,
+          createdAt: latest.createdAt,
+          dimensions: latest.dimensions ?? [],
+          conclusion: latest.conclusion ?? "",
+          text: clipped,
+          htmlAvailable: latest.html !== undefined,
+          note:
+            latest.html === undefined
+              ? "这是旧版结构化报告，没有整页 HTML，只返回总分与七维分。"
+              : "每维的原始满分与依据已在 dimensions 的 comment 中；text 是整页 HTML 报告的可读正文。",
         };
       },
     }),

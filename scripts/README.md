@@ -67,6 +67,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p40-todo-smoke.mjs` | 待办 / 面试阶段定时提醒 | 默认流水线一面·二面·终面与旧「面试中」迁移（pipeline + 岗位时间线）、TodosStore 校验 / 0600 / 提醒标记清空、未来面试阶段自动生成待办、提前提醒与开始时间双触发 + 去重 + 邮件失败兜底、主 Agent `todo_*` 完整 CRUD |
 | `p41-plan-smoke.mjs` | 任务清单（To Do 清单） | 清单存在对话文件 `plan` 字段（落盘 0600 / 重读 / 旧文件兼容 / 归档保留 / 删除跟着清 / 已删不复活 / 同步消息不覆盖）、归一（项数上限 / 单条裁剪 / id 去重 / 仅一条 `in_progress`）、主 Agent `plan_write` / `plan_read`（按内容沿用 id / 整体替换 / 空数组清空 / 推送事件与摘要）、子 Agent 不挂 `plan_*` |
 | `p43-config-share-smoke.mjs` | 配置分享（模型 + 语音导出 / 导入） | 导出为短 `GJ1.` 串（不含明文 Key / 供应商名）、新环境导入后默认模型与 TTS / ASR Key 可直接用且落盘仍是密文、同 id 导入不复用 / 不改写本地供应商（不把本机 Key 引到新端点）、篡改 / 截断 / 错误前缀 / 非 https Base URL / 非法语音域名被拒 |
+| `p44-resume-integrity-report-smoke.mjs` | 简历完整性报告 Agent 读取 | 整页 HTML → 可读纯文本（去 script/style、表格与实体还原）、HTML 转义还原；主 Agent / 简历子 Agent 挂载 `resume_integrity_report_read` 且无写入入口；`workspace_overview` 带最近完整性分数；最新报告优先（score / dimensions / createdAt / text）、无报告 `available=false` 并提示 `resume_integrity_check`、旧版无 HTML 结构化报告兼容 |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 
@@ -95,7 +96,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p24-resume-pdf-dialog-smoke.mjs` | — | 导出弹层 / 真实分页预览 / 纸张与字体进 PDF / 压页收敛；截图到 `.tmp/p24-resume-pdf-shots/` |
 | `p25-work-summary-ui-smoke.mjs` | — | 聊天工作过程摘要界面（假模型流式 + reasoning_content） |
 | `p28-interview-review-ui-smoke.mjs` | — | 复盘生成中 / 失败重试 / 结构化复盘卡 / 旧记录 / 未评分 / 追问 / 拖拽不溢出；截图到 `.tmp/p28-review-ui-shots/` |
-| `p29-job-eval-ui-smoke.mjs` | — | 岗位评估单按钮（预筛跳过优先、评估中转圈禁用、说明文案）、纯文本兜底「文本报告」入口与弹窗（浅深色） |
+| `p29-job-eval-ui-smoke.mjs` | — | 岗位评估单按钮（预筛跳过优先、评估中转圈禁用、说明文案）、纯文本兜底「文本报告」入口与弹窗（浅深色）、简历完整性长报告弹窗 iframe 全高 / 单滚动条（浅深色） |
 | `p31-voice-composer-ui-smoke.mjs` | — | 语音面试单输入卡片、Signal Orb 状态图标（idle/listening/speaking/thinking、36px 透明背景）、interim 转写、完成回答防重入、点击/键入/粘贴接管、中文输入法首字、草稿续说、浅深色截图 |
 | `p32-corpus-ui-smoke.mjs` | — | 面试语料库隔离 UI |
 | `p37-stats-ui-smoke.mjs` | `light|dark` | 求职面板：左栏入口、12 张统计卡片（漏斗图 / 环形图 / 两张雷达图）渲染与聚合数值、城市筛选、时间范围切换（近 7 天 / 全部）、浅深色截图到 `.tmp/p37-stats-ui-shots/` |

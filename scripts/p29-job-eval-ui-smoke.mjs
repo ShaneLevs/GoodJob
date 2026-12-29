@@ -13,6 +13,7 @@
  * 8. 已跳过有旧报告重跑成功：旧报告被覆盖并清跳过态；
  * 9. 浅色 / 深色静态状态截图 + 浅色 / 深色「评估中…」截图；
  * 10. 普通岗位在深色下正常评估成功，仍可「重新评估」。
+ * 11. 简历完整性报告弹窗：长报告 iframe 跟随内容全高、只有外层一根滚动条。
  *
  * 截图：.tmp/p29-job-eval-ui-shots/；运行日志：logs/p29-job-eval-ui-smoke.log。
  * 用法：pnpm build && node scripts/p29-job-eval-ui-smoke.mjs
@@ -201,6 +202,7 @@ const dataDir = path.join(home, "data");
 const workspaceId = "ws_p29evalui";
 const workspaceDir = path.join(dataDir, "workspaces", workspaceId);
 fs.mkdirSync(path.join(workspaceDir, "jobs"), { recursive: true });
+fs.mkdirSync(path.join(workspaceDir, "resumes", "rs_integrity0001", "reports"), { recursive: true });
 fs.mkdirSync(path.join(dataDir, "cache"), { recursive: true });
 fs.mkdirSync(path.join(REPO, "logs"), { recursive: true });
 fs.writeFileSync(
@@ -218,6 +220,33 @@ fs.writeFileSync(
 );
 const writeJson = (file, value) =>
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+
+writeJson(path.join(workspaceDir, "resumes", "index.json"), {
+  items: [{ id: "rs_integrity0001", name: "完整性弹窗走查", createdAt: "2026-12-16T00:00:00.000Z" }],
+  currentId: "rs_integrity0001",
+});
+fs.writeFileSync(
+  path.join(workspaceDir, "resumes", "rs_integrity0001", "resume.md"),
+  "<table><tr><td><strong>完整性弹窗走查</strong></td></tr></table>\n\n- 主简历正文\n",
+  { mode: 0o600 },
+);
+const longIntegrityBodies = Array.from(
+  { length: 140 },
+  (_, index) => `<p>第 ${index + 1} 段：这是一段刻意拉长的报告正文，用来验证弹窗只有外层一根滚动条。</p>`,
+).join("\n");
+writeJson(
+  path.join(workspaceDir, "resumes", "rs_integrity0001", "reports", "20261216010000-integrity.json"),
+  {
+    score: 82,
+    html:
+      "<!doctype html><html><head><style>body{margin:0;padding:24px;font-family:sans-serif}.page{max-width:720px;margin:0 auto}</style></head>" +
+      `<body><div class="page"><h1>简历完整性评估报告</h1><div class="verdict">长报告正文</div>${longIntegrityBodies}` +
+      '<table><tr><td>七维评分</td><td>82</td></tr></table></div></body></html>',
+    dimensions: [{ name: "基本信息完整性", score: 82, comment: "信息齐全" }],
+    conclusion: "长报告验证",
+    createdAt: "2026-12-16T01:00:00.000Z",
+  },
+);
 
 const SKIP_REASON = "触发标题排除词：外包测试";
 const oldReport = (score, conclusion) => ({
@@ -846,6 +875,79 @@ try {
   assert(job.prefilterSkip === null && job.matchReport !== null && job.matchReport.score === 88, "深色普通岗位评估成功后：落库 88 分、无跳过标记");
   await shot("dark-after-success.png");
   await evaluate(`document.documentElement.classList.remove("dark")`);
+
+  // ———————————————— 6. 简历完整性报告弹窗：只有外层一根纵向滚动条 ————————————————
+  console.log("⑥ 简历完整性报告弹窗：单滚动条与 iframe 全高");
+  await ensurePanelTab("简历", "简历");
+  const reportOpened = await evaluate(`(() => {
+    const root = window.__panel.root();
+    if (root === null) return false;
+    const button = [...root.querySelectorAll("button")].find((node) =>
+      (node.textContent ?? "").trim() === "报告");
+    if (button === undefined) return false;
+    window.__tap(button);
+    return true;
+  })()`);
+  assert(reportOpened, "简历面板有「报告」按钮并可打开完整性弹窗");
+  await waitFor(
+    `(() => {
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      const frame = dialog?.querySelector('iframe[title="简历完整性报告"]');
+      if (dialog === null || frame === null || frame === undefined) return false;
+      const body = frame.contentDocument?.body;
+      if (!body || !(body.innerText ?? "").includes("简历完整性评估报告")) return false;
+      const contentHeight = Math.ceil(frame.contentDocument.documentElement.scrollHeight);
+      return Math.ceil(frame.getBoundingClientRect().height) >= contentHeight;
+    })()`,
+    6000,
+    "完整性报告弹窗与 iframe 内容加载完成",
+  );
+  const dialogMetrics = await evaluate(`(() => {
+    const dialog = document.querySelector('[data-slot="dialog-content"]');
+    const frame = dialog?.querySelector('iframe[title="简历完整性报告"]');
+    const shell = frame?.parentElement ?? null;
+    if (dialog === null || frame === null || shell === null) return null;
+    const doc = frame.contentDocument;
+    const scrollHeight = Math.ceil(doc.documentElement.scrollHeight);
+    const viewportHeight = Math.ceil(doc.documentElement.clientHeight);
+    const measuredHeight = Math.ceil(frame.getBoundingClientRect().height);
+    const overflow = getComputedStyle(shell).overflowY;
+    return {
+      scrollHeight,
+      viewportHeight,
+      measuredHeight,
+      shellOverflow: overflow,
+      scrolling: frame.getAttribute("scrolling"),
+      dialogScrollable: dialog.scrollHeight > dialog.clientHeight,
+      shellScrollable: shell.scrollHeight > shell.clientHeight,
+    };
+  })()`);
+  assert(dialogMetrics !== null, "能读取完整性弹窗与 iframe 的尺寸");
+  assert(dialogMetrics.scrollHeight > 4000, `报告内容超过旧 4000px 上限（实际 ${dialogMetrics.scrollHeight}px）`);
+  assert(
+    dialogMetrics.measuredHeight >= dialogMetrics.scrollHeight,
+    `iframe 高度跟随整份报告，不再截断（iframe ${dialogMetrics.measuredHeight}px ≥ 内容 ${dialogMetrics.scrollHeight}px）`,
+  );
+  assert(dialogMetrics.scrolling === "no", "iframe 填满内容后关闭自身滚动");
+  assert(dialogMetrics.shellOverflow === "auto" && dialogMetrics.shellScrollable, "只有 ReportShell 承担纵向滚动");
+  assert(
+    dialogMetrics.scrollHeight <= dialogMetrics.viewportHeight,
+    `iframe 文档视口覆盖全部内容，内部不会出现滚动条（内容 ${dialogMetrics.scrollHeight}px ≤ 视口 ${dialogMetrics.viewportHeight}px）`,
+  );
+  await shot("light-integrity-report.png");
+  await evaluate(`document.documentElement.classList.add("dark")`);
+  await sleep(450);
+  await shot("dark-integrity-report.png");
+  await evaluate(`document.documentElement.classList.remove("dark")`);
+  await sleep(300);
+  const reportClosed = await evaluate(`(() => {
+    const button = document.querySelector('[data-slot="dialog-close"]');
+    if (button === null) return false;
+    button.click();
+    return true;
+  })()`);
+  assert(reportClosed, "关闭完整性报告弹窗");
+  await waitFor(`document.querySelector('[data-slot="dialog-content"]') === null`, 3000, "完整性报告弹窗关闭");
 
   assert(modelServer.pendingCount() === 0, "结束时没有遗留挂起的假模型请求");
   assert(errors.length === 0, `走查过程没有未捕获异常${errors.length > 0 ? `（${errors[0]}）` : ""}`);

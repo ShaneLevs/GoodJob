@@ -11,8 +11,10 @@
 ## 材料从哪来
 
 - 主简历：`resume_read`
+- 主简历完整性报告：主对话 / 简历子 agent 用 `resume_integrity_report_read`（最近一次后台评测的总分、七维依据与可读正文；没有报告时先让用户评测，不要假装读过）。
 - 岗位定制稿：岗位会话用 `job_tailored_read`；简历会话用 `resume_tailored_read`（传 jobId）。
 - 岗位 JD 与匹配度报告：岗位会话用 `job_info` 读全文。简历会话没有读 JD 的工具，请用户把 JD 贴进来，或让他去该岗位的工作台会话。
+- 岗位工作台当前没有完整性报告读取工具；需要阅读报告时，请用户去简历页的「评测」里查看，或切回主对话让主 Agent 读取。
 - 岗位列表与匹配度摘要：`job_list`。
 - 上传的旧简历、作品集：`upload_list` → `upload_read`。
 - 简历会话写定制稿要用 `resume_tailored_write` 并传 jobId；岗位会话的 `job_tailored_write` 已锁定当前岗位。

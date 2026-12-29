@@ -215,7 +215,8 @@ pnpm dist:mac   # electron-builder 打 dmg/zip（签名取决于是否配了 CSC
   变空白）。
 - **评分卡是弹层**（`ScorecardDialog`），不是常驻面板：岗位表的匹配度徽标、简历页的完整性
   按钮各自弹出自己的报告。完整性报告由后台任务产出整页 HTML，弹层内用 sandbox iframe 渲染
-  （DOMPurify + CSP 双重清洗）。
+  （DOMPurify + CSP 双重清洗）；iframe 高度跟随整页内容、不封顶（`scrolling="no"`），
+  超长报告只由弹窗内唯一的 `ReportShell` 滚动区滚动，不再出现双滚动条。
 - 主题与字号来自机器级 `preferences.json`，由 `ThemeApplier` 写 `.dark` 类与 `--font-base`；
   简历主题也存在这里（设置页「基础设置 → 简历主题」，模板在
   `components/document/templates`：`mint` / `graphite` / `navy`），`DocumentPreview` 与 PDF

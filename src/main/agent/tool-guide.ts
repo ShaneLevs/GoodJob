@@ -81,7 +81,7 @@ const CATEGORIES: readonly ToolCategory[] = [
         name: "workspace_overview",
         call: "workspace_overview()",
         usage:
-          "只读盘点当前工作空间：主简历 / 定制稿列表、公司、岗位（含匹配度与投递阶段）、模拟面试摘要。派发前或需要真实 id 时先查；要看完整 JD / 公司档案再用 job_get / company_get，要看面试完整记录用 interview_list / interview_get。",
+          "只读盘点当前工作空间：主简历（含最近完整性分数）/ 定制稿列表、公司、岗位（含匹配度与投递阶段）、模拟面试摘要。派发前或需要真实 id 时先查；要看完整 JD / 公司档案再用 job_get / company_get，要看面试完整记录用 interview_list / interview_get，要读完整性报告正文用 resume_integrity_report_read。",
         scopes: ["agent"],
       },
       {
@@ -248,6 +248,7 @@ const CATEGORIES: readonly ToolCategory[] = [
     notes: [
       "主简历只有一份：resume.md 是当前工作稿（resume_read / resume_write，写入前系统自动快照）；定稿版本是定稿抽出的不可变快照（v1、v2…）。resume_read 不传 version 读当前工作稿，传 version 读指定定稿；修改前先读最新当前稿，每次写入必须是完整文件、不要只写片段，大改前用一两句话说明打算怎么改。",
       "对外使用（投递附件、岗位定制、招呼语 / 自我介绍 / 匹配度评估 / 语料优化 / 面试基准）一律以最新定稿为准，没有定稿时才回退当前工作稿。需要取最新定稿时：先 resume_versions_list 查 latestVersion，再 resume_read({ version })；没有任何定稿版本时才用 resume_read() 读当前稿。定稿后继续修改只改当前工作稿，不影响已定稿版本；需要生成新定稿时调用 resume_finalize（内容与最新定稿一致不会重复生成）。",
+      "主简历完整性报告由后台任务写入，不要手改；用户问「完整性报告说了什么」「按评测报告改简历」时，先用 resume_integrity_report_read() 读最新报告（含总分、七维依据与 HTML 正文提取的可读文本），再结合简历正文操作；还没有报告就让用户先点简历页的「评测」或调用 resume_integrity_check，不要假装已经读过。",
       "岗位定制简历与岗位 1:1，文件名就是岗位 jobId：先读主简历（最新定稿基准），针对 JD 取舍改写，用 resume_tailored_write 按 jobId 存（旧版按岗位名存的文件用 migrateFrom 一次性迁移）。改完说明你做了哪些取舍。",
       "面试话术也按 jobId 存（结构固定「自我介绍 / 项目深挖 / 反问环节」）；定稿锁定供面试 / 投递引用的版本。定稿后仍可编辑，改过会提示重新定稿。",
       "**写入在线简历**：用户要把简历写到招聘网站的在线简历时，先确认目标网站（BOSS 直聘 / 智联招聘 / 猎聘 / 前程无忧 / 拉勾等）。用户没指定就只问「要写到哪个招聘网站的在线简历」，不要默认 BOSS 直聘，也不要先打开浏览器。确认后按该站的「我的简历 → 在线简历」入口处理：先读最新定稿主简历（resume_versions_list / resume_read；没有定稿时读当前稿），只改正文，主简历里没有的信息留空不编造，每段保存前给摘要，不改隐私 / 公开状态、不上传站内附件。",
@@ -265,6 +266,13 @@ const CATEGORIES: readonly ToolCategory[] = [
         call: "resume_versions_list()",
         usage:
           "列出主简历全部定稿版本（version / finalizedAt / sha256）与当前工作稿状态（started / modifiedSinceFinal / latestVersion）。",
+        scopes: ["agent", "resume"],
+      },
+      {
+        name: "resume_integrity_report_read",
+        call: "resume_integrity_report_read()",
+        usage:
+          "只读读取主简历最近一次完整性评估报告：返回 available、score、dimensions、createdAt 与 text（从整页 HTML 提取的可读正文）。没有报告时返回 available=false 并提示先用 resume_integrity_check 生成；不修改报告。",
         scopes: ["agent", "resume"],
       },
       {

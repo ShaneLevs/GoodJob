@@ -91,6 +91,23 @@ export function mainAgentTools(deps: AgentDeps, key: ConversationKey): ToolSet {
               resume.items.find((item) => item.id === resume.currentId)?.name ?? null,
             count: resume.items.length,
             tailored: deps.resumes.listTailoredNames(),
+            latestIntegrity: (() => {
+              const currentId = resume.currentId;
+              if (currentId === null) return null;
+              const latest =
+                typeof deps.resumes.listIntegrityReports === "function"
+                  ? deps.resumes
+                      .listIntegrityReports(currentId)
+                      .slice()
+                      .sort((a, b) => {
+                        const byCreated = (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+                        return byCreated !== 0 ? byCreated : b.file.localeCompare(a.file);
+                      })[0] ?? null
+                  : null;
+              return latest === null
+                ? null
+                : { score: latest.score, createdAt: latest.createdAt };
+            })(),
           },
           companies: deps.companies.list().map(({ id, name, industry, city, updatedAt }) => ({
             id,
