@@ -109,7 +109,7 @@ export function JobPanel({
   const [starError, setStarError] = useState<string | null>(null);
   /** 后台任务注册表里这条岗位真的在跑；起飞反馈与运行中禁用由统一的 launch hook 管。 */
   const evaluating = view.evaluating(jobId) !== null;
-  const evaluateTask = useTaskLaunch(evaluating, "简历评估");
+  const evaluateTask = useTaskLaunch(evaluating, "匹配度评估");
 
   const job = useMemo(
     () => (view.jobs === null ? null : (view.jobs.find((item) => item.id === jobId) ?? null)),
@@ -261,7 +261,7 @@ export function JobPanel({
                 : forced
                   ? "强制重跑"
                   : job.matchReport === null && job.matchFallback == null
-                    ? "简历评估"
+                    ? "匹配度评估"
                     : "重新评估"}
             </Button>
             <Button variant="outline" size="sm" onClick={() => setInterviewJob(job)}>

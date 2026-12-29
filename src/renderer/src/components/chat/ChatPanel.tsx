@@ -302,8 +302,8 @@ function UserBubbleText({ text, collapsible }: { text: string; collapsible: bool
           {text}
         </span>
       </div>
-      {collapsible && overflow && (
-        <div className="mt-1 flex justify-end">
+      {collapsible && overflow && (() => {
+        const toggle = (
           <button
             type="button"
             onClick={() => setExpanded((value) => !value)}
@@ -313,8 +313,38 @@ function UserBubbleText({ text, collapsible }: { text: string; collapsible: bool
           >
             {expanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
           </button>
-        </div>
-      )}
+        );
+        return collapsed ? (
+          <div className="relative mt-1">
+            {/* 收起时在这一行里露出正文第 9 行：从清晰渐隐到透明，暗示下面还有内容可以展开。 */}
+            <div
+              aria-hidden
+              className="overflow-hidden"
+              style={{
+                height: "1.625em",
+                WebkitMaskImage: "linear-gradient(to bottom, #000 0%, transparent 100%)",
+                maskImage: "linear-gradient(to bottom, #000 0%, transparent 100%)",
+              }}
+            >
+              <span
+                className="block whitespace-pre-wrap leading-relaxed"
+                style={{
+                  transform: "translateY(calc(-8 * 1.625em))",
+                  // 右侧给展开按钮让出位置，文字往右渐隐。
+                  WebkitMaskImage:
+                    "linear-gradient(to right, #000 calc(100% - 28px), transparent 100%)",
+                  maskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent 100%)",
+                }}
+              >
+                {text}
+              </span>
+            </div>
+            <div className="absolute top-1/2 right-0 flex -translate-y-1/2">{toggle}</div>
+          </div>
+        ) : (
+          <div className="mt-1 flex justify-end">{toggle}</div>
+        );
+      })()}
     </div>
   );
 }
