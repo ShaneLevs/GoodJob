@@ -22,7 +22,7 @@
   color: var(--tpl-fg);
 }
 
-/* 三套模板在深色下各自保留点缀色，只把明度提上来。 */
+/* 六套模板在深色下各自保留点缀色，只把明度提上来。 */
 .doc-paper-dark.tpl-mint {
   --tpl-accent: #64d2a4;
   --tpl-soft: rgba(100, 210, 164, 0.35);
@@ -41,4 +41,26 @@
   --tpl-navy: #aec4ff;
   --tpl-soft: rgba(139, 174, 255, 0.22);
   --tpl-mark-fg: #dde7ff;
+}
+
+.doc-paper-dark.tpl-brick {
+  --tpl-accent: #fb923c;
+  --tpl-heading: #fdba8c;
+  --tpl-soft: rgba(251, 146, 60, 0.22);
+  --tpl-mark-bg: rgba(251, 146, 60, 0.24);
+  --tpl-mark-fg: #ffe4cc;
+}
+
+.doc-paper-dark.tpl-plum {
+  --tpl-accent: #b79cff;
+  --tpl-heading: #cfc0ff;
+  --tpl-soft: rgba(167, 139, 250, 0.24);
+  --tpl-mark-bg: rgba(167, 139, 250, 0.24);
+  --tpl-mark-fg: #ede9fe;
+}
+
+.doc-paper-dark.tpl-ink {
+  --tpl-accent: #d4d4d8;
+  --tpl-mark-bg: rgba(255, 255, 255, 0.14);
+  --tpl-mark-fg: #f4f4f5;
 }

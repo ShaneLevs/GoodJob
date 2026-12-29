@@ -59,6 +59,9 @@ export const RESUME_PDF_THEME_DEFAULTS: Record<
   mint: { fontSize: 14, lineHeight: 1.6, blockGap: 4 },
   graphite: { fontSize: 14, lineHeight: 1.68, blockGap: 5 },
   navy: { fontSize: 14, lineHeight: 1.64, blockGap: 5 },
+  brick: { fontSize: 14, lineHeight: 1.62, blockGap: 4 },
+  plum: { fontSize: 14, lineHeight: 1.66, blockGap: 5 },
+  ink: { fontSize: 14, lineHeight: 1.58, blockGap: 4 },
 };
 
 /** 默认页边距（mm）：与 0.3.9 的 0.39in 对齐（换算时保留两位小数）。 */

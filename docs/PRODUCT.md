@@ -292,3 +292,7 @@ pipeline.json ── 投递状态流水线（工作空间级：有序阶段 + �
 > `#RGB` / `#RRGGBB` 色值；颜色写入 `preferences.json` 的 `appearance.customColor`（仅
 > `colorTheme = "custom"` 时生效）。自定义强调色按当前浅 / 深主题底色自动校正到可读对比度
 > （过浅压暗、过深提亮），实底上的前景文字按底色亮度自动取对比度更高的白 / 黑。
+>
+> 2026-12-29 主题色扩充：内置主题色新增 shadcn 官方 yellow / teal / indigo / fuchsia / lime
+> （界面文案：黄色 / 青色 / 靛蓝 / 品红 / 青柠），深浅色各一套取值，只覆盖强调色变量。
+> 设置页下拉按色相环顺序排列（默认在最前、自定义在最后）。

@@ -1,0 +1,262 @@
+/*
+ * 「砖红」主题：暖调商务风。
+ *   - 砖红点缀，姓名下与章节标题带砖红下划线；
+ *   - 表格只保留表头底线，顶部联系方式表保持无框；
+ *   - 所有选择器挂在 .tpl-brick 下，由 DocumentPreview 以 <style> 注入。
+ */
+
+.tpl-brick {
+  --tpl-accent: #9a3412;
+  --tpl-heading: #7c2d12;
+  --tpl-rule: #ecd9cf;
+  --tpl-soft: #fde8dd;
+  --tpl-muted: #78716c;
+  --tpl-code-bg: #1c1917;
+  /* 中性色与代码色都走变量：深色预览只换变量，不改版式（见 dark.css）。 */
+  --tpl-fg: #292524;
+  --tpl-strong: #1c1917;
+  --tpl-mark-fg: #7c2d12;
+  --tpl-quote-bg: #fbf5f1;
+  --tpl-inline-bg: #f5eee9;
+  --tpl-inline-fg: #7c2d12;
+
+  /* 版式基准：导出弹层 / 导出路由用内联变量覆盖，未覆盖时就是 0.3.9 的默认值。 */
+  --doc-font-size: 14px;
+  --doc-line-height: 1.62;
+  --doc-block-gap: 4px;
+  --doc-font-family-default:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    sans-serif;
+  position: relative;
+  max-width: 760px;
+  padding: 38px 46px 30px;
+  color: var(--tpl-fg);
+  font-family: var(--doc-font-family, var(--doc-font-family-default));
+  font-size: var(--doc-font-size);
+  line-height: var(--doc-line-height);
+}
+
+
+/* —— 标题层级：1～4 级标题带下划线（级别越高越粗、越接近砖红），5 级起无下划线 —— */
+.tpl-brick h1,
+.tpl-brick h2,
+.tpl-brick h3,
+.tpl-brick h4 {
+  color: var(--tpl-heading);
+}
+.tpl-brick h1 {
+  margin: 0 0 calc(var(--doc-block-gap) * 3);
+  padding-bottom: 8px;
+  border-bottom: 4px solid var(--tpl-accent);
+  font-size: 2em;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.08em;
+  text-align: left;
+}
+.tpl-brick h2 {
+  margin: calc(var(--doc-block-gap) * 4.2) 0 calc(var(--doc-block-gap) * 1.6);
+  padding-bottom: 5px;
+  border-bottom: 3px solid color-mix(in oklab, var(--tpl-accent) 60%, var(--tpl-rule));
+  font-size: 1.28em;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+}
+.tpl-brick h3 {
+  margin: calc(var(--doc-block-gap) * 3.2) 0 calc(var(--doc-block-gap) * 1.2);
+  padding-bottom: 4px;
+  border-bottom: 2px solid color-mix(in oklab, var(--tpl-accent) 35%, var(--tpl-rule));
+  font-size: 1.12em;
+  font-weight: 700;
+}
+.tpl-brick h4 {
+  margin: calc(var(--doc-block-gap) * 2.4) 0 calc(var(--doc-block-gap) * 1.2);
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--tpl-rule);
+  font-size: 1em;
+  font-weight: 600;
+}
+.tpl-brick h5,
+.tpl-brick h6 {
+  margin: calc(var(--doc-block-gap) * 2.4) 0 calc(var(--doc-block-gap) * 1.2);
+  border-bottom: none;
+  padding-bottom: 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+/* ==高亮== */
+.tpl-brick mark {
+  padding: 0 5px;
+  border-radius: 2px;
+  background: var(--tpl-soft);
+  color: var(--tpl-mark-fg);
+}
+
+/* —— 两端对齐：普通行（左:::右）与条目标题（A | B | C）共用 —— */
+.tpl-brick .doc-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 1em;
+}
+.tpl-brick .doc-split-left {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tpl-brick .doc-split-right {
+  margin-left: auto;
+  text-align: right;
+}
+.tpl-brick .entry-head {
+  margin: calc(var(--doc-block-gap) * 3.2) 0 calc(var(--doc-block-gap) * 1.2);
+  font-weight: 600;
+}
+
+/* —— 行内图标：icon:github —— */
+.tpl-brick .doc-icon {
+  display: inline-flex;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.2em;
+  vertical-align: -0.125em;
+}
+.tpl-brick .doc-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* —— 正文 —— */
+.tpl-brick p {
+  margin: var(--doc-block-gap) 0;
+}
+.tpl-brick ul,
+.tpl-brick ol {
+  margin: var(--doc-block-gap) 0;
+  padding-left: 1.5em;
+}
+/* Tailwind preflight 把列表标记重置成 none；模板自己给回标记与嵌套层级。 */
+.tpl-brick ul {
+  list-style: disc;
+}
+.tpl-brick ul ul {
+  list-style: circle;
+}
+.tpl-brick ul ul ul {
+  list-style: square;
+}
+.tpl-brick ol {
+  list-style: decimal;
+}
+.tpl-brick ol ol {
+  list-style: lower-alpha;
+}
+.tpl-brick ol ol ol {
+  list-style: lower-roman;
+}
+.tpl-brick li {
+  margin: calc(var(--doc-block-gap) * 0.8) 0;
+}
+.tpl-brick li > p {
+  margin: 0;
+}
+.tpl-brick strong {
+  font-weight: 700;
+}
+.tpl-brick hr {
+  margin: calc(var(--doc-block-gap) * 3.6) 0;
+  border: none;
+  border-top: 1px solid var(--tpl-rule);
+}
+.tpl-brick a {
+  color: var(--tpl-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tpl-brick img {
+  max-width: 100%;
+}
+
+/* 引用：左侧细线 + 很浅的底色 */
+.tpl-brick blockquote {
+  margin: calc(var(--doc-block-gap) * 1.6) 0;
+  padding: 8px 12px;
+  border-left: 3px solid #d6a48c;
+  border-radius: 0 4px 4px 0;
+  background: var(--tpl-quote-bg);
+  color: var(--tpl-muted);
+  font-size: 0.95em;
+}
+.tpl-brick blockquote p {
+  margin: 0;
+}
+
+/* 表格：数据表只留表头底线；顶部联系方式表没有 thead，保持无框 */
+.tpl-brick table {
+  width: 100%;
+  margin: calc(var(--doc-block-gap) * 1.6) 0;
+  border-collapse: collapse;
+}
+.tpl-brick th,
+.tpl-brick td {
+  padding: 6px 14px 6px 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: normal;
+}
+.tpl-brick thead th {
+  border-bottom: 1px solid var(--tpl-strong);
+  font-weight: 600;
+}
+
+/* —— 代码 —— */
+.tpl-brick code,
+.tpl-brick tt {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--tpl-inline-bg);
+  color: var(--tpl-inline-fg);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+.tpl-brick pre {
+  margin: calc(var(--doc-block-gap) * 1.6) 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--tpl-code-bg);
+  color: #f5e9e0;
+  overflow-x: auto;
+}
+.tpl-brick pre code {
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+
+/* —— 打印 / PDF 导出 —— */
+@page {
+  size: A4;
+}
+@media print {
+  .tpl-brick {
+    max-width: none;
+    padding: 0;
+  }
+  .tpl-brick h1,
+  .tpl-brick h2,
+  .tpl-brick h3,
+  .tpl-brick h4,
+  .tpl-brick .entry-head,
+  .tpl-brick .doc-split {
+    break-after: avoid;
+  }
+  .tpl-brick .entry-head,
+  .tpl-brick .doc-split,
+  .tpl-brick table,
+  .tpl-brick blockquote,
+  .tpl-brick pre {
+    break-inside: avoid;
+  }
+}

@@ -182,6 +182,28 @@ check("保存 custom 主题色：归一化落盘、重启读回", () => {
   assert.equal(reopened.appearance.customColor, "#0F766E");
 });
 
+check("内置主题色全部可保存并重启读回，新扩展主题色在白名单里", () => {
+  const builtin = [
+    "neutral",
+    "blue",
+    "green",
+    "orange",
+    "red",
+    "rose",
+    "violet",
+    "yellow",
+    "teal",
+    "indigo",
+    "fuchsia",
+    "lime",
+  ];
+  const store = new PreferencesStore();
+  for (const color of builtin) {
+    assert.equal(store.saveAppearance({ colorTheme: color }).colorTheme, color, `${color} 应被白名单接受`);
+    assert.equal(new PreferencesStore().appearance.colorTheme, color);
+  }
+});
+
 check("非法 customColor / 未知主题色回落默认，不把脏值写进界面", () => {
   fs.writeFileSync(
     prefsFile,

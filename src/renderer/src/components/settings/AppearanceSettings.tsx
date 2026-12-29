@@ -34,7 +34,7 @@ const THEME_OPTIONS: { value: ThemeMode; label: string; icon: React.ReactNode }[
 
 /**
  * 内置主题色选项。色块写的是各主题 light 模式下的 primary 值；全部来自 shadcn 官方主题
- * （registry/themes.ts 的 neutral / blue / green / orange / red / rose / violet），
+ * （registry/themes.ts 的同名配色），按色相环顺序排列；
  * neutral 是默认黑白配色，界面文案里叫「默认」。深色模式下 primary 会更深或更亮一档，
  * 但色块本身保持"就是一坨那个颜色"，便于辨认。自定义色在 Select 里单独一项。
  */
@@ -44,12 +44,18 @@ const COLOR_OPTIONS: { value: ThemeColor; label: string; swatch: string }[] = [
     label: "默认",
     swatch: "bg-[oklch(0.205_0_0)] dark:bg-[oklch(0.922_0_0)]",
   },
-  { value: "blue", label: "蓝色", swatch: "bg-[oklch(0.488_0.243_264.376)]" },
-  { value: "green", label: "绿色", swatch: "bg-[oklch(0.527_0.154_150.069)]" },
-  { value: "orange", label: "橙色", swatch: "bg-[oklch(0.553_0.195_38.402)]" },
-  { value: "red", label: "红色", swatch: "bg-[oklch(0.505_0.213_27.518)]" },
+  // 色相环顺序：玫红 → 红 → 橙 → 黄 → 青柠 → 绿 → 青 → 蓝 → 靛蓝 → 紫 → 品红
   { value: "rose", label: "玫红", swatch: "bg-[oklch(0.514_0.222_16.935)]" },
+  { value: "red", label: "红色", swatch: "bg-[oklch(0.505_0.213_27.518)]" },
+  { value: "orange", label: "橙色", swatch: "bg-[oklch(0.553_0.195_38.402)]" },
+  { value: "yellow", label: "黄色", swatch: "bg-[oklch(0.852_0.199_91.936)]" },
+  { value: "lime", label: "青柠", swatch: "bg-[oklch(0.841_0.238_128.85)]" },
+  { value: "green", label: "绿色", swatch: "bg-[oklch(0.527_0.154_150.069)]" },
+  { value: "teal", label: "青色", swatch: "bg-[oklch(0.511_0.096_186.391)]" },
+  { value: "blue", label: "蓝色", swatch: "bg-[oklch(0.488_0.243_264.376)]" },
+  { value: "indigo", label: "靛蓝", swatch: "bg-[oklch(0.457_0.24_277.023)]" },
   { value: "violet", label: "紫色", swatch: "bg-[oklch(0.491_0.27_292.581)]" },
+  { value: "fuchsia", label: "品红", swatch: "bg-[oklch(0.518_0.253_323.949)]" },
 ];
 
 const FONT_SIZE_MIN = 10;

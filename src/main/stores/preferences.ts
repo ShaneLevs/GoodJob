@@ -24,6 +24,11 @@ const THEME_COLORS: ThemeColor[] = [
   "red",
   "rose",
   "violet",
+  "yellow",
+  "teal",
+  "indigo",
+  "fuchsia",
+  "lime",
   "custom",
 ];
 export const FONT_SIZE_MIN = 10;

@@ -49,7 +49,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p20-tool-history-smoke.mjs` | 工具审批 / 历史修复 | 较早消息里的 `approval-responded` 会让 AI SDK 报 `Tool result is missing`、`repairStaleToolParts` 后能正常请求、修复幂等且不动最后一条助手消息里的等待审批、`input-available` 收成中断、「永久允许浏览器操作」落盘与关闭 |
 | `p21-job-cascade-smoke.mjs` | 删除岗位级联 | `removeJobCascade` 清掉当前主简历与旧版遗留简历文件夹里的定制稿 / 话术（含历史快照与定稿 sidecar）、绑定模拟面试与 `interview:<id>` 会话；其他岗位不受影响、后台任务先停、岗位不存在无副作用 |
 | `p22-workflow-core-smoke.mjs` | 工作流核心 | 图校验、波次调度、同角色串行、跳过传播、中断收尾、超时预算（到点 failed / 依赖 blocked、90 分钟预算耗尽停任务并 blocked pending，毫秒注入） |
-| `p23-resume-pdf-layout-smoke.mjs` | 简历 PDF 排版 | 参数归一化、纸张与毫米转换、工作空间 store、页数解析、压到一页的顺序与回落 |
+| `p23-resume-pdf-layout-smoke.mjs` | 简历 PDF 排版 | 参数归一化、纸张与毫米转换、工作空间 store、页数解析、压到一页的顺序与回落；每套模板 CSS 的排版基准与 `RESUME_PDF_THEME_DEFAULTS` 一致 |
 | `p25-work-summary-smoke.mjs` | 聊天工作过程摘要 | 工具数/思考次数/用时/0 计数省略、正文块不参与计数（jiti 直跑 renderer 源码） |
 | `p26-prerelease-update-smoke.mjs` | 预览版更新 | preferences 归一化、allowPrerelease、立即检查、并发保护、CI prerelease 判定 |
 | `p27-updater-cache-smoke.mjs` | 在线更新缓存清理 | `app-update.yml` 解析拒绝路径穿越、下载完成写版本标记、版本一致才清缓存、无标记/损坏保留 |
@@ -62,7 +62,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p35-map-smoke.mjs` | 地图与通勤（高德 Web 服务） | 岗位地址顺序 / 外部搜索链接、高德地理编码与驾车·骑行·公交路线解析（含步行/地铁/公交分段与站点、假 fetch）、未配置 Key 与错误码中文提示、限流自动重试、`map.json` 密文落盘与 `commute.json` 0600 多地址历史 / 旧文件迁移 / 跨城判断、距离耗时文案 |
 | `p36-skills-smoke.mjs` | 用户 Skill 库 / 主对话 `/` | 工作空间 `skills/` 增删改查与 frontmatter 解析、导入文件夹与路径校验、选择框含预制 skill-creator、未选中不可读 / 选中后 `skill_read` 与系统提示注入、主 Agent `skill_list/get/create/update/delete` 闭环 |
 | `p37-dashboard-stats-smoke.mjs` | 求职面板纯聚合 | 时间范围与日期判断、求职漏斗 / 阶段分布 / 岗位来源、匹配度分段与材料覆盖、匹配度五维平均雷达与城市筛选、简历评分雷达、面试四维均分 / 逐题判定 / 趋势、语料库、公司调研覆盖与分布 |
-| `p38-theme-color-smoke.mjs` | 自定义主题色 | 色值归一化（大小写 / 可选 # / 3 位缩写 / 非法拒绝）、前景对比色（白 / 黑，任意底色 >=4.5）、浅深主题自适应校正（对比度 >=4.5）与 4 个 CSS 变量、preferences 旧数据回落与 custom 落盘 |
+| `p38-theme-color-smoke.mjs` | 自定义主题色 | 色值归一化（大小写 / 可选 # / 3 位缩写 / 非法拒绝）、前景对比色（白 / 黑，任意底色 >=4.5）、浅深主题自适应校正（对比度 >=4.5）与 4 个 CSS 变量、内置主题色白名单落盘、preferences 旧数据回落与 custom 落盘 |
 | `p39-archive-purge-smoke.mjs` | 归档记录全部删除 | 一次清空当前工作空间全部归档（跨 scope）、保留未归档对话与磁盘文件、索引同步、晚到 sync 不复活、重复调用幂等、重新加载一致 |
 | `p40-todo-smoke.mjs` | 待办 / 面试阶段定时提醒 | 默认流水线一面·二面·终面与旧「面试中」迁移（pipeline + 岗位时间线）、TodosStore 校验 / 0600 / 提醒标记清空、未来面试阶段自动生成待办、提前提醒与开始时间双触发 + 去重 + 邮件失败兜底、主 Agent `todo_*` 完整 CRUD |
 | `p41-plan-smoke.mjs` | 任务清单（To Do 清单） | 清单存在对话文件 `plan` 字段（落盘 0600 / 重读 / 旧文件兼容 / 归档保留 / 删除跟着清 / 已删不复活 / 同步消息不覆盖）、归一（项数上限 / 单条裁剪 / id 去重 / 仅一条 `in_progress`）、主 Agent `plan_write` / `plan_read`（按内容沿用 id / 整体替换 / 空数组清空 / 推送事件与摘要）、子 Agent 不挂 `plan_*` |

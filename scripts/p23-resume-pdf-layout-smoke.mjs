@@ -2,7 +2,7 @@
  * 简历 PDF 导出排版（0.4.x 专题）纯函数级冒烟。
  *
  * 覆盖：
- * 1. 三套主题的默认值 / 恢复默认与模板 CSS 一致；
+ * 1. 六套主题的默认值 / 恢复默认与模板 CSS 一致；
  * 2. 参数范围钳制、非法值回落、毫米 → 英寸（10mm = 0.39in）；
  * 3. 工作空间 store：未自定义跟随主题、自定义后保留、「恢复默认」清标记、
  *    文件 0600 且切工作空间互不影响；
@@ -66,6 +66,30 @@ await check("主题默认值（字号 / 行高 / 段间距 / 纸张 / 页边距�
   const navy = shared.defaultResumePdfSettings("navy");
   assert.equal(navy.lineHeight, 1.64);
   assert.equal(navy.blockGap, 5);
+  const brick = shared.defaultResumePdfSettings("brick");
+  assert.equal(brick.lineHeight, 1.62);
+  assert.equal(brick.blockGap, 4);
+  const plum = shared.defaultResumePdfSettings("plum");
+  assert.equal(plum.lineHeight, 1.66);
+  assert.equal(plum.blockGap, 5);
+  const ink = shared.defaultResumePdfSettings("ink");
+  assert.equal(ink.lineHeight, 1.58);
+  assert.equal(ink.blockGap, 4);
+});
+
+await check("每套模板 CSS 的排版基准与 RESUME_PDF_THEME_DEFAULTS 一致", () => {
+  const dir = path.join(here, "..", "src", "renderer", "src", "components", "document", "templates");
+  for (const [id, defaults] of Object.entries(shared.RESUME_PDF_THEME_DEFAULTS)) {
+    const cssFile = path.join(dir, `${id}.css`);
+    assert.ok(fs.existsSync(cssFile), `缺少模板 CSS：${id}.css`);
+    const css = fs.readFileSync(cssFile, "utf8");
+    const fontSize = Number(/--doc-font-size:\s*([\d.]+)px/.exec(css)?.[1]);
+    const lineHeight = Number(/--doc-line-height:\s*([\d.]+)/.exec(css)?.[1]);
+    const blockGap = Number(/--doc-block-gap:\s*([\d.]+)px/.exec(css)?.[1]);
+    assert.equal(fontSize, defaults.fontSize, `${id} 字号不一致`);
+    assert.equal(lineHeight, defaults.lineHeight, `${id} 行高不一致`);
+    assert.equal(blockGap, defaults.blockGap, `${id} 段间距不一致`);
+  }
 });
 
 await check("导出模板：payload 没给就用当前 Markdown 主题（Agent 与手动同源）", () => {

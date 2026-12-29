@@ -15,7 +15,7 @@
 | AI 对话 UI | AI Elements patterns | shadcn 版 | 源码在 `components/ui/ai-elements/`，按 pattern 组合 message / bubble / message-scroller / input-group |
 | Markdown | Streamdown | 2.x | 流式增量解析 + 代码块 / 表格（对话区用） |
 | 简历编辑 | CodeMirror 6（`@uiw/react-codemirror` + `@codemirror/lang-markdown`） | 6.x | 编辑模式：Markdown 源码 + 高亮 |
-| 简历预览 | marked + DOMPurify + 模板 CSS | 18.x / 3.x | 预览模式：通用文档预览组件 `DocumentPreview`（`src/renderer/src/components/document/`），扩展语法 `==高亮==`、`#### A \| B \| C`、`左:::右`、`icon:name`；照片用 Markdown / HTML `<img src="upload/...">` 排版；外观由模板决定，一个 CSS 文件一套主题（`templates/*.css`，内置薄荷 / 石墨 / 藏蓝） |
+| 简历预览 | marked + DOMPurify + 模板 CSS | 18.x / 3.x | 预览模式：通用文档预览组件 `DocumentPreview`（`src/renderer/src/components/document/`），扩展语法 `==高亮==`、`#### A \| B \| C`、`左:::右`、`icon:name`；照片用 Markdown / HTML `<img src="upload/...">` 排版；外观由模板决定，一个 CSS 文件一套主题（`templates/*.css`，内置薄荷 / 石墨 / 藏蓝 / 砖红 / 暮紫 / 墨黑） |
 | 文档图标 | lucide-react + simple-icons | 1.x / 16.x | 通用图标走 lucide（已装）；品牌图标走 simple-icons（CC0），`icon:name` 注册表在 `components/document/icons.ts`，按需导入、单图标渲染缓存 |
 | React AI 钩子 | @ai-sdk/react | 4.x | `useChat` + 自定义 `ChatTransport`（IPC 桥），与 `ai@7` 成对 |
 | 文档抽取 | unpdf / mammoth | 2.x / 1.x | 上传旧简历抽正文（PDF / DOCX），只跑在 main |
