@@ -1,8 +1,8 @@
 /**
- * 实时听题（系统音频 → 流式识别 → 语料库匹配 → 悬浮答案窗）。
+ * 提词器（系统音频 → 流式识别 → 语料库匹配 → 悬浮答案窗）。
  *
- * 状态本身只在 main 内存里，不落盘；唯一持久化的是快捷键偏好
- * （`preferences.json` 的 `liveAssist.shortcut`）。
+ * 状态本身只在 main 内存里，不落盘；持久化的是偏好
+ * （`preferences.json` 的 `liveAssist.enabled` 与 `liveAssist.shortcut`）。
  */
 
 export type LiveAssistPhase = "idle" | "starting" | "listening" | "stopping";
@@ -18,6 +18,8 @@ export interface LiveAssistMatch {
 }
 
 export interface LiveAssistState {
+  /** 功能开关：默认关闭，必须在设置里手动打开后才会注册快捷键 / 启动采集 / 打开悬浮窗。 */
+  enabled: boolean;
   phase: LiveAssistPhase;
   /** 当前快捷键（Electron accelerator，如 `Alt+Space`）与是否注册成功。 */
   shortcut: string;
@@ -35,8 +37,10 @@ export interface LiveAssistState {
   updatedAt: number;
 }
 
-/** `preferences.json` 的 `liveAssist` 段：这台机器上的快捷键偏好。 */
+/** `preferences.json` 的 `liveAssist` 段：这台机器上的提词器偏好。 */
 export interface LiveAssistPreferences {
+  /** 功能开关：默认 `false`，需要在设置里手动打开。 */
+  enabled: boolean;
   /** Electron accelerator；默认 `Alt+Space`（macOS 上是 ⌥Space）。 */
   shortcut: string;
 }
@@ -45,8 +49,10 @@ export const DEFAULT_LIVE_ASSIST_SHORTCUT = "Alt+Space";
 
 export function createIdleLiveAssistState(
   shortcut: string = DEFAULT_LIVE_ASSIST_SHORTCUT,
+  enabled = false,
 ): LiveAssistState {
   return {
+    enabled,
     phase: "idle",
     shortcut,
     shortcutActive: false,

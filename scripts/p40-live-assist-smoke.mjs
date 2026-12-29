@@ -1,5 +1,5 @@
 /**
- * P40 实时听题冒烟（纯 Node + jiti，不启动 Electron、不联网、不录真实音频）：
+ * P40 提词器冒烟（纯 Node + jiti，不启动 Electron、不联网、不录真实音频）：
  * 快捷键归一化 / 展示 / 按键录制、问题切分（停顿、多句、增量）、语料库本地检索、
  * LiveAssistService 状态机（热键开关 / helper PCM → ASR / 检索 / 备选 / 停止 / 释放），
  * 以及真实 helper 二进制的启停契约（存在且可执行时）。
@@ -36,7 +36,7 @@ async function check(name, fn) {
   console.log(`  ✓ ${name}`);
 }
 
-console.log("实时听题冒烟");
+console.log("提词器冒烟");
 
 await check("快捷键归一化 / 展示 / 按键录制", () => {
   assert.equal(normalizeLiveAssistShortcut("Option+Space"), "Alt+Space");
@@ -131,10 +131,65 @@ await check("语料库检索：中文 bigram BM25 + 整题加权 + 标签", () =
   assert.equal(limited.length, 2);
 });
 
+await check("提词器总开关：默认关闭 → 不注册 / 不启动 / 不开悬浮窗，手动打开后才生效", async () => {
+  const preferences = {
+    liveAssist: { enabled: false, shortcut: "Alt+Space" },
+    saveLiveAssist(patch) {
+      this.liveAssist = { ...this.liveAssist, ...patch };
+      return this.liveAssist;
+    },
+  };
+  const registered = new Map();
+  const calls = { show: 0, hide: 0 };
+  const service = new LiveAssistService({
+    preferences,
+    voiceSettings: { resolveAsr: async () => null },
+    voice: { getState: () => ({ phase: "idle" }), dispose: () => undefined },
+    corpus: () => ({ list: () => [] }),
+    workDir: () => "/tmp",
+    helperPath: "/nonexistent/system-audio-tap",
+    emit: () => undefined,
+    showOverlay: () => (calls.show += 1),
+    hideOverlay: () => (calls.hide += 1),
+    registerShortcut: (accelerator) => {
+      registered.set(accelerator, true);
+      return true;
+    },
+    unregisterShortcut: (accelerator) => {
+      registered.delete(accelerator);
+    },
+  });
+  const init = service.init();
+  assert.equal(init.enabled, false, "默认关闭");
+  assert.equal(init.shortcutActive, false);
+  assert.equal(registered.size, 0, "关闭时不注册全局快捷键");
+  service.showOverlay();
+  assert.equal(calls.show, 0, "关闭时不打开悬浮窗");
+  const blocked = await service.start();
+  assert.equal(blocked.phase, "idle");
+  assert.match(blocked.error ?? "", /还没开启/);
+
+  const enabled = service.setEnabled(true);
+  assert.equal(enabled.enabled, true);
+  assert.equal(enabled.shortcutActive, true);
+  assert.ok(registered.has("Alt+Space"));
+  assert.equal(preferences.liveAssist.enabled, true);
+  service.showOverlay();
+  assert.equal(calls.show, 1);
+
+  const disabled = service.setEnabled(false);
+  assert.equal(disabled.enabled, false);
+  assert.equal(disabled.shortcutActive, false);
+  assert.equal(registered.size, 0, "关闭后注销快捷键");
+  assert.equal(calls.hide, 1, "关闭后隐藏悬浮窗");
+  assert.equal(preferences.liveAssist.enabled, false);
+  service.dispose();
+});
+
 await check("LiveAssistService：热键开关 → 采集 → 识别 → 匹配 → 备选 → 停止", async () => {
   const saved = [];
   const preferences = {
-    liveAssist: { shortcut: "Alt+Space" },
+    liveAssist: { enabled: true, shortcut: "Alt+Space" },
     saveLiveAssist(patch) {
       this.liveAssist = { ...this.liveAssist, ...patch };
       saved.push(patch);

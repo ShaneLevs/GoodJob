@@ -13,7 +13,7 @@ const OVERLAY_HEIGHT = 560;
 const SCREEN_MARGIN = 24;
 
 /**
- * 实时听题的悬浮答案窗：独立无边框窗口，置顶在所有桌面 / 全屏会议之上，
+ * 提词器的悬浮答案窗：独立无边框窗口，置顶在所有桌面 / 全屏会议之上，
  * 不抢焦点（showInactive），尽量不被屏幕共享捕捉（setContentProtection，尽力而为）。
  * 渲染层走同一个 bundle 的 `#live-assist` 路由。
  */
@@ -97,7 +97,7 @@ export class LiveAssistOverlay {
       hasShadow: true,
       roundedCorners: true,
       acceptFirstMouse: true,
-      title: "GoodJob 实时听题",
+      title: "GoodJob 提词器",
       webPreferences: {
         preload: this.options.preloadPath,
         sandbox: true,

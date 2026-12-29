@@ -46,7 +46,7 @@ export interface AppContext {
   todoReminders: TodoReminderService;
   voice: VoiceService;
   voiceSettings: VoiceSettingsStore;
-  /** 实时听题：系统音频采集 + 流式识别 + 语料库匹配（悬浮答案窗）。 */
+  /** 提词器：系统音频采集 + 流式识别 + 语料库匹配（悬浮答案窗）。 */
   liveAssist: LiveAssistService;
   browser: BrowserAutomationService;
   browserSettings: BrowserAgentSettingsStore;
@@ -77,7 +77,7 @@ export interface AppContext {
 
 export interface AppContextOptions {
   getWindow: () => BrowserWindow | null;
-  /** 实时听题的悬浮答案窗（由 main/index.ts 创建；未传时只更新主窗口状态）。 */
+  /** 提词器的悬浮答案窗（由 main/index.ts 创建；未传时只更新主窗口状态）。 */
   overlay?: {
     show: () => void;
     hide: () => void;
@@ -225,7 +225,7 @@ export function createAppContext({
     emitLevel: (level) => sendToUi(IPC.voiceLevel, level),
   });
 
-  // 实时听题：系统音频 helper → 流式 ASR → 语料库检索 → 悬浮窗。
+  // 提词器：系统音频 helper → 流式 ASR → 语料库检索 → 悬浮窗。
   const liveAssist = new LiveAssistService({
     preferences,
     voiceSettings,

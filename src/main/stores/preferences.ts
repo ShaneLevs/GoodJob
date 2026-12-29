@@ -44,7 +44,7 @@ interface PreferencesDoc {
   updates: UpdatePreferences;
   /** 新手引导完成标记：看过一次后不再自动打开。 */
   onboarding: OnboardingState;
-  /** 实时听题：全局快捷键偏好。 */
+  /** 提词器：功能开关（默认关闭）与全局快捷键偏好。 */
   liveAssist: LiveAssistPreferences;
 }
 
@@ -59,6 +59,7 @@ const DEFAULTS: AppearanceSettings = {
 const MARKDOWN_DEFAULTS: MarkdownSettings = { themeId: DEFAULT_MARKDOWN_THEME_ID };
 const UPDATE_DEFAULTS: UpdatePreferences = { autoCheck: true, prerelease: false };
 const LIVE_ASSIST_DEFAULTS: LiveAssistPreferences = {
+  enabled: false,
   shortcut: DEFAULT_LIVE_ASSIST_SHORTCUT,
 };
 const ONBOARDING_DEFAULTS: OnboardingState = {
@@ -106,9 +107,11 @@ export class PreferencesStore {
   saveLiveAssist(patch: Partial<LiveAssistPreferences>): LiveAssistPreferences {
     const shortcut =
       normalizeLiveAssistShortcut(patch.shortcut) ?? this.doc.liveAssist.shortcut;
+    const enabled =
+      typeof patch.enabled === "boolean" ? patch.enabled : this.doc.liveAssist.enabled;
     this.doc = {
       ...this.doc,
-      liveAssist: { shortcut },
+      liveAssist: { enabled, shortcut },
     };
     writeJsonFile(this.root.preferences, this.doc);
     return this.doc.liveAssist;
@@ -210,6 +213,7 @@ export class PreferencesStore {
             typeof onboarding.completedAt === "string" ? onboarding.completedAt : undefined,
         }),
         liveAssist: normalizeLiveAssist({
+          enabled: typeof liveAssist.enabled === "boolean" ? liveAssist.enabled : undefined,
           shortcut: typeof liveAssist.shortcut === "string" ? liveAssist.shortcut : undefined,
         }),
       };
@@ -270,6 +274,7 @@ function normalizeUpdates(input: Partial<UpdatePreferences>): UpdatePreferences 
 
 function normalizeLiveAssist(raw: Partial<LiveAssistPreferences>): LiveAssistPreferences {
   return {
+    enabled: raw.enabled === true,
     shortcut:
       normalizeLiveAssistShortcut(raw.shortcut) ??
       LIVE_ASSIST_DEFAULTS.shortcut,

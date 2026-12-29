@@ -307,7 +307,7 @@ if (!app.requestSingleInstanceLock()) {
     safelyQuitStep("todoReminders", () => context?.todoReminders.stopAll());
     // 语音：停麦克风 / 断连 / 销毁 AOQ 引擎（不等 Promise，退出流程不能挂住）。
     safelyQuitStep("voice", () => context?.voice.dispose());
-    // 实时听题：强杀系统音频 helper、注销快捷键、收回悬浮窗。
+    // 提词器：强杀系统音频 helper、注销快捷键、收回悬浮窗。
     safelyQuitStep("live-assist", () => {
       context?.liveAssist.dispose();
       liveAssistOverlay?.destroy();

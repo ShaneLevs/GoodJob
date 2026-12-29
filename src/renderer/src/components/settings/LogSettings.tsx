@@ -26,7 +26,7 @@ const SOURCE_LABELS: Record<LogSource, string> = {
   title: "自动标题",
   probe: "模型探活",
   browser: "浏览器动作",
-  "live-assist": "实时听题",
+  "live-assist": "提词器",
   crash: "崩溃",
 };
 

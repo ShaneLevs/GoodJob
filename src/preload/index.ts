@@ -472,6 +472,8 @@ const api: GoodjobApi = {
       ipcRenderer.send(IPC.liveAssistOverlayResize, width, height),
     saveShortcut: (accelerator: string) =>
       ipcRenderer.invoke(IPC.liveAssistShortcutSave, accelerator) as Promise<LiveAssistState>,
+    setEnabled: (enabled: boolean) =>
+      ipcRenderer.invoke(IPC.liveAssistSetEnabled, enabled) as Promise<LiveAssistState>,
     onState: (listener: (state: LiveAssistState) => void) =>
       subscribe(IPC.liveAssistState, listener),
   },

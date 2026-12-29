@@ -18,7 +18,7 @@ import { loadAoqSdk, type AoqSdk } from "../voice/sdk";
 import { VolcAsrSession } from "../voice/volcengine";
 
 /*
- * 实时听题的流式 ASR 适配层：把 16k / 单声道 / s16le 的 PCM 喂给当前配置的
+ * 提词器的流式 ASR 适配层：把 16k / 单声道 / s16le 的 PCM 喂给当前配置的
  * 语音识别供应商，输出累计的「定稿 / 临时」文本。
  *
  * - 火山引擎 / AssemblyAI：直接复用 `voice/` 里已经验证过的官方 WebSocket 会话，

@@ -1,5 +1,5 @@
 /**
- * 实时听题快捷键的纯函数层（主进程校验 / 渲染层按键录制 / smoke 直接跑）。
+ * 提词器快捷键的纯函数层（主进程校验 / 渲染层按键录制 / smoke 直接跑）。
  *
  * 存的是 Electron accelerator 字符串（如 `Alt+Space`、`CommandOrControl+Shift+K`）。
  * 默认不允许裸键（除了 F1–F24）：全局快捷键是系统级拦截，裸 Space 会把所有应用里

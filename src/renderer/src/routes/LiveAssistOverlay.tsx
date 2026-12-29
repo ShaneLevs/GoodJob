@@ -13,7 +13,7 @@ import { resolveDark } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 /**
- * 实时听题悬浮窗（`#live-assist` 路由）：无边框透明窗口里的一张圆角卡片。
+ * 提词器悬浮窗（`#live-assist` 路由）：无边框透明窗口里的一张圆角卡片。
  * 只订阅 main 推来的 `LiveAssistState`，不做任何采集 / 检索逻辑。
  */
 export function LiveAssistOverlay() {
@@ -203,7 +203,7 @@ export function LiveAssistOverlay() {
                   : "bg-muted-foreground/40",
             )}
           />
-          <span className="text-xs font-medium">实时听题</span>
+          <span className="text-xs font-medium">提词器</span>
           <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
             {phaseLabel}
           </span>
@@ -348,7 +348,7 @@ export function LiveAssistOverlay() {
           {phase === "idle" && question === null && (state?.error === null || state?.error === undefined) && (
             <div className="rounded-xl border border-dashed border-border/70 p-3 text-xs leading-relaxed text-muted-foreground">
               按 {formatLiveAssistShortcut(state?.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT, platform)}{" "}
-              开始听题；暂停时会自动检索当前问题。也可以回到「面试语料库」页继续看。
+              开始提词；暂停时会自动检索当前问题。也可以回到「面试语料库」页继续看。
             </div>
           )}
         </div>
@@ -357,7 +357,7 @@ export function LiveAssistOverlay() {
           <span className="min-w-0 truncate">
             {listening
               ? `按 ${formatLiveAssistShortcut(state?.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT, platform)} 暂停并搜题`
-              : `按 ${formatLiveAssistShortcut(state?.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT, platform)} 开始听题`}
+              : `按 ${formatLiveAssistShortcut(state?.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT, platform)} 开始提词`}
             {" · ← → 切换 · ↑ ↓ 滚动"}
           </span>
           <span className="shrink-0">GoodJob</span>

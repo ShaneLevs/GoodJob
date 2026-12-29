@@ -9,7 +9,7 @@ import { formatLiveAssistShortcut } from "@shared/live-assist";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** 面试语料库页头的「实时听题」开关：与悬浮窗共用 main 的同一份状态。 */
+/** 面试语料库页头的「提词器」开关：与悬浮窗共用 main 的同一份状态。 */
 export function LiveAssistControl() {
   const [state, setState] = useState<LiveAssistState | null>(null);
 
@@ -28,12 +28,15 @@ export function LiveAssistControl() {
     };
   }, []);
 
-  const phase = state?.phase ?? "idle";
+  // 提词器默认关闭：总开关在 设置 → 提词器，未开启时页头不显示入口。
+  if (state === null || !state.enabled) return null;
+
+  const phase = state.phase;
   const listening = phase === "listening";
   const busy = phase === "starting" || phase === "stopping";
-  const shortcut = state?.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT;
+  const shortcut = state.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT;
   const shortcutLabel = formatLiveAssistShortcut(shortcut, window.goodjob.app.platform);
-  const error = state?.error ?? null;
+  const error = state.error;
 
   const openOverlay = (): void => {
     window.goodjob.liveAssist.showOverlay();
@@ -59,7 +62,7 @@ export function LiveAssistControl() {
       {listening && (
         <span className="flex shrink-0 items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
           <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-          聆听中
+          提词中
         </span>
       )}
       <Button
@@ -68,17 +71,17 @@ export function LiveAssistControl() {
         variant="outline"
         onClick={openOverlay}
         data-testid="live-assist-toggle"
-        title={`打开实时听题悬浮窗（采集由快捷键 ${shortcutLabel} 开启 / 暂停）`}
+        title={`打开提词器悬浮窗（采集由快捷键 ${shortcutLabel} 开启 / 暂停）`}
       >
         <Ear />
-        实时听题
+        提词器
       </Button>
       <kbd
         className={cn(
           "hidden shrink-0 rounded-md border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline-flex",
-          !state?.shortcutActive && "border-destructive/40 text-destructive",
+          !state.shortcutActive && "border-destructive/40 text-destructive",
         )}
-        title={state?.shortcutActive === false ? "快捷键注册失败：去 设置 → 实时听题 换一个组合" : "可以用全局快捷键启停"}
+        title={state.shortcutActive ? "可以用全局快捷键启停" : "快捷键注册失败：去 设置 → 提词器 换一个组合"}
       >
         {shortcutLabel}
       </kbd>

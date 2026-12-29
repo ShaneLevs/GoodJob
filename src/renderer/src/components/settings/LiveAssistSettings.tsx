@@ -8,13 +8,14 @@ import { formatLiveAssistShortcut, shortcutFromKeyEvent } from "@shared/live-ass
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { cn, ipcErrorMessage } from "@/lib/utils";
 
 /**
- * 设置 → Agent 设置 → 实时听题。
+ * 设置 → Agent 设置 → 提词器。
  *
- * 配置项只有全局快捷键（存 `preferences.json` 的 `liveAssist.shortcut`），
- * 以及当前语音识别（ASR）是否就绪的提示；系统音频采集与检索都在 main。
+ * 配置项：总开关（默认关闭，存 `preferences.json` 的 `liveAssist.enabled`）与全局快捷键
+ * （`liveAssist.shortcut`），以及当前语音识别（ASR）是否就绪的提示；系统音频采集与检索都在 main。
  */
 export function LiveAssistSettings() {
   const [state, setState] = useState<LiveAssistState | null>(null);
@@ -54,6 +55,7 @@ export function LiveAssistSettings() {
   const platform = window.goodjob.app.platform;
   const shortcut = state?.shortcut ?? DEFAULT_LIVE_ASSIST_SHORTCUT;
   const shortcutLabel = formatLiveAssistShortcut(shortcut, platform);
+  const enabled = state?.enabled === true;
   const phase = state?.phase ?? "idle";
   const listening = phase === "listening";
   const busyPhase = phase === "starting" || phase === "stopping";
@@ -102,6 +104,26 @@ export function LiveAssistSettings() {
     }
   };
 
+  const toggleEnabled = async (next: boolean): Promise<void> => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const updated = await window.goodjob.liveAssist.setEnabled(next);
+      setState(updated);
+      if (!next) setRecording(false);
+      setNotice({
+        tone: "ok",
+        message: next
+          ? `提词器已开启：按 ${formatLiveAssistShortcut(updated.shortcut, platform)} 开始 / 暂停。`
+          : "提词器已关闭：快捷键已注销，悬浮窗已隐藏。",
+      });
+    } catch (cause) {
+      setNotice({ tone: "error", message: ipcErrorMessage(cause) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const toggleCapture = (): void => {
     setNotice(null);
     if (phase === "idle") {
@@ -116,35 +138,57 @@ export function LiveAssistSettings() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-lg font-semibold tracking-tight">实时听题</h1>
-        <Badge
-          variant={state?.shortcutActive ? "secondary" : "outline"}
-          className={cn("gap-1", state?.shortcutActive === false && "border-destructive/40 text-destructive")}
-        >
-          {state?.shortcutActive ? (
-            <>
-              <CircleCheck className="size-3.5" />
-              快捷键可用
-            </>
-          ) : (
-            "快捷键未生效"
-          )}
-        </Badge>
+        <h1 className="text-lg font-semibold tracking-tight">提词器</h1>
+        {!enabled ? (
+          <Badge variant="outline">未开启</Badge>
+        ) : (
+          <Badge
+            variant={state?.shortcutActive ? "secondary" : "outline"}
+            className={cn("gap-1", state?.shortcutActive === false && "border-destructive/40 text-destructive")}
+          >
+            {state?.shortcutActive ? (
+              <>
+                <CircleCheck className="size-3.5" />
+                快捷键可用
+              </>
+            ) : (
+              "快捷键未生效"
+            )}
+          </Badge>
+        )}
       </div>
       <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
         在线面试时，抓取整个系统的输出声音（只含面试官），流式转成文字并自动在「面试语料库」里匹配最相关的回答，
-        显示在一个置顶悬浮窗里。音频只在内存里流转，不写磁盘；按一下快捷键开始听题，再按一下暂停，暂停时会自动检索当前问题。
-        悬浮窗由「面试语料库」页的「实时听题」按钮打开，右上角关闭按钮只隐藏窗口，不影响听题开关。
+        显示在一个置顶悬浮窗里。音频只在内存里流转，不写磁盘；按一下快捷键开始提词，再按一下暂停，暂停时会自动检索当前问题。
+        悬浮窗由「面试语料库」页的「提词器」按钮打开，右上角关闭按钮只隐藏窗口，不影响提词开关。
       </p>
 
       <div className="mt-6 grid max-w-2xl gap-5">
+        <section className="rounded-xl border border-border/70 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">启用提词器</div>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                默认关闭。打开后才会注册全局快捷键，并在「面试语料库」页显示入口；关闭时立刻停止采集、注销快捷键并隐藏悬浮窗。
+              </p>
+            </div>
+            <Switch
+              checked={enabled}
+              disabled={state === null || busy}
+              onCheckedChange={(next) => void toggleEnabled(next)}
+              aria-label="启用提词器"
+              data-testid="live-assist-enabled"
+            />
+          </div>
+        </section>
+
         <section className="rounded-xl border border-border/70 p-4">
           <div className="flex items-center gap-1.5 text-sm font-medium">
             <Keyboard className="size-4 text-muted-foreground" />
             全局快捷键
           </div>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            按一下开始听题，再按一下暂停并搜题；只管采集开关，不控制悬浮窗显隐。焦点在会议软件里也能生效。默认不建议用裸空格（全局拦截后会吞掉所有应用里的空格键）。
+            按一下开始提词，再按一下暂停并搜题；只管采集开关，不控制悬浮窗显隐。焦点在会议软件里也能生效。默认不建议用裸空格（全局拦截后会吞掉所有应用里的空格键）。
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <kbd
@@ -160,7 +204,7 @@ export function LiveAssistSettings() {
               type="button"
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={busy || !enabled}
               onClick={() => {
                 setNotice(null);
                 setRecording((prev) => !prev);
@@ -172,7 +216,7 @@ export function LiveAssistSettings() {
               type="button"
               size="sm"
               variant="ghost"
-              disabled={busy || shortcut === DEFAULT_LIVE_ASSIST_SHORTCUT}
+              disabled={busy || !enabled || shortcut === DEFAULT_LIVE_ASSIST_SHORTCUT}
               onClick={() => void saveShortcut(DEFAULT_LIVE_ASSIST_SHORTCUT)}
             >
               恢复默认
@@ -196,7 +240,7 @@ export function LiveAssistSettings() {
           {voice !== null && !voice.ready.asr && (
             <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-              <span>语音识别（ASR）还没配置好：先去「语音模型」选好供应商、模型和 API Key，否则启动听题会提示未配置。</span>
+              <span>语音识别（ASR）还没配置好：先去「语音模型」选好供应商、模型和 API Key，否则启动提词会提示未配置。</span>
             </div>
           )}
         </section>
@@ -204,14 +248,15 @@ export function LiveAssistSettings() {
         <section className="rounded-xl border border-border/70 p-4">
           <div className="text-sm font-medium">试一下</div>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            打开悬浮窗后，播放任意有声音的视频或会议音频，按快捷键开始听题；再按一次暂停并自动检索。
-            也可以从「面试语料库」页头点「实时听题」打开悬浮窗。
+            打开悬浮窗后，播放任意有声音的视频或会议音频，按快捷键开始提词；再按一次暂停并自动检索。
+            也可以从「面试语料库」页头点「提词器」打开悬浮窗。
           </p>
           <div className="mt-3 flex items-center gap-2">
             <Button
               type="button"
               size="sm"
               variant="outline"
+              disabled={!enabled}
               onClick={() => window.goodjob.liveAssist.showOverlay()}
             >
               <Ear />
@@ -221,18 +266,18 @@ export function LiveAssistSettings() {
               type="button"
               size="sm"
               variant={listening ? "default" : "outline"}
-              disabled={busyPhase || busy}
+              disabled={!enabled || busyPhase || busy}
               onClick={toggleCapture}
             >
               {busyPhase ? "请稍候…" : listening ? (
                 <>
                   <Square />
-                  暂停听题
+                  暂停提词
                 </>
               ) : (
                 <>
                   <Ear />
-                  开始听题
+                  开始提词
                 </>
               )}
             </Button>

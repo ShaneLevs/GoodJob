@@ -300,7 +300,7 @@ export const IPC = {
   voiceStartListening: "voice:start-listening",
   voiceStopListening: "voice:stop-listening",
   voiceStop: "voice:stop",
-  // 实时听题（系统音频 → 识别 → 语料库匹配 → 悬浮窗）。
+  // 提词器（系统音频 → 识别 → 语料库匹配 → 悬浮窗）。
   liveAssistGetState: "live-assist:get-state",
   liveAssistStart: "live-assist:start",
   liveAssistStop: "live-assist:stop",
@@ -310,6 +310,7 @@ export const IPC = {
   liveAssistOverlayResize: "live-assist:overlay-resize",
   liveAssistHideOverlay: "live-assist:hide-overlay",
   liveAssistShortcutSave: "live-assist:shortcut-save",
+  liveAssistSetEnabled: "live-assist:set-enabled",
   liveAssistState: "live-assist:state",
   chatLive: "chat:live",
   chatDetach: "chat:detach",
@@ -778,8 +779,8 @@ export interface GoodjobApi {
     onLevel: (listener: (level: number) => void) => () => void;
   };
   /**
-   * 实时听题：抓系统输出音频 → 流式 ASR → 语料库检索 → 悬浮答案窗。
-   * 状态只在 main 内存，不落盘；快捷键存 preferences.json。
+   * 提词器：抓系统输出音频 → 流式 ASR → 语料库检索 → 悬浮答案窗。
+   * 状态只在 main 内存，不落盘；功能开关（默认关闭）与快捷键存 preferences.json。
    */
   liveAssist: {
     getState: () => Promise<LiveAssistState>;
@@ -793,6 +794,8 @@ export interface GoodjobApi {
     /** 悬浮窗右下角拖拽调整大小（CSS 像素 / DIP，main 会按屏幕范围收敛）。 */
     resizeOverlay: (width: number, height: number) => void;
     saveShortcut: (accelerator: string) => Promise<LiveAssistState>;
+    /** 设置页总开关：默认关闭；开启后才注册快捷键 / 允许采集 / 打开悬浮窗。 */
+    setEnabled: (enabled: boolean) => Promise<LiveAssistState>;
     onState: (listener: (state: LiveAssistState) => void) => () => void;
   };
   workspace: {

@@ -4,7 +4,7 @@ import { IPC } from "@shared/types";
 
 import type { IpcDeps } from "./deps";
 
-/** 实时听题：状态查询 / 启停 / 备选切换 / 快捷键保存。状态由 service 推给两个窗口。 */
+/** 提词器：状态查询 / 启停 / 备选切换 / 快捷键保存 / 总开关。状态由 service 推给两个窗口。 */
 export function registerLiveAssistIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.liveAssistGetState, () => deps.liveAssist.getState());
   ipcMain.handle(IPC.liveAssistStart, () => deps.liveAssist.start());
@@ -25,5 +25,8 @@ export function registerLiveAssistIpc(deps: IpcDeps): void {
   );
   ipcMain.handle(IPC.liveAssistShortcutSave, (_event, accelerator: unknown) =>
     deps.liveAssist.saveShortcut(typeof accelerator === "string" ? accelerator : ""),
+  );
+  ipcMain.handle(IPC.liveAssistSetEnabled, (_event, enabled: unknown) =>
+    deps.liveAssist.setEnabled(enabled === true),
   );
 }

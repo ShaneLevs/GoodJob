@@ -56,7 +56,7 @@ function humanError(cause: unknown): string {
     const raw = cause.message.trim();
     if (raw !== "") return raw;
   }
-  return "实时听题启动失败，请重试。";
+  return "提词器启动失败，请重试。";
 }
 
 function tail(text: string, max: number): string {
@@ -65,8 +65,10 @@ function tail(text: string, max: number): string {
 }
 
 /**
- * 实时听题服务：快捷键开关 → spawn 系统音频 helper → 流式 ASR → 问题切分 →
- * 语料库本地检索 → 悬浮窗展示。状态只活在内存，不写任何文件。
+ * 提词器服务：快捷键开关 → spawn 系统音频 helper → 流式 ASR → 问题切分 →
+ * 语料库本地检索 → 悬浮窗展示。状态只活在内存，不写任何文件；
+ * 功能开关（默认关闭）存 `preferences.json` 的 `liveAssist.enabled`，关闭时不注册
+ * 全局快捷键、不允许启动采集、不打开悬浮窗。
  */
 export class LiveAssistService {
   private readonly deps: LiveAssistServiceDeps;
@@ -82,14 +84,53 @@ export class LiveAssistService {
 
   constructor(deps: LiveAssistServiceDeps) {
     this.deps = deps;
-    this.state = createIdleLiveAssistState(deps.preferences.liveAssist.shortcut);
+    this.state = createIdleLiveAssistState(
+      deps.preferences.liveAssist.shortcut,
+      deps.preferences.liveAssist.enabled,
+    );
   }
 
-  /** 应用启动时调用：按 preferences 里保存的快捷键注册全局快捷键。 */
+  /** 应用启动时调用：只有用户手动打开后才能按 preferences 里保存的快捷键注册全局快捷键。 */
   init(): LiveAssistState {
-    const shortcut = this.deps.preferences.liveAssist.shortcut;
-    this.applyShortcutRegistration(shortcut);
-    this.edit({ shortcut, shortcutActive: this.registeredShortcut === shortcut });
+    const { shortcut, enabled } = this.deps.preferences.liveAssist;
+    if (enabled) this.applyShortcutRegistration(shortcut);
+    else this.unregisterRegisteredShortcut();
+    this.edit({
+      enabled,
+      shortcut,
+      shortcutActive: enabled && this.registeredShortcut === shortcut,
+    });
+    return this.getState();
+  }
+
+  /** 设置页开关：默认关闭；打开才注册快捷键，关闭时立刻停采集、注销快捷键、隐藏悬浮窗。 */
+  setEnabled(raw: boolean): LiveAssistState {
+    const enabled = raw === true;
+    if (enabled === this.state.enabled) return this.getState();
+    const saved = this.deps.preferences.saveLiveAssist({ enabled });
+    if (enabled) {
+      this.applyShortcutRegistration(saved.shortcut);
+      this.edit({
+        enabled: true,
+        shortcut: saved.shortcut,
+        shortcutActive: this.registeredShortcut === saved.shortcut,
+        error: null,
+      });
+      log("live-assist", "enabled", {});
+      return this.getState();
+    }
+    this.token += 1;
+    this.cleanupCapture();
+    this.unregisterRegisteredShortcut();
+    this.deps.hideOverlay();
+    this.edit({
+      enabled: false,
+      ...this.idleReset(),
+      phase: "idle",
+      shortcut: saved.shortcut,
+      shortcutActive: false,
+    });
+    log("live-assist", "disabled", {});
     return this.getState();
   }
 
@@ -97,8 +138,9 @@ export class LiveAssistService {
     return { ...this.state, matches: this.state.matches.map((match) => ({ ...match })) };
   }
 
-  /** 语料库页 / 设置页按钮：打开悬浮答案窗（与采集开关相互独立）。 */
+  /** 语料库页 / 设置页按钮：打开悬浮答案窗（与采集开关相互独立；功能未开启时不打开）。 */
   showOverlay(): void {
+    if (!this.state.enabled) return;
     this.deps.showOverlay();
   }
 
@@ -114,15 +156,18 @@ export class LiveAssistService {
 
   // —— 快捷键 ——
 
-  private applyShortcutRegistration(accelerator: string): void {
-    if (this.registeredShortcut !== null) {
-      try {
-        this.deps.unregisterShortcut(this.registeredShortcut);
-      } catch {
-        // 已经注销：忽略。
-      }
-      this.registeredShortcut = null;
+  private unregisterRegisteredShortcut(): void {
+    if (this.registeredShortcut === null) return;
+    try {
+      this.deps.unregisterShortcut(this.registeredShortcut);
+    } catch {
+      // 已经注销：忽略。
     }
+    this.registeredShortcut = null;
+  }
+
+  private applyShortcutRegistration(accelerator: string): void {
+    this.unregisterRegisteredShortcut();
     let ok = false;
     try {
       ok = this.deps.registerShortcut(accelerator, () => {
@@ -144,14 +189,13 @@ export class LiveAssistService {
     if (normalized === null) {
       throw new Error("快捷键无效：至少需要一个修饰键（⌘ / ⌃ / ⌥ / ⇧）加一个按键；F1–F24 可以单独使用。");
     }
-    const previous = this.registeredShortcut;
-    if (previous !== null) {
-      try {
-        this.deps.unregisterShortcut(previous);
-      } catch {
-        // ignore
-      }
+    if (!this.state.enabled) {
+      this.deps.preferences.saveLiveAssist({ shortcut: normalized });
+      this.edit({ shortcut: normalized, shortcutActive: false });
+      return this.getState();
     }
+    const previous = this.registeredShortcut;
+    this.unregisterRegisteredShortcut();
     let ok = false;
     try {
       ok = this.deps.registerShortcut(normalized, () => {
@@ -163,9 +207,10 @@ export class LiveAssistService {
     if (!ok) {
       if (previous !== null) {
         try {
-          this.deps.registerShortcut(previous, () => {
+          const restored = this.deps.registerShortcut(previous, () => {
             void this.toggle();
           });
+          if (restored) this.registeredShortcut = previous;
         } catch {
           // ignore
         }
@@ -181,6 +226,10 @@ export class LiveAssistService {
   // —— 启停 ——
 
   async start(): Promise<LiveAssistState> {
+    if (!this.state.enabled) {
+      this.edit({ error: "提词器还没开启：去 设置 → Agent 设置 → 提词器 打开开关。" });
+      return this.getState();
+    }
     if (this.state.phase !== "idle") return this.getState();
     const token = ++this.token;
     this.tracker.reset();
@@ -212,7 +261,7 @@ export class LiveAssistService {
       if (target.provider === "bailian") {
         const voicePhase = this.deps.voice.getState().phase;
         if (voicePhase !== "idle") {
-          throw new Error("模拟面试的语音会话正在进行：先结束或停止语音面试，再用实时听题。");
+          throw new Error("模拟面试的语音会话正在进行：先结束或停止语音面试，再用提词器。");
         }
         this.deps.voice.dispose();
       }
@@ -308,6 +357,7 @@ export class LiveAssistService {
   }
 
   async toggle(): Promise<LiveAssistState> {
+    if (!this.state.enabled) return this.getState();
     if (this.state.phase === "idle") return this.start();
     if (this.state.phase === "listening") return this.stop();
     return this.getState();
@@ -332,14 +382,7 @@ export class LiveAssistService {
     this.ready = false;
     helper?.kill();
     asr?.abort();
-    if (this.registeredShortcut !== null) {
-      try {
-        this.deps.unregisterShortcut(this.registeredShortcut);
-      } catch {
-        // ignore
-      }
-      this.registeredShortcut = null;
-    }
+    this.unregisterRegisteredShortcut();
     this.deps.hideOverlay();
   }
 
