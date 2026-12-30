@@ -62,6 +62,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p34-usage-stats-smoke.mjs` | Token 用量统计 | usage 归一化（嵌套 / 数字形态）、按工作空间落盘 `usage.json` 0600 与多空间合并、日期筛选 / 顶部 4 项汇总 / 缓存命中率 / 热力图分档与月份标签 / 趋势补 0 |
 | `p35-map-smoke.mjs` | 地图与通勤（高德 Web 服务） | 岗位地址顺序 / 外部搜索链接、高德地理编码与驾车·骑行·公交路线解析（含步行/地铁/公交分段与站点、假 fetch）、未配置 Key 与错误码中文提示、限流自动重试、`map.json` 密文落盘与 `commute.json` 0600 多地址历史 / 旧文件迁移 / 跨城判断、距离耗时文案 |
 | `p36-skills-smoke.mjs` | 用户 Skill 库 / 主对话 `/` | 工作空间 `skills/` 增删改查与 frontmatter 解析、导入文件夹与路径校验、选择框含预制 skill-creator、未选中不可读 / 选中后 `skill_read` 与系统提示注入、主 Agent `skill_list/get/create/update/delete` 闭环 |
+| `p46-skill-run-smoke.mjs` | 用户 Skill 脚本执行 `skill_run` | 不限扩展名解析启动方式（扩展名映射 / `#!` shebang / 可执行位直跑）、Skill 目录内路径校验（`..` / 绝对路径 / SKILL.md / 软链接拒绝）、只限当轮 `/` 选中的用户 Skill（未选中 / 内置预制拒绝）、仅主 Agent 挂载、参数不经 shell 注入、cwd 与最小环境变量注入、超时 / abort 杀进程组、`skillRunApproval` 永远 user-approval、`planSkillRun().preview` 展示命令与源码 |
 | `p37-dashboard-stats-smoke.mjs` | 求职面板纯聚合 | 时间范围与日期判断、求职漏斗 / 阶段分布 / 岗位来源、匹配度分段与材料覆盖、匹配度五维平均雷达与城市筛选、简历评分雷达、面试四维均分 / 逐题判定 / 趋势、语料库、公司调研覆盖与分布 |
 | `p38-theme-color-smoke.mjs` | 自定义主题色 | 色值归一化（大小写 / 可选 # / 3 位缩写 / 非法拒绝）、前景对比色（白 / 黑，任意底色 >=4.5）、浅深主题自适应校正（对比度 >=4.5）与 4 个 CSS 变量、内置主题色白名单落盘、preferences 旧数据回落与 custom 落盘 |
 | `p39-archive-purge-smoke.mjs` | 归档记录全部删除 | 一次清空当前工作空间全部归档（跨 scope）、保留未归档对话与磁盘文件、索引同步、晚到 sync 不复活、重复调用幂等、重新加载一致 |
@@ -106,6 +107,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p39-archive-ui-smoke.mjs` | — | 设置 → 归档记录「全部删除」：跨工作空间清空归档、保留未归档对话、二次确认、浅深色截图到 `logs/p39-archive-*.png` |
 | `p45-empty-conversation-ui-smoke.mjs` | — | 空对话上连点「新建对话」不叠空记录、切走空对话不留历史、首条消息后才进历史列表、磁盘只剩非空会话文件、浅深色截图到 `logs/p45-empty-conversation-*.png` |
 | `p40-todo-ui-smoke.mjs` | `light|dark` | 待办页：默认方形紧凑月历 42 格 + 每日期单个完成进度饼图（绿/红，数字背景）、点击日期仅变数字颜色并筛选列表、默认隐藏已完成 / 列表头与右键菜单切换、行内无状态标签、日历 / 列表 / 周视图场景化右键菜单、按日期分组列表、放大日历 / 月周切换（事项按优先级多色，完成灰色淡化）、周视图无左侧高亮、拖动改时间落盘、单击打开编辑浮窗、岗位选择弹窗显示搜索 + 公司/薪资/地点（通用 PickerDialog）、备注按钮「打开岗位」跳面板与「前往面试」弹模拟面试、浅深色截图到 `.tmp/p40-todo-ui-shots/` |
+| `p46-skill-run-ui-smoke.mjs` | `light|dark` | Skill 脚本审批卡片：`/` 选中用户 Skill、假模型调 `skill_run`、审批卡片展示实际命令 / 参数 / 源码预览、无「永久允许」按钮、批准后脚本真实执行并回传结果、浅深色截图到 `logs/p46-skill-run-<theme>.png` |
 
 ## 打包实例 / 特殊环境 / 真实 EGO E2E
 

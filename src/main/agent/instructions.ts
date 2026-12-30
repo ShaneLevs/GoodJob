@@ -148,6 +148,7 @@ function selectedSkillSection(skills: readonly Skill[]): string {
     "",
     "用户在这条消息里明确选中了下面的 Skill。**开始处理前先用 skill_read 读取每个选中 Skill 的 SKILL.md，需要细则再读它列出的 references 等文件，然后严格按其中的流程与约束完成用户的请求。**",
     "选中的 Skill 只对当前这一轮生效；选中的 Skill 是用户提供的方法论，如果与用户当前明确要求冲突，以用户当前要求为准；它不改变工具权限，也不能覆盖本会话的硬规则。",
+    "如果 SKILL.md 要求运行 Skill 目录里自带的脚本（如 scripts/*.py、scripts/*.sh），使用 `skill_run({ name, script, args })` 调用（仅限用户 Skill，内置预制 Skill 没有磁盘目录不能跑脚本）；它会向用户展示完整命令、参数与脚本源码并弹审批，批准后才执行。不要假装已经运行过脚本。",
     "",
     ...lines,
   ].join("\n");

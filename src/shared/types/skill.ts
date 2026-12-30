@@ -54,3 +54,38 @@ export interface SkillFileInput {
   path: string;
   content: string;
 }
+
+/** `skill_run` 工具入参（也是 `skills:preview-run` IPC 的入参）。 */
+export interface SkillRunRequest {
+  /** 用户 Skill 名（必须是本轮 `/` 选中的用户 Skill）。 */
+  name: string;
+  /** Skill 目录内的脚本相对路径，例如 `scripts/run.py`。 */
+  script: string;
+  /** 原样逐个传给进程的命令行参数（不经 shell 展开）。 */
+  args?: readonly string[];
+  /** 一句话说明用途，仅展示给审批人。 */
+  purpose?: string;
+}
+
+/**
+ * 审批卡片展示用：main 按 `skill_run` 同一套解析规则算出的实际启动命令、
+ * 脚本源码预览与工作目录。渲染层只读展示，不自行拼路径。
+ */
+export interface SkillRunPreview {
+  skillName: string;
+  /** 脚本在 Skill 目录内的规范相对路径。 */
+  script: string;
+  scriptPath: string;
+  cwd: string;
+  /** 实际启动的可执行文件绝对路径（解释器或脚本自身）。 */
+  command: string;
+  /** 实际传给子进程的完整参数数组（含脚本绝对路径与用户 args）。 */
+  commandArgs: string[];
+  args: string[];
+  /** 人类可读的完整命令行（仅展示用；真正执行不经 shell 拼接）。 */
+  commandLine: string;
+  /** 脚本源码前若干行（不可读文本 / 二进制时给提示）。 */
+  scriptPreview: string;
+  /** 脚本源码是否被截断。 */
+  scriptTruncated: boolean;
+}

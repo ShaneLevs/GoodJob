@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { Code2, Mail, MousePointerClick, Send, ShieldQuestion } from "lucide-react";
 
+import type { SkillRunPreview } from "@shared/types";
+
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -81,6 +83,95 @@ interface ApprovalView {
   detail: string;
   reason: string;
   browser: boolean;
+  skillRun?: boolean;
+}
+
+function SkillRunPreviewBody({ input }: { input: unknown }) {
+  const [preview, setPreview] = useState<SkillRunPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const name = str(rec(input).name);
+  const script = str(rec(input).script);
+  const argsKey = JSON.stringify(rec(input).args ?? []);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    setPreview(null);
+    const args = JSON.parse(argsKey) as string[];
+    window.goodjob.skills
+      .previewRun({ name, script, args })
+      .then((result) => {
+        if (!alive) return;
+        setPreview(result);
+        setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [name, script, argsKey]);
+
+  const purpose = str(rec(input).purpose);
+
+  return (
+    <div className="mt-1.5 flex w-full flex-col gap-2 text-xs">
+      {purpose !== "" && <div className="text-foreground/85">用途说明：{purpose}</div>}
+      {loading && <div className="text-muted-foreground">正在解析脚本路径与源码…</div>}
+      {error !== null && (
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-destructive">
+          无法解析要运行的脚本：{error}
+        </div>
+      )}
+      {preview !== null && (
+        <>
+          <div className="space-y-0.5">
+            <div className="text-muted-foreground">
+              Skill：<span className="font-medium text-foreground">{preview.skillName}</span>
+              （脚本 {preview.script}）
+            </div>
+            <div className="break-all text-muted-foreground">
+              工作目录：<span className="font-mono text-foreground/85">{preview.cwd}</span>
+            </div>
+          </div>
+          <div>
+            <div className="mb-1 text-muted-foreground">实际执行命令（参数逐项传入，不经 shell 展开）：</div>
+            <pre className="max-h-28 overflow-auto rounded-md bg-muted/80 px-2.5 py-2 font-mono text-[11px] leading-relaxed break-all whitespace-pre-wrap text-foreground">
+              {preview.commandLine}
+            </pre>
+          </div>
+          {preview.args.length > 0 && (
+            <div>
+              <div className="mb-1 text-muted-foreground">传递的参数（{preview.args.length} 个）：</div>
+              <ul className="space-y-0.5 rounded-md bg-muted/50 px-2.5 py-1.5 font-mono text-[11px]">
+                {preview.args.map((arg, index) => (
+                  <li key={index} className="break-all text-foreground/90">
+                    [{index + 1}] {arg === "" ? "（空字符串）" : arg}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div>
+            <div className="mb-1 text-muted-foreground">脚本源码预览：</div>
+            <pre className="max-h-56 overflow-auto rounded-md border border-border/60 bg-background/80 px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre text-foreground/90">
+              {preview.scriptPreview}
+            </pre>
+            {preview.scriptTruncated && (
+              <div className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                源码较长只展示了开头部分，实际运行会执行完整脚本。
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 function viewOf(toolName: string, input: unknown, requestReason: string | undefined): ApprovalView {
@@ -124,6 +215,15 @@ function viewOf(toolName: string, input: unknown, requestReason: string | undefi
         reason: "会发到你配置的邮箱，发出后不可撤回。",
         browser: false,
       };
+    case "skill_run":
+      return {
+        title: `要在本机运行 Skill「${str(data.name) || "未知"}」的脚本吗？`,
+        detail: "",
+        reason:
+          "脚本会在你的电脑上以当前用户身份运行，能读写本地文件、访问网络，且每次都需要你亲自批准（自动通过开关对它无效）。请核对上面的命令、参数与源码。",
+        browser: false,
+        skillRun: true,
+      };
     default:
       return {
         title: `要运行「${toolLabel(toolName)}」吗？`,
@@ -135,7 +235,7 @@ function viewOf(toolName: string, input: unknown, requestReason: string | undefi
 }
 
 function iconOf(toolName: string) {
-  if (toolName === "ego_run") return <Code2 />;
+  if (toolName === "ego_run" || toolName === "skill_run") return <Code2 />;
   if (toolName === "browser_act") return <MousePointerClick />;
   if (toolName === "browser_submit") return <Send />;
   if (toolName === "notify") return <Mail />;
@@ -212,17 +312,18 @@ export function ApprovalCard({
       <ItemMedia variant="icon" className="mt-0.5 text-muted-foreground">
         {iconOf(toolName)}
       </ItemMedia>
-      <ItemContent>
+      <ItemContent className={cn(view.skillRun === true && "min-w-0 basis-full")}>
         <ItemTitle>{view.title}</ItemTitle>
         {view.detail !== "" && (
           <ItemDescription className="text-foreground/80">{view.detail}</ItemDescription>
         )}
-        <ItemDescription className="text-xs text-muted-foreground">{view.reason}</ItemDescription>
+        {view.skillRun === true && <SkillRunPreviewBody input={input} />}
+        <ItemDescription className="mt-1 text-xs text-muted-foreground">{view.reason}</ItemDescription>
         {quota !== null && (
           <ItemDescription className="text-xs text-muted-foreground">{quota}</ItemDescription>
         )}
       </ItemContent>
-      <ItemActions>
+      <ItemActions className={cn(view.skillRun === true && "w-full justify-end")}>
         {view.browser && onAlwaysAllow !== undefined && (
           <Button
             size="sm"

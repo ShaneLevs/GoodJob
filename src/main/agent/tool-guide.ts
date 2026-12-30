@@ -135,6 +135,7 @@ const CATEGORIES: readonly ToolCategory[] = [
       "上传只落当前对话自己的目录（工作空间 uploads/<对话 key>/，各对话互不可见；对话里只出现文件名）。长 JD / 简历原文让用户上传成文件，再 upload_list / upload_read；图片没有可抽取文字，支持视觉的模型会直接看到用户消息里的图片。",
       "技能分两类：内置方法论（系统提示「技能库」按场景列出）按需用 skill_read 读；用户 Skill 存在工作空间 skills/，**只有用户在输入框用 `/` 选中并随消息发送时才在当轮可用**（系统提示会出现「本次选中的 Skill」一节，先用 skill_read 读它的 SKILL.md 再照做）。用户没选就不要主动去读用户 Skill。",
       "用户 Skill 管理：用户要把一套重复操作整理成 Skill、或改 / 删已有 Skill 时用 skill_list / skill_get / skill_create / skill_update / skill_delete；创建前读 skill-creator 的方法论，写完整 SKILL.md（frontmatter 含 name / title / description），并把新 Skill 的名字与 `/名字` 用法告诉用户。删除前先和用户确认名字。",
+      "运行 Skill 自带脚本用 skill_run：只能跑**本轮 `/` 选中**的用户 Skill 目录里的脚本文件（不限扩展名，按扩展名 / #! shebang / 可执行权限决定解释器），先 skill_read 看 SKILL.md 里写的脚本路径与参数说明。每次调用都会强制弹审批卡片给用户看完整命令、参数与源码预览（不受自动通过浏览器开关影响），用户批准后才执行；用户没选中的 Skill 调 skill_run 会被拒绝，此时引导用户用 `/` 选中后再试。脚本输出看 stdout / stderr 与退出码，不编造结果。",
     ],
     tools: [
       {
@@ -239,6 +240,13 @@ const CATEGORIES: readonly ToolCategory[] = [
         name: "skill_delete",
         call: "skill_delete({ name })",
         usage: "删除用户 Skill（连同文件夹）。只在用户明确要求删除时调用，删除前先确认名字；删除不可恢复。",
+        scopes: ["agent"],
+      },
+      {
+        name: "skill_run",
+        call: "skill_run({ name, script, args?, purpose? })",
+        usage:
+          "运行本轮 `/` 选中的用户 Skill 里的脚本（script 是相对 Skill 目录的路径如 scripts/run.py；args 为逐项传入的参数数组，不经 shell 拼接）。每次强制弹审批给用户看完整命令与源码，批准后运行；不能跑未选中的 Skill 或目录外路径。",
         scopes: ["agent"],
       },
     ],

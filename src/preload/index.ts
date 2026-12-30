@@ -79,6 +79,7 @@ import type {
   ResumeListState,
   ScriptDoc,
   SkillInfo,
+  SkillRunPreview,
   TailoredDoc,
   TaskPlanEvent,
   TaskPlanState,
@@ -435,6 +436,8 @@ const api: GoodjobApi = {
       ipcRenderer.invoke(IPC.skillsSave, name, content) as Promise<SkillInfo>,
     remove: (name: string) =>
       ipcRenderer.invoke(IPC.skillsDelete, name) as Promise<void>,
+    previewRun: (request) =>
+      ipcRenderer.invoke(IPC.skillsPreviewRun, request) as Promise<SkillRunPreview>,
     onChanged: (listener: () => void) => subscribe(IPC.skillsChanged, listener),
   },
   memory: {

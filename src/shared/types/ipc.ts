@@ -100,7 +100,7 @@ import type {
   ScriptDoc,
   TailoredDoc,
 } from "./resume";
-import type { SkillInfo } from "./skill";
+import type { SkillInfo, SkillRunPreview, SkillRunRequest } from "./skill";
 import type { TaskEvent, TaskRunOptions, TaskState, TaskType } from "./tasks";
 import type { UpdateState } from "./update";
 import type { TokenUsageStats } from "./usage";
@@ -275,6 +275,7 @@ export const IPC = {
   skillsImport: "skills:import",
   skillsSave: "skills:save",
   skillsDelete: "skills:delete",
+  skillsPreviewRun: "skills:preview-run",
   skillsChanged: "skills:changed",
   // 运行日志（诊断）：按天列出 / 按条件查询 / 打开日志目录。
   logsDays: "logs:days",
@@ -732,6 +733,8 @@ export interface GoodjobApi {
     /** 整体覆写某个用户 Skill 的 SKILL.md。 */
     save: (name: string, content: string) => Promise<SkillInfo>;
     remove: (name: string) => Promise<void>;
+    /** 审批卡片预览：解析 `skill_run` 的脚本路径、解释器、完整命令与源码预览。 */
+    previewRun: (request: SkillRunRequest) => Promise<SkillRunPreview>;
     /** 用户 Skill 目录变化（上传 / 编辑 / 删除 / Agent 工具写入 / 切换工作空间）。 */
     onChanged: (listener: () => void) => () => void;
   };

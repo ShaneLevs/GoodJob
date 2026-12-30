@@ -46,8 +46,8 @@ import { app } from "electron";
  *       workflows/            0700  Agent 工作流快照：一条对话一个
  *                                   <encodeURIComponent(key)>.json
  *       skills/               0700  用户 Skill 库：一个 Skill 一个 <name>/ 文件夹
- *                                   （SKILL.md + 可选 references 文本文件）；主对话里输入 /
- *                                   选中后 Agent 才在当轮用 skill_read 读取
+ *                                   （SKILL.md + 可选 references / scripts 等文件）；主对话里输入 /
+ *                                   选中后 Agent 才在当轮用 skill_read 读取，脚本用 skill_run 执行（每次审批）
  *       uploads/              0700  上传根：按对话分割成 <对话 key>/ 子目录，互不可见
  *       Memory/               0700  记忆目录：主 Agent 与所有子 Agent 共用这一份
  *         Memory.md           0600  长期记忆，每次会话自动注入 instructions；只在用户

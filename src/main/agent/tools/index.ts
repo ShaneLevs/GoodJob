@@ -30,7 +30,7 @@ import {
   uploadTools,
   uploadToolsAt,
 } from "./shared";
-import { skillLibraryTools, skillManageTools, subagentSkillTools } from "./skills";
+import { skillLibraryTools, skillManageTools, skillRunTools, subagentSkillTools } from "./skills";
 import { todoTools } from "./todos";
 
 /**
@@ -90,6 +90,7 @@ export function toolsFor(
     ...uploadTools(deps, key),
     ...skillLibraryTools(key, selectedSkills),
     ...skillManageTools(deps),
+    ...skillRunTools(deps, key, selectedSkills),
     // 模拟面试记录：主 Agent 只读查看全部面试的逐轮问答与复盘总评（不能改）
     ...interviewReadTools(deps),
     // 派发（workspace_overview + 后台 / 阻塞两种派发 + 状态 / 中止）

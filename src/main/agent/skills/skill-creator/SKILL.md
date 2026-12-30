@@ -53,6 +53,13 @@ description: 用户说「整理这周投递进展 / 生成周报」时使用
 - **边界清楚**：说明哪些动作不做、哪些信息必须来自工具结果、哪些对外副作用需要确认。Skill 只是方法论，不会增加工具权限；不要把「调用不存在的工具」写进去。
 - **不含敏感信息**：不要写密码、API Key、Cookie 或任何个人隐私凭据。
 
+## 带脚本的 Skill
+
+- 可以把 Python / Shell / Node 或其它脚本放进 `files`（如 `scripts/fetch.py`、`scripts/run.sh`），在 SKILL.md 步骤里写清相对路径与参数含义。
+- 用户选中该 Skill 后，主 Agent 用 `skill_run({ name: "<skill名>", script: "scripts/fetch.py", args: [...] })` 执行（不限制脚本扩展名：优先按扩展名识别解释器，其次看首行 `#!` shebang，最后直接执行有可执行权限的文件）。
+- 每次 `skill_run` 都会向用户展示完整命令、参数和脚本源码并弹审批，SKILL.md 里要写清「用户批准后运行」。脚本需要输出结果给 Agent 看时，提醒脚本把结果 `print` 到标准输出。
+- 不要写「调用 bash 工具」——GoodJob 没有通用 shell 工具，只有针对选中用户 Skill 的 `skill_run`。
+
 ## 工具
 
 - `skill_list()`：列出已有用户 Skill（name / title / summary）。

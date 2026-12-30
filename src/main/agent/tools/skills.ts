@@ -1,7 +1,11 @@
+import path from "node:path";
+
 import type { ConversationKey } from "@shared/types";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
+import { executeSkillRun, formatSkillRunResult } from "../../services/skill-runner";
+import { log } from "../../logging/service";
 import type { AgentDeps } from "../deps";
 import {
   scenarioOf,
@@ -157,6 +161,98 @@ export function skillManageTools(deps: AgentDeps): ToolSet {
       execute: ({ name }) => {
         store.remove(name);
         return `已删除用户 Skill「${name}」。`;
+      },
+    }),
+  };
+}
+
+/**
+ * `skill_run`：运行本轮 `/` 选中的用户 Skill 目录里的脚本。
+ * - 仅限主 Agent（由 tools/index.ts 挂载），子 Agent / 面试官 / 未选中 Skill 一律不可跑。
+ * - 每次调用都在 runtime.toolApproval 里强制弹用户审批（不受自动通过开关影响），
+ *   审批卡片通过 `skills:preview-run` 展示完整命令、参数与源码预览。
+ */
+export function skillRunApproval(
+  toolName: string,
+  rawInput: unknown,
+): { type: "user-approval"; reason: string } | undefined {
+  if (toolName !== "skill_run") return undefined;
+  const input = (typeof rawInput === "object" && rawInput !== null ? rawInput : {}) as {
+    name?: unknown;
+    script?: unknown;
+    args?: unknown;
+  };
+  const skillName = typeof input.name === "string" ? input.name : "Skill";
+  const script = typeof input.script === "string" ? input.script : "脚本";
+  const args = Array.isArray(input.args)
+    ? input.args.filter((item): item is string => typeof item === "string").join(" ")
+    : "";
+  return {
+    type: "user-approval",
+    reason: `即将在本机运行 ${skillName} 的脚本：${script}${args === "" ? "" : ` ${args}`}`,
+  };
+}
+
+export function skillRunTools(
+  deps: AgentDeps,
+  key: ConversationKey,
+  selectedSkills: readonly Skill[],
+): ToolSet {
+  const selectedNames = new Set(
+    selectedSkills
+      .filter((skill) => deps.skills.get(skill.name) !== null)
+      .map((skill) => skill.name),
+  );
+
+  return {
+    skill_run: tool({
+      description:
+        "运行本轮通过 `/` 选中的用户 Skill 里自带的脚本（不限制脚本类型；main 按扩展名 / #! shebang / 可执行文件解析启动方式）。" +
+        "只能跑本轮选中的用户 Skill 内的文件，每次执行都会弹出审批卡片给用户查看完整命令、参数和脚本源码，用户批准后才会运行。" +
+        "未选中的 Skill 或不在 Skill 目录里的脚本请向用户说明无法运行。",
+      inputSchema: z.object({
+        name: skillNameSchema,
+        script: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("Skill 目录内的脚本相对路径，例如 scripts/fetch.py"),
+        args: z
+          .array(z.string().max(8_192))
+          .max(64)
+          .optional()
+          .describe("传给脚本的命令行参数数组（逐个原样传入，不经 shell 展开）"),
+        purpose: z
+          .string()
+          .max(300)
+          .optional()
+          .describe("一句话说明这次运行要做什么，仅展示在审批卡片上"),
+      }),
+      execute: async ({ name, script, args, purpose }, options) => {
+        if (!selectedNames.has(name)) {
+          const available = [...selectedNames].join(" / ") || "（本轮没有选中任何用户 Skill）";
+          throw new Error(
+            `Skill「${name}」不在本轮用户选中的 Skill 里，拒绝运行它的脚本。可用：${available}。请让用户在输入框用 / 选中该 Skill 后再试。`,
+          );
+        }
+        const result = await executeSkillRun(deps.skills.dir, { name, script, args, purpose }, {
+          ...(options.abortSignal !== undefined ? { signal: options.abortSignal } : {}),
+          workspaceId: deps.workspaceId,
+          workspaceDir: path.resolve(deps.skills.dir, ".."),
+          ...(typeof deps.uploadDir === "function" ? { uploadsDir: deps.uploadDir(key) } : {}),
+          ...(typeof deps.exportsDir === "function" ? { exportsDir: deps.exportsDir() } : {}),
+        });
+        log("agent", "skill:run", {
+          key: "agent",
+          skill: name,
+          script,
+          argsCount: args?.length ?? 0,
+          ok: result.ok,
+          exitCode: result.exitCode,
+          timedOut: result.timedOut,
+          durationMs: result.durationMs,
+        });
+        return formatSkillRunResult(result);
       },
     }),
   };

@@ -162,6 +162,7 @@ const TOOL_SPECIAL: Record<string, string> = {
   skill_create: "创建 Skill",
   skill_update: "更新 Skill",
   skill_delete: "删除 Skill",
+  skill_run: "运行 Skill 脚本",
 };
 
 export function toolLabel(name: string): string {

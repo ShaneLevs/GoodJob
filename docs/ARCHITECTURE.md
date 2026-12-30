@@ -118,10 +118,11 @@ main       app/context.ts（store / service 装配）
       workflows/                          0700  GoodJob 工作流快照：一个对话一个 <encodeURIComponent(key)>.json
                                                 （任务 / 依赖 / 逐任务状态 / 交付摘要；单 agent 任务不落这里）
       skills/                             0700  用户 Skill 库（工作空间级）：一个 Skill 一个 <name>/ 文件夹
-                                                （SKILL.md + 可选 references 等文本文件；name 即主对话 /命令名）。
+                                                （SKILL.md + 可选 references / scripts 等文件；name 即主对话 /命令名）。
                                                 设置 → Skill 管理只看这里；主对话 `/` 选中后 Agent 才在当轮用
                                                 skill_read 读取；主 Agent 可用 skill_list / get / create / update /
-                                                delete 管理（写入工具不走审批门）
+                                                delete 管理（写入工具不走审批门）；选中 Skill 里的脚本
+                                                由 skill_run 在当前 Skill 目录内执行，每次强制审批
       uploads/                            0700  上传根（按对话隔离）：<encodeURIComponent(对话 key)>/ 子目录，
                                                 主 Agent 一条对话一个、面试 interview:<id> 一个，互不可见；
                                                 子 agent 读发起对话的目录；对话里的图片缩略图也从这里读；
@@ -280,6 +281,12 @@ main       app/context.ts（store / service 装配）
   的内置项，不来自 `skills/` 目录，用户选中后指导主 Agent 用 `skill_list` / `skill_get` /
   `skill_create` / `skill_update` / `skill_delete` 把重复操作整理成用户 Skill
   （`skills:selectable` 返回预制项 + 用户 Skill，写操作触发 `skills:changed`）。
+  选中 Skill 自带的脚本（不限扩展名：扩展名映射解释器 / `#!` shebang / 可执行位直跑）
+  由主 Agent 的 `skill_run({ name, script, args? })` 执行：只限当轮 `/` 选中的用户 Skill，
+  路径必须在 Skill 目录 realpath 内，不经 shell 拼接参数，超时 60s 默认，最小环境变量
+  （`GOODJOB_WORKSPACE_DIR` / `GOODJOB_UPLOADS_DIR` / `GOODJOB_EXPORTS_DIR`）。
+  `runtime.toolApproval` 对 `skill_run` 永远返回 `user-approval`（在自动通过开关之前，无永久允许）；
+  审批卡片经 `skills:preview-run` 展示实际命令、参数数组、工作目录与源码预览。
 - 浏览器工具面（脚本模式，2026-12-12）：主 Agent（`agent`）拿 `ego_skill`（读当前安装
   版本的官方指南）与 `ego_run`（执行模型写的 JS，整段审批）；与
   `skills/ego-browser` 的 `scenarios: ["agent"]` 一一对应。`interview:<id>` 与其它残留

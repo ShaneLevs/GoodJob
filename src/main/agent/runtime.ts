@@ -56,6 +56,7 @@ import {
 } from "./skills";
 import type { Skill } from "./skills/types";
 import { toolsFor as buildTools } from "./tools";
+import { skillRunApproval } from "./tools/skills";
 
 type Emit = (event: ChatStreamEvent) => void;
 
@@ -407,6 +408,17 @@ export class AgentRuntime {
               type: "user-approval",
               reason: `即将导出一个 ${format} 文件：${fileName}`,
             };
+          }
+          // Skill 本地脚本：拥有当前用户全部文件与网络权限，永远逐次人工审批，
+          // 不受「自动通过浏览器请求」或「永久允许浏览器操作」开关影响。
+          const skillApproval = skillRunApproval(toolCall.toolName, toolCall.input);
+          if (skillApproval !== undefined) {
+            const input = toolCall.input as { name?: unknown; script?: unknown };
+            notifyApproval(
+              toolCall.toolCallId,
+              `Agent 想在本机运行 Skill「${String(input.name ?? "Skill")}」的脚本 ${String(input.script ?? "")}，等你确认。`,
+            );
+            return skillApproval;
           }
           if (this.deps.browserSettings.isAutoApprove()) return undefined;
           const browserOpen = this.deps.browserSettings.isAutoApproveBrowser();

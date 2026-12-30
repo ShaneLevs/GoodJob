@@ -1,8 +1,9 @@
 import { dialog, ipcMain } from "electron";
 
-import { IPC } from "@shared/types";
+import { IPC, type SkillRunRequest } from "@shared/types";
 
 import { commandSkillInfos } from "../agent/skills";
+import { planSkillRun } from "../services/skill-runner";
 import type { IpcDeps } from "./deps";
 
 /**
@@ -36,5 +37,14 @@ export function registerSkillsIpc(deps: IpcDeps): void {
   );
   ipcMain.handle(IPC.skillsDelete, (_event, name: string) => {
     active().skills.remove(name);
+  });
+
+  ipcMain.handle(IPC.skillsPreviewRun, (_event, request: SkillRunRequest) => {
+    const store = active().skills;
+    // 只允许预览当前工作空间真实存在的用户 Skill（内置预制 Skill 无磁盘目录）
+    if (store.get(request.name) === null) {
+      throw new Error(`用户 Skill「${request.name}」不存在。`);
+    }
+    return planSkillRun(store.dir, request).preview;
   });
 }
