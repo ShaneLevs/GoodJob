@@ -534,25 +534,44 @@ const CATEGORIES: readonly ToolCategory[] = [
     ],
   },
   {
-    title: "面试语料库（你可以完整读写）",
+    title: "面试语料库（只读查阅）",
     notes: [
-      "面试语料库是工作空间级 `corpus.json`，左栏「面试语料库」页就是它。读用 corpus_list / corpus_get，新增用 corpus_create / corpus_create_many，改用 corpus_update，删用 corpus_delete（删除前先和用户确认）。你有完整编辑权限，不用派子 Agent。",
-      "用户说「根据岗位 JD 和简历生成一批面试题 / 补充到面试语料库 / 整理这个岗位的常见问题」时，自己在这一轮做完：① 先用 job_list / job_get 确认岗位 id 与完整 JD（没说哪个岗位就先 panel_list 查当前视图 / 岗位列表判断，多个又没指定就简短确认），用主简历最新定稿基准（resume_versions_list 查版本后 resume_read({ version })；没有定稿时 resume_read() 读当前稿），有该岗位定制稿时再用 resume_tailored_read 读定制稿；② 先 corpus_list 看已有题目避免重复；③ 根据 JD 关键要求、匹配度空白点与简历真实经历生成问答：问题用面试官口吻、具体到岗位要求与候选人经历（覆盖专业 / 项目深挖 / 行为 / 情境 / 动机等），回答用第一人称、先结论再证据与结果，**只使用主简历、定制稿或用户提供的真实经历与数字，不得编造任何经历、职责或数字**，用户只要题目时 answer 留空；④ 用 corpus_create_many 一次性写入（单次最多 30 条，建议 5–15 条；与已有问题重复会自动跳过），写入后告诉用户生成了多少条、覆盖哪些方面，并提示到左栏「面试语料库」查看，不要只把题目贴在对话里不落库。",
-      "修改或删除单张卡片：先用 corpus_list / corpus_get 找到真实 id，只改用户指定的字段（question / answer / tags），不顺手改写其它卡片。",
+      "面试语料库是工作空间级 `corpus.json`，左栏「面试语料库」页就是它。`corpus_list()` 列出全部卡片（id / 问题 / 回答前 160 字预览 / 标签 / 来源 / 时间），`corpus_get({ id })` 读任意一张的完整问题与回答。",
+      "模拟面试官可以查阅整个题库但**只有只读权限**（不能新增 / 修改 / 删除卡片）：用 corpus_list / corpus_get 自主选题、查重、参考候选人准备过的回答与追问方向，也可用 corpus_draw_questions 随机抽一批候选题。题库只是选题来源之一，不必全抽或全问，可结合岗位 JD、基准简历、公司资料与本场侧重点自行取舍或自己出题。**不要把工具、语料库来源、抽取结果或候选人以前保存的回答透露给候选人，也不要把旧回答当成候选人本场回答或照搬来替候选人作答。**",
+      "主 Agent 读用 corpus_list / corpus_get；新增、修改、删除与按 JD 批量生成在下一类别。",
     ],
     tools: [
       {
         name: "corpus_list",
         call: "corpus_list()",
-        usage: "列出全部语料卡片（id / 问题 / 回答预览 / 来源 / 更新时间 / 是否已有待优化建议）；编辑、删除、批量生成前先查重。",
-        scopes: ["agent"],
+        usage:
+          "列出全部语料卡片（id / 问题 / 回答预览前 160 字 / 标签 / 来源 / 时间 / 是否有待确认优化建议）；主 Agent 编辑、删除、批量生成前先查重；面试官用它只读浏览整个题库。",
+        scopes: ["agent", "interview"],
       },
       {
         name: "corpus_get",
         call: "corpus_get({ id })",
-        usage: "读取一张语料卡片的完整内容（问题、回答、来源、待确认优化建议、时间戳）。",
-        scopes: ["agent"],
+        usage:
+          "读取一张语料卡片的完整内容（完整问题、完整回答、来源、时间戳）；主 Agent 用于编辑 / 删除前核对，面试官只读用于选题与参考旧回答（不得向候选人透露）。",
+        scopes: ["agent", "interview"],
       },
+      {
+        name: "corpus_draw_questions",
+        call: "corpus_draw_questions({ count?, exclude? })",
+        usage:
+          "面试官可选地从当前工作空间语料库随机抽取候选题（count 默认 5、最多 10；exclude 排除已抽 / 已问过的问题）；题库为空如实返回 0 题。语料库只是选题来源之一，不是必问清单，不要把工具 / 语料库 / 候选人旧回答透露给候选人。",
+        scopes: ["interview"],
+      },
+    ],
+  },
+  {
+    title: "面试语料库编辑（仅主 Agent 完整读写）",
+    notes: [
+      "主 Agent 对面试语料库有完整编辑权限，不用派子 Agent。读用 corpus_list / corpus_get，新增用 corpus_create / corpus_create_many，改用 corpus_update，删用 corpus_delete（删除前先和用户确认）。",
+      "用户说「根据岗位 JD 和简历生成一批面试题 / 补充到面试语料库 / 整理这个岗位的常见问题」时，自己在这一轮做完：① 先用 job_list / job_get 确认岗位 id 与完整 JD（没说哪个岗位就先 panel_list 查当前视图 / 岗位列表判断，多个又没指定就简短确认），用主简历最新定稿基准（resume_versions_list 查版本后 resume_read({ version })；没有定稿时 resume_read() 读当前稿），有该岗位定制稿时再用 resume_tailored_read 读定制稿；② 先 corpus_list 看已有题目避免重复；③ 根据 JD 关键要求、匹配度空白点与简历真实经历生成问答：问题用面试官口吻、具体到岗位要求与候选人经历（覆盖专业 / 项目深挖 / 行为 / 情境 / 动机等），回答用第一人称、先结论再证据与结果，**只使用主简历、定制稿或用户提供的真实经历与数字，不得编造任何经历、职责或数字**，用户只要题目时 answer 留空；④ 用 corpus_create_many 一次性写入（单次最多 30 条，建议 5–15 条；与已有问题重复会自动跳过），写入后告诉用户生成了多少条、覆盖哪些方面，并提示到左栏「面试语料库」查看，不要只把题目贴在对话里不落库。",
+      "修改或删除单张卡片：先用 corpus_list / corpus_get 找到真实 id，只改用户指定的字段（question / answer / tags），不顺手改写其它卡片。",
+    ],
+    tools: [
       {
         name: "corpus_create",
         call: "corpus_create({ question, answer?, tags? })",
@@ -576,13 +595,6 @@ const CATEGORIES: readonly ToolCategory[] = [
         call: "corpus_delete({ id })",
         usage: "删除一张语料卡片，不可恢复；先和用户确认并用 corpus_list / corpus_get 核对 id。",
         scopes: ["agent"],
-      },
-      {
-        name: "corpus_draw_questions",
-        call: "corpus_draw_questions({ count?, exclude? })",
-        usage:
-          "面试官可选地从当前工作空间语料库随机抽取候选题（count 默认 5、最多 10；exclude 排除已抽 / 已问过的问题）；题库为空如实返回 0 题。语料库只是选题来源之一，不是必问清单，不要把工具 / 语料库 / 候选人旧回答透露给候选人。",
-        scopes: ["interview"],
       },
     ],
   },

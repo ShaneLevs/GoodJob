@@ -289,11 +289,9 @@ export class VoiceSettingsStore {
           : "",
       speed:
         kind === "tts"
-          ? provider === "assemblyai"
-            ? VOICE_SPEED.default
-            : switching
-              ? fallback.speed
-              : normalizeSpeed(draft.speed, current.speed)
+          ? switching
+            ? fallback.speed
+            : normalizeSpeed(draft.speed, current.speed)
           : VOICE_SPEED.default,
       apiKeyEncrypted: keys[provider] ?? null,
       keys,
@@ -388,7 +386,7 @@ function defaultModel(kind: "tts" | "asr", provider: VoiceProvider): StoredVoice
       model:
         kind === "tts" ? ASSEMBLYAI_DEFAULT_TTS_MODEL : ASSEMBLYAI_DEFAULT_ASR_MODEL,
       voice: kind === "tts" ? ASSEMBLYAI_DEFAULT_TTS_VOICE : "",
-      // AssemblyAI Streaming TTS 没有语速参数。
+      // AssemblyAI 没有服务端语速参数；语速由本机 WSOLA 流式变速实现。
       speed: VOICE_SPEED.default,
       apiKeyEncrypted: null,
       keys: { bailian: null, volcengine: null, assemblyai: null },
@@ -421,9 +419,7 @@ function readModel(input: unknown, kind: "tts" | "asr"): StoredVoiceModel {
       : null;
   const keys = readKeys(input.keys, provider, encrypted);
   const speechSpeed =
-    kind === "tts" && provider !== "assemblyai"
-      ? normalizeSpeed(input.speed, fallback.speed)
-      : VOICE_SPEED.default;
+    kind === "tts" ? normalizeSpeed(input.speed, fallback.speed) : VOICE_SPEED.default;
   return {
     provider,
     endpoint:

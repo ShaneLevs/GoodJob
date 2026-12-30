@@ -10,6 +10,7 @@ import {
   sampleCorpusQuestions,
 } from "../../services/corpus";
 import type { AgentDeps } from "../deps";
+import { corpusReadTools } from "./corpus";
 
 /** 面试对话只取用户 / 面试官的正文文本；工具调用、思考与控制消息不进原文回执。 */
 function interviewTranscript(messages: WireMessage[]): Array<{
@@ -113,6 +114,8 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
   };
 
   return {
+    // 面试语料库：只读查阅整个题库（corpus_list / corpus_get），没有任何写入口。
+    ...corpusReadTools(deps, "interview"),
     job_info: tool({
       description:
         "查看当前面试岗位的档案（标题 / 薪资 / JD 原文 / 匹配度报告）与公司名。开场准备时与 resume_read / job_tailored_read / company_info 一起一次性读完本场核心资料（在内部形成提纲，后续只在需核对事实或读新资料时再读）；面试提问以这里为准。",
@@ -179,6 +182,7 @@ export function interviewSessionTools(deps: AgentDeps, interviewId: string): Too
     corpus_draw_questions: tool({
       description:
         "从当前工作空间的面试语料库随机抽取一些问题，作为模拟面试的选题参考（可选，不是必问清单）。" +
+        "需要查阅整个题库时用 corpus_list / corpus_get（只读）。" +
         `count 是本次抽取题数（1–${CORPUS_DRAW_MAX_COUNT}，默认 ${CORPUS_DRAW_DEFAULT_COUNT}）；exclude 可传已经抽过或已经问过的问题文本，避免重复；多次调用可换一批题。` +
         "面试不要求全部从语料库里出题：结合岗位 JD、基准简历、公司资料与本场侧重点自行取舍，也可以自己出题；不要把语料库工具、抽取结果或候选人以前保存的回答透露给候选人。",
       inputSchema: z.object({

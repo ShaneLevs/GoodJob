@@ -514,6 +514,8 @@ assert.deepEqual(
     "conversation_read",
     "conversation_search",
     "corpus_draw_questions",
+    "corpus_get",
+    "corpus_list",
     "interview_finish",
     "interview_round_log",
     "job_info",
@@ -579,16 +581,22 @@ void corpusA;
 void corpusB;
 void corpusC;
 
+// 面试官可以只读查阅整个题库（corpus_list / corpus_get），但没有任何语料写工具。
+const interviewCorpusList = await tools.corpus_list.execute({}, callCtx);
+assert.equal(interviewCorpusList.length, 3);
+assert.equal(interviewCorpusList.some((entry) => entry.question === "语料题 A"), true);
+const interviewCorpusGet = await tools.corpus_get.execute({ id: corpusA.id }, callCtx);
+assert.equal(interviewCorpusGet.question, "语料题 A");
+assert.equal(interviewCorpusGet.answer, "候选人旧回答 A");
+await assert.rejects(async () => tools.corpus_get.execute({ id: "ci_missing" }, callCtx), /不存在/);
+
 // 主 Agent 对面试语料库拥有完整读写与批量生成能力（面试会话仍然没有这些写工具）。
 const mainTools = runtime.toolsFor("agent");
-for (const name of [
-  "corpus_list",
-  "corpus_get",
-  "corpus_create",
-  "corpus_create_many",
-  "corpus_update",
-  "corpus_delete",
-]) {
+for (const name of ["corpus_list", "corpus_get"]) {
+  assert.ok(mainTools[name] !== undefined, `主 Agent 应提供 ${name}`);
+  assert.ok(tools[name] !== undefined, `面试官应提供只读 ${name}`);
+}
+for (const name of ["corpus_create", "corpus_create_many", "corpus_update", "corpus_delete"]) {
   assert.ok(mainTools[name] !== undefined, `主 Agent 应提供 ${name}`);
   assert.equal(tools[name], undefined, `面试会话不应拿到语料写工具 ${name}`);
 }
@@ -715,8 +723,12 @@ assert.match(runningInstructions, /硬上限 24 题/);
 assert.doesNotMatch(runningInstructions, /追问式|设定 \d+ 轮/);
 assert.match(runningInstructions, /1\. Q1/);
 assert.match(runningInstructions, /corpus_draw_questions/);
+assert.match(runningInstructions, /corpus_list/);
+assert.match(runningInstructions, /corpus_get/);
+assert.match(runningInstructions, /只读，可查阅整个题库/);
+assert.match(runningInstructions, /不要把工具、语料库来源、抽取结果或候选人以前保存的回答透露给候选人/);
 assert.match(runningInstructions, /语料库只是选题来源之一，不是必问清单/);
-assert.match(runningInstructions, /不要求全从语料库里抽/);
+assert.match(runningInstructions, /不必全抽或全问/);
 assert.doesNotMatch(runningInstructions, /长期记忆/, "面试会话不注入长期记忆节（也没有 memory 工具）");
 // v2 增补：开场一次性读核心资料 + 内部提纲 + 不重复读；自由提问核心覆盖；只负责收束不再自写总评。
 assert.match(runningInstructions, /开场先用只读工具一次性读完本场核心资料/);
@@ -734,7 +746,7 @@ assert.match(runningInstructions, /不要输出评分、亮点 \/ 风险 \/ 建�
 // 输出规则：界面与语音只认本轮最后一个正文块，先做工具调用，再统一完整输出。
 assert.match(runningInstructions, /对候选人输出规则（硬性，通用）/);
 assert.match(runningInstructions, /界面只会把本轮最后一个正文块展示为你的正式答复，语音也只朗读这一段/);
-assert.match(runningInstructions, /先把本轮要做的工具调用（读资料、corpus_draw_questions、interview_round_log、interview_finish）全部做完/);
+assert.match(runningInstructions, /先把本轮要做的工具调用（读资料、corpus_list \/ corpus_get、corpus_draw_questions、interview_round_log、interview_finish）全部做完/);
 assert.match(runningInstructions, /再在最后一个正文块里完整输出开场语（如有）和第一题/);
 assert.match(runningInstructions, /先调用 interview_round_log，再在最后一个正文块里完整输出下一题、追问或本轮过渡/);
 assert.match(runningInstructions, /先调用 interview_finish，再在最后一个正文块里只写一句简短结束语/);

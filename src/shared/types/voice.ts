@@ -7,7 +7,7 @@
 
 export type VoiceProvider = "bailian" | "volcengine" | "assemblyai";
 
-/** 语速倍率的统一取值范围（百炼 `rate` 与火山引擎 `voice_settings.speed` 一致）。 */
+/** 语速倍率的统一取值范围（百炼 `rate` / 火山引擎 `voice_settings.speed` / AssemblyAI 本机流式变速一致）。 */
 export const VOICE_SPEED = {
   min: 0.5,
   max: 2,
@@ -58,7 +58,7 @@ export interface VoiceModelConfig {
 export interface VoiceTtsSettings extends VoiceModelConfig {
   /** 音色 id，例如 `longanlingxi`。 */
   voice: string;
-  /** 语速倍率 0.5–2.0，默认 1.0；AssemblyAI 不支持，固定 1.0。 */
+  /** 语速倍率 0.5–2.0，默认 1.0；AssemblyAI 由本机 WSOLA 流式变速（保持音高）。 */
   speed: number;
   hasApiKey: boolean;
 }
@@ -101,7 +101,7 @@ export interface VoiceModelDraft {
   endpoint?: string;
   model?: string;
   voice?: string;
-  /** TTS 语速倍率 0.5–2.0（百炼 / 火山引擎）；AssemblyAI 忽略。 */
+  /** TTS 语速倍率 0.5–2.0（百炼 / 火山引擎走服务端参数；AssemblyAI 由本机流式变速）。 */
   speed?: number;
   /** undefined = 保持原 Key；null / 空串 = 清除；其它 = 换成新的。 */
   apiKey?: string | null;

@@ -24,16 +24,21 @@ function answerPreview(item: CorpusItem): string {
  * 主 Agent 可以在对话里直接读、新增、批量生成、修改、删除语料卡片；
  * 根据岗位 JD 与简历生成一批问答时，模型先用 job_list / job_get / resume_read 读材料、
  * corpus_list 查重，再用 corpus_create_many 一次落盘（原子写入、重复题跳过）。
- * 面试官会话仍然只有只读的 corpus_draw_questions，不经过这里。
+ * 面试官会话通过 corpusReadTools 拿到同一份题库的只读查阅工具（corpus_list / corpus_get），
+ * 再加一个随机抽题的 corpus_draw_questions，没有任何写入口。
  */
-export function corpusTools(deps: AgentDeps): ToolSet {
+export function corpusReadTools(deps: AgentDeps, scope: "agent" | "interview"): ToolSet {
   const { corpus } = deps;
+  const interview = scope === "interview";
 
   return {
     corpus_list: tool({
-      description:
-        "列出面试语料库的全部问答卡片（id / 问题 / 回答预览 / 标签 / 来源 / 更新时间 / 是否已有待确认优化建议），按创建时间从新到旧。" +
-        "编辑、删除、批量生成新题前先查，避免重复；回答预览只有前 160 字，完整回答用 corpus_get 读。",
+      description: interview
+        ? "只读查阅面试语料库的全部问答卡片（id / 问题 / 回答预览 / 标签 / 来源 / 更新时间），按创建时间从新到旧。" +
+          "回答预览只有前 160 字，完整回答用 corpus_get 读。只读，不能新增 / 修改 / 删除卡片；" +
+          "题库只用于自主选题与了解候选人准备过的回答，不得向候选人透露题库内容或旧回答。"
+        : "列出面试语料库的全部问答卡片（id / 问题 / 回答预览 / 标签 / 来源 / 更新时间 / 是否已有待确认优化建议），按创建时间从新到旧。" +
+          "编辑、删除、批量生成新题前先查，避免重复；回答预览只有前 160 字，完整回答用 corpus_get 读。",
       inputSchema: z.object({}),
       execute: () =>
         corpus.snapshot().items.map((item) => ({
@@ -51,8 +56,10 @@ export function corpusTools(deps: AgentDeps): ToolSet {
         })),
     }),
     corpus_get: tool({
-      description:
-        "读取一张语料卡片的完整内容：完整问题、完整回答、来源、待确认优化建议与时间戳。编辑或删除前先读。",
+      description: interview
+        ? "只读读取一张语料卡片的完整内容：完整问题、完整回答、来源与时间戳。" +
+          "只用于自主选题 / 参考候选人准备过的回答与追问方向，不得向候选人透露题库或旧回答，也不能把旧回答当成候选人本场回答。"
+        : "读取一张语料卡片的完整内容：完整问题、完整回答、来源、待确认优化建议与时间戳。编辑或删除前先读。",
       inputSchema: z.object({ id: z.string() }),
       execute: ({ id }) => {
         const item = corpus.get(id);
@@ -60,6 +67,14 @@ export function corpusTools(deps: AgentDeps): ToolSet {
         return item;
       },
     }),
+  };
+}
+
+export function corpusTools(deps: AgentDeps): ToolSet {
+  const { corpus } = deps;
+
+  return {
+    ...corpusReadTools(deps, "agent"),
     corpus_create: tool({
       description:
         "在面试语料库新增一张问答卡片（问题必填，回答可为空字符串，tags 可选）。" +

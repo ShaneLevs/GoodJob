@@ -84,7 +84,7 @@ export interface AgentDeps {
   /** 待办事项（工作空间级 todos.json）：主 Agent 有完整读写权限。 */
   todos: TodosStore;
   interviews: InterviewsStore;
-  /** 面试语料库（工作空间级）：主 Agent 可直接编辑 / 批量生成，面试会话用 corpus_draw_questions 随机抽题。 */
+  /** 面试语料库（工作空间级）：主 Agent 可直接编辑 / 批量生成，面试会话可只读查阅（corpus_list / corpus_get）并随机抽题（corpus_draw_questions）。 */
   corpus: CorpusStore;
   /** 用户 Skill 库（工作空间 skills/）：主对话 `/` 选中才可读，主 Agent 可增删改。 */
   skills: SkillStore;

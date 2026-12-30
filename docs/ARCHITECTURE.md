@@ -253,8 +253,8 @@ main       app/context.ts（store / service 装配）
 - 工具注册表按域分组（file / domain / task / notify / browser / skill），入口在
   `agent/tools/index.ts` 的 `toolsFor(key)`，各域工厂在 `agent/tools/` 下按会话类型组装：领域会话拿类型化 CRUD（写操作的枚举 / 引用校验在 store，错误以 tool-error 带回
   模型）；`job:<jobId>` 会话的工具全部锁定该岗位（定制稿 / 话术无 id 参数）；
-  `interview:<id>` 会话材料全只读（主简历 / 定制稿 / 话术 / JD）与语料库抽题（`corpus_draw_questions`，
-  只返回随机问题文本、不含旧回答），唯一写入口是面试记录
+  `interview:<id>` 会话材料全只读（主简历 / 定制稿 / 话术 / JD）与语料库只读查阅（`corpus_list` /
+  `corpus_get` 可读整个题库含旧回答，`corpus_draw_questions` 随机抽题；没有任何语料写入口），唯一写入口是面试记录
   本身——`interview_round_log`（逐题落账，题号由 store 分配）与 `interview_finish`
   （收束结束，独立复盘评估器在 main 侧生成总评），已记录题数进度每次 send 由 runtime 注入指令（硬约束不靠模型自觉）。
   skill（评分）走后台任务：模块页按钮与会话内工具触发的是同一个 `TaskManager.run`，
@@ -422,7 +422,7 @@ Agent 写入以整文件覆盖为主，避免局部补丁错位。
 | 领域实体 | `src/main/stores/domain/companies.ts`、`jobs.ts`（岗位 + 投递）、`pipeline.ts`、`interviews.ts` |
 | 通知 / 后台任务 / PDF | `src/main/services/notify.ts`、`tasks.ts`、`pdf-export.ts`；语料纯逻辑在 `services/corpus.ts` |
 | 提词器 | `services/live-assist/`：spawn `resources/bin/system-audio-tap`（`native/system-audio/main.swift`，macOS 14.2+ Core Audio Process Tap 抓全系统输出，16k 单声道 s16le）→ 复用 `services/voice/` 的流式 ASR 会话（百炼走 AOQ 外部音频流）→ `QuestionTracker` 切问句 → `searchCorpus` 本地 bigram BM25 → 主窗口与悬浮答案窗（`app/overlay.ts`，`#live-assist` 路由，置顶不抢焦点 / `setContentProtection` 尽力防录屏；macOS 用 `type: 'panel'`（NSPanel 非激活面板）并传 `skipTransformProcessType: true`，不激活应用、不触发 DockHide / 进程类型转换，显示与隐藏悬浮窗都不影响主窗口）。总开关默认关闭（`preferences.json` 的 `liveAssist.enabled`，需在 设置 → 提词器 手动打开；关闭时不注册快捷键、不允许采集、不打开悬浮窗）；两个全局快捷键由 main 走 `globalShortcut` 注册（不依赖任何 GoodJob 窗口聚焦；录音默认 `Alt+Space`、窗口显隐默认 `Alt+Shift+Space`，存 `preferences.json`，不能相同）：录音快捷键按一下开始提词、再按一下暂停并立即检索当前问题；窗口显隐快捷键切换悬浮窗显示 / 隐藏，隐藏只是收起窗口、后台录音与检索继续。运行态 = 录音中或悬浮窗可见；语料库页「提词器」按钮进入运行态（显示悬浮窗并开始录音），运行中变为「停止运行提词器」（停止录音并隐藏悬浮窗）、右上角关闭按钮只隐藏窗口；右下角可拖拽调整大小，聚焦悬浮窗后 ← → 切换备选问题、↑ ↓ 滚动回答内容；状态只在内存，音频不落盘。 |
-| 其他服务 | `services/scoring/`（评分 / 预筛 / 薪资 / 复核 / 招呼语 / 失败分级）、`interview-review.ts`（面试独立复盘评估器）、`job-export.ts` / `export/`（PDF·Word·Excel·CSV 生成与授权目录安全校验）/ `export-template.ts`、`model-catalog.ts` / `model-probe.ts`、`worklog.ts`、`updater.ts` / `updater-cache.ts`、`favicon.ts`、`fonts.ts`、`email-template.ts`、`voice/`（TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 + 官方模型 / 音色清单；火山引擎与 AssemblyAI 走官方 WebSocket 实时协议） |
+| 其他服务 | `services/scoring/`（评分 / 预筛 / 薪资 / 复核 / 招呼语 / 失败分级）、`interview-review.ts`（面试独立复盘评估器）、`job-export.ts` / `export/`（PDF·Word·Excel·CSV 生成与授权目录安全校验）/ `export-template.ts`、`model-catalog.ts` / `model-probe.ts`、`worklog.ts`、`updater.ts` / `updater-cache.ts`、`favicon.ts`、`fonts.ts`、`email-template.ts`、`voice/`（TTS·ASR：AOQ 引擎 + 协议 + 原生 SDK 加载 + 官方模型 / 音色清单；火山引擎与 AssemblyAI 走官方 WebSocket 实时协议，AssemblyAI TTS 语速由 `pcm-stretch.ts` 在推入播放流前做 WSOLA 流式变速（保持音高）） |
 | IPC | `src/main/ipc/index.ts` + `chat.ts` / `resume.ts` / `domain.ts` / `settings.ts` / `skills.ts` / `workspace.ts` / `live-assist.ts` |
 | 浏览器自动化 | `src/main/browser/automation/`（controller / ego / actions / guard / settings-store） |
 | 工作空间路径 / 上传 / 级联 | `src/main/workspace/`（paths 路径登记、uploads、job-removal 删除岗位级联清理） |
@@ -587,17 +587,20 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   沿用），成功后只写待确认 `suggestion`，不写 `answer`。整理 / 优化失败、
   取消、删除面试或卡片都不写回；建议采用只走用户确认弹窗。顶栏 `TasksBadge` 标签「面试整理」/
   「回答优化」，`job-removal.ts` 删除岗位时按被删面试逐个 `cancelForTarget(interviewId)`。
-- 模拟面试抽题：`AgentDeps.corpus` 注入 `CorpusStore`；`interviewSessionTools` 注册只读工具
+- 模拟面试查阅语料库：`AgentDeps.corpus` 注入 `CorpusStore`；`interviewSessionTools` 通过
+  `corpusReadTools(deps, "interview")` 注册只读的 `corpus_list` / `corpus_get`（可查阅整个题库，
+  含回答预览与完整旧回答，但没有任何新增 / 修改 / 删除入口），并注册只读抽题工具
   `corpus_draw_questions`（`sampleCorpusQuestions` 服务端 Fisher–Yates 随机不放回，count 默认 5 /
-  范围 1–10，`exclude` 归一匹配已抽 / 已问文本，只返回问题文本不返回语料答案；空库返回 0 题由
-  Agent 自行出题）。提示词明确语料库只是选题来源之一、不必全用或全抽，不向候选人透露题库 / 旧回答；
-  已结束面试不再注入语料库选题段。
-- 主 Agent 完整读写：`src/main/agent/tools/corpus.ts` 的 `corpusTools(deps)` 仅注册到主 Agent
+  范围 1–10，`exclude` 归一匹配已抽 / 已问文本，只返回问题文本；空库返回 0 题由 Agent 自行出题）。
+  提示词明确语料库只读且只是选题来源之一、不必全用或全抽，不向候选人透露题库 / 旧回答，也不能把
+  旧回答当成候选人本场回答；已结束面试不再注入语料库选题段。
+- 主 Agent 完整读写：`src/main/agent/tools/corpus.ts` 的 `corpusTools(deps)` 注册到主 Agent
   （`agent`）工具面：`corpus_list`（列表摘要：id / 问题 / 回答前 160 字预览 / 来源 / 时间 / 是否有待确认建议）、
   `corpus_get`（完整卡片）、`corpus_create`（单张，回答可空）、`corpus_create_many`（批量上限 30，
   与已有问题按 trim + 空白归一 + 小写去重跳过；其余条目经 `CorpusStore.createMany` 全部校验后
   一次落盘）、`corpus_update`（只传 question / answer 至少一个，缺省字段保留原值）、`corpus_delete`
-  （不可恢复，先确认）。面试官会话不注册这些写工具。根据岗位 JD 与简历生成一批问答由主 Agent
+  （不可恢复，先确认）。面试官会话只通过 `corpusReadTools(deps, "interview")` 拿到只读的
+  `corpus_list` / `corpus_get`，不注册这些写工具。根据岗位 JD 与简历生成一批问答由主 Agent
   在对话内完成：`job_list / job_get` + `resume_read`（可选 `resume_tailored_read`）→ `corpus_list`
   查重 → 生成问答 → `corpus_create_many` 写入；指令要求回答只用真实简历事实与数字，不得编造。
 - 渲染层：`config/modules.tsx` 增加 `ModuleKey` `corpus`，`App.tsx` 常驻挂载 `CorpusPage`

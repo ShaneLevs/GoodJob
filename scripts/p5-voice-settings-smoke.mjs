@@ -156,6 +156,30 @@ await check("重填 Key 后恢复可用；模型留空则不 ready", async () =>
   assert.equal(await store.resolveAsr(), null);
 });
 
+await check("AssemblyAI TTS 语速可保存并透传到 resolveTts（本机流式变速）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-voice-speed-"));
+  const isolated = rootPaths(dir);
+  fs.mkdirSync(isolated.workspaces, { recursive: true });
+  try {
+    const aai = new VoiceSettingsStore(isolated);
+    // 切换供应商仍回到默认 1.0x。
+    let settings = await aai.save({
+      tts: { provider: "assemblyai", apiKey: "sk-aai-tts-secret" },
+      asr: { provider: "assemblyai", apiKey: "sk-aai-asr-secret" },
+    });
+    assert.equal(settings.tts.provider, "assemblyai");
+    assert.equal(settings.tts.speed, 1);
+    settings = await aai.save({ tts: { speed: 1.35 } });
+    assert.equal(settings.tts.speed, 1.35);
+    assert.equal((await aai.resolveTts()).speed, 1.35);
+    const reopened = new VoiceSettingsStore(isolated);
+    assert.equal((await reopened.toPublic()).tts.speed, 1.35);
+    assert.equal((await reopened.resolveTts()).speed, 1.35);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 await check("麦克风权限透传：设置页看到 granted / denied / unknown", async () => {
   const granted = new VoiceSettingsStore(root, undefined, () => "granted");
   assert.equal((await granted.toPublic()).microphone, "granted");

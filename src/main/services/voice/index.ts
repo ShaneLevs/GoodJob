@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { systemPreferences } from "electron";
 
 import type { VoiceListenResult, VoiceMicrophoneAccess, VoiceState } from "@shared/types";
-import { createIdleVoiceState } from "@shared/types";
+import { VOICE_SPEED, createIdleVoiceState } from "@shared/types";
 
 import type { ResolvedVoiceModel, SdkStatus, VoiceSettingsStore } from "../../stores/voice";
 import { VoiceCancelled, VoiceError, asVoiceError } from "./protocol";
@@ -32,6 +32,7 @@ import {
   AaiTtsSession,
 } from "./assemblyai";
 import { loadAoqSdk, type AoqEngine, type AoqSdk } from "./sdk";
+import { PcmTimeStretcher } from "./pcm-stretch";
 import { VolcAsrSession, VolcTtsSession } from "./volcengine";
 
 /*
@@ -595,6 +596,9 @@ export class VoiceService {
   /**
    * AssemblyAI 合成：WebSocket 收 Base64 PCM，经 AOQ 外部音频流播放。
    * 与火山引擎共用同一个外部播放流和排空逻辑，只是协议帧不同。
+   *
+   * AssemblyAI Streaming TTS 没有语速参数：语速倍率在这里对收到的 PCM 流做
+   * WSOLA 变速（保持音高）后再推给播放器；倍率 1.0 时完全直通。
    */
   private async runSpeakAssembly(
     target: ResolvedVoiceModel,
@@ -614,8 +618,15 @@ export class VoiceService {
       pumping: false,
     };
 
+    const stretcher =
+      Math.abs(target.speed - VOICE_SPEED.default) > 0.001
+        ? new PcmTimeStretcher({ speed: target.speed, sampleRate: AAI_AUDIO.ttsSampleRate })
+        : null;
     const session = new AaiTtsSession(target, {
-      onAudio: (pcm) => this.pushVolcAudio(pcm),
+      onAudio: (pcm) => {
+        const audio = stretcher === null ? pcm : stretcher.push(pcm);
+        if (audio.byteLength > 0) this.pushVolcAudio(audio);
+      },
       onFailure: (error) => this.fail(error),
     });
     this.assemblyTts = session;
@@ -654,6 +665,10 @@ export class VoiceService {
       this.setPhase("speaking", truncate(text));
       await session.speak(text, TIMEOUTS.ttsFinished);
       this.check(token);
+      if (stretcher !== null) {
+        const tail = stretcher.flush();
+        if (tail.byteLength > 0) this.pushVolcAudio(tail);
+      }
       if (this.volcAudio.receivedBytes === 0) {
         throw new VoiceError(
           "voice_task_failed",

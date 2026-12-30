@@ -51,7 +51,7 @@ interface VoiceForm {
     endpoint: string;
     model: string;
     voice: string;
-    /** TTS 语速倍率 0.5–2.0；AssemblyAI 固定 1.0。 */
+    /** TTS 语速倍率 0.5–2.0；AssemblyAI 由本机流式变速（保持音高）。 */
     speed: number;
     hasApiKey: boolean;
   };
@@ -921,65 +921,53 @@ export function VoiceSettings() {
                 htmlFor="voice-tts-speed"
                 hint={
                   form.tts.provider === "assemblyai"
-                    ? "AssemblyAI Streaming TTS 没有语速参数，固定按 1.00x 朗读；需要调速请切换百炼或火山引擎。"
+                    ? "范围 0.5–2.0，默认 1.00x；AssemblyAI 没有服务端语速参数，由本机以 WSOLA 流式变速（保持音高）。"
                     : form.tts.provider === "volcengine"
                       ? "范围 0.5–2.0，默认 1.00x；通过火山引擎 init 的 voice_settings.speed 生效。"
                       : "范围 0.5–2.0，默认 1.00x；通过百炼 run-task 的 rate 生效。"
                 }
               >
-                {form.tts.provider === "assemblyai" ? (
-                  <div
-                    id="voice-tts-speed"
-                    className="flex min-h-9 items-center gap-2"
+                <div
+                  id="voice-tts-speed"
+                  className="flex min-w-0 items-center gap-3"
+                >
+                  <Slider
+                    className="min-w-0 flex-1"
+                    min={VOICE_SPEED.min}
+                    max={VOICE_SPEED.max}
+                    step={VOICE_SPEED.step}
+                    value={[form.tts.speed]}
+                    onValueChange={([next]) => {
+                      if (typeof next !== "number") return;
+                      update((prev) => ({
+                        ...prev,
+                        tts: { ...prev.tts, speed: normalizeUiSpeed(next) },
+                      }));
+                    }}
+                    aria-label="语速"
+                  />
+                  <Badge
+                    variant="secondary"
+                    className="w-14 shrink-0 justify-center tabular-nums"
                   >
-                    <Badge variant="outline" className="shrink-0">
-                      不支持
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">固定 1.00x</span>
-                  </div>
-                ) : (
-                  <div
-                    id="voice-tts-speed"
-                    className="flex min-w-0 items-center gap-3"
+                    {form.tts.speed.toFixed(2)}x
+                  </Badge>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    disabled={Math.abs(form.tts.speed - VOICE_SPEED.default) < 0.001}
+                    onClick={() =>
+                      update((prev) => ({
+                        ...prev,
+                        tts: { ...prev.tts, speed: VOICE_SPEED.default },
+                      }))
+                    }
                   >
-                    <Slider
-                      className="min-w-0 flex-1"
-                      min={VOICE_SPEED.min}
-                      max={VOICE_SPEED.max}
-                      step={VOICE_SPEED.step}
-                      value={[form.tts.speed]}
-                      onValueChange={([next]) => {
-                        if (typeof next !== "number") return;
-                        update((prev) => ({
-                          ...prev,
-                          tts: { ...prev.tts, speed: normalizeUiSpeed(next) },
-                        }));
-                      }}
-                      aria-label="语速"
-                    />
-                    <Badge
-                      variant="secondary"
-                      className="w-14 shrink-0 justify-center tabular-nums"
-                    >
-                      {form.tts.speed.toFixed(2)}x
-                    </Badge>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="shrink-0"
-                      disabled={Math.abs(form.tts.speed - VOICE_SPEED.default) < 0.001}
-                      onClick={() =>
-                        update((prev) => ({
-                          ...prev,
-                          tts: { ...prev.tts, speed: VOICE_SPEED.default },
-                        }))
-                      }
-                    >
-                      恢复 1.00x
-                    </Button>
-                  </div>
-                )}
+                    恢复 1.00x
+                  </Button>
+                </div>
               </ConfigRow>
             </div>
           </section>

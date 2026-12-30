@@ -24,6 +24,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p5-voice-catalog-smoke.mjs` | 语音模型清单 | 模型列表 URL 筛选条件（TTS / ASR） |
 | `p5-voice-protocol-smoke.mjs` | 语音协议 | 凭证请求 URL、`Authorization: Bearer` 与协议字段 |
 | `p5-voice-service-smoke.mjs` | 语音 TTS/ASR 编排 | 假 AOQ 引擎 + 假网关驱动真实 VoiceService，不开麦不联网 |
+| `p5-voice-stretch-smoke.mjs` | AssemblyAI 本机语速变速 | WSOLA 输出时长 = 输入 / speed（0.5–2.0）、音高保持、分块喂入一致、静音 / 极短输入 |
 | `p5-voice-settings-smoke.mjs` | 语音设置 | 阿里云百炼默认值、模型/音色、未配 Key 行为 |
 | `p5-volc-protocol-smoke.mjs` | 火山语音协议 | TTS/ASR WebSocket 地址、音色编码、路径 |
 | `p5-volc-settings-smoke.mjs` | 火山语音设置 | VoiceSettingsStore 默认仍是百炼与切换字段 |
