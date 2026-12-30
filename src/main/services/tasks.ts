@@ -824,7 +824,13 @@ export class TaskManager {
       output: Output.object({ schema: corpusImportSchema }),
       abortSignal: signal,
       maxRetries: 0,
-      prompt: buildCorpusImportPrompt({ interview, job, transcript, fallbackFromRounds: fallback }),
+      prompt: buildCorpusImportPrompt({
+        interview,
+        job,
+        transcript,
+        fallbackFromRounds: fallback,
+        existingQuestions: this.deps.corpus.list().map((item) => item.question),
+      }),
     });
     if (signal.aborted) throw new Error("已取消");
     const items = normalizeImportItems(output.items);

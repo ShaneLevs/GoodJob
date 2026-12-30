@@ -569,9 +569,10 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   与待确认建议分开：`overwriteSuggestion` 必须核对正在查看的 `suggestionId`（CAS），冲突 / 卡片
   已删拒绝并给人话提示，只改 `answer`、清建议、更新 `updatedAt`，问题 / 来源 / `createdAt` 不变；
   `discardSuggestion` 只清建议不动回答。`importInterview` 写入前跳过语料库已有问题与同批重复
-  问题（`normalizeCorpusQuestionKey`：trim + 空白归一 + 忽略大小写，与主 Agent `corpus_create_many`
-  共用），只把新问题一次性落盘并写 `importedInterviews`（全部重复时 count 记 0 但仍标记已整理）；
-  同一场面试不能重复整理（删卡片后也不能复活）；零有效问答拒绝。
+  问题：既做确定性去重（`normalizeCorpusQuestionKey`：trim + 空白归一 + 忽略大小写，与主 Agent
+  `corpus_create_many` 共用），也跳过整理模型标了 `duplicateOf` 的语义重复问题（表述不同但核心
+  意思 / 考察意图与已有问题相同）；只把新问题一次性落盘并写 `importedInterviews`（全部重复时
+  count 记 0 但仍标记已整理）；同一场面试不能重复整理（删卡片后也不能复活）；零有效问答拒绝。
   删除岗位 / 面试不连带删语料卡片；删除面试取消该场整理任务，删除卡片取消其优化任务。
 - IPC / preload：`corpus:list / create / update / delete / discard-suggestion / overwrite-answer`，
   写后经 `domain:changed` 的 `corpus` 集合广播刷新；`corpus:list` 返回 `CorpusSnapshot`（含
@@ -580,7 +581,8 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   `corpus-import-interview`（target=面试 id，校验面试存在 / 已结束 / 未整理）与
   `corpus-optimize-answer`（target=卡片 id，校验卡片存在且无待确认建议；同卡运行中拒绝、不同卡
   并行）。纯逻辑在 `src/main/services/corpus.ts`：整理以 `interview:<id>` 对话原文为回答最高权威，
-  structured rounds 只对齐题号题目、原文缺失才兜底；排除系统控制 / 工具 / 语音状态 / 点评总结 /
+  structured rounds 只对齐题号题目、原文缺失才兜底；整理提示词附上语料库已有问题清单，要求模型
+  对语义重复（换问法 / 同义改写也算）在 `duplicateOf` 填对应已有问题，新问题留空；排除系统控制 / 工具 / 语音状态 / 点评总结 /
   寒暄 / 候选人反问，主问题与每条追问各自成卡，保留真实第一人称回答；优化一次性
   `generateText + Output.object({ answer })`，确定性选材主简历全文 + 最多 5 个有 JD 的岗位
   （优先来源岗位，其余按最近更新，带字符上限与省略标记）+ 最多 30 条其它语料（排除当前卡，

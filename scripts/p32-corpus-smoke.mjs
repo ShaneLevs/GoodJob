@@ -301,6 +301,19 @@ check("导入面试跳过语料库已有问题与同批重复问题；全部重�
   assert.equal(store.list().length, beforeAllDup.items.length);
   assert.equal(store.importedOf("iv_smoke_all_dup").count, 0);
   assert.equal(store.isInterviewImported("iv_smoke_all_dup"), true);
+  // 模型判定语义重复（表述不同）的条目也不写入。
+  const semantic = store.importInterview(
+    "iv_smoke_semantic_dup",
+    [
+      { question: "说说线上出故障时你一般怎么处理？", answer: "换个问法", duplicate: true },
+      { question: "语义重复里的新问题", answer: "回答" },
+    ],
+    null,
+  );
+  assert.equal(semantic.length, 1);
+  assert.equal(semantic[0].question, "语义重复里的新问题");
+  assert.equal(store.importedOf("iv_smoke_semantic_dup").count, 1);
+  store.remove(semantic[0].id);
   store.remove(cards[0].id);
 });
 check("revive：坏字段被清洗、旧文件无 importedInterviews 时按空；删除卡片只删卡片", async () => {
@@ -353,6 +366,16 @@ check("extractCorpusTranscript 只取对话正文，过滤系统控制、工具�
     { role: "candidate", text: "不会。" },
   ]);
   assert.deepEqual(normalizeImportItems([{ question: " q ", answer: " a " }, { question: "", answer: "x" }, { question: "x", answer: "  " }]), [{ question: "q", answer: "a" }]);
+  assert.deepEqual(
+    normalizeImportItems([
+      { question: "换个问法的问题", answer: "回答", duplicateOf: " 已有问题 " },
+      { question: "新问题", answer: "回答", duplicateOf: "   " },
+    ]),
+    [
+      { question: "换个问法的问题", answer: "回答", duplicate: true },
+      { question: "新问题", answer: "回答" },
+    ],
+  );
 });
 check("sampleCorpusQuestions：随机不放回、默认 / 上下限、exclude 归一匹配且不改原数组", async () => {
   const make = (id, question) => ({
@@ -409,8 +432,13 @@ check("整理提示词：原文最高权威、rounds 仅对齐、过滤规则与
       { role: "candidate", text: "我做了首屏优化，2s 降到 800ms。" },
     ],
     fallbackFromRounds: "",
+    existingQuestions: ["请介绍一个你主导优化的项目", "你如何处理线上故障？"],
   });
   assert.match(prompt, /只用于对齐题号与题目/);
+  assert.match(prompt, /语料库已有问题（语义去重参考/);
+  assert.match(prompt, /1\. 请介绍一个你主导优化的项目/);
+  assert.match(prompt, /核心意思 \/ 考察意图与某条已有问题相同/);
+  assert.match(prompt, /duplicateOf/);
   assert.match(prompt, /回答的最高权威/);
   assert.match(prompt, /每一条追问/);
   assert.match(prompt, /保持实际提问顺序/);
@@ -914,6 +942,38 @@ await runCheck("导入任务全部重复时不新增卡片但仍标记整理过"
   assert.equal(store.list().length, before.items.length);
   assert.equal(store.importedOf(dupInterview2.id).count, 0);
   assert.equal(store.isInterviewImported(dupInterview2.id), true);
+});
+await runCheck("导入任务按模型 duplicateOf 跳过语义重复问题，提示词带上已有问题", async () => {
+  const semInterview = interviews.create({ jobId: interviewJob.id, mode: "text" });
+  interviews.finish(semInterview.id);
+  conversations.updateMessages(`interview:${semInterview.id}`, [
+    { id: "f1", role: "assistant", parts: [{ type: "text", text: "说说你做过最得意的项目？" }] },
+    { id: "f2", role: "user", parts: [{ type: "text", text: "回答。" }] },
+  ]);
+  prompts.import.length = 0;
+  behavior.import = {
+    mode: "ok",
+    response: {
+      items: [
+        {
+          question: "说说你做过最得意的项目？",
+          answer: "语义上是已有问题的另一种问法。",
+          duplicateOf: "请介绍一个你主导的性能优化项目。",
+        },
+        { question: "语义去重后的全新问题？", answer: "新回答。", duplicateOf: "" },
+      ],
+    },
+  };
+  const before = store.list().length;
+  const task = await finishTask(await manager.run("corpus-import-interview", semInterview.id));
+  assert.equal(task.status, "done");
+  assert.equal(task.result, "已整理 1 题到面试语料库（跳过 1 题已存在的问题）。到左栏「面试语料库」查看。");
+  assert.equal(store.list().length, before + 1);
+  assert.equal(store.importedOf(semInterview.id).count, 1);
+  const prompt = prompts.import.at(-1) ?? "";
+  assert.match(prompt, /语料库已有问题（语义去重参考/);
+  assert.match(prompt, /请介绍一个你主导的性能优化项目/);
+  assert.match(prompt, /duplicateOf/);
 });
 await runCheck("原文缺失时退回 rounds 的 question / answer 摘要导入", async () => {
   prompts.import.length = 0;

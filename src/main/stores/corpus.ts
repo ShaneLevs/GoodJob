@@ -364,7 +364,7 @@ export class CorpusStore {
    */
   importInterview(
     interviewId: string,
-    entries: Array<{ question: string; answer: string }>,
+    entries: Array<{ question: string; answer: string; duplicate?: boolean }>,
     sourceJobId: string | null,
   ): CorpusItem[] {
     const key = interviewId.trim();
@@ -375,7 +375,9 @@ export class CorpusStore {
     const cleaned = entries.flatMap((entry) => {
       const question = str(entry.question).trim();
       const answer = str(entry.answer).trim();
-      return question === "" || answer === "" ? [] : [{ question, answer }];
+      return question === "" || answer === ""
+        ? []
+        : [{ question, answer, duplicate: entry.duplicate === true }];
     });
     if (cleaned.length === 0) {
       throw new Error("这场面试没有整理出有效的问答，没有写入语料库。");
@@ -383,6 +385,10 @@ export class CorpusStore {
     const seen = new Set(this.doc.items.map((item) => normalizeCorpusQuestionKey(item.question)));
     const fresh = cleaned.filter((entry) => {
       const questionKey = normalizeCorpusQuestionKey(entry.question);
+      if (entry.duplicate) {
+        seen.add(questionKey);
+        return false;
+      }
       if (seen.has(questionKey)) return false;
       seen.add(questionKey);
       return true;

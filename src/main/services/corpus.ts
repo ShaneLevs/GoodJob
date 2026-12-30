@@ -46,6 +46,8 @@ export const corpusImportSchema = z.object({
     z.object({
       question: z.string(),
       answer: z.string(),
+      /** 与语料库已有问题语义重复时，原样填那条已有问题；新问题留空 / 省略。 */
+      duplicateOf: z.string().optional(),
     }),
   ),
 });
@@ -120,15 +122,18 @@ export function buildRoundsFallback(interview: Interview): string {
     .join("\n\n");
 }
 
-/** 模型返回的 items 清洗：question 与 answer 都 trim 后非空，保持原顺序。 */
+/** 模型返回的 items 清洗：question 与 answer 都 trim 后非空，保持原顺序；duplicateOf 非空标记语义重复。 */
 export function normalizeImportItems(
-  raw: Array<{ question?: unknown; answer?: unknown }>,
-): Array<{ question: string; answer: string }> {
+  raw: Array<{ question?: unknown; answer?: unknown; duplicateOf?: unknown }>,
+): Array<{ question: string; answer: string; duplicate?: boolean }> {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
     const question = typeof entry?.question === "string" ? entry.question.trim() : "";
     const answer = typeof entry?.answer === "string" ? entry.answer.trim() : "";
-    return question === "" || answer === "" ? [] : [{ question, answer }];
+    if (question === "" || answer === "") return [];
+    const duplicate =
+      typeof entry?.duplicateOf === "string" && entry.duplicateOf.trim() !== "";
+    return [duplicate ? { question, answer, duplicate: true } : { question, answer }];
   });
 }
 
@@ -309,9 +314,13 @@ export function buildCorpusImportPrompt(input: {
   job: Job | null;
   transcript: CorpusTranscriptTurn[];
   fallbackFromRounds: string;
+  existingQuestions?: readonly string[];
 }): string {
   const { interview, job, transcript, fallbackFromRounds } = input;
   const hasTranscript = transcript.length > 0;
+  const existingQuestions = (input.existingQuestions ?? [])
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
   return [
     "你是面试语料整理助手。请把下面这场已结束的模拟面试整理成独立的面试问答卡片，供候选人以后复习。只输出 JSON，不要输出解释或 Markdown。",
     "",
@@ -330,6 +339,11 @@ export function buildCorpusImportPrompt(input: {
       ? `\n【对话原文缺失，以下是用结构化 rounds 的 question / answer 摘要兜底的材料（不要编造未记录内容）】\n${fallbackFromRounds}`
       : "",
     "",
+    "【语料库已有问题（语义去重参考，只用于填写 duplicateOf）】",
+    existingQuestions.length === 0
+      ? "（语料库为空）"
+      : existingQuestions.map((question, index) => `${index + 1}. ${question}`).join("\n"),
+    "",
     "【提取规则（必须全部遵守）】",
     "- 只提取真正被面试官问到、并且候选人给出了实际回应的主问题和每一条追问。主问题与每条追问各自成为独立卡片，保持实际提问顺序。",
     "- 排除：系统控制消息、工具调用、语音状态、面试官点评 / 总结 / 评价、开场寒暄与结束语、候选人向面试官提出的问题（不是被问到的内容）、没有候选人回答的题目。",
@@ -337,10 +351,11 @@ export function buildCorpusImportPrompt(input: {
     "- 回答必须来自候选人的实际回答内容：可轻度整理口语重复、语气词并合理分段，但必须保留第一人称、原意、真实事实与数字；不要优化润色、不要扩写、不要补写简历或原文之外的内容。",
     "- 候选人明确说「不会」「不清楚」「没做过」的，如实保留原意，不能编一个答案。",
     "- 若对话原文可用，以对话原文为回答依据；rounds 里的摘要只对齐题目。只有对话原文完全缺失时，才用 rounds 里的 question / answer 摘要作为题目和回答来源，且不编造未记录内容。",
+    "- 语义去重：把每条提取出的问题与「语料库已有问题」逐条比较。即使本场提问的措辞不同，只要核心意思 / 考察意图与某条已有问题相同（同义改写、换问法、只改修饰或语序），就算重复：仍然照常输出这条 question 与 answer，但 duplicateOf 必须原样填写那条已有问题的文本（便于统计跳过数量）。确实是新的考察点则 duplicateOf 留空字符串，不要因为措辞相近就误判重复。",
     "- question、answer 都必须是非空字符串。零有效问答时输出 {\"items\":[]}。",
     "",
     "【输出 JSON 结构】",
-    "{\"items\":[{\"question\":\"被问到的问题原意\",\"answer\":\"候选人的实际回答整理\"}]}",
+    "{\"items\":[{\"question\":\"被问到的问题原意\",\"answer\":\"候选人的实际回答整理\",\"duplicateOf\":\"\"}]}",
   ]
     .filter((line) => line !== "")
     .join("\n");
