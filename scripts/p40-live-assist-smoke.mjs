@@ -32,6 +32,16 @@ const { searchCorpus, tokenize } = await jiti.import("../src/main/services/live-
 const { LiveAssistService } = await jiti.import("../src/main/services/live-assist/index.ts");
 const { spawnAudioHelper } = await jiti.import("../src/main/services/live-assist/helper.ts");
 
+// 悬浮窗类要单独一套 electron 桩（BrowserWindow / screen / security 用的 session / shell）。
+const overlayJiti = createJiti(here, {
+  alias: {
+    electron: path.join(here, "p40-overlay-stub.mjs"),
+    "@shared": path.join(here, "..", "src", "shared"),
+  },
+});
+const { LiveAssistOverlay } = await overlayJiti.import("../src/main/app/overlay.ts");
+const overlayStub = await overlayJiti.import(path.join(here, "p40-overlay-stub.mjs"));
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let checks = 0;
 async function check(name, fn) {
@@ -480,6 +490,44 @@ await check("LiveAssistService：stopRunning 之后旧 stop 的收尾不踩新�
   assert.equal(service.getState().phase, "listening", "旧 stop 收尾不改新会话 phase");
   assert.equal(service.getState().question, null, "旧 stop 收尾不回填旧问题");
   service.dispose();
+});
+
+await check("悬浮窗：macOS 非激活 panel + 跳过进程类型转换，显示 / 隐藏都不碰主窗口", () => {
+  overlayStub.instances.length = 0;
+  const overlay = new LiveAssistOverlay({
+    rendererDevUrl: undefined,
+    preloadPath: "/tmp/preload.cjs",
+    rendererFile: "/tmp/index.html",
+  });
+  overlay.show();
+  const win = overlayStub.instances.at(-1);
+  assert.ok(win, "首次 show 创建悬浮窗");
+  if (process.platform === "darwin") {
+    assert.equal(win.options.type, "panel", "macOS 必须是 NSPanel 非激活面板");
+  }
+  const workspaces = win.callOf("setVisibleOnAllWorkspaces");
+  assert.equal(workspaces.length, 1);
+  assert.deepEqual(
+    workspaces[0],
+    [
+      "setVisibleOnAllWorkspaces",
+      true,
+      { visibleOnFullScreen: true, skipTransformProcessType: true },
+    ],
+    "不能触发 DockHide / TransformProcessType（会藏起主窗口）",
+  );
+  assert.equal(win.callOf("setAlwaysOnTop")[0][2], "screen-saver");
+  assert.equal(win.callOf("loadFile")[0][2]?.hash, "live-assist");
+
+  // 不抢焦点：加载完成后用 showInactive，不能调用 show()。
+  win.webContents.__emit("did-finish-load");
+  assert.equal(win.callOf("showInactive").length, 1);
+  assert.equal(win.callOf("show").length, 0);
+
+  // 隐藏只 hide 悬浮窗自己。
+  overlay.hide();
+  assert.equal(win.callOf("hide").length, 1);
+  assert.equal(win.callOf("showInactive").length, 1, "隐藏后不再触发其它显示 / 激活调用");
 });
 
 await check("真实 helper 二进制启停契约（存在时）", async () => {

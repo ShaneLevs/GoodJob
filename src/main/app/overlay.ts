@@ -18,6 +18,12 @@ const SCREEN_MARGIN = 24;
  * 提词器的悬浮答案窗：独立无边框窗口，置顶在所有桌面 / 全屏会议之上，
  * 不抢焦点（showInactive），尽量不被屏幕共享捕捉（setContentProtection，尽力而为）。
  * 渲染层走同一个 bundle 的 `#live-assist` 路由。
+ *
+ * macOS 上必须是 `panel`（NSPanel + NonactivatingPanel）：点击 / 输入不激活应用，
+ * 隐藏自己不会让 AppKit 把主窗口提成 key window；同时它自身就能盖在全屏应用上，
+ * 不需要 Electron 的 setVisibleOnAllWorkspaces 默认做的 DockHide（进程类型改成
+ * UIElementApplication 会连带隐藏 GoodJob 主窗口和 Dock）。所以下面两个调用都要避免
+ * 进程类型转换（skipTransformProcessType）。
  */
 export class LiveAssistOverlay {
   private readonly options: LiveAssistOverlayOptions;
@@ -100,6 +106,8 @@ export class LiveAssistOverlay {
       roundedCorners: true,
       acceptFirstMouse: true,
       title: "GoodJob 提词器",
+      // macOS 用 NSPanel（非激活面板）：不激活应用、不把主窗口带到前台，原生支持盖在全屏应用上。
+      ...(process.platform === "darwin" ? { type: "panel" } : {}),
       webPreferences: {
         preload: this.options.preloadPath,
         sandbox: true,
@@ -110,7 +118,12 @@ export class LiveAssistOverlay {
     });
     hardenRendererWindow(win);
     win.setAlwaysOnTop(true, "screen-saver");
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // 显式 skipTransformProcessType：默认值会调 DockHide() / TransformProcessType 把整个应用
+    // 切成 UIElementApplication（隐藏 Dock 与主窗口），主窗口就「消失」了。
+    win.setVisibleOnAllWorkspaces(true, {
+      visibleOnFullScreen: true,
+      skipTransformProcessType: true,
+    });
     // 尽力避免被屏幕共享 / 录屏抓到（会议软件共享整屏时仍可能看到，取决于平台实现）。
     win.setContentProtection(true);
 

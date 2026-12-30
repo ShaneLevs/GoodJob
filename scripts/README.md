@@ -68,7 +68,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p41-plan-smoke.mjs` | 任务清单（To Do 清单） | 清单存在对话文件 `plan` 字段（落盘 0600 / 重读 / 旧文件兼容 / 归档保留 / 删除跟着清 / 已删不复活 / 同步消息不覆盖）、归一（项数上限 / 单条裁剪 / id 去重 / 仅一条 `in_progress`）、主 Agent `plan_write` / `plan_read`（按内容沿用 id / 整体替换 / 空数组清空 / 推送事件与摘要）、子 Agent 不挂 `plan_*` |
 | `p43-config-share-smoke.mjs` | 配置分享（模型 + 语音导出 / 导入） | 导出为短 `GJ1.` 串（不含明文 Key / 供应商名）、新环境导入后默认模型与 TTS / ASR Key 可直接用且落盘仍是密文、同 id 导入不复用 / 不改写本地供应商（不把本机 Key 引到新端点）、篡改 / 截断 / 错误前缀 / 非 https Base URL / 非法语音域名被拒 |
 | `p44-resume-integrity-report-smoke.mjs` | 简历完整性报告 Agent 读取 / 诊断 | 整页 HTML → 可读纯文本（去 script/style、表格与实体还原）、HTML 转义还原；主 Agent / 简历子 Agent 挂载 `resume_integrity_report_read` 且无写入入口；`resume_integrity_check` 等待评测完成、写报告并回传最新报告（对话诊断与后台统一口径）；`workspace_overview` 带最近完整性分数；最新报告优先（score / dimensions / createdAt / text）、无报告 `available=false` 并提示 `resume_integrity_check`、旧版无 HTML 结构化报告兼容 |
-| `p40-live-assist-smoke.mjs` | 提词器 | 总开关默认关闭（不注册快捷键 / 不允许启动 / 不打开悬浮窗，手动打开始生效、关闭即注销并隐藏）、录音与窗口显隐两个快捷键（归一化 / 展示 / 按键录制 / 不能相同 / 各自保存与注册）、问题切分（停顿 / 多句 / 增量）、语料库本地 BM25 检索、LiveAssistService 状态机（运行态 = 录音中或悬浮窗可见 / 隐藏窗口不停止录音 / 显隐快捷键 / startRunning / stopRunning / 热键开关采集 → helper PCM → ASR → 匹配 → 备选 → 暂停即搜题 / dispose）、真实系统音频 helper 启停契约 |
+| `p40-live-assist-smoke.mjs` | 提词器 | 总开关默认关闭（不注册快捷键 / 不允许启动 / 不打开悬浮窗，手动打开始生效、关闭即注销并隐藏）、录音与窗口显隐两个快捷键（归一化 / 展示 / 按键录制 / 不能相同 / 各自保存与注册）、问题切分（停顿 / 多句 / 增量）、语料库本地 BM25 检索、LiveAssistService 状态机（运行态 = 录音中或悬浮窗可见 / 隐藏窗口不停止录音 / 显隐快捷键 / startRunning / stopRunning / 热键开关采集 → helper PCM → ASR → 匹配 → 备选 → 暂停即搜题 / dispose）、悬浮窗窗口选项（macOS 非激活 panel + `skipTransformProcessType`，不触发 DockHide 藏主窗口，`showInactive` 不抢焦点）、真实系统音频 helper 启停契约 |
 
 辅助文件（不单独运行）：`p3-smoke-electron-stub.mjs`、`p3-smoke-raw-stub.mjs`、`p29-job-eval-force-stub.mjs`。
 
