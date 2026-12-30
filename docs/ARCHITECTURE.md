@@ -568,8 +568,10 @@ ego_skill / ego_run（脚本，整段审批）；子 agent 只拿只读的 brows
   无文件按空处理；切工作空间随 `WorkspaceSession` 重载；删除工作空间随目录移除）。卡片 CRUD
   与待确认建议分开：`overwriteSuggestion` 必须核对正在查看的 `suggestionId`（CAS），冲突 / 卡片
   已删拒绝并给人话提示，只改 `answer`、清建议、更新 `updatedAt`，问题 / 来源 / `createdAt` 不变；
-  `discardSuggestion` 只清建议不动回答。`importInterview` 一次性落盘全部卡片并写
-  `importedInterviews`，同一场面试不能重复整理（删卡片后也不能复活）；零有效问答拒绝。
+  `discardSuggestion` 只清建议不动回答。`importInterview` 写入前跳过语料库已有问题与同批重复
+  问题（`normalizeCorpusQuestionKey`：trim + 空白归一 + 忽略大小写，与主 Agent `corpus_create_many`
+  共用），只把新问题一次性落盘并写 `importedInterviews`（全部重复时 count 记 0 但仍标记已整理）；
+  同一场面试不能重复整理（删卡片后也不能复活）；零有效问答拒绝。
   删除岗位 / 面试不连带删语料卡片；删除面试取消该场整理任务，删除卡片取消其优化任务。
 - IPC / preload：`corpus:list / create / update / delete / discard-suggestion / overwrite-answer`，
   写后经 `domain:changed` 的 `corpus` 集合广播刷新；`corpus:list` 返回 `CorpusSnapshot`（含

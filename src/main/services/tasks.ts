@@ -793,7 +793,7 @@ export class TaskManager {
 
   /**
    * 整理面试到语料库（corpus-import-interview，target=面试 id）：
-   * 只读本场对话原文与结构化轮次，一次性写入全部卡片并记 importedInterviews。
+   * 只读本场对话原文与结构化轮次，跳过语料库已有问题后写入新卡片并记 importedInterviews。
    * 模型失败 / 空结果 / 零有效问答 / 取消 / 面试被删都不写任何卡片、不改语料。
    */
   private async runCorpusImport(
@@ -837,6 +837,13 @@ export class TaskManager {
     const latest = this.deps.interviews.get(interview.id);
     if (latest === null) throw new Error("面试已删除，没有写入语料库。");
     const saved = this.deps.corpus.importInterview(interview.id, items, latest.jobId);
+    const skipped = items.length - saved.length;
+    if (saved.length === 0) {
+      return `语料库里已经有这些问题了，没有新增卡片（跳过 ${skipped} 题重复问题，已标记为整理过）。`;
+    }
+    if (skipped > 0) {
+      return `已整理 ${saved.length} 题到面试语料库（跳过 ${skipped} 题已存在的问题）。到左栏「面试语料库」查看。`;
+    }
     return `已整理 ${saved.length} 题到面试语料库。到左栏「面试语料库」查看。`;
   }
 

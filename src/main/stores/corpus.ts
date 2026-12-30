@@ -11,6 +11,7 @@ import type {
   CorpusSuggestion,
 } from "@shared/types";
 
+import { normalizeCorpusQuestionKey } from "../services/corpus";
 import { ensureDir, writeJsonFile, type WorkspacePaths } from "../workspace/paths";
 
 /*
@@ -357,7 +358,8 @@ export class CorpusStore {
   }
 
   /**
-   * 整理面试：一次性写入全部卡片并记录 importedInterviews。
+   * 整理面试：跳过语料库里已有问题（trim + 空白归一 + 忽略大小写）与同批重复问题后一次性写入新卡片，
+   * 并记录 importedInterviews（即使全部重复、没有新增卡片也记录，避免反复整理）。
    * 同一场面试只能整理一次（即使旧卡片后来被删）；零有效问答直接拒绝。
    */
   importInterview(
@@ -378,8 +380,15 @@ export class CorpusStore {
     if (cleaned.length === 0) {
       throw new Error("这场面试没有整理出有效的问答，没有写入语料库。");
     }
+    const seen = new Set(this.doc.items.map((item) => normalizeCorpusQuestionKey(item.question)));
+    const fresh = cleaned.filter((entry) => {
+      const questionKey = normalizeCorpusQuestionKey(entry.question);
+      if (seen.has(questionKey)) return false;
+      seen.add(questionKey);
+      return true;
+    });
     const base = Date.now();
-    const created: CorpusItem[] = cleaned.map((entry, index) => {
+    const created: CorpusItem[] = fresh.map((entry, index) => {
       // 题号越靠前 createdAt 越新：显示按 createdAt 新到旧，导入后在顶部保持提问顺序。
       const stamp = new Date(base - index).toISOString();
       return {

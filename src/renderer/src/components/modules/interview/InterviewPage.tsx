@@ -584,12 +584,16 @@ function InterviewChatLoaded({
                 variant="outline"
                 disabled={importTask.busy || importedCount !== null}
                 title={
-                  importedCount !== null ? "这场面试的问答已经整理到面试语料库" : undefined
+                  importedCount === null
+                    ? undefined
+                    : importedCount === 0
+                      ? "这场面试的问题在语料库里都已经有了，没有新增卡片"
+                      : "这场面试的问答已经整理到面试语料库"
                 }
                 onClick={startImport}
               >
                 {importedCount !== null ? (
-                  `已整理 ${importedCount} 题`
+                  importedCount === 0 ? "已整理（无新增）" : `已整理 ${importedCount} 题`
                 ) : importTask.busy ? (
                   <>
                     <LoaderCircle className="animate-spin" />

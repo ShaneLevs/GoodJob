@@ -33,6 +33,11 @@ export const CORPUS_DRAW_MAX_COUNT = 10;
 /** 主 Agent 一次批量写入语料库的上限。 */
 export const CORPUS_BATCH_MAX = 30;
 
+/** 语料问题去重键：trim + 空白归一 + 忽略大小写（主 Agent 批量生成与面试整理共用）。 */
+export function normalizeCorpusQuestionKey(text: string): string {
+  return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 const CONTROL_PREFIXES = ["（面试开始", "（我选择提前结束", "（面试结束", "（系统"];
 const CONTROL_PATTERN = /^（(?:面试开始|我选择提前结束|面试结束|系统)/;
 

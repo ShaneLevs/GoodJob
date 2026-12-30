@@ -3,13 +3,8 @@ import { z } from "zod";
 
 import type { CorpusItem } from "@shared/types";
 
-import { CORPUS_BATCH_MAX } from "../../services/corpus";
+import { CORPUS_BATCH_MAX, normalizeCorpusQuestionKey } from "../../services/corpus";
 import type { AgentDeps } from "../deps";
-
-/** 语料问题去重键：trim + 空白归一 + 忽略大小写，只用于 corpus_create_many 跳过重复题。 */
-function questionKey(text: string): string {
-  return text.trim().replace(/\s+/g, " ").toLowerCase();
-}
 
 function answerPreview(item: CorpusItem): string {
   const text = item.answer.trim();
@@ -107,13 +102,13 @@ export function corpusTools(deps: AgentDeps): ToolSet {
           .max(CORPUS_BATCH_MAX),
       }),
       execute: ({ items }) => {
-        const existing = new Set(corpus.list().map((item) => questionKey(item.question)));
+        const existing = new Set(corpus.list().map((item) => normalizeCorpusQuestionKey(item.question)));
         const unique: Array<{ question: string; answer: string; tags?: string[] }> = [];
         const skipped: string[] = [];
         items.forEach((entry, index) => {
           const question = entry.question.trim();
           if (question === "") throw new Error(`第 ${index + 1} 条的问题不能为空。`);
-          const key = questionKey(question);
+          const key = normalizeCorpusQuestionKey(question);
           if (existing.has(key)) {
             skipped.push(question);
             return;

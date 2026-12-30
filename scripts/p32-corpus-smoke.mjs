@@ -273,6 +273,36 @@ check("导入面试：一次性写卡与 importedInterviews，树顺序保持、
   );
   assert.equal(store.list().some((entry) => entry.sourceInterviewId === "iv_smoke_import1"), false);
 });
+check("导入面试跳过语料库已有问题与同批重复问题；全部重复也记录 importedInterviews", () => {
+  const beforeCount = store.list().length;
+  const cards = store.importInterview(
+    "iv_smoke_dup_import",
+    [
+      { question: "  你如何处理线上故障？ ", answer: "重复题不该写入" },
+      { question: "全新的导入问题", answer: "回答" },
+      { question: " 全新的导入问题 ", answer: "同批重复也不该写入" },
+    ],
+    null,
+  );
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].question, "全新的导入问题");
+  assert.equal(store.list().length, beforeCount + 1);
+  assert.equal(store.importedOf("iv_smoke_dup_import").count, 1);
+  const beforeAllDup = store.snapshot();
+  const none = store.importInterview(
+    "iv_smoke_all_dup",
+    [
+      { question: "你如何处理线上故障？", answer: "重复一" },
+      { question: "全新的导入问题", answer: "重复二" },
+    ],
+    null,
+  );
+  assert.equal(none.length, 0);
+  assert.equal(store.list().length, beforeAllDup.items.length);
+  assert.equal(store.importedOf("iv_smoke_all_dup").count, 0);
+  assert.equal(store.isInterviewImported("iv_smoke_all_dup"), true);
+  store.remove(cards[0].id);
+});
 check("revive：坏字段被清洗、旧文件无 importedInterviews 时按空；删除卡片只删卡片", async () => {
   const raw = readJson(paths.corpus);
   raw.items[0] = { ...raw.items[0], suggestion: { id: "cgs_bad", text: "  " } };
@@ -830,6 +860,60 @@ await runCheck("导入成功：原文为最高权威、一次写入全部卡片�
     "首屏指标是怎么测的？",
     "追问：如果缓存失效怎么办？",
   ]);
+});
+await runCheck("导入任务遇到已存在问题只写新题并报告跳过数量", async () => {
+  const dupInterview = interviews.create({ jobId: interviewJob.id, mode: "text" });
+  interviews.finish(dupInterview.id);
+  conversations.updateMessages(`interview:${dupInterview.id}`, [
+    { id: "d1", role: "assistant", parts: [{ type: "text", text: "请介绍一个你主导的性能优化项目。" }] },
+    { id: "d2", role: "user", parts: [{ type: "text", text: "回答。" }] },
+  ]);
+  behavior.import = {
+    mode: "ok",
+    response: {
+      items: [
+        {
+          question: "请介绍一个你主导的性能优化项目。",
+          answer: "这条问题语料库里已经有了。",
+        },
+        { question: "这场面试里的新问题？", answer: "新回答。" },
+      ],
+    },
+  };
+  const before = store.list().length;
+  const task = await finishTask(await manager.run("corpus-import-interview", dupInterview.id));
+  assert.equal(task.status, "done");
+  assert.equal(task.result, "已整理 1 题到面试语料库（跳过 1 题已存在的问题）。到左栏「面试语料库」查看。");
+  assert.equal(store.list().length, before + 1);
+  assert.equal(store.importedOf(dupInterview.id).count, 1);
+  const only = store.list().find((entry) => entry.sourceInterviewId === dupInterview.id);
+  assert.equal(only.question, "这场面试里的新问题？");
+});
+await runCheck("导入任务全部重复时不新增卡片但仍标记整理过", async () => {
+  const dupInterview2 = interviews.create({ jobId: interviewJob.id, mode: "text" });
+  interviews.finish(dupInterview2.id);
+  conversations.updateMessages(`interview:${dupInterview2.id}`, [
+    { id: "e1", role: "assistant", parts: [{ type: "text", text: "请介绍一个你主导的性能优化项目。" }] },
+    { id: "e2", role: "user", parts: [{ type: "text", text: "回答。" }] },
+  ]);
+  behavior.import = {
+    mode: "ok",
+    response: {
+      items: [
+        {
+          question: "请介绍一个你主导的性能优化项目。",
+          answer: "重复。",
+        },
+      ],
+    },
+  };
+  const before = store.snapshot();
+  const task = await finishTask(await manager.run("corpus-import-interview", dupInterview2.id));
+  assert.equal(task.status, "done");
+  assert.match(task.result ?? "", /没有新增卡片/);
+  assert.equal(store.list().length, before.items.length);
+  assert.equal(store.importedOf(dupInterview2.id).count, 0);
+  assert.equal(store.isInterviewImported(dupInterview2.id), true);
 });
 await runCheck("原文缺失时退回 rounds 的 question / answer 摘要导入", async () => {
   prompts.import.length = 0;
