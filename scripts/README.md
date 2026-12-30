@@ -68,6 +68,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p40-todo-smoke.mjs` | 待办 / 面试阶段定时提醒 | 默认流水线一面·二面·终面与旧「面试中」迁移（pipeline + 岗位时间线）、TodosStore 校验 / 0600 / 提醒标记清空、未来面试阶段自动生成待办、提前提醒与开始时间双触发 + 去重 + 邮件失败兜底、主 Agent `todo_*` 完整 CRUD |
 | `p41-plan-smoke.mjs` | 任务清单（To Do 清单） | 清单存在对话文件 `plan` 字段（落盘 0600 / 重读 / 旧文件兼容 / 归档保留 / 删除跟着清 / 已删不复活 / 同步消息不覆盖）、归一（项数上限 / 单条裁剪 / id 去重 / 仅一条 `in_progress`）、主 Agent `plan_write` / `plan_read`（按内容沿用 id / 整体替换 / 空数组清空 / 推送事件与摘要）、子 Agent 不挂 `plan_*` |
 | `p43-config-share-smoke.mjs` | 配置分享（模型 + 语音导出 / 导入） | 导出为短 `GJ1.` 串（不含明文 Key / 供应商名）、新环境导入后默认模型与 TTS / ASR Key 可直接用且落盘仍是密文、同 id 导入不复用 / 不改写本地供应商（不把本机 Key 引到新端点）、篡改 / 截断 / 错误前缀 / 非 https Base URL / 非法语音域名被拒 |
+| `p45-empty-conversation-smoke.mjs` | 空对话不落历史 | 新建只给 key 不落盘不进索引、反复新建 / 切走不留空记录、首条消息才落盘并推 `created` 事件、归档空对话等于丢弃、存量空文件在列表读取时清理 |
 | `p44-resume-integrity-report-smoke.mjs` | 简历完整性报告 Agent 读取 / 诊断 | 整页 HTML → 可读纯文本（去 script/style、表格与实体还原）、HTML 转义还原；主 Agent / 简历子 Agent 挂载 `resume_integrity_report_read` 且无写入入口；`resume_integrity_check` 等待评测完成、写报告并回传最新报告（对话诊断与后台统一口径）；`workspace_overview` 带最近完整性分数；最新报告优先（score / dimensions / createdAt / text）、无报告 `available=false` 并提示 `resume_integrity_check`、旧版无 HTML 结构化报告兼容 |
 | `p40-live-assist-smoke.mjs` | 提词器 | 总开关默认关闭（不注册快捷键 / 不允许启动 / 不打开悬浮窗，手动打开始生效、关闭即注销并隐藏）、录音与窗口显隐两个快捷键（归一化 / 展示 / 按键录制 / 不能相同 / 各自保存与注册）、问题切分（停顿 / 多句 / 增量）、语料库本地 BM25 检索、LiveAssistService 状态机（运行态 = 录音中或悬浮窗可见 / 隐藏窗口不停止录音 / 显隐快捷键 / startRunning / stopRunning / 热键开关采集 → helper PCM → ASR → 匹配 → 备选 → 暂停即搜题 / dispose）、悬浮窗窗口选项（macOS 非激活 panel + `skipTransformProcessType`，不触发 DockHide 藏主窗口，`showInactive` 不抢焦点）、真实系统音频 helper 启停契约 |
 
@@ -103,6 +104,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p32-corpus-ui-smoke.mjs` | — | 面试语料库隔离 UI |
 | `p37-stats-ui-smoke.mjs` | `light|dark` | 求职面板：左栏入口、12 张统计卡片（漏斗图 / 环形图 / 两张雷达图）渲染与聚合数值、城市筛选、时间范围切换（近 7 天 / 全部）、浅深色截图到 `.tmp/p37-stats-ui-shots/` |
 | `p39-archive-ui-smoke.mjs` | — | 设置 → 归档记录「全部删除」：跨工作空间清空归档、保留未归档对话、二次确认、浅深色截图到 `logs/p39-archive-*.png` |
+| `p45-empty-conversation-ui-smoke.mjs` | — | 空对话上连点「新建对话」不叠空记录、切走空对话不留历史、首条消息后才进历史列表、磁盘只剩非空会话文件、浅深色截图到 `logs/p45-empty-conversation-*.png` |
 | `p40-todo-ui-smoke.mjs` | `light|dark` | 待办页：默认方形紧凑月历 42 格 + 每日期单个完成进度饼图（绿/红，数字背景）、点击日期仅变数字颜色并筛选列表、默认隐藏已完成 / 列表头与右键菜单切换、行内无状态标签、日历 / 列表 / 周视图场景化右键菜单、按日期分组列表、放大日历 / 月周切换（事项按优先级多色，完成灰色淡化）、周视图无左侧高亮、拖动改时间落盘、单击打开编辑浮窗、岗位选择弹窗显示搜索 + 公司/薪资/地点（通用 PickerDialog）、备注按钮「打开岗位」跳面板与「前往面试」弹模拟面试、浅深色截图到 `.tmp/p40-todo-ui-shots/` |
 
 ## 打包实例 / 特殊环境 / 真实 EGO E2E

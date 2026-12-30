@@ -70,7 +70,7 @@ export class ConversationsStore {
    * 由 WorkspaceSession 注入，带上工作空间 id 后单向推给界面。
    */
   onMetaChange:
-    | ((event: { key: ConversationKey; kind: "archive" | "restore" | "title" }) => void)
+    | ((event: { key: ConversationKey; kind: "archive" | "restore" | "title" | "created" }) => void)
     | null = null;
 
   constructor(
@@ -116,6 +116,7 @@ export class ConversationsStore {
   /** 某个场景下的历史对话，最近更新的在前。归档的不出现。 */
   list(scope: ConversationScope): ConversationThreadSummary[] {
     this.ensureIndex();
+    this.pruneEmptyThreads();
     return this.index!.threads
       .filter((thread) => conversationScope(thread.key) === scope)
       .filter((thread) => (thread.archivedAt ?? null) === null)
@@ -126,6 +127,7 @@ export class ConversationsStore {
   /** 归档对话：设置 → 归档记录按归档时间倒序展示。 */
   listArchived(scope?: ConversationScope): ConversationThreadSummary[] {
     this.ensureIndex();
+    this.pruneEmptyThreads();
     return this.index!.threads
       .filter((thread) => (thread.archivedAt ?? null) !== null)
       .filter((thread) => scope === undefined || conversationScope(thread.key) === scope)
@@ -133,9 +135,12 @@ export class ConversationsStore {
       .map(normalizeSummary);
   }
 
-  /** 新建一条空对话，返回它的 key 与元数据。 */
+  /**
+   * 新建一条空对话，只生成 key 与内存里的空文档，不落盘、也不进索引。
+   * 用户只是点了「新建对话」又切走（或再点一次新建）时，它不会变成一条
+   * 空的历史对话；发第一条消息时由 updateMessages 正式落盘并进索引。
+   */
   create(scope: ConversationScope): ConversationThreadSummary {
-    this.ensureIndex();
     const now = new Date().toISOString();
     const key = conversationKeyFor(scope, `thr_${crypto.randomBytes(6).toString("hex")}`);
     // 极低概率撞上旧 key 时，允许重新使用；正常情况这里只是一个空操作。
@@ -153,12 +158,7 @@ export class ConversationsStore {
       plan: null,
     };
     this.cache.set(key, doc);
-    this.persist(doc);
-
-    const summary = this.summaryOf(doc);
-    this.index!.threads = [summary, ...this.index!.threads.filter((thread) => thread.key !== key)];
-    this.persistIndex();
-    return { ...summary };
+    return { ...this.summaryOf(doc) };
   }
 
   /**
@@ -191,11 +191,18 @@ export class ConversationsStore {
     ) {
       return;
     }
+    const firstMessage = doc.messages.length === 0 && messages.length > 0;
     doc.messages = messages;
     // 历史被清空（未来功能）时不保留旧摘要。
     if (messages.length === 0) {
       doc.summary = null;
       doc.summarizedFrom = 0;
+      // 还没有任何消息、也从未进过索引就别落盘：新建的空对话切走时不该
+      // 留下一条空记录（存量空文件由 pruneEmptyThreads 在列表读取时清掉）。
+      // 已有历史的对话被清空时仍要正常写盘，不能让旧文件复活。
+      this.ensureIndex();
+      const listed = this.index!.threads.some((thread) => thread.key === key);
+      if (!listed) return;
     }
     const now = new Date().toISOString();
     doc.updatedAt = now;
@@ -204,6 +211,8 @@ export class ConversationsStore {
     this.cache.set(key, doc);
     this.persist(doc);
     this.upsertMeta(doc);
+    // 新建的空对话在首条消息落盘这一刻才进历史列表：通知界面刷新。
+    if (firstMessage) this.onMetaChange?.({ key, kind: "created" });
     this.notifyChanged();
   }
 
@@ -242,6 +251,11 @@ export class ConversationsStore {
   archive(key: ConversationKey): void {
     if (this.deleted.has(key)) return;
     const doc = this.get(key);
+    // 空对话归档等于删除：还没发过任何消息就别在归档记录里再留一条空记录。
+    if (doc.messages.length === 0) {
+      this.dropThread(key);
+      return;
+    }
     if (doc.archivedAt !== null) return;
     doc.archivedAt = new Date().toISOString();
     this.persist(doc);
@@ -431,6 +445,52 @@ export class ConversationsStore {
     this.index = index;
     this.persistIndex();
     return index;
+  }
+
+  /**
+   * 清理存量空对话（旧版本新建即落盘留下的空记录）。只删「零消息」的线程：
+   * 内存、索引与磁盘文件一起清；有消息的对话一行不动。每次 list / listArchived
+   * 先跑一遍，列表读取时自动把历史里残留的空对话收敛掉。
+   */
+  private pruneEmptyThreads(): void {
+    let changed = false;
+    for (const thread of [...this.index!.threads]) {
+      const doc = this.cache.get(thread.key);
+      const messages = (doc?.messages.length ?? thread.messageCount) || 0;
+      if (messages > 0) continue;
+      // 缓存里没有这条时内容只能靠线程摘要（messageCount 0 即空）；摘要若
+      // 非空，保险起见读一次文件确认，避免误删有消息的对话。
+      if (doc === undefined) {
+        const disk = this.read(thread.key as ConversationKey);
+        if (disk.messages.length > 0) continue;
+      }
+      this.cache.delete(thread.key);
+      this.index!.threads = this.index!.threads.filter((entry) => entry.key !== thread.key);
+      try {
+        fs.rmSync(this.file(thread.key), { force: true });
+      } catch {
+        // 文件已不在之类：索引清掉即可。
+      }
+      changed = true;
+    }
+    if (changed) this.persistIndex();
+  }
+
+  /** 丢弃一条尚未落盘（或不值得落盘）的空对话：内存/索引/文件一起清，不留 tombstone。 */
+  private dropThread(key: ConversationKey): void {
+    this.cache.delete(key);
+    try {
+      fs.rmSync(this.file(key), { force: true });
+    } catch {
+      // 文件不存在（新建的空对话从未落盘）：清内存即可。
+    }
+    if (this.index !== null) {
+      const next = this.index.threads.filter((thread) => thread.key !== key);
+      if (next.length !== this.index.threads.length) {
+        this.index.threads = next;
+        this.persistIndex();
+      }
+    }
   }
 
   private upsertMeta(doc: ConversationDoc): void {

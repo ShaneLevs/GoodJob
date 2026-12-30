@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { LoaderCircle } from "lucide-react";
 
@@ -59,6 +59,8 @@ export function ConversationPane({
   const [statuses, setStatuses] = useState<Map<ConversationKey, ConversationThreadStatus>>(
     new Map(),
   );
+  /** 当前对话的消息条数（由子组件上报）：还是 0 时点「新建对话」不重复建空对话。 */
+  const activeMessageCountRef = useRef(0);
 
   useEffect(() => {
     let alive = true;
@@ -82,6 +84,10 @@ export function ConversationPane({
     };
   }, [scope]);
 
+  const handleMessageCount = useCallback((count: number) => {
+    activeMessageCountRef.current = count;
+  }, []);
+
   const refresh = useCallback(() => {
     void window.goodjob.conversations
       .list(scope)
@@ -91,11 +97,16 @@ export function ConversationPane({
 
   const create = useCallback(() => {
     if (creating) return;
+    // 当前对话还一条消息都没发（新建的空对话或从未发过消息的默认对话）：
+    // 已经处在一条空对话上了，不再叠一张新的，免得历史里堆满空记录。
+    if (activeMessageCountRef.current === 0) return;
     setCreating(true);
+    activeMessageCountRef.current = 0;
     void window.goodjob.conversations
       .create(scope)
       .then((thread) => {
-        setThreads((prev) => [thread, ...(prev ?? []).filter((item) => item.key !== thread.key)]);
+        // 新建的空对话不进历史列表——发了第一条消息由 main 的索引刷新带进来。
+        setThreads((prev) => (prev ?? []).filter((item) => item.key !== thread.key));
         setActiveKey(thread.key);
       })
       .catch((cause: unknown) => {
@@ -137,7 +148,7 @@ export function ConversationPane({
           return;
         }
         const created = await window.goodjob.conversations.create(scope);
-        setThreads([created]);
+        setThreads([]);
         setActiveKey(created.key);
       } catch (cause) {
         console.error("归档对话失败", cause);
@@ -215,6 +226,7 @@ export function ConversationPane({
       threadKey={activeKey}
       control={control}
       queueWhileBusy={queueWhileBusy}
+      onMessageCount={handleMessageCount}
     >
       {children}
     </ConversationThreadView>
@@ -230,11 +242,13 @@ function ConversationThreadView({
   control,
   queueWhileBusy,
   children,
+  onMessageCount,
 }: {
   threadKey: ConversationKey;
   control: ConversationControl;
   queueWhileBusy: boolean;
   children: ConversationPaneProps["children"];
+  onMessageCount?: (count: number) => void;
 }) {
   const initial = useConversationInitial(threadKey);
   if (initial === null) return <ChatLoading />;
@@ -244,6 +258,7 @@ function ConversationThreadView({
       initialMessages={initial}
       control={control}
       queueWhileBusy={queueWhileBusy}
+      onMessageCount={onMessageCount}
     >
       {children}
     </ConversationThreadLoaded>
@@ -256,14 +271,19 @@ function ConversationThreadLoaded({
   control,
   queueWhileBusy,
   children,
+  onMessageCount,
 }: {
   threadKey: ConversationKey;
   initialMessages: Parameters<typeof useModuleChat>[1];
   control: ConversationControl;
   queueWhileBusy: boolean;
   children: ConversationPaneProps["children"];
+  onMessageCount?: (count: number) => void;
 }) {
   const chat = useModuleChat(threadKey, initialMessages, { queueWhileBusy });
+  useEffect(() => {
+    onMessageCount?.(chat.messages.length);
+  }, [chat.messages.length, onMessageCount]);
   return <>{children(chat, control)}</>;
 }
 

@@ -164,13 +164,17 @@ try {
   const seeded = await evaluate(`(async () => {
     const first = await window.goodjob.workspace.get();
     const firstId = first.currentId;
+    const msg = (text) => [{ id: "m-" + Math.random().toString(16).slice(2), role: "user", parts: [{ type: "text", text }] }];
     const live = await window.goodjob.conversations.create("agent");
+    await window.goodjob.conversations.sync(live.key, msg("保留的对话"), firstId);
     const archivedA = await window.goodjob.conversations.create("agent");
+    await window.goodjob.conversations.sync(archivedA.key, msg("归档 A"), firstId);
     await window.goodjob.conversations.archive(archivedA.key);
 
     const second = await window.goodjob.workspace.create("归档 B 空间");
     const secondId = second.currentId;
     const archivedB = await window.goodjob.conversations.create("agent");
+    await window.goodjob.conversations.sync(archivedB.key, msg("归档 B"), secondId);
     await window.goodjob.conversations.archive(archivedB.key);
     await window.goodjob.workspace.switchTo(firstId);
     return { firstId, secondId, liveKey: live.key };
