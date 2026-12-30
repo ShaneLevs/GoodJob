@@ -686,9 +686,9 @@ const resolvedModel = {
 };
 let modelBroken = false;
 const models = {
-  async resolveActive() {
+  async resolveSubagentChain() {
     if (modelBroken) throw new Error("还没有配置模型，先去设置里配一个再试。");
-    return resolvedModel;
+    return [resolvedModel];
   },
 };
 const taskEvents = [];

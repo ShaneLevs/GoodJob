@@ -289,7 +289,7 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
 
       {/*
        * 默认模型：两个起点分开配。对话默认是用户开新对话 / 没手动选过模型时的起点；
-       * 子 Agent 默认只影响派发的子任务，不配就跟随对话默认。
+       * 子 Agent 默认同时用于派发的子任务与后台任务，不配就跟随对话默认。
        */}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-6 pb-4">
         <div className="flex items-center gap-2">
@@ -317,7 +317,7 @@ export function ModelsSettings({ models, onSaved }: ModelsSettingsProps) {
           />
         </div>
         <span className="text-[11px] leading-relaxed text-muted-foreground">
-          子任务（公司调研 / 岗位建档 / 定制稿）用子 Agent 默认；对话里手动换模型不影响它。
+          子任务（公司调研 / 岗位建档 / 定制稿）与后台任务（匹配度 / 完整性 / 招呼语 / 自我介绍 / 语料整理与优化）都用子 Agent 默认；对话里手动换模型不影响它。
         </span>
       </div>
 

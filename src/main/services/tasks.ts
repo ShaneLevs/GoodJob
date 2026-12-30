@@ -20,7 +20,7 @@ import type {
   TaskType,
 } from "@shared/types";
 
-import { createLanguageModel, requireActiveModel } from "../agent/model-provider";
+import { createLanguageModel, requireModelChain } from "../agent/model-provider";
 import {
   RESUME_REVIEW_DIMENSIONS,
   RESUME_REVIEW_RUBRIC,
@@ -245,7 +245,13 @@ export class TaskManager {
     }
 
     // 模型检查放在发起前：未配置就把错误直接带回调用方（按钮 / 工具），不去伪造结果。
-    const resolved = await requireActiveModel(this.deps.models);
+    // 后台任务与子 Agent 共用「子 Agent 默认模型」起点（没配就跟随对话默认），
+    // 不受对话里手动切换模型的影响；单候选，不参与子 Agent 的自动回退切换。
+    const chain = await requireModelChain(
+      this.deps.models,
+      await this.deps.models.resolveSubagentChain(),
+    );
+    const resolved = chain[0]!;
 
     const now = new Date().toISOString();
     const acceptsDirection =

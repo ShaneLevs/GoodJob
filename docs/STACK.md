@@ -130,8 +130,9 @@ renderer shadcn/ui + Tailwind 界面，不接触 node / 凭据
 - 渲染层看到的是去掉 Key 的投影（只有 `hasApiKey`），保存时按供应商 id 合并旧密文。
 - 设置页只维护供应商与模型清单，外加两个默认起点：`defaultModel`（对话默认，对话区的
   模型下拉也写它，走 `models:select`）与 `subagentModel`（子 Agent 默认，走
-  `models:select-subagent`；null = 跟随对话默认）。子 Agent 的自动切换只在一次子任务内生效，
-  不回写主对话的会话生效模型。
+  `models:select-subagent`；null = 跟随对话默认）。子 Agent 与后台任务（`TaskManager`）
+  都以 `subagentModel` 为模型起点，对话里手动换模型不影响它们；子 Agent 的自动切换
+  只在一次子任务内生效，不回写主对话的会话生效模型，后台任务只用链首单候选。
 - 未配置模型时后端返回 `llm_not_configured`，**不生成任何假回复**。
 - 本地 OpenAI 兼容服务（如 Ollama）可只填 Base URL 与模型，key 用占位符。
 

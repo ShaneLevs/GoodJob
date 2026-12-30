@@ -385,6 +385,7 @@ export class ModelsStore {
 
   /**
    * 设置页的「子 Agent 默认模型」：只改 `subagentModel`（null = 跟随对话默认）。
+   * 派发的子任务与后台任务（TaskManager）都用它作模型起点。
    * 校验口径与 `selectDefault` 一致：只能选启用供应商下启用的模型。
    */
   async selectSubagentDefault(selection: ModelSelection | null): Promise<ModelsConfig> {
@@ -447,9 +448,9 @@ export class ModelsStore {
   }
 
   /**
-   * 子 Agent 的候选链：起点是「子 Agent 默认模型」，没配或已失效时沿用
+   * 子 Agent 与后台任务的候选链：起点是「子 Agent 默认模型」，没配或已失效时沿用
    * `resolveChain` 的回退顺序（对话默认 → 第一个可用模型）。
-   * 子 Agent 的自动切换不写回任何会话状态（见 workflow.ts）。
+   * 子 Agent 的自动切换不写回任何会话状态（见 workflow.ts）；后台任务只取链首单候选。
    */
   async resolveSubagentChain(options: ResolveChainOptions = {}): Promise<ResolvedModel[]> {
     return this.resolveChain(this.doc.subagentModel, options);

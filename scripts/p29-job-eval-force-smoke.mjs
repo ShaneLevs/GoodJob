@@ -251,8 +251,10 @@ let resumeText = "# 主简历\n\n- 负责编辑器性能优化，首屏从 2s �
 const integrityReports = [];
 const taskEvents = [];
 const models = {
-  async resolveActive() {
-    return {
+  // 后台任务跟随子 Agent 默认模型；这里刻意不提供 resolveActive，
+  // 一旦回落到对话生效模型就会立刻报错。
+  async resolveSubagentChain() {
+    return [{
       providerId: "mock",
       providerName: "Mock",
       protocol: "openai-chat",
@@ -266,7 +268,7 @@ const models = {
       reasoning: false,
       vision: false,
       compactionThreshold: 50,
-    };
+    }];
   },
 };
 const manager = new TaskManager({
