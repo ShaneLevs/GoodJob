@@ -36,7 +36,8 @@ const WORKFLOW_LABELS: Record<WorkflowStatus, string> = {
 };
 
 const NODE_WIDTH = 156;
-const NODE_HEIGHT = 62;
+// 顶部一行按钮 + 两行标题 + 上下内边距：62px 会装不下，导致标题溢出卡片下边框。
+const NODE_HEIGHT = 80;
 const GAP_X = 16;
 const GAP_Y = 36;
 
@@ -240,7 +241,7 @@ function WorkflowGraph({
                 height: NODE_HEIGHT,
               }}
             >
-              <div className="flex w-full items-center gap-1.5">
+              <div className="flex w-full shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   disabled={onOpenLive === undefined}

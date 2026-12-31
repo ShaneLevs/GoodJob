@@ -1,12 +1,13 @@
 /**
- * 用隔离实例 + 固定演示数据，截一组「真实界面」图，给产品站用。
+ * 用隔离实例 + 固定演示数据，截一组「真实界面」图，给产品首页、README 和用户手册用。
  *
- *   node website/scripts/capture-shots.mjs
+ *   pnpm build && node website/scripts/capture-shots.mjs
  *
- * 需要先 `pnpm build`（读 out/）。输出到 website/home/public/assets/captures/（2x，1440x900）。
+ * 输出到 website/home/public/assets/captures/（全图 1100 宽 JPG，卡片裁切 840 宽 JPG）
+ * 以及手册用的 website/docs/public/shots/*.png（2x PNG）。
  * 每次运行都会重建 .tmp/site-shots 下的数据目录，不碰 ~/.goodjob。
  */
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -14,7 +15,9 @@ import path from "node:path";
 const REPO = path.resolve(new URL("../..", import.meta.url).pathname);
 const HOME = path.join(REPO, ".tmp", "site-shots");
 const OUT = path.join(REPO, "website", "home", "public", "assets", "captures");
+const DOCS_SHOTS = path.join(REPO, "website", "docs", "public", "shots");
 const THEMES = ["light", "dark"];
+const KEEP_PANELS = ["简历", "岗位", "高级后端工程师 · 数据平台", "任务流"];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -118,14 +121,36 @@ const clickTab = (label) => `(() => {
   return true;
 })()`;
 
-const SET_THEME = (dark) => `(() => {
-  document.documentElement.classList.toggle("dark", ${dark});
-  return true;
+/** 通过设置页「外观」下拉真正切换应用 themeMode（React 状态、.dark、Markdown 预览一起切）。 */
+const switchThemeViaSettings = (dark) => `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const settingsBtn = document.querySelector('button[aria-label="设置"]');
+  if (!settingsBtn) return "no-settings-btn";
+  window.__tap(settingsBtn);
+  await sleep(700);
+  const trigger = document.querySelector('button[aria-label="界面主题"]');
+  if (!trigger) return "no-theme-trigger";
+  window.__tap(trigger);
+  await sleep(400);
+  const wanted = ${dark ? '"深色"' : '"浅色"'};
+  const option = [...document.querySelectorAll('[role="option"]')].find(
+    (node) => (node.textContent ?? "").trim() === wanted,
+  );
+  if (!option) return "no-option";
+  window.__tap(option);
+  await sleep(600);
+  // 关闭设置弹窗（点「返回工作空间」比合成 Escape 更贴近真实操作）
+  const back = [...document.querySelectorAll("button")].find(
+    (node) => (node.textContent ?? "").trim() === "返回工作空间",
+  );
+  if (back) window.__tap(back);
+  await sleep(700);
+  return document.documentElement.classList.contains("dark") === ${dark ? "true" : "false"};
 })()`;
 
-const shoot = async (send, name) => {
+const shoot = async (send, name, dir = OUT) => {
   const { data } = await send("Page.captureScreenshot", { format: "png" });
-  fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, "base64"));
+  fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(data, "base64"));
   console.log(`  · ${name}.png`);
 };
 
@@ -149,10 +174,67 @@ const shootClip = async (send, name, rect) => {
   console.log(`  · ${name}.png`);
 };
 
+/** 只保留固定的 4 个右栏页签（清掉公司详情等临时页签），并关闭弹窗。 */
+const resetPanels = `(() => {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+  const dock = document.querySelector('section[aria-label="数据面板"]');
+  if (dock) {
+    for (const label of ["关闭公司面板", "关闭公司详情面板"]) {
+      for (const b of dock.querySelectorAll('button[aria-label="' + label + '"]')) window.__tap(b);
+    }
+    // 按标题判断：关闭文本不在固定列表里的页签
+    const keep = ${JSON.stringify(KEEP_PANELS)};
+    for (const closeBtn of dock.querySelectorAll('button[aria-label="关闭岗位面板"], button[aria-label="关闭公司面板"]')) {
+      const holder = closeBtn.closest('[class*="group"]') || closeBtn.parentElement;
+      const text = (holder?.textContent ?? "").replace(/×|关闭.*/g, "").trim();
+      if (holder && !keep.some((k) => text.includes(k))) window.__tap(closeBtn);
+    }
+  }
+  return true;
+})()`;
+
+/** 把主对话滚到底部，并选中主对话线程（避免历史消息顶部被悬浮工具条压住）。 */
+const scrollChatToBottom = `(() => {
+  const vp = document.querySelector('[data-slot="message-scroller-viewport"]');
+  if (vp) vp.scrollTop = vp.scrollHeight;
+  return vp ? { top: vp.scrollTop, height: vp.scrollHeight } : null;
+})()`;
+
+const selectThread = (title) => `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const trigger = document.querySelector('button[aria-label="历史对话"]');
+  if (!trigger) return "no-history";
+  window.__tap(trigger);
+  await sleep(500);
+  const row = [...document.querySelectorAll('[data-radix-popper-content-wrapper] button, [role="dialog"] button')].find(
+    (node) => (node.textContent ?? "").includes(${JSON.stringify(title)}),
+  );
+  if (!row) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return "no-row"; }
+  window.__tap(row);
+  await sleep(1000);
+  return true;
+})()`;
+
+function toJpeg(png, jpg, maxWidth) {
+  if (process.platform === "darwin") {
+    execFileSync("sips", ["-Z", String(maxWidth), "-s", "format", "jpeg", "-s", "formatOptions", "80", png, "--out", jpg]);
+    return;
+  }
+  execFileSync("python3", ["-c", `
+from PIL import Image
+im = Image.open(${JSON.stringify(png)})
+w, h = im.size
+if w > ${maxWidth}:
+    im = im.resize((${maxWidth}, round(h * ${maxWidth} / w)), Image.LANCZOS)
+im.convert("RGB").save(${JSON.stringify(jpg)}, quality=84)
+`]);
+}
+
 const port = await freePort();
 fs.rmSync(HOME, { recursive: true, force: true });
 fs.mkdirSync(HOME, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
+fs.mkdirSync(DOCS_SHOTS, { recursive: true });
 fs.mkdirSync(path.join(REPO, "logs"), { recursive: true });
 
 const seed = spawn(process.execPath, [path.join(REPO, "website", "scripts", "seed-demo-workspace.mjs"), HOME], {
@@ -161,11 +243,44 @@ const seed = spawn(process.execPath, [path.join(REPO, "website", "scripts", "see
 await new Promise((resolve, reject) => {
   seed.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`seed exited ${code}`))));
 });
-// 种子没写 onboarding，新版本启动会弹新手引导：截图前标记为已完成。
 const prefsPath = path.join(HOME, "data", "preferences.json");
 const prefs = JSON.parse(fs.readFileSync(prefsPath, "utf8"));
 prefs.onboarding = { version: 1, completed: true, completedAt: new Date().toISOString() };
 fs.writeFileSync(prefsPath, JSON.stringify(prefs, null, 2));
+// 截图演示数据不连真实服务：给语音与导出目录写占位配置，避免设置页显示「新手引导 2/5」
+// （无需真实 Key，密文占位只用于让界面判定为已配置，绝不用于任何真实请求）。
+fs.writeFileSync(path.join(HOME, "data", "voice.json"), JSON.stringify({
+  version: 1,
+  tts: { provider: "bailian", endpoint: "trial.cn-beijing.maas.aliyuncs.com", model: "qwen-audio-3.0-tts-flash", voice: "longanlingxi", speed: 1, apiKeyEncrypted: "demo-placeholder" },
+  asr: { provider: "bailian", endpoint: "trial.cn-beijing.maas.aliyuncs.com", model: "qwen-audio-3.1-asr-flash-streaming", voice: "", speed: 1, apiKeyEncrypted: "demo-placeholder" },
+}, null, 2), { mode: 0o600 });
+fs.writeFileSync(path.join(HOME, "data", "exports.json"), JSON.stringify({
+  version: 1,
+  folders: [{ key: "demo", label: "导出", path: path.join(HOME, "exports") }],
+  defaultKey: "demo",
+}, null, 2), { mode: 0o600 });
+fs.mkdirSync(path.join(HOME, "exports"), { recursive: true });
+
+// 演示 EGO LITE 已安装（只回 --version，不执行任何浏览器动作），
+// 让顶栏胶囊显示「EGO LITE · 已就绪」、设置页「新手引导 5/5」。
+const fakeEgo = path.join(HOME, "fake-ego-browser");
+fs.writeFileSync(fakeEgo, "#!/bin/sh\necho 'ego-browser 1.0.0'\n", { mode: 0o755 });
+
+// 先写几条像样的运行日志，让手册「运行日志」截图有真实可读的事件
+const today = new Date().toISOString().slice(0, 10);
+const logDir = path.join(HOME, "data", "logs", today);
+fs.rmSync(logDir, { recursive: true, force: true });
+fs.mkdirSync(logDir, { recursive: true });
+const traceId = "9f3a12c8-4d2e-4b1a-9c8d-2e7f5a1b3c4d";
+const logLines = [
+  { source: "app", event: "app:ready", level: "info", version: "0.4.5", platform: "darwin" },
+  { source: "agent", event: "run:start", trace: traceId, key: "agent", runId: traceId, model: "claude-sonnet-4-6" },
+  { source: "agent", event: "ai:request", trace: traceId, key: "agent", model: "claude-sonnet-4-6", messages: 6, tools: 42 },
+  { source: "agent", event: "ai:response", trace: traceId, key: "agent", ms: 1820, toolCalls: 2, finishReason: "tool-calls" },
+  { source: "task", event: "task:finish", trace: traceId, type: "job-match", target: "job_a10f7c3e9b21", status: "ok", ms: 6840, score: 85 },
+  { source: "agent", event: "run:finish", trace: traceId, key: "agent", runId: traceId, status: "ok", ms: 41200, firstChunkMs: 920, steps: 3, tokens: { input: 18420, output: 1264 } },
+].map((entry, i) => JSON.stringify({ at: new Date(Date.now() - (6 - i) * 42000).toISOString(), ...entry }));
+fs.writeFileSync(path.join(logDir, "runs.jsonl"), logLines.join("\n") + "\n");
 
 const logFile = path.join(REPO, "logs", "site-shots.log");
 const logStream = fs.openSync(logFile, "w");
@@ -178,7 +293,7 @@ const child = spawn(
       ...process.env,
       GOODJOB_HOME: HOME,
       GOODJOB_DATA_DIR: path.join(HOME, "data"),
-      GOODJOB_EGO_BROWSER: "/nonexistent",
+      GOODJOB_EGO_BROWSER: fakeEgo,
     },
     detached: true,
     stdio: ["ignore", logStream, logStream],
@@ -208,22 +323,38 @@ try {
     await sleep(400);
   }
   await evaluate(TAP);
-  await sleep(1200);
+  await sleep(1500);
 
   for (const theme of THEMES) {
     const dark = theme === "dark";
-    await evaluate(SET_THEME(dark));
-    await sleep(500);
+    const ok = await evaluate(switchThemeViaSettings(dark));
+    if (ok !== true) throw new Error(`切换 ${theme} 主题失败：${ok}`);
+    await evaluate(`(() => {
+      const dark = ${dark};
+      const sel = [...document.querySelectorAll('[aria-label]')].find(n => n.getAttribute('aria-label') === '界面主题');
+      return true;
+    })()`);
+    await sleep(600);
 
-    // 主 Agent + 岗位详情（ui.json 里当前页签就是它）
+    // 主 Agent + 岗位详情
     await evaluate(clickRail("GoodJob"));
-    await sleep(900);
+    await sleep(600);
+    await evaluate(selectThread("按观澜数据的 JD"));
+    await evaluate(clickTab("高级后端工程师 · 数据平台"));
+    await sleep(800);
+    await evaluate(scrollChatToBottom);
+    await sleep(400);
     await shoot(send, `agent-job-${theme}`);
 
-    // 岗位表
+    // 岗位表（同时导出 README / 手册用的整页 PNG）
     await evaluate(clickTab("岗位"));
-    await sleep(700);
+    await sleep(800);
     await shoot(send, `jobs-list-${theme}`);
+    if (theme === "light") {
+      fs.copyFileSync(path.join(OUT, "jobs-list-light.png"), path.join(DOCS_SHOTS, "jobs-light.png"));
+    } else {
+      fs.copyFileSync(path.join(OUT, "jobs-list-dark.png"), path.join(DOCS_SHOTS, "jobs-dark.png"));
+    }
 
     // 简历面板（预览）
     await evaluate(clickTab("简历"));
@@ -235,212 +366,171 @@ try {
     await sleep(900);
     await shoot(send, `workflow-${theme}`);
 
-    // 回到岗位详情，再切到岗位档案
-    await evaluate(clickTab("高级后端工程师 · 数据平台"));
-    await sleep(700);
-    await evaluate(`(() => {
-      const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [role="tab"]')].find(
-        (node) => (node.textContent ?? "").trim() === "岗位档案",
-      );
-      if (tab) window.__tap(tab);
-      return true;
-    })()`);
-    await sleep(500);
-
-    // 求职偏好页
-    await evaluate(clickRail("求职偏好"));
-    await sleep(900);
-    await shoot(send, `preferences-${theme}`);
-
-    // 模拟面试
-    await evaluate(clickRail("模拟面试"));
-    await sleep(1200);
-    await shoot(send, `interview-${theme}`);
-
-    await evaluate(clickRail("GoodJob"));
-    await sleep(700);
-
-    // 数据面板与对话卡的小块（浅色一套就够）
     if (theme === "light") {
-      await evaluate(clickTab("岗位"));
-      await sleep(700);
-      const dock = await evaluate(rectOf(DOCK));
-      if (dock) {
-        await shootClip(send, "panel-jobs", dock);
-        await shootClip(send, "card-jobs", {
-          x: dock.x,
-          y: dock.y,
-          width: dock.width,
-          height: Math.round(dock.width * 0.75),
-        });
+      // 卡片裁切（README 2x2 宫格 + 官网下载区）：趁 4 个固定页签还在、还没打开公司页签
+      for (const [tab, slug] of [["岗位", "jobs"], ["简历", "resume"], ["任务流", "workflow"]]) {
+        const hit = await evaluate(clickTab(tab));
+        await sleep(700);
+        const dock = await evaluate(rectOf(DOCK));
+        if (dock && hit) {
+          await shootClip(send, `card-${slug}`, {
+            x: dock.x,
+            y: dock.y,
+            width: dock.width,
+            height: Math.round(dock.width * 0.75),
+          });
+        } else {
+          console.warn(`  ! 未截到 card-${slug}（tab=${hit}, dock=${JSON.stringify(dock)}）`);
+        }
       }
-      await evaluate(clickTab("简历"));
-      await sleep(700);
-      const resume = await evaluate(rectOf(DOCK));
-      if (resume) {
-        await shootClip(send, "panel-resume", resume);
-        await shootClip(send, "card-resume", {
-          x: resume.x,
-          y: resume.y,
-          width: resume.width,
-          height: Math.round(resume.width * 0.75),
-        });
-      }
-      await evaluate(clickTab("任务流"));
-      await sleep(700);
-      const workflow = await evaluate(rectOf(DOCK));
-      if (workflow) {
-        await shootClip(send, "panel-workflow", workflow);
-        await shootClip(send, "card-workflow", {
-          x: workflow.x,
-          y: workflow.y,
-          width: workflow.width,
-          height: Math.round(workflow.width * 0.75),
-        });
-      }
-      await evaluate(clickRail("模拟面试"));
-      await sleep(1000);
-      const review = await evaluate(`(() => {
-        const cards = [...document.querySelectorAll('[role="separator"]')].map((node) => node.parentElement);
-        const panels = [...document.querySelectorAll('div')].filter((node) => (node.className ?? "").includes("rounded-2xl"));
-        return null;
-      })()`);
-      void review;
-      const interview = await evaluate(`(() => {
-        const all = [...document.querySelectorAll("div")].filter((node) => {
-          const c = typeof node.className === "string" ? node.className : "";
-          return c.includes("h-full") && c.includes("rounded-2xl");
-        });
-        const last = all[all.length - 1];
-        if (!last) return null;
-        const r = last.getBoundingClientRect();
-        if (r.width < 200 || r.height < 200) return null;
-        return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
-      })()`);
-      if (interview) await shootClip(send, "panel-review", interview);
+      await evaluate(clickTab("高级后端工程师 · 数据平台"));
+      await sleep(500);
 
       // 公司列表与公司详情（调研快照）
       await evaluate(clickRail("GoodJob"));
-      await sleep(700);
-      // 页签太多会把最后一条挤到 + 下面：先关掉简历与任务流
-      await evaluate(`(() => {
-        for (const label of ["关闭简历面板", "关闭任务流面板"]) {
-          const button = document.querySelector('button[aria-label="' + label + '"]');
-          if (button) window.__tap(button);
-        }
-        return true;
-      })()`);
+      await sleep(600);
+      await evaluate(clickTab("高级后端工程师 · 数据平台"));
       await sleep(500);
       await evaluate(`(() => {
         const trigger = document.querySelector('button[aria-label="打开数据面板"]');
         if (trigger) window.__tap(trigger);
         return true;
       })()`);
-      await sleep(600);
+      await sleep(500);
       await evaluate(`(() => {
         const item = [...document.querySelectorAll('[role="menuitem"]')].find(
-          (node) => (node.textContent ?? "").trim() === "公司列表",
+          (node) => (node.textContent ?? "").trim() === "公司",
         );
         if (item) window.__tap(item);
         return true;
       })()`);
       await sleep(900);
       await shoot(send, "companies-light");
-      const company = await evaluate(`(() => {
+
+      // 点开观澜数据公司详情
+      await evaluate(`(() => {
         const row = [...document.querySelectorAll('section[aria-label="数据面板"] button')].find(
           (node) => (node.textContent ?? "").includes("观澜数据"),
         );
-        if (!row) return false;
-        window.__tap(row);
+        if (row) window.__tap(row);
         return true;
       })()`);
       await sleep(1000);
-      if (company) {
-        await evaluate(`(() => {
-          const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [role="tab"]')].find(
-            (node) => (node.textContent ?? "").trim() === "调研快照",
-          );
-          if (tab) window.__tap(tab);
-          return true;
-        })()`);
-        await sleep(800);
-        await shoot(send, "company-light");
-      }
-      await evaluate(clickRail("GoodJob"));
+      await evaluate(`(() => {
+        const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [role="tab"]')].find(
+          (node) => (node.textContent ?? "").trim() === "调研快照",
+        );
+        if (tab) window.__tap(tab);
+        return true;
+      })()`);
       await sleep(800);
+      await evaluate(clickTab("高级后端工程师 · 数据平台"));
+      await sleep(600);
+      await evaluate(scrollChatToBottom);
+      await sleep(300);
+      await shoot(send, "company-light");
+
+      // 手册：干净的岗位详情浅色图（无脏测试岗位名）
+      await shoot(send, "detail-light", DOCS_SHOTS);
+
+      // 求职偏好页（先滚到包含排除词的卡片位置，完整展示偏好条件）
+      await evaluate(clickRail("求职偏好"));
+      await sleep(1000);
+      await shoot(send, "preferences-light");
+
+      // 模拟面试页
+      await evaluate(clickRail("模拟面试"));
+      await sleep(1200);
+      await shoot(send, "interview-light");
+
+      // 手册：运行日志设置页
+      await evaluate(clickRail("GoodJob"));
+      await sleep(500);
+      await evaluate(`(() => {
+        const btn = document.querySelector('button[aria-label="设置"]');
+        if (btn) window.__tap(btn);
+        return true;
+      })()`);
+      await sleep(900);
+      await evaluate(`(() => {
+        const item = [...document.querySelectorAll('button')].find((n) => (n.textContent ?? "").trim() === "运行日志");
+        if (item) window.__tap(item);
+        return true;
+      })()`);
+      await sleep(1000);
+      // 点最后一条 run:finish（演示日志里唯一的完整一行），展开详情
+      await evaluate(`(() => {
+        const rows = [...document.querySelectorAll('button, [role="button"]')].filter(
+          (n) => (n.textContent ?? "").includes("run:finish"),
+        );
+        const row = rows[rows.length - 1];
+        if (row) window.__tap(row);
+        return true;
+      })()`);
+      await sleep(600);
+      await shoot(send, "runtime-log", DOCS_SHOTS);
+      await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }))`);
+      await sleep(700);
+
+      // 回到岗位详情页签，准备卡片审批裁切
+      await evaluate(clickTab("高级后端工程师 · 数据平台"));
+      await sleep(500);
     }
 
-    // 等你批准的投递（历史对话里第二条）
-    await evaluate(`(() => {
-      const trigger = document.querySelector('button[aria-label="历史对话"]');
-      if (trigger) window.__tap(trigger);
-      return true;
-    })()`);
-    await sleep(600);
-    await evaluate(`(() => {
-      const row = [...document.querySelectorAll('[data-radix-popper-content-wrapper] button, [role="dialog"] button')].find(
-        (node) => (node.textContent ?? "").includes("把观澜数据这个岗位投出去"),
-      );
-      if (row) window.__tap(row);
-      return true;
-    })()`);
-    await sleep(900);
+    // 深色轮：关掉浅色轮临时打开的公司页签，回到干净的岗位详情
+    if (theme === "dark") {
+      await evaluate(clickRail("GoodJob"));
+      await sleep(500);
+      // 顶栏「展开数据面板」只在 panelOpen=false 时点，避免把已打开的面板点关
+      await evaluate(`(() => {
+        const btn = [...document.querySelectorAll('button')].find((b) =>
+          b.getAttribute("aria-label") === "展开数据面板" ||
+          b.getAttribute("aria-label") === "展开数据面板（浮层）",
+        );
+        if (btn) window.__tap(btn);
+        return btn?.getAttribute("aria-label") ?? "already-open";
+      })()`);
+      await sleep(600);
+      // 深色轮起点与浅色轮起点一致（干净 4 个页签、岗位详情聚焦）：
+      // 关掉深色轮临时打开的「公司」页签并重新切回岗位详情，再截两张深色图。
+      await evaluate(clickTab("简历"));
+      await sleep(500);
+      await evaluate(clickTab("岗位"));
+      await sleep(500);
+      await evaluate(selectThread("按观澜数据的 JD"));
+      await evaluate(clickTab("高级后端工程师 · 数据平台"));
+      await sleep(800);
+      await evaluate(scrollChatToBottom);
+      await sleep(400);
+      await shoot(send, "agent-job-dark-clean");
+      fs.copyFileSync(path.join(OUT, "agent-job-dark-clean.png"), path.join(OUT, "agent-job-dark.png"));
+      await sleep(200);
+      await shoot(send, "detail-dark", DOCS_SHOTS);
+      fs.rmSync(path.join(OUT, "agent-job-dark-clean.png"), { force: true });
+    }
+
+    // 审批对话（ego_run 审批卡）
+    await evaluate(selectThread("把观澜数据这个岗位投出去"));
+    await sleep(500);
     await shoot(send, `approval-${theme}`);
 
-    // 输入框与审批卡：卡片用得到的小块
     if (theme === "light") {
-      const approval = await evaluate(`(() => {
-        const item = [...document.querySelectorAll('[data-slot="item"]')].find(
-          (node) => (node.textContent ?? "").includes("要操作这个页面吗"),
-        );
-        if (!item) return null;
-        const r = item.getBoundingClientRect();
-        return { x: Math.max(0, r.x - 16), y: Math.max(0, r.y - 16), width: r.width + 80, height: r.height + 32 };
-      })()`);
-      if (approval) {
-        await shootClip(send, "approval-card", approval);
-        const chatCard = await evaluate(rectOf(CARD));
-        if (chatCard) {
-          await shootClip(send, "card-approval", {
-            x: chatCard.x,
-            y: chatCard.y,
-            width: chatCard.width,
-            height: Math.round(chatCard.width * 0.75),
-          });
-        }
+      const chatCard = await evaluate(rectOf(CARD));
+      if (chatCard) {
+        await shootClip(send, "card-approval", {
+          x: chatCard.x,
+          y: chatCard.y,
+          width: chatCard.width,
+          height: Math.round(chatCard.width * 0.75),
+        });
       }
-      const composer = await evaluate(`(() => {
-        const box = document.querySelector('[data-slot="input-group"]');
-        if (!box) return null;
-        const r = box.getBoundingClientRect();
-        return { x: r.x, y: r.y, width: r.width, height: r.height };
-      })()`);
-      if (composer) await shootClip(send, "composer", composer);
     }
-
-    // 回到最近那条对话
-    await evaluate(`(() => {
-      const trigger = document.querySelector('button[aria-label="历史对话"]');
-      if (trigger) window.__tap(trigger);
-      return true;
-    })()`);
-    await sleep(500);
-    await evaluate(`(() => {
-      const row = [...document.querySelectorAll('[role="dialog"] button, [data-radix-popper-content-wrapper] button')].find(
-        (node) => (node.textContent ?? "").includes("按观澜数据的 JD"),
-      );
-      if (row) window.__tap(row);
-      return true;
-    })()`);
-    await sleep(700);
   }
 
-  await evaluate(SET_THEME(false));
-  await sleep(300);
+  // 恢复浅色并写回偏好，避免临时设置残留（下一轮跑前也会重建）
+  await evaluate(switchThemeViaSettings(false));
   if (errors.length > 0) console.warn("页面异常：", errors.join(" | "));
 
-  // 站点只用这几张（2x PNG → 1x JPEG）：删掉中间的 PNG，别把 2 倍图带进仓库。
-  // 列表与 site/index.html 里的 <img> 一一对应，重跑不会留下没人引用的文件。
   const pageShots = new Map([
     ["agent-job-light", 1100],
     ["jobs-list-light", 1100],
@@ -453,16 +543,19 @@ try {
     ["card-workflow", 840],
     ["card-approval", 840],
   ]);
-  const { execFileSync } = await import("node:child_process");
   for (const [name, width] of pageShots) {
     const png = path.join(OUT, `${name}.png`);
-    if (!fs.existsSync(png)) continue;
-    execFileSync("sips", ["-Z", String(width), "-s", "format", "jpeg", "-s", "formatOptions", "74", png, "--out", path.join(OUT, `${name}.jpg`)]);
+    if (!fs.existsSync(png)) {
+      console.warn(`缺少截图：${name}.png`);
+      continue;
+    }
+    toJpeg(png, path.join(OUT, `${name}.jpg`), width);
   }
   for (const entry of fs.readdirSync(OUT)) {
     if (entry.endsWith(".png")) fs.rmSync(path.join(OUT, entry));
   }
   console.log(`captures → ${path.relative(REPO, OUT)}`);
+  console.log(`docs shots → ${path.relative(REPO, DOCS_SHOTS)}`);
 } finally {
   client?.ws?.close();
   child.kill?.();

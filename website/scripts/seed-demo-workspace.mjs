@@ -63,7 +63,12 @@ fs.mkdirSync(path.join(DATA, "workspaces", "ws_side0000proj"), { recursive: true
 
 write(path.join(DATA, "preferences.json"), {
   version: 1,
-  appearance: { themeMode: "light", fontSize: 13, markdownPreviewDark: false },
+  appearance: {
+    themeMode: "light",
+    fontSize: 13,
+    markdownPreviewDark: true,
+    colorTheme: "neutral",
+  },
   markdown: { themeId: "mint" },
   updates: { autoCheck: true },
 });
@@ -269,26 +274,46 @@ write(path.join(WS, "pipeline.json"), {
     { name: "已投递", final: false },
     { name: "简历通过", final: false },
     { name: "笔试", final: false },
-    { name: "面试中", final: false },
+    { name: "一面", final: false },
+    { name: "二面", final: false },
+    { name: "终面", final: false },
     { name: "Offer", final: true },
     { name: "未通过", final: true },
   ],
 });
 
 write(path.join(WS, "job-search.json"), {
-  version: 1,
+  version: 3,
   filters: {
-    keywords: ["后端", "Go", "平台"],
-    cities: ["上海", "杭州"],
-    salary: { min: 35, max: 55 },
-    allowUnparsedSalary: true,
-    allowInternship: false,
-    allowOutsourcing: false,
-    excludeCompanies: ["某某外包", "信息科技外包"],
-    excludeTitleWords: ["驻场", "外包"],
-    excludeJdWords: ["长期出差"],
-    hrActiveMaxDays: 14,
+    job: {
+      keywords: ["后端", "Go", "平台"],
+      cities: ["上海", "杭州"],
+      matchCities: true,
+      salary: { min: 35, max: 55 },
+      allowUnparsedSalary: true,
+      allowInternship: false,
+      allowOutsourcing: false,
+      excludeTitleWords: ["驻场", "外包"],
+      excludeJdWords: ["长期出差"],
+      hrActiveMaxDays: 14,
+    },
+    company: {
+      excludeCompanies: ["某某外包", "信息科技外包"],
+      scale: null,
+      weekend: "any",
+      latestOffWork: null,
+      maxLaborDisputes: null,
+      allowUnknown: true,
+    },
   },
+  cityProfiles: [
+    {
+      id: "cp_hangzhou001",
+      cities: ["杭州"],
+      job: { salary: { min: 32, max: 50 } },
+      company: { scale: { min: 100, max: null } },
+    },
+  ],
   scoring: { minMatchScore: 70, secondReview: true },
 });
 
@@ -337,7 +362,8 @@ const jobs = [
     timeline: [
       { stage: "已投递", at: day(18, 11), note: "BOSS 直聘投递，附定制简历" },
       { stage: "简历通过", at: day(15, 16), note: "HR 约一面" },
-      { stage: "面试中", at: day(6, 14), note: "二面（技术负责人）通过，等三面" },
+      { stage: "一面", at: day(9, 14), note: "技术面通过" },
+      { stage: "二面", at: day(6, 14), note: "二面（技术负责人）通过，等终面" },
     ],
     greeting: {
       text: "您好，我做过 5 年后端，上家负责埋点治理与指标服务，把 6 个业务线的口径收敛到一处，报表口径不一致的工单降了七成。看到贵司在做指标血缘，想聊聊。",
@@ -481,8 +507,13 @@ for (const job of jobs) {
   const { match, prefilter, ...rest } = job;
   write(path.join(WS, "jobs", `${job.id}.json`), {
     ...rest,
-    sourcePlatform: "zhipin",
+    sourcePlatform: job.url.includes("liepin") ? "liepin" : job.url.includes("beichen-cloud") ? "official" : "zhipin",
     sourceJobId: job.id.slice(4),
+    locationDetail: "",
+    mapUrl: "",
+    selfIntro: null,
+    matchFallback: null,
+    starred: false,
     matchReport:
       match === null
         ? null
@@ -555,13 +586,13 @@ const resumeBody = `<table>
 
 ### ==工作经历==
 
-#### 星野网络 | 后端工程师 | 2021.03 - 至今:::2021.03 - 至今
+#### 星野网络 | 后端工程师:::2021.03 - 至今
 
 - 负责埋点治理与指标服务，把 6 个业务线的指标口径收敛到一处，==口径不一致的工单下降约七成==
 - 从单体报表服务拆出指标查询服务，接入 ClickHouse，P95 查询延迟从 2.4s 降到 380ms
 - 自研配置规则引擎：表达式求值 + 热更新 + 灰度，规则变更从半天缩短到十分钟
 
-#### 云图科技 | 后端开发 | 2019.07 - 2021.02:::2019.07 - 2021.02
+#### 云图科技 | 后端开发:::2019.07 - 2021.02
 
 - 订单中心分库分表改造，按商户维度拆分，大促峰值扛过 30 万单/天
 - 用 Kafka 做订单状态同步，消费积压时的降级方案写进了团队 runbook
@@ -579,7 +610,7 @@ const resumeBody = `<table>
 
 ### ==教育背景==
 
-#### 华东理工大学 | 计算机科学与技术 | 2015.09 - 2019.06:::2015.09 - 2019.06
+#### 华东理工大学 | 计算机科学与技术:::2015.09 - 2019.06
 
 - 本科；毕业设计做的是分布式日志检索
 
@@ -609,13 +640,13 @@ fs.writeFileSync(
 
 ### ==经历（按 JD 重排）==
 
-#### 星野网络 | 后端工程师 | 2021.03 - 至今:::2021.03 - 至今
+#### 星野网络 | 后端工程师:::2021.03 - 至今
 
 - 负责埋点治理与指标服务，6 个业务线口径收敛，==口径不一致的工单下降约七成==
 - 指标查询服务：Go + ClickHouse，P95 查询延迟 380ms，日查询 120 万次
 - 自研规则引擎：表达式求值 + 热更新 + 灰度
 
-#### 云图科技 | 后端开发 | 2019.07 - 2021.02:::2019.07 - 2021.02
+#### 云图科技 | 后端开发:::2019.07 - 2021.02
 
 - 订单中心分库分表，大促峰值 30 万单/天；Kafka 状态同步与降级 runbook
 
@@ -623,7 +654,7 @@ fs.writeFileSync(
 
 ### ==教育背景==
 
-#### 华东理工大学 | 计算机科学与技术 | 2015.09 - 2019.06:::2015.09 - 2019.06
+#### 华东理工大学 | 计算机科学与技术:::2015.09 - 2019.06
 `,
   { mode: 0o600 },
 );
@@ -690,51 +721,87 @@ write(path.join(WS, "interviews", "iv_4b8f21c05d7a.json"), {
   id: "iv_4b8f21c05d7a",
   jobId: "job_a10f7c3e9b21",
   resumeRef: "tailored/job_a10f7c3e9b21.md",
-  config: { rounds: 4, mode: "text" },
+  config: { mode: "text", focus: "指标口径、ClickHouse 性能优化与血缘设计" },
   rounds: [
     {
       no: 1,
       question: "先说说你在指标口径这块做过什么，为什么是 DSL 而不是配置表？",
       followUps: ["上线后口径对账是怎么做的？"],
-      answer: "做了指标 DSL 与口径服务，4 个业务线接入。配置表解决不了表达式与依赖推导，血缘也就无从谈起。",
-      note: "结构清楚，但开头铺垫略长，可以先用一句话给结论。",
+      answer: "做了指标 DSL 与口径服务，4 个业务线接入。配置表解决不了表达式与依赖推导，血缘也就无从谈起。上线前按业务线跑双跑对账，差异超过 0.5% 就回滚。",
+      note: "结构清楚，结论先行，补充了对账阈值。",
     },
     {
       no: 2,
       question: "指标查询服务的性能是怎么优化的？ClickHouse 的查询放在哪一层？",
-      answer: "从单体报表服务拆出查询服务，ClickHouse 做明细与预聚合，P95 从 2.4s 到 380ms。",
-      note: "数据点给得好，缺少「慢查询怎么定位」的细节。",
+      answer: "从单体报表服务拆出查询服务，ClickHouse 做明细与预聚合，P95 从 2.4s 降到 380ms。慢查询先看 query_log 里的扫描行数，再用物化视图收敛。",
+      note: "数据点具体，给出了慢查询定位路径。",
     },
     {
       no: 3,
       question: "如果让你从 0 设计指标血缘，你会从哪一步开始？",
       followUps: ["字段级血缘的存储你会怎么选？"],
-      answer: "先定口径的唯一源，再让引用带上版本；血缘从 ods 层往上推，字段级用图存储。",
-      note: "方向对，缺少对成本与维护复杂度的权衡。",
+      answer: "先定口径的唯一源，再让引用带上版本；血缘从 dws 层往上推到报表，字段级用带标签的有向图存 Postgres 递归表，规模大了再迁图库。",
+      note: "方向对，能权衡存储成本。",
     },
   ],
   review: {
-    score: 82,
-    overall: `## 总评
-
-### 表达
-结论先行做得不错，指标与规则引擎两条线讲得清楚；开头铺垫还能再压缩。
-
-### 深度
-对 DSL、血缘的设计取舍有真实经验，能说出边界与成本。
-
-### 结构
-按「是什么 - 为什么 - 怎么做」回答，节奏稳定。
-
-### 岗位匹配
-与观澜数据的指标平台高度对口，建议把「平台从 0 到 1」的推进过程讲成一条主线。`,
-    strengths: ["用数据说明结果：P95、工单下降七成", "设计取舍讲得出边界"],
-    weaknesses: ["慢查询定位的细节缺失", "开头铺垫偏长"],
-    suggestions: ["把 SQL 慢查询排查准备成一个 90 秒故事", "每个回答先用一句话给结论"],
+    score: 86,
+    overall: "结论先行做得稳，指标口径与 ClickHouse 优化两条线都有真实数据和取舍；可以在「从 0 到 1 推进」的组织协同上再讲深一层。",
+    strengths: ["用量化结果支撑：P95 从 2.4s 到 380ms、工单降约七成", "技术取舍讲得清边界与回滚方案"],
+    weaknesses: ["跨团队推动口径收敛的阻力讲得偏少"],
+    suggestions: ["准备一段 90 秒的跨团队口径统一推进故事", "每个方案先给结论，再补对比方案"],
+    dimensions: [
+      {
+        id: "expression",
+        name: "表达",
+        score: 88,
+        comment: "结论先行、节奏稳，数字表达清楚不啰嗦。",
+        evidence: [{ roundNo: 2, quote: "P95 从 2.4s 降到 380ms", note: "直接给量化结果" }],
+      },
+      {
+        id: "depth",
+        name: "深度",
+        score: 85,
+        comment: "能讲清 DSL 与配置表的边界，慢查询定位也有具体路径。",
+        evidence: [{ roundNo: 1, quote: "配置表解决不了表达式与依赖推导" }],
+      },
+      {
+        id: "structure",
+        name: "结构",
+        score: 86,
+        comment: "按「结论—方案—验证」展开，对账与回滚环节完整。",
+        evidence: [{ roundNo: 1, quote: "差异超过 0.5% 就回滚" }],
+      },
+      {
+        id: "match",
+        name: "岗位匹配",
+        score: 84,
+        comment: "与指标平台 JD 高度对口；跨团队推进案例可再展开。",
+        evidence: [{ roundNo: 3, quote: "先定口径的唯一源，再让引用带上版本" }],
+      },
+    ],
+    roundAssessments: [
+      { roundNo: 1, verdict: "strong", summary: "口径治理动机讲得透，补充了对账阈值与回滚机制。", gaps: ["跨团队推动过程可再展开"] },
+      { roundNo: 2, verdict: "strong", summary: "性能优化有明确量化指标，定位慢查询有方法论。", gaps: [] },
+      { roundNo: 3, verdict: "mixed", summary: "血缘分层方向正确，存储选型对比略简。", gaps: ["图存储与关系表查询对比"], referenceAnswer: "先明确血缘粒度与查询深度，再比较递归表、闭包表与图数据库的写入放大和递归深度上限。" },
+    ],
   },
+  reviewStatus: "ready",
+  reviewError: null,
   status: "finished",
   createdAt: day(5, 20),
   finishedAt: day(5, 21),
+});
+
+write(path.join(WS, "corpus.json"), {
+  version: 1,
+  items: [
+    { id: "ci_demo00000001", question: "为什么做指标 DSL 而不是配置表？", answer: "配置表表达不了表达式与依赖关系；DSL 能把计算逻辑、依赖和口径版本统一描述，血缘才能顺着依赖推出来。", tags: ["数据平台", "系统设计"], source: "interview", sourceInterviewId: "iv_4b8f21c05d7a", sourceJobId: "job_a10f7c3e9b21", suggestion: null, createdAt: day(4, 10), updatedAt: day(4, 10) },
+    { id: "ci_demo00000002", question: "ClickHouse 查询 P95 怎么降到 380ms？", answer: "先把明细查询改成预聚合物化视图，再按常用过滤维度调整 ORDER BY，最后用 query_log 定位剩余的大扫描查询。", tags: ["ClickHouse", "性能优化"], source: "manual", sourceInterviewId: null, sourceJobId: null, suggestion: null, createdAt: day(4, 11), updatedAt: day(4, 11) },
+    { id: "ci_demo00000003", question: "分库分表后跨分片查询怎么保证一致性？", answer: "按商户 ID 路由到固定分片，跨分片聚合走离线宽表；迁移期用双写 + 对账兜底。", tags: ["分库分表"], source: "manual", sourceInterviewId: null, sourceJobId: null, suggestion: null, createdAt: day(3, 15), updatedAt: day(3, 15) },
+    { id: "ci_demo00000004", question: "自我介绍怎么说？", answer: "我做了 6 年后端，最近三年负责指标平台：收敛 6 个业务线指标口径，查询延迟从 2.4 秒降到 380 毫秒。", tags: ["通用"], source: "manual", sourceInterviewId: null, sourceJobId: null, suggestion: null, createdAt: day(2, 9), updatedAt: day(2, 9) },
+  ],
+  importedInterviews: {},
 });
 
 /* ————————————————————————— 会话 ————————————————————————— */
@@ -753,6 +820,7 @@ const gateKey = "agent#thr_5c8e0b73d1f2";
 const conversation = {
   key: "agent#thr_9d2c7a41e8b3",
   title: "按观澜数据的 JD 改一版定制简历",
+  titleGenerated: true,
   summarizedFrom: 0,
   summary: null,
   createdAt: day(18, 21),
@@ -797,11 +865,11 @@ const conversation = {
 
 **这次改了哪里：**
 
-1. **开头换成三件直接相关的事**：指标口径服务、指标血缘、查询性能——正好对上 JD 的前两条职责。
-2. **经历按 JD 重排**：把「口径收敛」和「查询延迟 380ms」提到第一条，订单中心的分库分表压成一条。
-3. **保留了两处量化**：工单下降约七成、P95 从 2.4s 到 380ms。
+1. **开头换成三件直接相关的事**：指标口径服务、指标血缘、查询性能。
+2. **经历按 JD 重排**：「口径收敛」和「380ms」提到第一条，分库分表压成一条。
+3. **保留量化**：工单降约七成、P95 从 2.4s 到 380ms。
 
-主简历没有动，覆盖前自动留在 \`tailored/history/\`。要我顺手把匹配度评一下吗？`,
+主简历没动，覆盖前留在 \`tailored/history/\`。要我顺手评一下匹配度吗？`,
       },
     ], completed(18, 2, 41000)),
     message("msg_b1", "user", [
@@ -871,6 +939,7 @@ const ivKey = "interview:iv_4b8f21c05d7a";
 write(path.join(WS, "conversations", `${encodeURIComponent(ivKey)}.json`), {
   key: ivKey,
   title: "观澜数据 · 模拟面试",
+  titleGenerated: true,
   summarizedFrom: 0,
   summary: null,
   createdAt: day(5, 20),
@@ -931,6 +1000,7 @@ write(path.join(WS, "conversations", `${encodeURIComponent(ivKey)}.json`), {
 write(path.join(WS, "conversations", `${encodeURIComponent(gateKey)}.json`), {
   key: gateKey,
   title: "把观澜数据这个岗位投出去",
+  titleGenerated: true,
   summarizedFrom: 0,
   summary: null,
   createdAt: day(0, 20),
@@ -942,25 +1012,26 @@ write(path.join(WS, "conversations", `${encodeURIComponent(gateKey)}.json`), {
     message("msg_g2", "assistant", [
       {
         type: "reasoning",
-        text: "投递只能在 EGO LITE 里做：先打开岗位页读一遍，再点「立即沟通」、填招呼语。写动作要用户批准，提交是第二道门。",
+        text: "投递在 EGO LITE 里执行：打开岗位页、点「立即沟通」、填入已确认的招呼语；脚本每次都要用户批准才运行。",
         state: "done",
       },
       {
-        type: "tool-browser_read",
+        type: "tool-ego_run",
         toolCallId: "call_g1",
-        state: "output-available",
-        input: { url: "https://www.zhipin.com/job_detail/a10f7c3e9b21.html", what: "text" },
-        output: { title: "高级后端工程师 · 数据平台", text: "观澜数据 · 上海·徐汇 · 40-60k·15 薪" },
-      },
-      {
-        type: "tool-browser_act",
-        toolCallId: "call_g2",
         state: "approval-requested",
         approval: {
           id: "apv_01J9Z3K8",
-          requestReason: "这个动作会点到页面上的按钮，等你批准后才会执行。",
+          requestReason: "将在 EGO LITE 里执行脚本：打开 BOSS 岗位页并填入招呼语。",
         },
-        input: { kind: "click", ref: "@e12" },
+        input: {
+          purpose: "打开观澜数据岗位页，点击「立即沟通」并填入已确认的招呼语（暂不发送，等你确认）",
+          code: `await page.goto("https://www.zhipin.com/job_detail/a10f7c3e9b21.html");
+const chatBtn = page.getByRole("button", { name: "立即沟通" });
+await chatBtn.click();
+await page.getByPlaceholder("请填写招呼语").fill(
+  "您好，我做过 6 年后端，负责过指标口径服务与 ClickHouse 查询优化……"
+);`,
+        },
       },
     ], { sentAt: day(0, 20, 38) }),
   ],
@@ -1037,7 +1108,8 @@ write(path.join(WS, "ui.json"), {
   sidebarOpen: true,
   panelOpen: true,
   panelExpanded: false,
-  panelWidth: 600,
+  panelWidth: 620,
+  panelWidthAuto: true,
   panels: [
     { id: "resume", kind: "resume" },
     { id: "jobs", kind: "jobs" },
