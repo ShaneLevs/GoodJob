@@ -45,7 +45,8 @@ const ANSWER = [
   `- 岗位：${JOB_ID}`,
   `- 公司：${COMPANY_ID}`,
   "",
-  "代码里的 `ci_aaaaaaaa0103` 不应变成链接，代码块里也一样：",
+  "模型常把 ID 写在行内代码里（`ci_aaaaaaaa0103`），这种也要能点；",
+  "但代码块里夹在语句中的 ID 不应变成链接：",
   "",
   "```",
   "const id = 'todo_aaaaaaaa0105';",
@@ -430,12 +431,12 @@ try {
       id: node.getAttribute("data-record-id"),
       kind: node.getAttribute("data-record-kind"),
       text: node.textContent,
+      hasCodeChild: node.querySelector("code") !== null,
     }));
-    const codeIds = [...document.querySelectorAll('[data-slot="message"] code')].map((node) => node.textContent);
-    return { links, codeIds };
+    return { links };
   })()`);
   assert(
-    linkInfo.links.length === 5 &&
+    linkInfo.links.filter((item) => !item.hasCodeChild).length === 5 &&
       linkInfo.links.some((item) => item.kind === "corpus" && item.id === CORPUS_ID) &&
       linkInfo.links.some((item) => item.kind === "interview" && item.id === INTERVIEW_ID) &&
       linkInfo.links.some((item) => item.kind === "todo" && item.id === TODO_ID) &&
@@ -444,9 +445,16 @@ try {
     "回复正文里的 5 类 ID 都渲染成可点击的记录链接",
   );
   assert(
-    linkInfo.codeIds.length >= 2 &&
-      linkInfo.codeIds.every((text) => !text.includes("data-slot") && /ci_|todo_/.test(text)),
-    "行内代码与代码块里的 ID 保持纯文本、没有变成链接",
+    linkInfo.links.some((item) => item.hasCodeChild && item.id === CORPUS_ID),
+    "整段就是 ID 的行内代码也能点击",
+  );
+  const codeTexts = await evaluate(
+    `[...document.querySelectorAll('[data-slot="message"] pre code')].map((node) => node.textContent)`,
+  );
+  assert(
+    codeTexts.some((text) => text.includes("todo_aaaaaaaa0105")) &&
+      (await evaluate(`document.querySelector('pre [data-slot="record-link"]') === null`)),
+    "代码块里夹在语句中的 ID 保持纯文本、没有变成链接",
   );
   await shot("chat-links");
 

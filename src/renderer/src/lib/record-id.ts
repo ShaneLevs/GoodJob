@@ -122,16 +122,31 @@ function linkifyText(value: string): MdNode[] | null {
   return nodes;
 }
 
-/** 代码块、行内代码、已有链接与 HTML 都不改写，避免破坏示例或产生嵌套链接。 */
+/** 代码块、已有链接与 HTML 都不改写，避免破坏示例或产生嵌套链接。 */
 const SKIP_CHILD_TYPES = new Set([
   "link",
   "linkReference",
   "code",
-  "inlineCode",
   "html",
   "image",
   "imageReference",
 ]);
+
+/**
+ * 行内代码如果整段就是一个记录 ID（模型习惯写成 `ci_xxx`），也转成可点击链接。
+ * 代码块（```）以及行内代码里夹着别的代码（如 `const id = 'todo_xxx'`）不动。
+ */
+function linkInlineCode(node: MdNode): MdNode | null {
+  if (typeof node.value !== "string") return null;
+  const target = parseRecordId(node.value);
+  if (target === null) return null;
+  return {
+    type: "link",
+    url: recordLinkHref(target),
+    title: null,
+    children: [node],
+  };
+}
 
 function transformChildren(node: MdNode): void {
   const children = node.children;
@@ -142,6 +157,12 @@ function transformChildren(node: MdNode): void {
       const replacement = linkifyText(child.value);
       if (replacement !== null) {
         next.push(...replacement);
+        continue;
+      }
+    } else if (child.type === "inlineCode") {
+      const linked = linkInlineCode(child);
+      if (linked !== null) {
+        next.push(linked);
         continue;
       }
     } else if (!SKIP_CHILD_TYPES.has(child.type)) {
