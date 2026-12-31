@@ -744,7 +744,7 @@ export function VoiceSettings() {
                 <ConfigRow
                   label="接入域名"
                   htmlFor="voice-tts-endpoint"
-                  hint="与语音识别共用同一个业务空间域名：试用填 trial.cn-beijing.maas.aliyuncs.com，正式业务空间填 {WorkspaceId}.cn-beijing.maas.aliyuncs.com。"
+                  hint="与语音识别共用同一个业务空间域名：正式业务空间填 {WorkspaceId}.cn-beijing.maas.aliyuncs.com，试用填 trial.cn-beijing.maas.aliyuncs.com。qwen-audio-4 的官方 WebSocket 也走这个域名。"
                 >
                   <Input
                     id="voice-tts-endpoint"
@@ -1147,8 +1147,8 @@ function manualModelHint(kind: VoiceKind, provider: VoiceProvider): string {
       : "手动填写的模型 ID 会原样发给 AssemblyAI；实时模型可用 assemblyai-stt-3-7-realtime-agent 等。";
   }
   return kind === "tts"
-    ? "手动填写的模型 ID 会原样发给百炼；AOQ 可用的是 qwen-audio-3.1 / 3.0 的 tts-plus / tts-flash。"
-    : "手动填写的模型 ID 会原样发给百炼；AOQ 需要 qwen-audio 的实时流式模型。";
+    ? "手动填写的模型 ID 会原样发给百炼；qwen-audio-4-tts 走官方 WebSocket，3.1 / 3.0 的 tts-plus / tts-flash 走 AOQ。"
+    : "手动填写的模型 ID 会原样发给百炼；qwen-audio-4-asr-streaming 走官方 WebSocket，3.x 的 *-streaming 走 AOQ。";
 }
 
 function microphoneLabel(access: VoiceSettingsState["microphone"]): string {
@@ -1271,7 +1271,7 @@ function ProviderHeading({
               ? "官方 WebSocket 双向流式"
               : aai
                 ? "AssemblyAI 官方 WebSocket 实时"
-                : "接入 AOQ 实时语音"}
+                : "AOQ / 官方 WebSocket 实时语音"}
           </span>
           <span className="opacity-50">·</span>
           <ExternalLink href={volc ? VOLC_CONSOLE : aai ? AAI_CONSOLE : BAILIAN_API_KEYS}>
@@ -1504,8 +1504,8 @@ function EngineInfo({ settings }: { settings: VoiceSettingsState }) {
         {settings.sdkError !== null && <span className="text-destructive"> · {settings.sdkError}</span>}
       </p>
       <p className="mt-0.5">
-        百炼走 AOQ 实时语音；火山引擎与 AssemblyAI 走官方 WebSocket，音频仍由本机 AOQ
-        采集与播放。
+        百炼 3.x 走 AOQ 实时语音，qwen-audio-4 系列与火山引擎、AssemblyAI 一样走官方
+        WebSocket；音频仍由本机 AOQ 采集与播放。
       </p>
       <p className="mt-0.5">录音不会被保存；识别出的文字随面试对话一起留在记录里。</p>
     </div>

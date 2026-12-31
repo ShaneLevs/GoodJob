@@ -24,6 +24,7 @@ import {
   parseServerEvent,
   reduceVoiceState,
   toSpeechText,
+  usesBailianWebSocket,
 } from "./protocol";
 import {
   AAI_AUDIO,
@@ -31,6 +32,7 @@ import {
   AaiAsrSession,
   AaiTtsSession,
 } from "./assemblyai";
+import { BailianWsAsrSession, BailianWsTtsSession } from "./bailian-ws";
 import { loadAoqSdk, type AoqEngine, type AoqSdk } from "./sdk";
 import { PcmTimeStretcher } from "./pcm-stretch";
 import { VolcAsrSession, VolcTtsSession } from "./volcengine";
@@ -84,6 +86,25 @@ export function playbackGuardMs(audioMs: number): number {
 
 interface VoiceServiceDeps {
   settings: VoiceSettingsStore;
+  /** 百炼官方 WS 会话构造器（冒烟脚本注入假 socket；生产走真实 WebSocket）。 */
+  bailianWs?: {
+    tts: (
+      target: ResolvedVoiceModel,
+      callbacks: { onAudio: (pcm: Uint8Array) => void; onFailure: (error: VoiceError) => void },
+    ) => BailianWsTtsSession;
+    asr: (
+      target: ResolvedVoiceModel,
+      callbacks: {
+        onUpdate: (update: {
+          interim: string;
+          transcript: string;
+          final: boolean;
+          heartbeat: boolean;
+        }) => void;
+        onFailure: (error: VoiceError) => void;
+      },
+    ) => BailianWsAsrSession;
+  };
   /** 引擎工作目录（日志 / 临时文件），随工作空间 cache 走。 */
   workDir: () => string;
   /** 状态推给渲染层（main → 窗口）。 */
@@ -150,11 +171,13 @@ export class VoiceService {
   private levelAt = 0;
   private levelValue = 0;
 
-  /** 火山引擎 / AssemblyAI TTS 的外部播放流（同一个 AOQ 播放器）。 */
+  /** 火山引擎 / AssemblyAI / 百炼官方 WS 的 TTS 外部播放流（同一个 AOQ 播放器）。 */
   private volcTts: VolcTtsSession | null = null;
   private assemblyTts: AaiTtsSession | null = null;
+  private bailianWsTts: BailianWsTtsSession | null = null;
   private volcAsr: VolcAsrSession | null = null;
   private assemblyAsr: AaiAsrSession | null = null;
+  private bailianWsAsr: BailianWsAsrSession | null = null;
   /** 正在收尾（等 session.closed / Termination）时挡住重复的 stopListening。 */
   private volcStopping = false;
   private assemblyStopping = false;
@@ -232,6 +255,8 @@ export class VoiceService {
         await this.runSpeakVolc(target, trimmed, token);
       } else if (target.provider === "assemblyai") {
         await this.runSpeakAssembly(target, trimmed, token);
+      } else if (usesBailianWebSocket(target.model)) {
+        await this.runSpeakBailianWs(target, trimmed, token);
       } else {
         await this.runSpeak(target, trimmed, token);
       }
@@ -259,6 +284,12 @@ export class VoiceService {
     if (this.assemblyTts !== null) {
       const session = this.assemblyTts;
       this.assemblyTts = null;
+      session.interrupt();
+      this.stopVolcAudio();
+    }
+    if (this.bailianWsTts !== null) {
+      const session = this.bailianWsTts;
+      this.bailianWsTts = null;
       session.interrupt();
       this.stopVolcAudio();
     }
@@ -294,6 +325,8 @@ export class VoiceService {
         await this.runListenVolc(target, token);
       } else if (target.provider === "assemblyai") {
         await this.runListenAssembly(target, token);
+      } else if (usesBailianWebSocket(target.model)) {
+        await this.runListenBailianWs(target, token);
       } else {
         await this.runListen(target, token);
       }
@@ -315,6 +348,9 @@ export class VoiceService {
     }
     if (this.volcAsr !== null) {
       return await this.stopVolcListening();
+    }
+    if (this.bailianWsAsr !== null) {
+      return await this.stopBailianWsListening();
     }
     if (this.currentKind !== "asr") {
       return { text: this.accumulator.transcript };
@@ -872,6 +908,192 @@ export class VoiceService {
     this.publish();
   }
 
+  // —— 百炼官方 WebSocket 编排（qwen-audio-4 系列） ——
+
+  /**
+   * 百炼 qwen-audio-4-tts：官方 WS（`/api-ws/v1/inference`）发 run-task / continue-task，
+   * 二进制帧收 PCM 24k，经 AOQ 外部音频流播放；与火山引擎 / AssemblyAI 共用播放排空逻辑。
+   */
+  private async runSpeakBailianWs(
+    target: ResolvedVoiceModel,
+    text: string,
+    token: number,
+  ): Promise<void> {
+    const { engine, sdk } = this.ensureEngine();
+    this.enableObserver("playback");
+    const streamId = `bailian-ws-tts-${randomUUID()}`;
+    this.playout = { samples: 0, startedAt: 0, endedAt: 0, lastAudibleAt: 0, sawAudible: false };
+    this.volcAudio = {
+      streamId,
+      receivedBytes: 0,
+      pushedBytes: 0,
+      sequence: 0,
+      queue: [],
+      pumping: false,
+    };
+
+    const ttsCallbacks = {
+      onAudio: (pcm: Uint8Array) => this.pushVolcAudio(pcm),
+      onFailure: (error: VoiceError) => this.fail(error),
+    };
+    const session =
+      this.deps.bailianWs?.tts(target, ttsCallbacks) ??
+      new BailianWsTtsSession(target, ttsCallbacks);
+    this.bailianWsTts = session;
+
+    let playerStarted = false;
+    let streamAdded = false;
+    try {
+      await session.connect(TIMEOUTS.connect);
+      this.check(token);
+
+      const player = engine.startAudioPlayer({
+        channel: VOLC_AUDIO.channels,
+        isExternal: true,
+      });
+      if (player !== 0) {
+        throw new VoiceError("voice_task_failed", `音频播放器启动失败（错误码 ${player}）。`);
+      }
+      playerStarted = true;
+
+      const added = engine.addAudioExternalStream({
+        streamId,
+        trackType: sdk.AoqTrackType.AoqTrackTypeAudio,
+        codecType: sdk.AoqEncoderType.AoqEncoderTypeAudioPCM,
+        channels: VOLC_AUDIO.channels,
+        sampleRate: VOLC_AUDIO.ttsSampleRate,
+        playoutVolume: 100,
+        publishVolume: 0,
+        maxBufferDuration: 120_000,
+        enable3A: false,
+      });
+      if (added !== 0) {
+        throw new VoiceError("voice_task_failed", `外部音频流初始化失败（错误码 ${added}）。`);
+      }
+      streamAdded = true;
+
+      await session.start(TIMEOUTS.taskStarted, target.speed);
+      this.check(token);
+      this.setPhase("speaking", truncate(text));
+      session.sendText(text);
+      await session.finish(TIMEOUTS.ttsFinished);
+      this.check(token);
+      if (this.volcAudio.receivedBytes === 0) {
+        throw new VoiceError(
+          "voice_task_failed",
+          "语音服务没有返回音频数据：确认合成模型与音色匹配，或换一个音色再试。",
+        );
+      }
+      await this.drainVolcPlayback(token);
+    } finally {
+      if (this.bailianWsTts === session) this.bailianWsTts = null;
+      session.close();
+      this.stopVolcAudio(streamId, streamAdded, playerStarted);
+    }
+  }
+
+  /**
+   * 百炼 qwen-audio-4-asr-streaming：官方 WS 发 run-task，二进制帧上行 PCM 16k，
+   * 文本事件收识别结果；AOQ 只用来采麦克风帧（与火山引擎 / AssemblyAI 同一条路）。
+   */
+  private async runListenBailianWs(target: ResolvedVoiceModel, token: number): Promise<void> {
+    const { engine } = this.ensureEngine();
+    const asrCallbacks = {
+      onUpdate: (update: {
+        interim: string;
+        transcript: string;
+        final: boolean;
+        heartbeat: boolean;
+      }) => this.onBailianWsTranscript(update),
+      onFailure: (error: VoiceError) => this.fail(error),
+    };
+    const session =
+      this.deps.bailianWs?.asr(target, asrCallbacks) ??
+      new BailianWsAsrSession(target, asrCallbacks);
+    this.bailianWsAsr = session;
+    try {
+      await session.connect(TIMEOUTS.connect);
+      this.check(token);
+      await session.start(TIMEOUTS.taskStarted);
+      this.check(token);
+
+      if (!this.enableObserver("capture")) {
+        throw new VoiceError(
+          "voice_task_failed",
+          "录音帧初始化失败：检查系统麦克风权限后重试。",
+        );
+      }
+      this.captureStarted = false;
+      const capture = engine.startAudioCapture({
+        channel: VOLC_AUDIO.channels,
+        isExternal: false,
+      });
+      if (capture !== 0) {
+        throw new VoiceError(
+          "voice_microphone_failed",
+          `麦克风启动失败（错误码 ${capture}）：检查系统麦克风权限后重试。`,
+        );
+      }
+      this.capturing = true;
+      this.currentKind = "asr";
+    } catch (cause) {
+      if (this.bailianWsAsr === session) this.bailianWsAsr = null;
+      session.abort();
+      throw cause;
+    }
+  }
+
+  private onBailianWsTranscript(update: {
+    interim: string;
+    transcript: string;
+    final: boolean;
+    heartbeat: boolean;
+  }): void {
+    if (this.bailianWsAsr === null || update.heartbeat) return;
+    this.state = reduceVoiceState(this.state, {
+      type: "transcript",
+      interim: update.interim,
+      transcript: update.transcript,
+    });
+    this.publish();
+  }
+
+  private async stopBailianWsListening(): Promise<VoiceListenResult> {
+    const session = this.bailianWsAsr;
+    if (session === null) {
+      return { text: "" };
+    }
+    const token = ++this.token;
+    this.setPhase("recognizing");
+    this.stopCapture();
+    try {
+      await session.finish(TIMEOUTS.asrFinished);
+    } catch (cause) {
+      if (!(cause instanceof VoiceCancelled)) {
+        const error = asVoiceError(cause, "voice_timeout");
+        const text = session.transcript.trim();
+        if (text === "") {
+          this.setError(error);
+          await this.teardown(false);
+          throw error;
+        }
+        // 已有定稿文本：超时也交出去，别让用户白说一遍。
+      }
+    } finally {
+      if (this.bailianWsAsr === session) this.bailianWsAsr = null;
+      session.close();
+      await this.teardown(false);
+    }
+    // 用户可能在句子中途点「完成回答」：没等到 sentence_end 的半句也要算数。
+    session.finalizeAll();
+    const text = session.transcript.trim();
+    if (token === this.token) {
+      this.state = { ...this.state, interim: "", transcript: "" };
+      this.setPhase("idle");
+    }
+    return { text };
+  }
+
   private onCapturedAudioFrame(frame: {
     buffer?: Uint8Array;
     bytesPerSample?: number;
@@ -882,11 +1104,12 @@ export class VoiceService {
       const level = frameAudioLevel(frame);
       if (level !== null) this.emitAudioLevel(level);
     }
-    if (this.volcAsr === null && this.assemblyAsr === null) return;
+    if (this.volcAsr === null && this.assemblyAsr === null && this.bailianWsAsr === null) return;
     const pcm = frameToPcm16(frame);
     if (pcm === null || pcm.length === 0) return;
     if (this.volcAsr !== null) this.volcAsr.append(pcm);
     if (this.assemblyAsr !== null) this.assemblyAsr.append(pcm);
+    if (this.bailianWsAsr !== null) this.bailianWsAsr.append(pcm);
   }
 
   /** 节流推送音频电平（约 20Hz）；没有订阅者 / 没有 emitLevel 时直接跳过。 */
@@ -1093,6 +1316,9 @@ export class VoiceService {
     const assemblyTts = this.assemblyTts;
     this.assemblyTts = null;
     assemblyTts?.interrupt();
+    const bailianTts = this.bailianWsTts;
+    this.bailianWsTts = null;
+    bailianTts?.interrupt();
     const asr = this.volcAsr;
     this.volcAsr = null;
     this.volcStopping = false;
@@ -1101,6 +1327,9 @@ export class VoiceService {
     this.assemblyAsr = null;
     this.assemblyStopping = false;
     assemblyAsr?.abort();
+    const bailianAsr = this.bailianWsAsr;
+    this.bailianWsAsr = null;
+    bailianAsr?.abort();
     this.stopVolcAudio();
     this.volcAsrAccumulator.reset();
     this.assemblyAsrAccumulator.reset();

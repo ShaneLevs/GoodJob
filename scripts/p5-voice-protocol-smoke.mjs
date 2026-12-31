@@ -120,6 +120,32 @@ check("凭证响应：缺 token 给鉴权错误（带网关原文）", () => {
   );
 });
 
+check("百炼官方 WebSocket：地址、协议分流与 url error 可读化", () => {
+  assert.equal(
+    protocol.buildBailianWsUrl("https://llm-x.cn-beijing.maas.aliyuncs.com/"),
+    "wss://llm-x.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference",
+  );
+  assert.throws(
+    () => protocol.buildBailianWsUrl("  "),
+    (error) => error.code === "voice_not_configured",
+  );
+  // 4.x 只支持官方 WS；3.x 走 AOQ。
+  assert.equal(protocol.usesBailianWebSocket("qwen-audio-4-tts"), true);
+  assert.equal(protocol.usesBailianWebSocket("qwen-audio-4-asr-streaming"), true);
+  assert.equal(protocol.usesBailianWebSocket("qwen-audio-5-tts"), true);
+  assert.equal(protocol.usesBailianWebSocket("qwen-audio-3.1-tts-flash"), false);
+  assert.equal(protocol.usesBailianWebSocket("qwen-audio-3.0-asr-flash-streaming"), false);
+  assert.equal(protocol.usesBailianWebSocket("some-other-model"), false);
+
+  const urlError = protocol.credentialHttpError(
+    400,
+    '{"code":"InvalidParameter","message":"url error, please check url！ For details, see: https://help.aliyun.com/zh/model-studio/error-code#error-url"}',
+  );
+  assert.equal(urlError.code, "voice_connect_failed");
+  assert.match(urlError.message, /不支持 AOQ/);
+  assert.match(urlError.message, /WebSocket/);
+});
+
 check("HTTP 失败映射：401 / 404 → voice_auth_failed 且给可操作提示", () => {
   const error = protocol.credentialHttpError(
     401,

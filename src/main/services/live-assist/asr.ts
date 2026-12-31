@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { ResolvedVoiceModel } from "../../stores/voice";
 import { AaiAsrAccumulator, AaiAsrSession } from "../voice/assemblyai";
+import { BailianWsAsrSession } from "../voice/bailian-ws";
 import {
   SentenceAccumulator,
   VoiceCancelled,
@@ -12,6 +13,7 @@ import {
   credentialHttpError,
   parseCredentialResponse,
   parseServerEvent,
+  usesBailianWebSocket,
   VolcAsrAccumulator,
 } from "../voice/protocol";
 import { loadAoqSdk, type AoqSdk } from "../voice/sdk";
@@ -23,8 +25,10 @@ import { VolcAsrSession } from "../voice/volcengine";
  *
  * - 火山引擎 / AssemblyAI：直接复用 `voice/` 里已经验证过的官方 WebSocket 会话，
  *   音频源从 AOQ 麦克风换成系统音频 helper 的 stdout。
- * - 阿里云百炼：走 AOQ 引擎的外部音频流（PCM）发布到 ASR 任务轨；与语音面试的
+ * - 阿里云百炼 3.x（AOQ）：走 AOQ 引擎的外部音频流（PCM）发布到 ASR 任务轨；与语音面试的
  *   AOQ 引擎是同一个 native 单例，调用方在启动前需要保证语音面试没在跑。
+ * - 阿里云百炼 4.x（官方 WebSocket，`/api-ws/v1/inference`）：直接走 WS 上行 PCM，
+ *   不碰 AOQ 引擎（helper 的 stdout 就是 16k 单声道 PCM）。
  */
 
 export interface LiveAsrUpdate {
@@ -510,11 +514,53 @@ class BailianLiveAsr implements LiveAsrSession {
   }
 }
 
+/** 百炼官方 WebSocket 识别（qwen-audio-4-asr-streaming）：不依赖 AOQ 引擎。 */
+class BailianWsLiveAsr implements LiveAsrSession {
+  private readonly session: BailianWsAsrSession;
+  private readonly callbacks: LiveAsrCallbacks;
+
+  constructor(target: ResolvedVoiceModel, callbacks: LiveAsrCallbacks) {
+    this.callbacks = callbacks;
+    this.session = new BailianWsAsrSession(target, {
+      onUpdate: (update) => {
+        this.callbacks.onUpdate({
+          interim: update.interim,
+          transcript: update.transcript,
+          final: update.final,
+        });
+      },
+      onFailure: (error) => this.callbacks.onFailure(error),
+    });
+  }
+
+  async start(): Promise<void> {
+    await this.session.connect(START_TIMEOUT_MS);
+    await this.session.start(START_TIMEOUT_MS);
+  }
+
+  append(pcm: Uint8Array): void {
+    this.session.append(pcm);
+  }
+
+  async stop(): Promise<void> {
+    await this.session.finish(STOP_TIMEOUT_MS);
+  }
+
+  abort(): void {
+    this.session.abort();
+  }
+}
+
 export interface CreateLiveAsrOptions {
   /** 百炼 AOQ 引擎的临时工作目录。 */
   workDir: string;
   /** 百炼 SDK 加载器（冒烟脚本可注入假引擎）。 */
   sdk?: () => AoqSdk;
+  /** 百炼官方 WS 会话构造器（冒烟脚本注入假 socket；生产走真实 WebSocket）。 */
+  bailianWsAsr?: (
+    target: ResolvedVoiceModel,
+    callbacks: LiveAsrCallbacks,
+  ) => LiveAsrSession;
 }
 
 export function createLiveAsr(
@@ -527,6 +573,10 @@ export function createLiveAsr(
   }
   if (target.provider === "assemblyai") {
     return new AaiLiveAsr(target, callbacks);
+  }
+  if (usesBailianWebSocket(target.model)) {
+    if (options.bailianWsAsr !== undefined) return options.bailianWsAsr(target, callbacks);
+    return new BailianWsLiveAsr(target, callbacks);
   }
   return new BailianLiveAsr(target, callbacks, {
     workDir: options.workDir,

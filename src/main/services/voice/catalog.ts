@@ -14,7 +14,9 @@ import { VoiceError } from "./protocol";
  * - 模型：百炼「查询模型列表」接口 `GET https://{WorkspaceId}.…maas.aliyuncs.com/api/v1/models`，
  *   按能力筛选。TTS 取 `TTS` 里的 qwen-audio 文生音模型（3.1 起只标 `TTS`，不再标
  *   `Realtime-Text-to-Speech`；Audiogen 的 3.1-tts-next 另走一套协议，排除），
- *   ASR 取 `Realtime-ASR` 里 `qwen-audio-*` 的实时流式模型。Key 只在 main 里用，不出进程。
+ *   ASR 同时查 `Realtime-ASR` 与 `ASR` 两种能力（qwen-audio-4-asr-streaming 只标
+ *   `ASR`，不再标 `Realtime-ASR`），再只留下 `qwen-audio-*-streaming` 的实时流式模型。
+ *   Key 只在 main 里用，不出进程。
  * - 音色：官方「Qwen-Audio-TTS音色列表」页面（Markdown 版）。百炼没有列音色的 REST 接口，
  *   所以这里读文档页；取不到时回落到内置快照，设置页会注明。
  *
@@ -44,8 +46,10 @@ export function buildModelsUrl(endpoint: string, kind: VoiceKind): string {
     params.set("capabilities", "TTS");
     params.set("name", "qwen-audio");
   } else {
-    params.set("capabilities", "Realtime-ASR");
-    // 同一能力下还有 paraformer / fun-asr 等 WebSocket 模型，AOQ 只接 qwen-audio 这一支。
+    // qwen-audio-3.x 的实时模型标 Realtime-ASR，4.x 标 ASR：两种都要查。
+    params.append("capabilities", "Realtime-ASR");
+    params.append("capabilities", "ASR");
+    // 同一能力下还有 paraformer / fun-asr 等模型，这里只取 qwen-audio 这一支。
     params.set("name", "qwen-audio");
   }
   return `https://${normalizeEndpoint(endpoint)}${MODELS_PATH}?${params.toString()}`;
@@ -62,8 +66,8 @@ export function parseModelList(input: unknown, kind: VoiceKind): VoiceModelOptio
   for (const item of models) {
     const id = typeof item.model === "string" ? item.model.trim() : "";
     if (id === "" || seen.has(id)) continue;
-    if (kind === "asr" && !id.startsWith("qwen-audio-")) continue;
-    if (kind === "tts" && !isAoqTtsModel(item, id)) continue;
+    if (kind === "asr" && !isStreamingAsrModel(id)) continue;
+    if (kind === "tts" && !isQwenAudioTtsModel(item, id)) continue;
     seen.add(id);
     options.push({
       id,
@@ -78,10 +82,19 @@ export function parseModelList(input: unknown, kind: VoiceKind): VoiceModelOptio
 }
 
 /**
- * AOQ 的 Qwen-Audio-TTS 任务只发文本。`qwen-audio-3.1-tts-next` 是 Audiogen
+ * 实时流式识别模型：`qwen-audio-4-asr-streaming`、`qwen-audio-3.1-asr-flash-streaming` 等。
+ * 非流式的 `qwen-audio-4-asr` / `-filetrans` / `-message` 走另一套（整段音频 / 对话）接口，
+ * 不能列进来。
+ */
+function isStreamingAsrModel(id: string): boolean {
+  return id.startsWith("qwen-audio-") && id.endsWith("-streaming");
+}
+
+/**
+ * Qwen-Audio-TTS 的实时合成任务只发文本。`qwen-audio-3.1-tts-next` 是 Audiogen
  * （还能输入参考音频，输出整段声景），协议和任务参数都不同，不能列进来。
  */
-function isAoqTtsModel(item: Record<string, unknown>, id: string): boolean {
+function isQwenAudioTtsModel(item: Record<string, unknown>, id: string): boolean {
   if (!id.startsWith("qwen-audio-")) return false;
   const meta = isRecord(item.inference_metadata) ? item.inference_metadata : null;
   if (meta === null) return true;
@@ -169,25 +182,65 @@ export function parseVoiceDoc(markdown: string, model: string): VoiceVoiceOption
   const heading = new RegExp(`^###\\s+${escapeRegExp(model)}\\b.*$`, "m").exec(markdown);
   if (heading === null) return [];
   const rest = markdown.slice(heading.index + heading[0].length);
-  const next = /^#{2,3}\s/m.exec(rest);
+  // 下一个二级～六级标题都算本节结束（4.x 的模型节里有 `#### 语言、方言和口音` 子表）。
+  const next = /^#{2,6}\s/m.exec(rest);
   const section = next === null ? rest : rest.slice(0, next.index);
 
   const seen = new Set<string>();
   const voices: VoiceVoiceOption[] = [];
   for (const row of section.split(/<tr\b[^>]*>/).slice(1)) {
-    const id = readVoiceId(row);
-    if (id === "" || seen.has(id)) continue;
-    seen.add(id);
+    const voice = parseVoiceRow(row);
+    if (voice === null || seen.has(voice.id)) continue;
+    seen.add(voice.id);
+    voices.push(voice);
+  }
+  return voices;
+}
+
+/**
+ * 解析一行音色表格。两种写法：
+ * - 3.x：单个单元格里 `**voice 参数**: <code>...</code>` + `**名称**` / `**性别**` / `**特质**`；
+ * - 4.x：`<td>名称</td><td><code>voice_id\_v4</code></td><td>性别</td><td>功能适配标签</td>`。
+ */
+function parseVoiceRow(row: string): VoiceVoiceOption | null {
+  const labeled = readVoiceId(row);
+  if (labeled !== "") {
     const brand = readField(row, "名称");
     const gender = readField(row, "性别");
     const trait = readField(row, "特质");
-    voices.push({
-      id,
-      name: brand === "" ? id : brand,
+    return {
+      id: labeled,
+      name: brand === "" ? labeled : brand,
       description: [gender, trait].filter((part) => part !== "").join(" · "),
-    });
+    };
   }
-  return voices;
+  const cells = readCells(row);
+  if (cells.length < 4) return null;
+  const id = unescapeId(cells[1] ?? "");
+  if (id === "" || /\s/.test(id)) return null;
+  const name = (cells[0] ?? "").trim();
+  const gender = (cells[2] ?? "").trim();
+  const trait = (cells[3] ?? "").trim();
+  return {
+    id,
+    name: name === "" ? id : name,
+    description: [gender, trait].filter((part) => part !== "").join(" · "),
+  };
+}
+
+/** 表格行的 `<td>` 单元格文本（去标签、还原 `\_`）。 */
+function readCells(row: string): string[] {
+  const cells: string[] = [];
+  for (const match of row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)) {
+    const raw = match[1] ?? "";
+    const text = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    cells.push(unescapeId(text));
+  }
+  return cells;
+}
+
+function unescapeId(value: string): string {
+  return value.replace(/\\_/g, "_").replace(/[\\*]/g, "").trim();
 }
 
 function readVoiceId(row: string): string {
@@ -211,7 +264,7 @@ function readField(row: string, label: string): string {
   for (const pattern of patterns) {
     const match = pattern.exec(row);
     if (match !== null) {
-      return (match[1] ?? "").replace(/[\\*]/g, "").trim();
+      return (match[1] ?? "").replace(/[\\*]/g, "").replace(/\\_/g, "_").trim();
     }
   }
   return "";
@@ -261,10 +314,45 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 内置音色快照：官方文档页取不到时的兜底。只覆盖 AOQ 能用的两个模型，
- * 取值来自 2026-07 的官方音色列表。
+ * 内置音色快照：官方文档页取不到时的兜底。覆盖 qwen-audio-4-tts 与 3.0 的两个模型，
+ * 取值来自官方音色列表。
  */
 export const BUILTIN_VOICES: Record<string, VoiceVoiceOption[]> = {
+  "qwen-audio-4-tts": [
+    { id: "longanlingxin_v4", name: "龙安灵心", description: "女 · 社交陪伴（旗舰音色）" },
+    { id: "longanlingxi_v4", name: "龙安灵希", description: "女 · 社交陪伴（精品中文）" },
+    { id: "longanfengyue_v4", name: "龙安风悦", description: "女 · 社交陪伴（精品中文）" },
+    { id: "tangxiaoning_v4", name: "唐小柠", description: "女 · 小女孩" },
+    { id: "longanhuan_v4", name: "龙安欢", description: "女 · 社交陪伴" },
+    { id: "xunanchuan_v4", name: "许南川", description: "男 · 社交陪伴" },
+    { id: "fangqingyue_v4", name: "方清越", description: "女 · 体育解说" },
+    { id: "hanjinzhou_v4", name: "韩劲舟", description: "男 · 体育解说" },
+    { id: "heyaochen_v4", name: "贺曜辰", description: "男 · 体育解说" },
+    { id: "zhouzhiheng_v4", name: "周知衡", description: "男 · 体育解说" },
+    { id: "chenganhe_v4", name: "程安和", description: "女 · 客服" },
+    { id: "linyujia_v4", name: "林语嘉", description: "女 · 客服" },
+    { id: "qiaoqingyou_v4", name: "乔晴悠", description: "女 · 客服" },
+    { id: "suyuan_v4", name: "苏予安", description: "女 · 客服" },
+    { id: "fangtinglan_v4", name: "方庭岚", description: "女 · 客服" },
+    { id: "chenzhaoyang_v4", name: "陈昭阳", description: "男 · 客服" },
+    { id: "liangmoheng_v4", name: "梁墨衡", description: "男 · 说书人" },
+    { id: "suhuaining_v4", name: "苏怀宁", description: "女 · 有声书" },
+    { id: "chengshuyan_v4", name: "程书晏", description: "男 · 有声书" },
+    { id: "Ethan_v4", name: "Ethan", description: "男 · 英文男声" },
+    { id: "Claire_v4", name: "Claire", description: "女 · 英文女声" },
+    { id: "Beth_v4", name: "Beth", description: "女 · 美式女声" },
+    { id: "Cally_v4", name: "Cally", description: "女 · 美式女声" },
+    { id: "Abby_v4", name: "Abby", description: "女 · 美式女声" },
+    { id: "xuyanchu_v4", name: "许言初", description: "女 · 新闻播报、有声书" },
+    { id: "wenhuaizhi_v4", name: "闻怀之", description: "女 · 新闻播报、有声书、广告营销、客服助手、旁白" },
+    { id: "huozhuoshi_v4", name: "霍拙石", description: "男 · 有声书、广告营销、旁白" },
+    { id: "longxiaoxia_v4", name: "龙小夏", description: "女 · 语音助手" },
+    { id: "yuxiaoyun_v4", name: "于小云", description: "女 · 广告营销、广播、客服助手、旁白" },
+    { id: "anmingyuan_v4", name: "安明远", description: "男 · 广告营销、有声书、旁白" },
+    { id: "longling_v4", name: "龙铃", description: "女 · 童声" },
+    { id: "longniuniu_v4", name: "龙牛牛", description: "男 · 消费电子-儿童有声书" },
+    { id: "longxiu_v4", name: "龙修", description: "男 · 有声书" },
+  ],
   "qwen-audio-3.0-tts-flash": [
     { id: "longanfengyue", name: "龙安风悦", description: "女 · 自然亲切音" },
     { id: "longanyuanfei", name: "龙安元妃", description: "女 · 高傲妃子音" },

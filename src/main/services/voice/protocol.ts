@@ -107,6 +107,27 @@ export function buildCredentialRequest(input: {
   };
 }
 
+/**
+ * 百炼官方 WebSocket 语音接口地址（`/api-ws/v1/inference`）。
+ * 建连时通过 `Authorization: Bearer <API Key>` 鉴权，不需要先换连接凭证。
+ */
+export function buildBailianWsUrl(endpoint: string): string {
+  const host = normalizeHost(endpoint);
+  if (host === "") throw new VoiceError("voice_not_configured", "语音模型还没有填接入域名。");
+  return `wss://${host}/api-ws/v1/inference`;
+}
+
+/**
+ * 百炼 qwen-audio-4 及之后的语音模型只提供官方 WebSocket 接入
+ * （`/api-ws/v1/inference`），AOQ 网关（`/api/v1/webrtc/inference`）会返回
+ * `InvalidParameter: url error`；qwen-audio-3.x 的 tts / asr-streaming 仍走 AOQ。
+ */
+export function usesBailianWebSocket(model: string): boolean {
+  const match = /^qwen-audio-(\d+)/i.exec(model.trim());
+  if (match === null) return false;
+  return Number(match[1]) >= 4;
+}
+
 /** 网关响应 → `AoqConnectConfig` 的字段（`route_index` → `routeIndex`）。 */
 export function parseCredentialResponse(raw: unknown): VoiceCredential {
   if (!isRecord(raw)) {
@@ -162,6 +183,12 @@ export function credentialHttpError(status: number, body: string): VoiceError {
     return new VoiceError(
       "voice_auth_failed",
       `百炼拒绝了这组 API Key（HTTP ${status}）${detail === "" ? "，去设置里检查语音模型。" : `：${detail}`}`,
+    );
+  }
+  if (status === 400 && /url error/i.test(detail)) {
+    return new VoiceError(
+      "voice_connect_failed",
+      `这个模型不支持 AOQ 接入（HTTP 400：${detail}）：qwen-audio-4 系列改走官方 WebSocket，或换成 qwen-audio-3.1 / 3.0 的模型。`,
     );
   }
   if (status === 404) {

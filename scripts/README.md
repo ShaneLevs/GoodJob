@@ -22,7 +22,9 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p3-notify-mail-autofill-smoke.mjs` | 邮箱自动填充纯逻辑 | 域名映射命中时 SMTP/IMAP 一起填好；手改字段不被后续覆盖 |
 | `p4-agent-guard-smoke.mjs` | 浏览器动作 schema | 位置参数拒绝 `-` 开头、`wait` 的 text 例外、tab 目标必须 list 返回、枚举外动作类型层不可构造 |
 | `p5-voice-catalog-smoke.mjs` | 语音模型清单 | 模型列表 URL 筛选条件（TTS / ASR） |
-| `p5-voice-protocol-smoke.mjs` | 语音协议 | 凭证请求 URL、`Authorization: Bearer` 与协议字段 |
+| `p5-voice-protocol-smoke.mjs` | 语音协议 | 凭证请求 URL、`Authorization: Bearer` 与协议字段；百炼官方 WS 地址、4.x/3.x 协议分流、`url error` 可读化 |
+| `p5-bailian-ws-smoke.mjs` | 百炼官方 WebSocket 会话 | TTS / ASR 事件往返、二进制音频收发、`task-failed` 与中断 / 中止收尾 |
+| `p5-bailian-ws-service-smoke.mjs` | 百炼 4.x 编排 | qwen-audio-4-tts / 4-asr-streaming 走官方 WS（不换 AOQ 凭证），3.x 仍走 AOQ |
 | `p5-voice-service-smoke.mjs` | 语音 TTS/ASR 编排 | 假 AOQ 引擎 + 假网关驱动真实 VoiceService，不开麦不联网 |
 | `p5-voice-stretch-smoke.mjs` | AssemblyAI 本机语速变速 | WSOLA 输出时长 = 输入 / speed（0.5–2.0）、音高保持、分块喂入一致、静音 / 极短输入 |
 | `p5-voice-settings-smoke.mjs` | 语音设置 | 阿里云百炼默认值、模型/音色、未配 Key 行为 |
@@ -108,6 +110,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p45-empty-conversation-ui-smoke.mjs` | — | 空对话上连点「新建对话」不叠空记录、切走空对话不留历史、首条消息后才进历史列表、磁盘只剩非空会话文件、浅深色截图到 `logs/p45-empty-conversation-*.png` |
 | `p40-todo-ui-smoke.mjs` | `light|dark` | 待办页：默认方形紧凑月历 42 格 + 每日期单个完成进度饼图（绿/红，数字背景）、点击日期仅变数字颜色并筛选列表、默认隐藏已完成 / 列表头与右键菜单切换、行内无状态标签、日历 / 列表 / 周视图场景化右键菜单、按日期分组列表、放大日历 / 月周切换（事项按优先级多色，完成灰色淡化）、周视图无左侧高亮、拖动改时间落盘、单击打开编辑浮窗、岗位选择弹窗显示搜索 + 公司/薪资/地点（通用 PickerDialog）、备注按钮「打开岗位」跳面板与「前往面试」弹模拟面试、浅深色截图到 `.tmp/p40-todo-ui-shots/` |
 | `p46-skill-run-ui-smoke.mjs` | `light|dark` | Skill 脚本审批卡片：`/` 选中用户 Skill、假模型调 `skill_run`、审批卡片展示实际命令 / 参数 / 源码预览、无「永久允许」按钮、批准后脚本真实执行并回传结果、浅深色截图到 `logs/p46-skill-run-<theme>.png` |
+| `p47-reasoning-effort-slider-ui-smoke.mjs` | `light|dark` | 思考强度滑块：模型弹层里出现三档滑块（低 / 中 / 高）、星空画布实际绘制、点击档位与色相 / 填充推进、键盘 End / ArrowLeft 切档、鼠标拖拽带 `data-dragging` 与果冻形变、松手吸附、浅深色截图到 `logs/p47-reasoning-effort-slider-<theme>.png` |
 
 ## 打包实例 / 特殊环境 / 真实 EGO E2E
 

@@ -23,6 +23,7 @@ import {
   type LiveAsrSession,
   type LiveAsrUpdate,
 } from "./asr";
+import { usesBailianWebSocket } from "../voice/protocol";
 import { spawnAudioHelper, type AudioHelper } from "./helper";
 import { searchCorpus } from "./matcher";
 import { QuestionTracker } from "./question";
@@ -351,7 +352,7 @@ export class LiveAssistService {
       }
       if (token !== this.token) return this.getState();
 
-      if (target.provider === "bailian") {
+      if (target.provider === "bailian" && !usesBailianWebSocket(target.model)) {
         const voicePhase = this.deps.voice.getState().phase;
         if (voicePhase !== "idle") {
           throw new Error("模拟面试的语音会话正在进行：先结束或停止语音面试，再用提词器。");

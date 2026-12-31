@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { WebSocket } from "node:http";
 
 import type { ResolvedVoiceModel } from "../../stores/voice";
 import {
@@ -19,21 +18,22 @@ import {
   parseVolcAsrEvent,
   parseVolcTtsEvent,
 } from "./protocol";
+import { VoiceSocket } from "./ws";
 
 /*
  * 火山引擎（豆包语音）的 WebSocket 会话封装。
  *
  * 这里只管「连上 → 发事件 → 收事件」，音频设备 I/O 留在 `index.ts`：合成得到的
  * PCM 通过回调交给 AOQ 外部音频流播放，识别的 PCM 由 AOQ 采集帧回调推给会话。
- * Node 24 自带 WHATWG WebSocket（`node:http` 的同一实现），用非标准 `headers`
- * 初始化项传 `X-Api-Key`，不额外引入 `ws` 依赖。
+ * 底层 WebSocket 与百炼官方 WS 接口共用 `VoiceSocket`（`ws.ts`）。
  */
-
-type Socket = InstanceType<typeof WebSocket>;
 
 const OPEN_TIMEOUT_MS = 15_000;
 /** 16k / 单声道 / 16-bit 的 20ms 音频 = 640 字节。 */
 const ASR_CHUNK_BYTES = 640;
+
+const VOLC_AUTH_HINT =
+  "去控制台确认 Key 属于语音服务，并且已经开通豆包语音模型。";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -69,134 +69,13 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, error: VoiceErro
   });
 }
 
-/** 一条最小的 JSON 文本帧 WebSocket：连接、收发、错误统一翻成 `VoiceError`。 */
-class VolcSocket {
-  private readonly socket: Socket;
-  private readonly messages: ((raw: string) => void)[] = [];
-  private readonly closes: ((code: number, reason: string) => void)[] = [];
-  private readonly errors: ((error: VoiceError) => void)[] = [];
-  private opened = false;
-  private closed = false;
-
-  constructor(url: string, headers: Record<string, string>) {
-    this.socket = new WebSocket(url, { headers });
-    this.socket.addEventListener("message", (event) => {
-      const raw = readMessageText(event.data);
-      if (raw === null) return;
-      for (const handler of this.messages) handler(raw);
-    });
-    this.socket.addEventListener("close", (event) => {
-      this.closed = true;
-      for (const handler of this.closes) handler(event.code, event.reason);
-    });
-    this.socket.addEventListener("error", (event) => {
-      const error = socketError(event);
-      for (const handler of this.errors) handler(error);
-    });
-  }
-
-  open(timeoutMs = OPEN_TIMEOUT_MS): Promise<void> {
-    if (this.opened) return Promise.resolve();
-    if (this.closed) {
-      return Promise.reject(
-        new VoiceError("voice_connect_failed", "火山引擎语音连接已经断开，请重试。"),
-      );
-    }
-    return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        cleanup();
-        reject(new VoiceError("voice_connect_failed", "连接火山引擎语音服务超时（15 秒）。"));
-        this.close();
-      }, timeoutMs);
-      const onOpen = (): void => {
-        cleanup();
-        this.opened = true;
-        resolve();
-      };
-      const onError = (event: unknown): void => {
-        cleanup();
-        reject(socketError(event));
-      };
-      const onClose = (): void => {
-        cleanup();
-        reject(new VoiceError("voice_connect_failed", "火山引擎语音服务在握手阶段关闭了连接。"));
-      };
-      const cleanup = (): void => {
-        clearTimeout(timer);
-        this.socket.removeEventListener("open", onOpen);
-        this.socket.removeEventListener("error", onError);
-        this.socket.removeEventListener("close", onClose);
-      };
-      this.socket.addEventListener("open", onOpen);
-      this.socket.addEventListener("error", onError);
-      this.socket.addEventListener("close", onClose);
-    });
-  }
-
-  send(event: unknown): void {
-    if (!this.opened || this.closed || this.socket.readyState !== WebSocket.OPEN) {
-      throw new VoiceError("voice_connect_failed", "火山引擎语音连接还没有就绪。");
-    }
-    this.socket.send(JSON.stringify(event));
-  }
-
-  sendRaw(data: string): void {
-    if (!this.opened || this.closed || this.socket.readyState !== WebSocket.OPEN) return;
-    this.socket.send(data);
-  }
-
-  onMessage(handler: (raw: string) => void): void {
-    this.messages.push(handler);
-  }
-
-  onClose(handler: (code: number, reason: string) => void): void {
-    this.closes.push(handler);
-  }
-
-  onError(handler: (error: VoiceError) => void): void {
-    this.errors.push(handler);
-  }
-
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    try {
-      this.socket.close();
-    } catch {
-      // 已经断开：忽略。
-    }
-  }
-}
-
-function readMessageText(data: unknown): string | null {
-  if (typeof data === "string") return data;
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
-  if (ArrayBuffer.isView(data)) {
-    return Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("utf8");
-  }
-  if (Buffer.isBuffer(data)) return data.toString("utf8");
-  return null;
-}
-
-function socketError(event: unknown): VoiceError {
-  const detail =
-    typeof (event as { error?: unknown }).error === "object" &&
-    (event as { error?: unknown }).error !== null
-      ? ((event as { error: Error }).error.message ?? "")
-      : typeof (event as { message?: unknown }).message === "string"
-        ? (event as { message: string }).message
-        : "";
-  const message = detail.trim() === "" ? "网络连接失败" : detail.trim();
-  if (/\b(401|403)\b|unauthor/i.test(message)) {
-    return new VoiceError(
-      "voice_auth_failed",
-      "火山引擎拒绝了这组 API Key：去控制台确认 Key 属于语音服务，并且已经开通豆包语音模型。",
-    );
-  }
-  return new VoiceError(
-    "voice_connect_failed",
-    `连不上火山引擎语音服务（${message}）：检查网络、API Key 与语音模型开通情况。`,
-  );
+function openSocket(url: string, headers: Record<string, string>): VoiceSocket {
+  return new VoiceSocket({
+    url,
+    headers,
+    service: "火山引擎",
+    authHint: VOLC_AUTH_HINT,
+  });
 }
 
 // —— 语音合成 ——
@@ -209,7 +88,7 @@ export interface VolcTtsCallbacks {
 }
 
 export class VolcTtsSession {
-  private readonly socket: VolcSocket;
+  private readonly socket: VoiceSocket;
   private readonly ready = deferred<void>();
   private readonly final = deferred<void>();
   private readonly callbacks: VolcTtsCallbacks;
@@ -218,11 +97,13 @@ export class VolcTtsSession {
 
   constructor(target: ResolvedVoiceModel, callbacks: VolcTtsCallbacks) {
     this.callbacks = callbacks;
-    this.socket = new VolcSocket(buildVolcTtsUrl(target.endpoint, target.voice), {
+    this.socket = openSocket(buildVolcTtsUrl(target.endpoint, target.voice), {
       "X-Api-Key": target.apiKey,
       "X-Request-Id": randomUUID(),
     });
-    this.socket.onMessage((raw) => this.handle(raw));
+    this.socket.onMessage((message) => {
+      if (message.kind === "text") this.handle(message.text);
+    });
     this.socket.onClose((code, reason) => {
       if (this.closedByUser || this.finished) return;
       const detail =
@@ -241,7 +122,7 @@ export class VolcTtsSession {
 
   /** 发送 init 并等服务端 ready。 */
   async start(model: string, timeoutMs: number, speed?: number): Promise<void> {
-    this.socket.send(buildVolcTtsInit(model, speed));
+    this.socket.sendJson(buildVolcTtsInit(model, speed));
     await withTimeout(
       this.ready.promise,
       timeoutMs,
@@ -252,13 +133,13 @@ export class VolcTtsSession {
   sendText(text: string): void {
     for (const chunk of chunkText(text)) {
       if (chunk === "") continue;
-      this.socket.send(buildVolcTtsText(chunk));
+      this.socket.sendJson(buildVolcTtsText(chunk));
     }
   }
 
   /** 发送 close，等 `final(reason=CLOSED)` 表示所有音频已返回。 */
   async finish(timeoutMs: number): Promise<void> {
-    this.socket.send(buildVolcTtsClose());
+    this.socket.sendJson(buildVolcTtsClose());
     await withTimeout(
       this.final.promise,
       timeoutMs,
@@ -270,7 +151,7 @@ export class VolcTtsSession {
   interrupt(): void {
     this.closedByUser = true;
     try {
-      this.socket.send(buildVolcTtsInterrupt());
+      this.socket.sendJson(buildVolcTtsInterrupt());
     } catch {
       // 已经断开：忽略。
     }
@@ -331,7 +212,7 @@ export interface VolcAsrCallbacks {
 }
 
 export class VolcAsrSession {
-  private readonly socket: VolcSocket;
+  private readonly socket: VoiceSocket;
   private readonly created = deferred<void>();
   private readonly closed = deferred<void>();
   private readonly callbacks: VolcAsrCallbacks;
@@ -343,10 +224,12 @@ export class VolcAsrSession {
 
   constructor(target: ResolvedVoiceModel, callbacks: VolcAsrCallbacks) {
     this.callbacks = callbacks;
-    this.socket = new VolcSocket(buildVolcAsrUrl(target.endpoint), {
+    this.socket = openSocket(buildVolcAsrUrl(target.endpoint), {
       "X-Api-Key": target.apiKey,
     });
-    this.socket.onMessage((raw) => this.handle(raw));
+    this.socket.onMessage((message) => {
+      if (message.kind === "text") this.handle(message.text);
+    });
     this.socket.onClose((code, reason) => {
       if (this.closedByUser || this.finished) return;
       const detail = reason.trim() === "" ? `连接已关闭（${code === 0 ? "未知" : code}）` : reason.trim();
@@ -364,7 +247,7 @@ export class VolcAsrSession {
 
   /** 发送 session.create 并等 session.created；之后才能上传音频。 */
   async start(model: string, timeoutMs: number): Promise<void> {
-    this.socket.send(buildVolcAsrCreate({ model, eventId: randomUUID() }));
+    this.socket.sendJson(buildVolcAsrCreate({ model, eventId: randomUUID() }));
     await withTimeout(
       this.created.promise,
       timeoutMs,
@@ -394,7 +277,7 @@ export class VolcAsrSession {
       this.sendPcm(this.pending);
       this.pending = new Uint8Array(0);
     }
-    this.socket.send(buildVolcAsrClose(randomUUID()));
+    this.socket.sendJson(buildVolcAsrClose(randomUUID()));
     await withTimeout(
       this.closed.promise,
       timeoutMs,
@@ -419,7 +302,7 @@ export class VolcAsrSession {
 
   private sendPcm(pcm: Uint8Array): void {
     try {
-      this.socket.send(
+      this.socket.sendJson(
         buildVolcAsrAppend(Buffer.from(pcm).toString("base64"), randomUUID()),
       );
     } catch {
