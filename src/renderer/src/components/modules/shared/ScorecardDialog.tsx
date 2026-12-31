@@ -13,6 +13,7 @@ import type {
 } from "@shared/types";
 
 import { Badge } from "@/components/ui/badge";
+import { RankBarChart } from "@/components/ui/chart";
 import {
   Dialog,
   DialogContent,
@@ -334,20 +335,26 @@ function ReportBody({
                     <span className="tabular-nums">{dimension.score}</span>
                   </Badge>
                 </div>
-                {/* 进度条宽度是数据驱动的几何属性，用 style 表达（颜色仍是 token）。 */}
-                <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className={cn(
-                      "h-full rounded-full",
-                      dimension.score >= 75
-                        ? "bg-emerald-600 dark:bg-emerald-500"
-                        : dimension.score >= 50
-                          ? "bg-amber-500 dark:bg-amber-400"
-                          : "bg-rose-500 dark:bg-rose-400",
-                    )}
-                    style={{ width: `${Math.max(0, Math.min(100, dimension.score))}%` }}
-                  />
-                </div>
+                <RankBarChart
+                  className="mb-2"
+                  hideCategoryAxis
+                  max={100}
+                  barSize={8}
+                  height={16}
+                  items={[
+                    {
+                      label: dimension.name,
+                      value: Math.max(0, Math.min(100, dimension.score)),
+                      display: `${dimension.score}`,
+                      color:
+                        dimension.score >= 75
+                          ? "#10b981"
+                          : dimension.score >= 50
+                            ? "#f59e0b"
+                            : "#f43f5e",
+                    },
+                  ]}
+                />
                 <p className="text-xs leading-relaxed text-muted-foreground">{dimension.comment}</p>
               </div>
             ))}
@@ -435,20 +442,22 @@ function TraceDimension({ label, component }: { label: string; component: JobMat
           {component.score} / {component.maxScore}
         </span>
       </div>
-      {/* 进度条宽度是数据驱动的几何属性，用 style 表达（颜色仍是 token）。 */}
-      <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-muted">
-        <div
-          className={cn(
-            "h-full rounded-full",
-            percent >= 75
-              ? "bg-emerald-600 dark:bg-emerald-500"
-              : percent >= 50
-                ? "bg-amber-500 dark:bg-amber-400"
-                : "bg-rose-500 dark:bg-rose-400",
-          )}
-          style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
-        />
-      </div>
+      <RankBarChart
+        className="mb-2"
+        hideCategoryAxis
+        max={100}
+        barSize={8}
+        height={16}
+        items={[
+          {
+            label,
+            value: Math.max(0, Math.min(100, percent)),
+            display: `${component.score} / ${component.maxScore}`,
+            color:
+              percent >= 75 ? "#10b981" : percent >= 50 ? "#f59e0b" : "#f43f5e",
+          },
+        ]}
+      />
       <p className="text-xs leading-relaxed text-muted-foreground">{component.evidence}</p>
     </div>
   );

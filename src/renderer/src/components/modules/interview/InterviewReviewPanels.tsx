@@ -363,7 +363,10 @@ function DimensionCard({
         )}
       </div>
       {!unassessed && (
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        <div
+          className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted"
+          title={`${dimension.name} ${dimension.score}/100`}
+        >
           <div
             className="h-full rounded-full bg-primary/80"
             style={{ width: `${dimension.score}%` }}

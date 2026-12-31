@@ -362,6 +362,153 @@ function getPayloadConfigFromPayload(
   return configLabelKey in config ? config[configLabelKey] : config[key]
 }
 
+
+
+
+/**
+ * 横向柱状图：给卡片里的「分类 + 数值」排行 / 覆盖率列表用。
+ * 走 Recharts（坐标轴 + 悬停提示 + 柱尾数值），替代手写进度条。
+ */
+function RankBarChart({
+  items,
+  max,
+  unit,
+  className,
+  labelWidth,
+  barSize = 12,
+  hideCategoryAxis = false,
+  hideValueLabel = false,
+  height,
+}: {
+  items: {
+    label: string
+    value: number
+    /** 柱尾与提示里显示的文案；不传则显示数值（+ 单位）。 */
+    display?: string
+    /** 提示里的完整标题，默认用 label。 */
+    title?: string
+    /** 覆盖该柱填充色（token / color-mix / hex）。 */
+    color?: string
+    /** 值为 0 或次要项时淡化柱色。 */
+    muted?: boolean
+  }[]
+  max?: number
+  /** 提示里的单位后缀，如「个」「家」。 */
+  unit?: string
+  className?: string
+  labelWidth?: number
+  barSize?: number
+  /** 标签行已经在外面时隐藏分类轴（单条场景）。 */
+  hideCategoryAxis?: boolean
+  /** 柱尾数值与外面标签行重复时隐藏。 */
+  hideValueLabel?: boolean
+  height?: number
+}) {
+  if (items.length === 0) {
+    return <p className="text-xs text-muted-foreground">暂无数据。</p>
+  }
+  const peak = Math.max(1, max ?? Math.max(...items.map((item) => item.value), 0))
+  // 10px 字号下：CJK 约 10px、其余约 6px。分类轴宽度按最长标签自适应（上限 168），
+  // 超长再按可用宽度截断，避免分类名被 SVG 裁掉。
+  const textWidth = (text: string): number => {
+    let width = 0
+    for (let i = 0; i < text.length; i += 1) {
+      width += text.charCodeAt(i) > 0x2e80 ? 10 : 6
+    }
+    return width
+  }
+  const axisWidth =
+    labelWidth ??
+    Math.min(168, Math.max(48, Math.max(...items.map((item) => textWidth(item.label))) + 14))
+  const budget = Math.max(24, axisWidth - 8)
+  const fit = (text: string): string => {
+    if (textWidth(text) <= budget) return text
+    let used = 0
+    for (let i = 0; i < text.length; i += 1) {
+      used += text.charCodeAt(i) > 0x2e80 ? 10 : 6
+      if (used > budget) return `${text.slice(0, i)}…`
+    }
+    return text
+  }
+  const data = items.map((item) => ({
+    ...item,
+    fill:
+      item.color ??
+      (item.muted
+        ? "color-mix(in oklab, var(--primary) 25%, transparent)"
+        : "var(--color-value)"),
+    tickLabel: fit(item.label),
+    valueLabel: hideValueLabel
+      ? ""
+      : (item.display ?? `${item.value}${unit !== undefined ? ` ${unit}` : ""}`),
+  }))
+  return (
+    <ChartContainer
+      config={{ value: { label: unit ?? "数量", color: "var(--primary)" } }}
+      className={cn("aspect-auto w-full min-w-0", className)}
+      style={{ height: height ?? items.length * 28 + 8 }}
+    >
+      <RechartsPrimitive.BarChart
+        accessibilityLayer
+        layout="vertical"
+        data={data}
+        margin={{ top: 0, right: hideValueLabel ? 4 : 52, left: 0, bottom: 0 }}
+      >
+        <RechartsPrimitive.XAxis type="number" hide domain={[0, peak]} />
+        <RechartsPrimitive.YAxis
+          type="category"
+          dataKey="tickLabel"
+          width={hideCategoryAxis ? 0 : axisWidth}
+          tickLine={false}
+          axisLine={false}
+          tickMargin={4}
+          tick={hideCategoryAxis ? false : { fontSize: 10 }}
+        />
+        <ChartTooltip
+          cursor={false}
+          content={
+            <ChartTooltipContent
+              hideLabel
+              nameKey="value"
+              formatter={(_value, _name, item) => {
+                const row = (item?.payload ?? {}) as {
+                  title?: string
+                  label?: string
+                  value?: number
+                  valueLabel?: string
+                }
+                return (
+                  <span className="tabular-nums">
+                    {row.title ?? row.label} ·{" "}
+                    {row.valueLabel ?? `${row.value}${unit !== undefined ? ` ${unit}` : ""}`}
+                  </span>
+                )
+              }}
+            />
+          }
+        />
+        <RechartsPrimitive.Bar
+          dataKey="value"
+          radius={[0, 4, 4, 0]}
+          barSize={barSize}
+          isAnimationActive={false}
+        >
+          {data.map((row) => (
+            <RechartsPrimitive.Cell key={row.label} fill={row.fill} />
+          ))}
+          <RechartsPrimitive.LabelList
+            dataKey="valueLabel"
+            position="right"
+            offset={6}
+            className="fill-muted-foreground"
+            fontSize={10}
+          />
+        </RechartsPrimitive.Bar>
+      </RechartsPrimitive.BarChart>
+    </ChartContainer>
+  )
+}
+
 export {
   ChartContainer,
   ChartTooltip,
@@ -369,4 +516,5 @@ export {
   ChartLegend,
   ChartLegendContent,
   ChartStyle,
+  RankBarChart,
 }

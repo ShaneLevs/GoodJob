@@ -17,6 +17,7 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
+  RankBarChart,
   type ChartConfig,
 } from "@/components/ui/chart";
 import {
@@ -64,28 +65,29 @@ const TOKEN_KINDS: {
   kind: TokenKind;
   label: string;
   dot: string;
-  bar: string;
+  /** 图表填充色（RankBarChart / 图例共用）。 */
+  hex: string;
   text: string;
 }[] = [
   {
     kind: "input",
     label: "输入",
     dot: "bg-sky-500",
-    bar: "bg-sky-500",
+    hex: "#0ea5e9",
     text: "text-sky-600 dark:text-sky-400",
   },
   {
     kind: "output",
     label: "输出",
     dot: "bg-emerald-500",
-    bar: "bg-emerald-500",
+    hex: "#10b981",
     text: "text-emerald-600 dark:text-emerald-400",
   },
   {
     kind: "cache",
     label: "缓存",
     dot: "bg-amber-500",
-    bar: "bg-amber-500",
+    hex: "#f59e0b",
     text: "text-amber-600 dark:text-amber-400",
   },
 ];
@@ -517,26 +519,21 @@ function BreakdownCard({ summary }: { summary: UsageSummary }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div
-          role="progressbar"
-          aria-label="输入 / 输出 / 缓存 Token 占比"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          className="flex h-2.5 w-full overflow-hidden rounded-xl bg-muted"
-        >
-          {TOKEN_KINDS.map((item) => {
+        <RankBarChart
+          max={total}
+          items={TOKEN_KINDS.map((item) => {
             const value = summary.totals[item.kind];
             const percent = partPercent(value, total);
-            return (
-              <div
-                key={item.kind}
-                className={cn("h-full transition-[width]", item.bar)}
-                style={{ width: `${percent}%` }}
-                title={`${item.label} ${formatPercent(percent)}`}
-              />
-            );
+            return {
+              label: item.label,
+              value,
+              display: `${formatCompactTokenCount(value)} · ${formatPercent(percent)}`,
+              title: `${item.label} ${formatPercent(percent)}`,
+              color: item.hex,
+              muted: value === 0,
+            };
           })}
-        </div>
+        />
         <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2">
           {TOKEN_KINDS.map((item) => {
             const value = summary.totals[item.kind];

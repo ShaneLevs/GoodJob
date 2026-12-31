@@ -5,7 +5,7 @@
  * 覆盖：左栏出现「求职面板」并进入模块页 → 种子数据渲染出全部卡片（漏斗图 / 阶段分布
  * 环形图 / 匹配度雷达与城市筛选 / 投递材料 / 简历评分雷达 / 面试复盘与趋势 / 岗位来源 /
  * 公司调研 / 语料库 / 简历）→ 时间范围切换（近 7 天 / 全部）→ 浅色与深色截图。
- * 截图：.tmp/p37-stats-ui-shots/stats-<mode>-top.png / stats-<mode>-bottom.png。
+ * 截图：.tmp/p37-stats-ui-shots/stats-<mode>-top.png / -materials.png / -mid.png / -bottom.png。
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -544,6 +544,50 @@ try {
     })()`),
     "求职漏斗用漏斗图、阶段分布用环形图、两张雷达图已渲染",
   );
+  assert(
+    await evaluate(`(() => {
+      const root = window.__activeModule();
+      const card = [...root.querySelectorAll('[data-slot="card"]')].find((el) =>
+        (el.querySelector('[data-slot="card-title"]')?.textContent ?? "").includes("投递材料覆盖"),
+      );
+      if (!card) return false;
+      const bars = card.querySelectorAll(".recharts-bar-rectangle");
+      return bars.length >= 5;
+    })()`),
+    "投递材料覆盖改用柱状图（5 根柱）",
+  );
+  assert(
+    await evaluate(`(() => {
+      const root = window.__activeModule();
+      const card = [...root.querySelectorAll('[data-slot="card"]')].find((el) =>
+        (el.querySelector('[data-slot="card-title"]')?.textContent ?? "").includes("投递材料覆盖"),
+      );
+      if (!card) return false;
+      return (
+        card.querySelectorAll('.recharts-radial-bar-background, [role="progressbar"]').length === 0 &&
+        card.querySelectorAll('[data-slot="data-bar-list"]').length === 0
+      );
+    })()`),
+    "投递材料覆盖不再用进度条",
+  );
+  assert(
+    await evaluate(`(() => {
+      const root = window.__activeModule();
+      const card = [...root.querySelectorAll('[data-slot="card"]')].find((el) =>
+        (el.querySelector('[data-slot="card-title"]')?.textContent ?? "").includes("投递材料覆盖"),
+      );
+      const text = card?.innerText ?? "";
+      return !text.includes("已评估匹配度") && !text.includes("自我介绍已确认");
+    })()`),
+    "投递材料覆盖卡片底部不再重复数值明细列表",
+  );
+  assert(
+    await evaluate(`(() => {
+      const root = window.__activeModule();
+      return root.querySelectorAll(".recharts-bar").length >= 6;
+    })()`),
+    "匹配度分布 / 岗位来源 / 公司分布 / 材料覆盖都渲染为柱状图",
+  );
   assert(!text.includes("Token 用量"), "顶部与卡片里不再展示 Token 用量");
   assert(!text.includes("活动热力图"), "不再展示活动热力图");
   assert(text.includes("高级前端工程师") === false, "统计页只展示聚合数字与分布，不罗列岗位标题");
@@ -564,6 +608,20 @@ try {
   await sleep(500);
   const midShot = await send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(path.join(shotsDir, `stats-${mode}-top.png`), Buffer.from(midShot.data, "base64"));
+
+  assert(
+    await evaluate(`(() => {
+      const root = window.__activeModule();
+      const heading = [...root.querySelectorAll('[data-slot="card-title"]')].find((el) => (el.textContent ?? "").includes("投递材料覆盖"));
+      if (!heading) return false;
+      heading.closest('[data-slot="card"]')?.scrollIntoView({ block: "start" });
+      return true;
+    })()`),
+    "滚动到投递材料覆盖卡片",
+  );
+  await sleep(400);
+  const materialsShot = await send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(path.join(shotsDir, `stats-${mode}-materials.png`), Buffer.from(materialsShot.data, "base64"));
 
   assert(
     await evaluate(`(() => {

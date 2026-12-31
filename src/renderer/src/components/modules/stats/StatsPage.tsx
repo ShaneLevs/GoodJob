@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ChartBar, CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
+  Cell,
   Funnel,
   FunnelChart,
+  LabelList,
   Line,
   LineChart,
   Pie,
@@ -32,6 +36,7 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
+  RankBarChart,
   type ChartConfig,
 } from "@/components/ui/chart";
 import {
@@ -69,6 +74,31 @@ const INTERVIEW_CHART_CONFIG = {
 
 const MATCH_RADAR_CHART_CONFIG = {
   score: { label: "平均分", color: "var(--primary)" },
+} satisfies ChartConfig;
+
+const MATERIALS_CHART_CONFIG = {
+  count: { label: "岗位数", color: "var(--primary)" },
+  percent: { label: "覆盖率", color: "var(--primary)" },
+} satisfies ChartConfig;
+
+const INTERVIEW_DIM_CHART_CONFIG = {
+  average: { label: "平均分", color: "var(--primary)" },
+} satisfies ChartConfig;
+
+const VERDICT_CHART_CONFIG = {
+  count: { label: "题数", color: "var(--primary)" },
+  strong: { label: "表现突出", color: "#10b981" },
+  mixed: { label: "表现一般", color: "#f59e0b" },
+  weak: { label: "待提升", color: "#f43f5e" },
+} satisfies ChartConfig;
+
+const CORPUS_CHART_CONFIG = {
+  count: { label: "卡片数", color: "var(--primary)" },
+  answered: { label: "已回答", color: "var(--primary)" },
+  unanswered: {
+    label: "未回答",
+    color: "color-mix(in oklab, var(--muted-foreground) 30%, transparent)",
+  },
 } satisfies ChartConfig;
 
 const RESUME_RADAR_CHART_CONFIG = {
@@ -781,12 +811,17 @@ function MatchScoreCard({ stats }: { stats: DashboardStats }) {
 function MaterialsCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs: number }) {
   const match = stats.match;
   const coverage = [
-    { label: "已评估匹配度", value: match.evaluated },
-    { label: "招呼语已生成", value: match.greetingGenerated },
-    { label: "招呼语已确认", value: match.greetingConfirmed },
-    { label: "自我介绍已生成", value: match.selfIntroGenerated },
-    { label: "自我介绍已确认", value: match.selfIntroConfirmed },
+    { label: "已评估匹配度", short: "匹配度", value: match.evaluated },
+    { label: "招呼语已生成", short: "招呼语\n生成", value: match.greetingGenerated },
+    { label: "招呼语已确认", short: "招呼语\n确认", value: match.greetingConfirmed },
+    { label: "自我介绍已生成", short: "自我介绍\n生成", value: match.selfIntroGenerated },
+    { label: "自我介绍已确认", short: "自我介绍\n确认", value: match.selfIntroConfirmed },
   ];
+  const coverageData = coverage.map((item) => ({
+    ...item,
+    count: item.value,
+    percent: totalJobs > 0 ? (item.value / totalJobs) * 100 : 0,
+  }));
   return (
     <Panel
       title="投递材料覆盖"
@@ -796,16 +831,78 @@ function MaterialsCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs:
         {totalJobs === 0 ? (
           <EmptyHint text="还没有岗位，暂无覆盖数据。" />
         ) : (
-          <div className="flex flex-col gap-3">
-            {coverage.map((item) => (
-              <CoverageRow
-                key={item.label}
-                label={item.label}
-                count={item.value}
-                total={totalJobs}
+          <ChartContainer
+            config={MATERIALS_CHART_CONFIG}
+            className="aspect-auto h-[220px] w-full min-w-0"
+          >
+            <BarChart accessibilityLayer data={coverageData} margin={{ top: 16, right: 4, left: 0 }}>
+              <CartesianGrid vertical={false} />
+              <XAxis
+                dataKey="short"
+                tickLine={false}
+                axisLine={false}
+                tickMargin={6}
+                interval={0}
+                height={46}
+                tick={<MaterialsAxisTick />}
               />
-            ))}
-          </div>
+              <YAxis
+                domain={[0, 100]}
+                ticks={[0, 25, 50, 75, 100]}
+                tickLine={false}
+                axisLine={false}
+                width={34}
+                tickFormatter={(value: number) => `${value}%`}
+              />
+              <ChartTooltip
+                cursor={false}
+                content={
+                  <ChartTooltipContent
+                    hideLabel
+                    nameKey="count"
+                    formatter={(value, _name, item) => {
+                      const row = (item?.payload ?? {}) as {
+                        label?: string;
+                        count?: number;
+                        percent?: number;
+                      };
+                      return (
+                        <span className="tabular-nums">
+                          {row.label} · {row.count ?? Number(value)} / {totalJobs} ·{" "}
+                          {formatPercent(row.percent ?? 0)}
+                        </span>
+                      );
+                    }}
+                  />
+                }
+              />
+              <Bar
+                dataKey="percent"
+                radius={[4, 4, 0, 0]}
+                maxBarSize={38}
+                isAnimationActive={false}
+              >
+                {coverageData.map((row) => (
+                  <Cell
+                    key={row.label}
+                    fill={
+                      row.count > 0
+                        ? "var(--color-percent)"
+                        : "color-mix(in oklab, var(--muted-foreground) 18%, transparent)"
+                    }
+                  />
+                ))}
+                <LabelList
+                  dataKey="percent"
+                  position="top"
+                  offset={4}
+                  className="fill-muted-foreground"
+                  fontSize={10}
+                  formatter={(value) => formatPercent(Number(value))}
+                />
+              </Bar>
+            </BarChart>
+          </ChartContainer>
         )}
         <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
           <div className="flex items-baseline justify-between gap-2">
@@ -828,6 +925,34 @@ function MaterialsCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs:
         </div>
       </div>
     </Panel>
+  );
+}
+
+type AxisTickProps = {
+  x?: number | string;
+  y?: number | string;
+  payload?: { value?: string | number };
+};
+
+/** 柱状图 X 轴：标签用 \n 拆行，避免窄卡片里五个分类名互相遮挡。 */
+function MaterialsAxisTick({ x, y, payload }: AxisTickProps) {
+  const lines = String(payload?.value ?? "").split("\n");
+  return (
+    <g transform={`translate(${Number(x ?? 0)},${Number(y ?? 0)})`}>
+      <text
+        x={0}
+        y={10}
+        textAnchor="middle"
+        className="fill-muted-foreground"
+        fontSize={10}
+      >
+        {lines.map((line, index) => (
+          <tspan key={line} x={0} dy={index === 0 ? 0 : 11}>
+            {line}
+          </tspan>
+        ))}
+      </text>
+    </g>
   );
 }
 
@@ -863,25 +988,81 @@ function InterviewReviewCard({ stats }: { stats: DashboardStats }) {
             <p className="text-xs text-muted-foreground">还没有带四维分数的复盘。</p>
           ) : (
             <div className="flex flex-col gap-2.5">
-              {review.dimensions.map((dim) => (
-                <div key={dim.id} className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="text-foreground/80">{dim.name}</span>
-                    <span className="whitespace-nowrap tabular-nums text-muted-foreground">
-                      {dim.average === null ? "—" : `${dim.average} / 100`}
-                      {dim.count > 0 && (
-                        <span className="ml-1.5 text-[11px]">（{dim.count} 场）</span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary/70"
-                      style={{ width: `${dim.average ?? 0}%` }}
+              <ChartContainer
+                config={INTERVIEW_DIM_CHART_CONFIG}
+                className="aspect-auto h-[168px] w-full min-w-0"
+              >
+                <BarChart
+                  accessibilityLayer
+                  data={review.dimensions.map((dim) => ({
+                    name: dim.name,
+                    average: dim.average,
+                    count: dim.count,
+                  }))}
+                  margin={{ top: 16, right: 4, left: 0 }}
+                >
+                  <CartesianGrid vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={6}
+                    interval={0}
+                    tick={{ fontSize: 10 }}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    tickLine={false}
+                    axisLine={false}
+                    width={30}
+                    tickCount={5}
+                  />
+                  <ChartTooltip
+                    cursor={false}
+                    content={
+                      <ChartTooltipContent
+                        hideLabel
+                        nameKey="average"
+                        formatter={(value, _name, item) => {
+                          const row = (item?.payload ?? {}) as {
+                            name?: string;
+                            average?: number | null;
+                            count?: number;
+                          };
+                          const num = Number(value);
+                          return (
+                            <span className="tabular-nums">
+                              {row.name ?? "维度"} ·{" "}
+                              {row.average === null || row.average === undefined
+                                ? "—"
+                                : `${num} / 100`}
+                              {(row.count ?? 0) > 0 ? ` · ${row.count} 场` : ""}
+                            </span>
+                          );
+                        }}
+                      />
+                    }
+                  />
+                  <Bar
+                    dataKey="average"
+                    fill="var(--color-average)"
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={34}
+                    isAnimationActive={false}
+                  >
+                    <LabelList
+                      dataKey="average"
+                      position="top"
+                      offset={4}
+                      className="fill-muted-foreground"
+                      fontSize={10}
+                      formatter={(value) =>
+                        value === null || value === undefined ? "" : `${Number(value)}`
+                      }
                     />
-                  </div>
-                </div>
-              ))}
+                  </Bar>
+                </BarChart>
+              </ChartContainer>
             </div>
           )}
         </div>
@@ -895,30 +1076,76 @@ function InterviewReviewCard({ stats }: { stats: DashboardStats }) {
               还没有逐题复盘记录；结构化复盘生成后，这里会统计已复盘题目中表现突出 / 一般 / 待提升的比例。
             </p>
           ) : (
-            <>
-              <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full bg-emerald-500"
-                  style={{ width: `${(review.verdicts.strong / verdictTotal) * 100}%` }}
-                  title={`表现突出 ${review.verdicts.strong}`}
-                />
-                <div
-                  className="h-full bg-amber-500"
-                  style={{ width: `${(review.verdicts.mixed / verdictTotal) * 100}%` }}
-                  title={`表现一般 ${review.verdicts.mixed}`}
-                />
-                <div
-                  className="h-full bg-rose-500"
-                  style={{ width: `${(review.verdicts.weak / verdictTotal) * 100}%` }}
-                  title={`待提升 ${review.verdicts.weak}`}
-                />
-              </div>
+            <div className="flex flex-col gap-2">
+              <ChartContainer
+                config={VERDICT_CHART_CONFIG}
+                className="aspect-auto h-[150px] w-full min-w-0"
+              >
+                <BarChart
+                  accessibilityLayer
+                  data={[
+                    { name: "表现突出", value: review.verdicts.strong, fill: "var(--color-strong)" },
+                    { name: "表现一般", value: review.verdicts.mixed, fill: "var(--color-mixed)" },
+                    { name: "待提升", value: review.verdicts.weak, fill: "var(--color-weak)" },
+                  ]}
+                  margin={{ top: 16, right: 4, left: 0 }}
+                >
+                  <CartesianGrid vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={6}
+                    interval={0}
+                    tick={{ fontSize: 10 }}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tickLine={false}
+                    axisLine={false}
+                    width={30}
+                    tickCount={4}
+                  />
+                  <ChartTooltip
+                    cursor={false}
+                    content={
+                      <ChartTooltipContent
+                        hideLabel
+                        nameKey="count"
+                        formatter={(_value, _name, item) => {
+                          const row = (item?.payload ?? {}) as { name?: string; value?: number };
+                          const value = Number(row.value ?? 0);
+                          return (
+                            <span className="tabular-nums">
+                              {row.name} · {value} 题 ·{" "}
+                              {formatPercent((value / verdictTotal) * 100)}
+                            </span>
+                          );
+                        }}
+                      />
+                    }
+                  />
+                  <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
+                    <Cell fill="var(--color-strong)" />
+                    <Cell fill="var(--color-mixed)" />
+                    <Cell fill="var(--color-weak)" />
+                    <LabelList
+                      dataKey="value"
+                      position="top"
+                      offset={4}
+                      className="fill-muted-foreground"
+                      fontSize={10}
+                      formatter={(value) => String(Number(value))}
+                    />
+                  </Bar>
+                </BarChart>
+              </ChartContainer>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
                 <VerdictLegend color="bg-emerald-500" label="表现突出" count={review.verdicts.strong} />
                 <VerdictLegend color="bg-amber-500" label="表现一般" count={review.verdicts.mixed} />
                 <VerdictLegend color="bg-rose-500" label="待提升" count={review.verdicts.weak} />
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -1133,18 +1360,67 @@ function CorpusCard({ stats }: { stats: DashboardStats }) {
           />
         </div>
         {corpus.total > 0 && (
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>回答覆盖率</span>
-              <span className="tabular-nums">{formatPercent(corpus.answeredRate)}</span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary/70"
-                style={{ width: `${corpus.answeredRate}%` }}
+          <ChartContainer
+            config={CORPUS_CHART_CONFIG}
+            className="aspect-auto h-[140px] w-full min-w-0"
+          >
+            <BarChart
+              accessibilityLayer
+              data={[
+                { name: "已回答", value: corpus.answered, fill: "var(--color-answered)" },
+                { name: "未回答", value: corpus.unanswered, fill: "var(--color-unanswered)" },
+              ]}
+              margin={{ top: 16, right: 4, left: 0 }}
+            >
+              <CartesianGrid vertical={false} />
+              <XAxis
+                dataKey="name"
+                tickLine={false}
+                axisLine={false}
+                tickMargin={6}
+                interval={0}
+                tick={{ fontSize: 10 }}
               />
-            </div>
-          </div>
+              <YAxis
+                allowDecimals={false}
+                tickLine={false}
+                axisLine={false}
+                width={30}
+                tickCount={4}
+              />
+              <ChartTooltip
+                cursor={false}
+                content={
+                  <ChartTooltipContent
+                    hideLabel
+                    nameKey="count"
+                    formatter={(_value, _name, item) => {
+                      const row = (item?.payload ?? {}) as { name?: string; value?: number };
+                      const value = Number(row.value ?? 0);
+                      return (
+                        <span className="tabular-nums">
+                          {row.name} · {value} 张 ·{" "}
+                          {formatPercent((value / corpus.total) * 100)}
+                        </span>
+                      );
+                    }}
+                  />
+                }
+              />
+              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
+                <Cell fill="var(--color-answered)" />
+                <Cell fill="var(--color-unanswered)" />
+                <LabelList
+                  dataKey="value"
+                  position="top"
+                  offset={4}
+                  className="fill-muted-foreground"
+                  fontSize={10}
+                  formatter={(value) => String(Number(value))}
+                />
+              </Bar>
+            </BarChart>
+          </ChartContainer>
         )}
       </div>
     </Panel>
@@ -1198,20 +1474,22 @@ function CoverageRow({
 }) {
   const percent = total > 0 ? (count / total) * 100 : 0;
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
-      <div className="flex items-center justify-between gap-2 text-xs">
+    <div className={cn("flex min-w-0 flex-col gap-1", className)}>
+      <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
         <span className="min-w-0 truncate text-foreground/80">{label}</span>
         <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
           {count} / {total}
-          <span className="ml-1.5 text-[11px]">{formatPercent(percent)}</span>
+          <span className="ml-1.5">{formatPercent(percent)}</span>
         </span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full rounded-full bg-primary/70"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
+      <RankBarChart
+        hideCategoryAxis
+        hideValueLabel
+        max={total}
+        barSize={8}
+        height={14}
+        items={[{ label, value: count }]}
+      />
     </div>
   );
 }
@@ -1231,34 +1509,17 @@ function BarList({
   items: BarItem[];
   maxOverride?: number;
 }) {
-  const max = Math.max(1, maxOverride ?? Math.max(...items.map((item) => item.count), 0));
-  if (items.length === 0) {
-    return <p className="text-xs text-muted-foreground">暂无数据。</p>;
-  }
   return (
-    <div className="flex flex-col gap-2.5">
-      {items.map((item) => (
-        <div key={item.label} className="flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
-            <span
-              className="min-w-0 truncate text-foreground/80"
-              title={item.title ?? item.label}
-            >
-              {item.label}
-            </span>
-            <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
-              {item.right ?? `${item.count}`}
-            </span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className={cn("h-full rounded-full", item.muted ? "bg-primary/25" : "bg-primary/70")}
-              style={{ width: `${Math.min(100, (item.count / max) * 100)}%` }}
-            />
-          </div>
-        </div>
-      ))}
-    </div>
+    <RankBarChart
+      max={maxOverride}
+      items={items.map((item) => ({
+        label: item.label,
+        value: item.count,
+        display: item.right ?? `${item.count}`,
+        title: item.title,
+        muted: item.muted,
+      }))}
+    />
   );
 }
 
