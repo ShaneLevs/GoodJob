@@ -459,7 +459,7 @@ export function JobPanel({
           )}
 
           <DetailSection title="JD 原文">
-            <div className="h-72 overflow-hidden rounded-lg border border-border/60">
+            <div className="h-[32rem] max-h-[70vh] overflow-hidden rounded-lg border border-border/60">
               <DocumentPreview markdown={job.jd} emptyText="还没有填 JD。" />
             </div>
           </DetailSection>
