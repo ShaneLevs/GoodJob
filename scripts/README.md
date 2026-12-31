@@ -111,6 +111,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p40-todo-ui-smoke.mjs` | `light|dark` | 待办页：默认方形紧凑月历 42 格 + 每日期单个完成进度饼图（绿/红，数字背景）、点击日期仅变数字颜色并筛选列表、默认隐藏已完成 / 列表头与右键菜单切换、行内无状态标签、日历 / 列表 / 周视图场景化右键菜单、按日期分组列表、放大日历 / 月周切换（事项按优先级多色，完成灰色淡化）、周视图无左侧高亮、拖动改时间落盘、单击打开编辑浮窗、岗位选择弹窗显示搜索 + 公司/薪资/地点（通用 PickerDialog）、备注按钮「打开岗位」跳面板与「前往面试」弹模拟面试、浅深色截图到 `.tmp/p40-todo-ui-shots/` |
 | `p46-skill-run-ui-smoke.mjs` | `light|dark` | Skill 脚本审批卡片：`/` 选中用户 Skill、假模型调 `skill_run`、审批卡片展示实际命令 / 参数 / 源码预览、无「永久允许」按钮、批准后脚本真实执行并回传结果、浅深色截图到 `logs/p46-skill-run-<theme>.png` |
 | `p47-reasoning-effort-slider-ui-smoke.mjs` | `light|dark` | 思考强度滑块：模型弹层里出现三档滑块（低 / 中 / 高）、星空画布实际绘制、点击档位与色相 / 填充推进、键盘 End / ArrowLeft 切档、鼠标拖拽带 `data-dragging` 与果冻形变、松手吸附、浅深色截图到 `logs/p47-reasoning-effort-slider-<theme>.png` |
+| `p48-record-id-ui-smoke.mjs` | `light|dark` | 对话里的记录 ID 可点击跳转：回复正文里的 5 类 ID（语料 / 面试 / 待办 / 岗位 / 公司）渲染成可点击按钮、行内代码与代码块里的 ID 不变；点击语料卡片打开详情弹窗、模拟面试选中该场、待办打开编辑浮窗、岗位在右栏打开面板；浅深色截图到 `.tmp/p48-record-id-ui-shots/` |
 
 ## 打包实例 / 特殊环境 / 真实 EGO E2E
 

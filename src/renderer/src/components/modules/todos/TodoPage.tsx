@@ -82,8 +82,13 @@ function humanError(cause: unknown): string {
  */
 export function TodoPage({
   onOpenAction,
+  focusId = null,
+  onFocusConsumed,
 }: {
   onOpenAction: (action: TodoAction) => void;
+  /** 对话里点击待办 ID 后的一次性定位：进入页面并打开该待办的编辑浮窗。 */
+  focusId?: string | null;
+  onFocusConsumed?: () => void;
 }) {
   const [todos, setTodos] = useState<Todo[] | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -114,6 +119,18 @@ export function TodoPage({
     reload();
     reloadMeta();
   }, [reload, reloadMeta]);
+
+  // 从对话里的记录 ID 跳过来：等待办加载完后定位到那条记录并打开浮窗。
+  useEffect(() => {
+    if (focusId === null || todos === null) return;
+    onFocusConsumed?.();
+    const todo = todos.find((item) => item.id === focusId);
+    if (todo === undefined) return;
+    setAnchor(new Date(todo.startAt));
+    setSelectedDate(null);
+    setShowCompleted(true);
+    setEditorTarget({ mode: "edit", todo });
+  }, [focusId, todos, onFocusConsumed]);
 
   useDomainChange(["todos"], reload);
   useDomainChange(["jobs", "companies"], reloadMeta);

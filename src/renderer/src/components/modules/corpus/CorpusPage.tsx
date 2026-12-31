@@ -116,7 +116,14 @@ function sourceLabelOf(item: CorpusItem, jobs: Job[], interviews: Interview[]): 
  * 信息全是文字，按一行一条的列表排布：问题 / 回答单行预览 / 来源·时间·标签元信息 + 右侧操作；
  * 点击行空白处打开详情弹窗。页面纵向滚动，底部哨兵触发每批 20 条的分批加载。
  */
-export function CorpusPage() {
+export function CorpusPage({
+  focusId = null,
+  onFocusConsumed,
+}: {
+  /** 对话里点击语料卡片 ID 后的一次性定位：进入页面并打开该卡片的详情弹窗。 */
+  focusId?: string | null;
+  onFocusConsumed?: () => void;
+} = {}) {
   const [snapshot, setSnapshot] = useState<CorpusSnapshot | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [interviews, setInterviews] = useState<Interview[]>([]);
@@ -173,6 +180,13 @@ export function CorpusPage() {
     reload();
     reloadMeta();
   }, [reload, reloadMeta]);
+
+  // 从对话里的记录 ID 跳过来：等语料加载完后直接打开该卡片的详情弹窗。
+  useEffect(() => {
+    if (focusId === null || snapshot === null) return;
+    onFocusConsumed?.();
+    setViewingId(focusId);
+  }, [focusId, snapshot, onFocusConsumed]);
 
   // 手动改动、后台优化成功 / 导入面试都经 corpus 广播刷新；岗位 / 面试删除后来源徽标退化。
   useDomainChange(["corpus"], reload);

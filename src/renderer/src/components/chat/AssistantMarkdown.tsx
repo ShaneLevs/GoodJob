@@ -1,9 +1,14 @@
-import { defaultComponents, Streamdown, type Components } from "streamdown";
+import {
+  defaultRemarkPlugins,
+  Streamdown,
+  type Components,
+  type StreamdownProps,
+} from "streamdown";
 
+import { remarkRecordIds } from "@/lib/record-id";
 import { cn } from "@/lib/utils";
-import { openExternalLink } from "@/lib/open-external";
 
-import { Favicon } from "@/components/shared/Favicon";
+import { MarkdownAnchor } from "./RecordNavigation";
 
 import "streamdown/styles.css";
 
@@ -14,30 +19,20 @@ interface AssistantMarkdownProps {
   className?: string;
 }
 
-/**
- * 链接前补站点图标：流式渲染的链接与文档预览口径一致
- * （图标由 main 的 `goodjob-favicon://` 提供，取不到时是默认地球）。
- * 点击不走 Streamdown 自带的「打开外部链接」确认弹层与 window.open，
- * 直接交给系统浏览器（与文档预览里的 Markdown 链接同一套行为）。
- */
-const MarkdownLink = defaultComponents.a;
 const LINK_SAFETY = { enabled: false };
 
 const components: Components = {
-  a: ({ href, children, ...rest }) => (
-    <MarkdownLink
-      {...rest}
-      href={href}
-      onClick={(event) => {
-        event.preventDefault();
-        openExternalLink(href);
-      }}
-    >
-      <Favicon href={href} className="mr-1 inline-block size-3.5 align-[-2px]" />
-      {children}
-    </MarkdownLink>
-  ),
+  a: MarkdownAnchor,
 };
+
+/**
+ * Streamdown 默认的 remark 插件（GFM 等）保留，再追加记录 ID 识别插件：
+ * 回复正文里的 `ci_xxx` / `iv_xxx` / `todo_xxx` 等会被渲染成可点击的内部跳转。
+ */
+const REMARK_PLUGINS = [
+  ...Object.values(defaultRemarkPlugins),
+  remarkRecordIds,
+] as unknown as NonNullable<StreamdownProps["remarkPlugins"]>;
 
 /**
  * AI 回复的 AssistantMarkdown 渲染。
@@ -51,6 +46,7 @@ export function AssistantMarkdown({ children, streaming = false, className }: As
       mode={streaming ? "streaming" : "static"}
       parseIncompleteMarkdown={streaming}
       linkSafety={LINK_SAFETY}
+      remarkPlugins={REMARK_PLUGINS}
       components={components}
       className={cn(
         "markdown text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",

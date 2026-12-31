@@ -32,6 +32,8 @@ import {
 import { DEFAULT_CUSTOM_COLOR } from "@shared/theme-color";
 
 import { MarkdownThemeProvider } from "@/components/document/MarkdownTheme";
+import { RecordNavigationContext } from "@/components/chat/RecordNavigation";
+import type { RecordLinkTarget } from "@/lib/record-id";
 import { getDocumentTemplate } from "@/components/document/templates";
 import { OnboardingDialog } from "@/components/onboarding/OnboardingDialog";
 import { SettingsModal, type SettingsSection } from "@/components/settings/SettingsModal";
@@ -155,6 +157,10 @@ export function App() {
   const [mountedModules, setMountedModules] = useState<ModuleKey[]>(() => ["agent"]);
   /** 面试模块的一次性定位：从岗位面板发起后跳过去并选中这场面试，选中即清。 */
   const [interviewFocus, setInterviewFocus] = useState<string | null>(null);
+  /** 对话里点击记录 ID 时，跳到模块页并定位到对应记录的待处理请求。 */
+  const [corpusFocus, setCorpusFocus] = useState<string | null>(null);
+  const [todoFocus, setTodoFocus] = useState<string | null>(null);
+  const [cityProfileFocus, setCityProfileFocus] = useState<string | null>(null);
   /** 填进主对话输入框的提示词（不自动发送）；由 AgentPage 消费一次。 */
   const [chatDraft, setChatDraft] = useState<string | null>(null);
   /** 待办备注「前往面试」的一次性请求：切到主 Agent 岗位面板后自动弹出模拟面试发起弹窗。 */
@@ -368,6 +374,9 @@ export function App() {
         // 新工作空间的页签指向旧空间数据：切模块时重挂，先回到主 Agent 页。
         setActiveModule("agent");
         setInterviewFocus(null);
+        setCorpusFocus(null);
+        setTodoFocus(null);
+        setCityProfileFocus(null);
         setChatDraft(null);
         setAutoSend(null);
         setTodoInterviewRequest(null);
@@ -670,11 +679,30 @@ export function App() {
           />
         );
       case "todo":
-        return <TodoPage key={workspaceVersion} onOpenAction={openTodoAction} />;
+        return (
+          <TodoPage
+            key={workspaceVersion}
+            onOpenAction={openTodoAction}
+            focusId={todoFocus}
+            onFocusConsumed={() => setTodoFocus(null)}
+          />
+        );
       case "jobSearch":
-        return <JobSearchPage key={workspaceVersion} />;
+        return (
+          <JobSearchPage
+            key={workspaceVersion}
+            focusId={cityProfileFocus}
+            onFocusConsumed={() => setCityProfileFocus(null)}
+          />
+        );
       case "corpus":
-        return <CorpusPage key={workspaceVersion} />;
+        return (
+          <CorpusPage
+            key={workspaceVersion}
+            focusId={corpusFocus}
+            onFocusConsumed={() => setCorpusFocus(null)}
+          />
+        );
       case "memory":
         return <MemoryPage key={workspaceVersion} />;
       case "stats":
@@ -738,20 +766,9 @@ export function App() {
     [],
   );
 
-  /** 待办备注里的按钮：切回主 Agent 并在右栏打开对应面板（岗位 / 公司 / 简历…或关联岗位的面试）。 */
-  const openTodoAction = useCallback(
-    (action: TodoAction): void => {
-      let panel: PanelRef;
-      if (action.type === "interview") {
-        panel = { id: panelIdFor("job", action.jobId), kind: "job", targetId: action.jobId };
-        todoInterviewToken.current += 1;
-        setTodoInterviewRequest({ jobId: action.jobId, token: todoInterviewToken.current });
-      } else if (action.panel === "job" || action.panel === "company") {
-        const targetId = action.targetId ?? "";
-        panel = { id: panelIdFor(action.panel, targetId), kind: action.panel, targetId };
-      } else {
-        panel = { id: panelIdFor(action.panel), kind: action.panel };
-      }
+  /** 切回主 Agent 并在右栏打开 / 切到对应面板。 */
+  const showPanel = useCallback(
+    (panel: PanelRef): void => {
       setActiveModule("agent");
       const previous = uiRef.current;
       const known = previous.panels.some((item) => item.id === panel.id);
@@ -766,11 +783,71 @@ export function App() {
     [changeUi, pulsePanel],
   );
 
+  /** 对话里的记录 ID：按 ID 类型跳到对应面板 / 模块页并定位到那条记录。 */
+  const openRecord = useCallback(
+    (target: RecordLinkTarget): void => {
+      switch (target.kind) {
+        case "job":
+          showPanel({ id: panelIdFor("job", target.id), kind: "job", targetId: target.id });
+          return;
+        case "company":
+          showPanel({
+            id: panelIdFor("company", target.id),
+            kind: "company",
+            targetId: target.id,
+          });
+          return;
+        case "resume":
+          showPanel({ id: panelIdFor("resume"), kind: "resume" });
+          return;
+        case "workflow":
+          showPanel({ id: panelIdFor("workflow"), kind: "workflow" });
+          return;
+        case "interview":
+          setInterviewFocus(target.id);
+          setActiveModule("interview");
+          return;
+        case "corpus":
+          setCorpusFocus(target.id);
+          setActiveModule("corpus");
+          return;
+        case "todo":
+          setTodoFocus(target.id);
+          setActiveModule("todo");
+          return;
+        case "cityProfile":
+          setCityProfileFocus(target.id);
+          setActiveModule("jobSearch");
+          return;
+      }
+    },
+    [showPanel],
+  );
+
+  /** 待办备注里的按钮：切回主 Agent 并在右栏打开对应面板（岗位 / 公司 / 简历…或关联岗位的面试）。 */
+  const openTodoAction = useCallback(
+    (action: TodoAction): void => {
+      let panel: PanelRef;
+      if (action.type === "interview") {
+        panel = { id: panelIdFor("job", action.jobId), kind: "job", targetId: action.jobId };
+        todoInterviewToken.current += 1;
+        setTodoInterviewRequest({ jobId: action.jobId, token: todoInterviewToken.current });
+      } else if (action.panel === "job" || action.panel === "company") {
+        const targetId = action.targetId ?? "";
+        panel = { id: panelIdFor(action.panel, targetId), kind: action.panel, targetId };
+      } else {
+        panel = { id: panelIdFor(action.panel), kind: action.panel };
+      }
+      showPanel(panel);
+    },
+    [showPanel],
+  );
+
   /** 面板里发起模拟面试成功：跳到面试模块并选中这场面试。 */
-  const openInterview = (interviewId: string): void => {
+  const openInterview = useCallback((interviewId: string): void => {
     setInterviewFocus(interviewId);
     setActiveModule("interview");
-  };
+  }, []);
 
   const modelReady = models?.activeModel?.ready === true;
 
@@ -789,7 +866,8 @@ export function App() {
 
   return (
     <MarkdownThemeProvider themeId={markdown.themeId} previewDark={previewDark}>
-      <TooltipProvider delayDuration={300}>
+      <RecordNavigationContext.Provider value={openRecord}>
+        <TooltipProvider delayDuration={300}>
         <ThemeApplier
           dark={dark}
           fontSize={appearance.fontSize}
@@ -962,7 +1040,8 @@ export function App() {
         />
 
         <UpdateReadyDialog />
-      </TooltipProvider>
+        </TooltipProvider>
+      </RecordNavigationContext.Provider>
     </MarkdownThemeProvider>
   );
 }

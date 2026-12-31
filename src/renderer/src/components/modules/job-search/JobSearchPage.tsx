@@ -148,7 +148,14 @@ interface PrefSnapshot {
  * 左栏独立一页（不再塞进设置弹窗）：它跟着工作空间走，属于求职流程的一部分。
  * 没有「保存」按钮：改动停手 400ms 自动落盘（`useAutoSave`），与浏览器设置一致。
  */
-export function JobSearchPage() {
+export function JobSearchPage({
+  focusId = null,
+  onFocusConsumed,
+}: {
+  /** 对话里点击城市方案 ID 后的一次性定位：进入页面并切到该方案。 */
+  focusId?: string | null;
+  onFocusConsumed?: () => void;
+} = {}) {
   const [prefs, setPrefs] = useState<JobSearchPreferences | null>(null);
   const [form, setForm] = useState<PrefForm | null>(null);
   const [scope, setScope] = useState<ScopeId>("default");
@@ -358,6 +365,15 @@ export function JobSearchPage() {
     },
     [applyScopeState, autosave],
   );
+
+  // 从对话里的记录 ID 跳过来：等偏好加载完后切到对应城市方案。
+  useEffect(() => {
+    if (focusId === null || prefs === null) return;
+    onFocusConsumed?.();
+    if (prefs.cityProfiles.some((profile) => profile.id === focusId)) {
+      selectScope(focusId);
+    }
+  }, [focusId, prefs, onFocusConsumed, selectScope]);
 
   /** 城市方案的保存：只送覆盖项 + 适用城市，其余字段由 main 沿用默认。 */
   const scheduleCity = useCallback(
