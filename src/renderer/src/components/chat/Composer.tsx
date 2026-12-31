@@ -51,6 +51,7 @@ import { appendSpokenText } from "@/components/modules/interview/use-voice-inter
 import { VoiceInterviewBar } from "@/components/modules/interview/VoiceInterviewBar";
 
 import { collectPastedFiles, submittedMessageText } from "./composer-files";
+import { ReasoningEffortSlider } from "./ReasoningEffortSlider";
 import { SkillChip } from "./SkillChip";
 import { UploadAttachment } from "./UploadAttachment";
 import { useContextUsage } from "./use-context-usage";
@@ -200,10 +201,6 @@ export function Composer({
   useEffect(() => {
     setCompactionDraft(models?.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD);
   }, [models?.compactionThreshold]);
-  const effortIndex = Math.max(
-    0,
-    EFFORT_OPTIONS.findIndex((option) => option.value === effort),
-  );
   // 模型弹层自己控开合：点「模型设置」要先关掉它再开设置弹窗，不能交给 radix 默认行为。
   const [modelOpen, setModelOpen] = useState(false);
   const uploadKey: ConversationKey = conversationKey ?? "agent";
@@ -905,30 +902,13 @@ export function Composer({
                     )}
                   </div>
                   {active?.reasoning === true && (
-                    <>
-                      <Slider
-                        className="mt-2"
-                        value={[effortIndex]}
-                        min={0}
-                        max={EFFORT_OPTIONS.length - 1}
-                        step={1}
-                        aria-label="思考强度"
-                        onValueChange={(next) => {
-                          const option = EFFORT_OPTIONS[next[0] ?? 0];
-                          if (option !== undefined) setEffort(option.value);
-                        }}
-                      />
-                      <div className="mt-1.5 flex justify-between px-2 text-[11px] text-muted-foreground">
-                        {EFFORT_OPTIONS.map((option) => (
-                          <span
-                            key={option.value}
-                            className={cn(option.value === effort && "text-foreground")}
-                          >
-                            {option.label}
-                          </span>
-                        ))}
-                      </div>
-                    </>
+                    <ReasoningEffortSlider
+                      className="mt-2"
+                      stops={EFFORT_OPTIONS}
+                      value={effort}
+                      onChange={setEffort}
+                      ariaLabel="思考强度"
+                    />
                   )}
                 </div>
 
