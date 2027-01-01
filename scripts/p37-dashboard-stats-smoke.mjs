@@ -552,15 +552,14 @@ const stats = buildDashboardStats(
   today,
   cityOf,
 );
-assert.equal(stats.funnel.appliedRate, 75);
+assert.equal(stats.funnel.startedRate, 75);
 assert.deepEqual(
-  stats.funnel.funnel.stages.map((stage) => [stage.key, stage.count, stage.rate]),
+  stats.funnel.funnel.stages.map((stage) => [stage.label, stage.count, stage.rate]),
   [
-    ["created", 4, null],
-    ["applied", 3, 75],
-    ["replied", 2, 67],
-    ["interview", 1, 50],
-    ["offer", 1, 100],
+    ["已建档", 4, null],
+    ["已投递", 2, 50],
+    ["面试中", 1, 50],
+    ["发放 Offer", 1, 100],
   ],
 );
 assert.deepEqual(stats.newInRange, { jobs: 1, companies: 1, interviews: 1 });

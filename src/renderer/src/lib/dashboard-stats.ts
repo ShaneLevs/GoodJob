@@ -99,8 +99,8 @@ export interface StageCount {
 export interface FunnelStats {
   funnel: FunnelSummary;
   stages: StageCount[];
-  /** 已投递岗位占比（%）。 */
-  appliedRate: number | null;
+  /** 已进入流水线（时间线非空）的岗位占比（%）。 */
+  startedRate: number | null;
 }
 
 /** 当前阶段 = 时间线最后一条；空时间线 = 未投递。 */
@@ -629,7 +629,8 @@ export function buildDashboardStats(
 ): DashboardStats {
   const funnel = buildFunnel(input.jobs, input.pipeline);
   const stages = computeStageDistribution(input.jobs, input.pipeline);
-  const applied = funnel.stages.find((stage) => stage.key === "applied")?.count ?? 0;
+  const unapplied = stages.find((stage) => stage.kind === "unapplied")?.count ?? 0;
+  const started = Math.max(0, input.jobs.length - unapplied);
   const companyStats = buildCompanyStats(input.companies, range, today, cityOf);
   const interviewStats = buildInterviewStats(input.interviews, range, today);
   const newJobs = input.jobs.filter((job) => isInRange(job.createdAt, range, today)).length;
@@ -637,7 +638,7 @@ export function buildDashboardStats(
     funnel: {
       funnel,
       stages,
-      appliedRate: input.jobs.length > 0 ? round1((applied / input.jobs.length) * 100) : null,
+      startedRate: input.jobs.length > 0 ? round1((started / input.jobs.length) * 100) : null,
     },
     stageDistribution: stages,
     match: buildMatchStats(input.jobs),

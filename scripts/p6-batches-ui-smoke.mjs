@@ -485,7 +485,7 @@ assert(
   "详情面板说明只对本次忽略硬筛、不改求职偏好",
 );
 assert(!skipDetail.text.includes("简历评估"), "跳过态不再同时出现普通评估按钮");
-// 同一实例重复跑会累积岗位：只要求「有回复」计数 ≥ 1 且格式正确。
+// 同一实例重复跑会累积岗位：只要求「简历通过」计数 ≥ 1 且格式正确。
 await ensurePanelTab("岗位", "岗位列表");
 const funnel = await evaluate(`(() => {
   const root = window.__panel.root();
@@ -494,10 +494,10 @@ const funnel = await evaluate(`(() => {
   const span = [...root.querySelectorAll("span")].find((node) =>
     (node.textContent ?? "").trim().startsWith("已投递 "));
   if (span === undefined) return null;
-  const hit = /有回复 (\\d+)/.exec(span.textContent);
+  const hit = /简历通过 (\\d+)/.exec(span.textContent);
   return hit === null ? null : Number(hit[1]);
 })()`);
-assert(typeof funnel === "number" && funnel >= 1, `漏斗显示「有回复 ${funnel}」（≥1）`);
+assert(typeof funnel === "number" && funnel >= 1, `漏斗显示「简历通过 ${funnel}」（≥1）`);
 
 // ———————————————— 4. 投递文案弹窗 ————————————————
 

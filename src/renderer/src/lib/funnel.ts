@@ -1,23 +1,20 @@
 import type { Job, PipelineConfig } from "@shared/types";
 
 /**
- * 求职漏斗（P6 §9）：由 timeline + 匹配度报告纯函数派生，不加持久化字段。
+ * 求职漏斗（P6 §9）：由 timeline + 流水线纯函数派生，不加持久化字段。
  *
- * 四段（对齐 BossHunter 用 `score_reason` 前缀区分淘汰原因的思路，但我们的数据更全）：
- * - 已建档：所有岗位；
- * - 已投递：timeline 里出现任一「非初始」阶段，或任何终态；
- * - 有回复：时间线里出现过「简历通过 / 笔试 / 面试中」这类推进阶段（即投递之后还有一条）；
- * - 面试 / Offer：阶段名或终态里带「面试」「Offer」。
- *
- * 阶段名是用户可改的（流水线），所以这里按「位置」判断，而不是按名字硬编码：
- * 第一个阶段视作起点（通常是「已投递」），之后任意一条就是「有回复」。
+ * 行直接对应流水线的阶段与顺序：第一行是「已建档」（全部岗位），后面每个流水线
+ * 阶段一行，不再硬编码「已投递 / 有回复 / 面试 / Offer」或按阶段名匹配。
+ * - 非终态阶段：累计计数——岗位时间线里最靠后的非终态阶段下标 >= 该阶段下标即算到达
+ *   （中间跳过的阶段按经过处理，保证漏斗单调递减）；
+ * - 终态阶段：按实际到达该终态计数（不把「未通过」这类终态当成推进到更后面的阶段）。
  */
 
 export interface FunnelStage {
-  key: "created" | "applied" | "replied" | "interview" | "offer";
+  key: string;
   label: string;
   count: number;
-  /** 相对上一段的转化率（百分比，四舍五入）；第一段为 null。 */
+  /** 相对上一行的转化率（百分比，四舍五入）；第一段为 null。 */
   rate: number | null;
 }
 
@@ -25,61 +22,59 @@ export interface FunnelSummary {
   stages: FunnelStage[];
 }
 
-const INTERVIEW_RE = /面试|interview/i;
-const OFFER_RE = /offer|录用|意向/i;
-
 export function buildFunnel(jobs: Job[], pipeline: PipelineConfig | null): FunnelSummary {
   const stages = pipeline?.stages ?? [];
-  const startIndex = 0;
+  const rows: FunnelStage[] = [
+    { key: "created", label: "已建档", count: jobs.length, rate: null },
+  ];
+  if (stages.length === 0) return { stages: rows };
 
-  let applied = 0;
-  let replied = 0;
-  let interviewed = 0;
-  let offered = 0;
+  // 每个岗位最靠后的非终态阶段下标；以及到达过哪些终态（阶段下标）。
+  const furthest = new Array<number>(jobs.length).fill(-1);
+  const finalHits = new Map<number, number>();
 
-  for (const job of jobs) {
-    if (job.timeline.length === 0) continue;
-    applied += 1;
-
-    const indexes = job.timeline.map((entry) => stageIndexOf(stages, entry.stage));
-    const furthest = Math.max(...indexes.map((index) => (index < 0 ? 0 : index)));
-    // 有回复 = 至少走到起点之后的某个阶段（阶段名认不出来时也按「投过」算，不虚增）。
-    if (furthest > startIndex) replied += 1;
-
-    const stageNames = job.timeline.map((entry) => entry.stage).join(" ");
-    if (INTERVIEW_RE.test(stageNames) || indexes.some((index) => isInterview(stages[index]?.name))) {
-      interviewed += 1;
+  for (let jobIndex = 0; jobIndex < jobs.length; jobIndex += 1) {
+    const job = jobs[jobIndex];
+    if (job === undefined) continue;
+    const seenFinal = new Set<number>();
+    for (const entry of job.timeline) {
+      const index = stages.findIndex((stage) => stage.name === entry.stage);
+      if (index < 0) continue;
+      const stage = stages[index];
+      if (stage === undefined) continue;
+      if (stage.final) {
+        seenFinal.add(index);
+      } else if (index > furthest[jobIndex]!) {
+        furthest[jobIndex] = index;
+      }
     }
-    if (
-      job.offer !== null ||
-      OFFER_RE.test(stageNames) ||
-      indexes.some((index) => isOffer(stages[index]?.name))
-    ) {
-      offered += 1;
+    for (const index of seenFinal) {
+      finalHits.set(index, (finalHits.get(index) ?? 0) + 1);
     }
   }
 
-  const rows: FunnelStage[] = [
-    { key: "created", label: "已建档", count: jobs.length, rate: null },
-    { key: "applied", label: "已投递", count: applied, rate: ratio(applied, jobs.length) },
-    { key: "replied", label: "有回复", count: replied, rate: ratio(replied, applied) },
-    { key: "interview", label: "面试", count: interviewed, rate: ratio(interviewed, replied) },
-    { key: "offer", label: "Offer", count: offered, rate: ratio(offered, interviewed) },
-  ];
+  let previousNonFinal = jobs.length;
+  for (let index = 0; index < stages.length; index += 1) {
+    const stage = stages[index];
+    if (stage === undefined) continue;
+    let count: number;
+    if (stage.final) {
+      count = finalHits.get(index) ?? 0;
+    } else {
+      count = 0;
+      for (const reached of furthest) {
+        if (reached >= index) count += 1;
+      }
+    }
+    rows.push({
+      key: `stage:${index}`,
+      label: stage.name,
+      count,
+      rate: ratio(count, previousNonFinal),
+    });
+    if (!stage.final) previousNonFinal = count;
+  }
   return { stages: rows };
-}
-
-/** 阶段在流水线里的下标；不在流水线里（用户删了阶段）返回 -1。 */
-function stageIndexOf(stages: PipelineConfig["stages"], name: string): number {
-  return stages.findIndex((stage) => stage.name === name);
-}
-
-function isInterview(name: string | undefined): boolean {
-  return name !== undefined && INTERVIEW_RE.test(name);
-}
-
-function isOffer(name: string | undefined): boolean {
-  return name !== undefined && OFFER_RE.test(name);
 }
 
 function ratio(part: number, whole: number): number | null {

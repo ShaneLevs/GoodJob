@@ -307,10 +307,14 @@ function DashboardContent({
   stats: DashboardStats;
   range: StatsRange;
 }) {
-  const funnelStages = stats.funnel.funnel.stages;
-  const stageByKey = (key: string) => funnelStages.find((stage) => stage.key === key);
   const rangeText = rangeLabel(range);
   const jobs = input.jobs;
+  const stageRows = stats.stageDistribution;
+  const unappliedCount = stageRows.find((row) => row.kind === "unapplied")?.count ?? 0;
+  const startedCount = Math.max(0, jobs.length - unappliedCount);
+  const finalCount = stageRows
+    .filter((row) => row.final)
+    .reduce((sum, row) => sum + row.count, 0);
 
   const metrics: { label: string; value: string; hint: string }[] = [
     {
@@ -319,19 +323,19 @@ function DashboardContent({
       hint: range === "all" ? "当前全部岗位" : `${rangeText}新增 ${stats.newInRange.jobs}`,
     },
     {
-      label: "已投递",
-      value: String(stageByKey("applied")?.count ?? 0),
-      hint: `投递率 ${ratioText(stats.funnel.appliedRate)}`,
+      label: "未投递",
+      value: String(unappliedCount),
+      hint: "时间线为空的岗位数",
     },
     {
-      label: "面试",
-      value: String(stageByKey("interview")?.count ?? 0),
-      hint: `有回复后转化 ${ratioText(stageByKey("interview")?.rate ?? null)}`,
+      label: "已推进",
+      value: String(startedCount),
+      hint: `入流水线率 ${ratioText(stats.funnel.startedRate)}`,
     },
     {
-      label: "Offer",
-      value: String(stageByKey("offer")?.count ?? 0),
-      hint: `面试后转化 ${ratioText(stageByKey("offer")?.rate ?? null)}`,
+      label: "终态",
+      value: String(finalCount),
+      hint: `占全部岗位 ${ratioText(jobs.length > 0 ? (finalCount / jobs.length) * 100 : null)}`,
     },
     {
       label: "模拟面试",
@@ -449,7 +453,7 @@ function RatioStat({
 }
 
 function FunnelCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs: number }) {
-  const rows = stats.funnel.funnel.stages;
+  const rows = stats.funnel.funnel.stages.filter((row) => row.count > 0 || row.key === "created");
   const funnelData = rows.map((row, index) => ({
     ...row,
     fill: `color-mix(in oklab, var(--primary) ${funnelOpacity(index)}%, transparent)`,
@@ -457,7 +461,7 @@ function FunnelCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs: nu
   return (
     <Panel
       title="求职漏斗"
-      description="已建档 → 已投递 → 有回复 → 面试 → Offer；阶段名可改，按时间线位置派生，不加持久化字段。"
+      description="按流水线阶段分组与顺序累计（已建档 → 各阶段 → 终态）；阶段名可改，按时间线位置派生，不加持久化字段。"
     >
       {totalJobs === 0 ? (
         <EmptyHint text="还没有岗位，先在对话里或岗位面板里建档。" />

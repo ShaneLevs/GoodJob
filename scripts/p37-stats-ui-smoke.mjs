@@ -592,7 +592,7 @@ try {
   assert(!text.includes("活动热力图"), "不再展示活动热力图");
   assert(text.includes("高级前端工程师") === false, "统计页只展示聚合数字与分布，不罗列岗位标题");
   assert(text.includes("近 30 天新增 3"), "范围内新增数按时间范围计算");
-  assert(text.includes("投递率 75%"), "求职漏斗投递率按岗位时间线计算");
+  assert(text.includes("入流水线率 75%"), "求职漏斗目标入流水线率按岗位时间线计算");
   assert(text.includes("69.3"), "平均匹配分按三份报告聚合");
   assert(
     await evaluate(`window.__activeModule().querySelectorAll('[data-slot="card"]').length >= 12`),

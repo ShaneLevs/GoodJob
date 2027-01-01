@@ -649,21 +649,19 @@ export function JobsPanel({
   );
 }
 
-/** 列表头的漏斗（P6 §9）：由时间线与流水线纯函数派生，没有投递时不显示。 */
+/** 列表头的漏斗（P6 §9）：按流水线阶段分组与顺序累计，没有进入流水线的岗位时不显示。 */
 function FunnelLine({ jobs, pipeline }: { jobs: Job[]; pipeline: PipelineConfig | null }) {
-  const funnel = buildFunnel(jobs, pipeline);
-  const applied = funnel.stages.find((stage) => stage.key === "applied")?.count ?? 0;
-  if (applied === 0) return null;
+  const rows = buildFunnel(jobs, pipeline).stages.filter(
+    (stage) => stage.key !== "created" && stage.count > 0,
+  );
+  if (rows.length === 0) return null;
   return (
     <span
       className="hidden items-center gap-1 text-[11px] text-muted-foreground xl:inline-flex"
-      title="由投递时间线派生：有回复 = 投递之后又推进过阶段"
+      title="按流水线阶段顺序累计：非终态按到达的最靠后阶段计，终态按实际到达计"
     >
       <TrendingUp className="size-3" />
-      {funnel.stages
-        .filter((stage) => stage.key !== "created")
-        .map((stage) => `${stage.label} ${stage.count}`)
-        .join(" · ")}
+      {rows.map((stage) => `${stage.label} ${stage.count}`).join(" · ")}
     </span>
   );
 }
