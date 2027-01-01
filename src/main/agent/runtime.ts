@@ -21,6 +21,7 @@ import {
   DEFAULT_REASONING_EFFORT,
   conversationScope,
   inboxItemText,
+  interviewKeyTarget,
   isImageUploadName,
   messageMetaOf,
   repairStaleToolParts,
@@ -56,6 +57,7 @@ import {
 } from "./skills";
 import type { Skill } from "./skills/types";
 import { toolsFor as buildTools } from "./tools";
+import { localFileApproval } from "./tools/local-files";
 import { skillRunApproval } from "./tools/skills";
 
 type Emit = (event: ChatStreamEvent) => void;
@@ -419,6 +421,18 @@ export class AgentRuntime {
               `Agent 想在本机运行 Skill「${String(input.name ?? "Skill")}」的脚本 ${String(input.script ?? "")}，等你确认。`,
             );
             return skillApproval;
+          }
+          // 本机文件读取（只读）：内容会进入模型上下文，同样永远逐次人工审批，
+          // 不受「自动通过所有请求」开关影响。
+          const fileApproval = localFileApproval(toolCall.toolName, toolCall.input);
+          if (fileApproval !== undefined) {
+            const input = toolCall.input as { path?: unknown };
+            const what = toolCall.toolName === "local_file_list" ? "查看本机目录" : "读取本机文件";
+            notifyApproval(
+              toolCall.toolCallId,
+              `Agent 想${what}「${String(input.path ?? "")}」，等你确认。`,
+            );
+            return fileApproval;
           }
           if (this.deps.browserSettings.isAutoApprove()) return undefined;
           const browserOpen = this.deps.browserSettings.isAutoApproveBrowser();
@@ -897,6 +911,8 @@ export class AgentRuntime {
     signal?: AbortSignal,
     force = false,
   ): Promise<void> {
+    // 模拟面试不压缩上下文：面试只保留当前问答需要的最近对话。
+    if (interviewKeyTarget(key) !== null) return;
     const doc = this.deps.conversations.get(key);
     const budget = contextBudget(target);
     const tail = doc.messages.slice(doc.summarizedFrom);

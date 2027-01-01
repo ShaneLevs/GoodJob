@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Code2, Mail, MousePointerClick, Send, ShieldQuestion } from "lucide-react";
+import { Code2, FileText, Mail, MousePointerClick, Send, ShieldQuestion } from "lucide-react";
 
 import type { SkillRunPreview } from "@shared/types";
 
@@ -224,6 +224,22 @@ function viewOf(toolName: string, input: unknown, requestReason: string | undefi
         browser: false,
         skillRun: true,
       };
+    case "local_file_read":
+      return {
+        title: "要读取这个本机文件吗？",
+        detail: str(data.path),
+        reason:
+          "只读取文件内容（不会修改 / 删除文件），内容会交给当前模型；每次读取都需要你亲自批准（自动通过开关对它无效）。确认文件路径不是敏感文件。",
+        browser: false,
+      };
+    case "local_file_list":
+      return {
+        title: "要查看这个本机目录吗？",
+        detail: str(data.path),
+        reason:
+          "只列出目录里的文件名与大小（不会修改文件）；每次查看都需要你亲自批准（自动通过开关对它无效）。",
+        browser: false,
+      };
     default:
       return {
         title: `要运行「${toolLabel(toolName)}」吗？`,
@@ -236,6 +252,7 @@ function viewOf(toolName: string, input: unknown, requestReason: string | undefi
 
 function iconOf(toolName: string) {
   if (toolName === "ego_run" || toolName === "skill_run") return <Code2 />;
+  if (toolName === "local_file_read" || toolName === "local_file_list") return <FileText />;
   if (toolName === "browser_act") return <MousePointerClick />;
   if (toolName === "browser_submit") return <Send />;
   if (toolName === "notify") return <Mail />;

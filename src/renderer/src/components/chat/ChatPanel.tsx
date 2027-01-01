@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
-import { ArrowLeftRight, BellRing, ChevronDown, ChevronUp, CircleAlert, MessageCircleDashed } from "lucide-react";
+import { ArrowLeftRight, BellRing, ChevronDown, ChevronUp, CircleAlert, LoaderCircle, MessageCircleDashed } from "lucide-react";
 
 import type { ChatStatus, UIMessage } from "ai";
 import type {
@@ -13,7 +13,7 @@ import type {
   UploadedFileMeta,
 } from "@shared/types";
 import type { useVoiceInterview } from "@/components/modules/interview/use-voice-interview";
-import { messageMetaOf } from "@shared/types";
+import { interviewKeyTarget, messageMetaOf } from "@shared/types";
 
 import { Bubble, BubbleContent } from "@/components/ui/ai-elements/bubble";
 import { Message, MessageContent } from "@/components/ui/ai-elements/message";
@@ -75,6 +75,8 @@ interface ChatPanelProps {
   onOpenModelSettings: () => void;
   /** 模型下拉右上角的自动压缩阈值（百分比）；不传时用默认值展示。 */
   onSetCompactionThreshold?: (value: number) => void;
+  /** 是否允许压缩上下文：主 Agent 开放，模拟面试等场景关闭（不显示压缩按钮）。 */
+  allowCompaction?: boolean;
   
   /** 各模块的空状态文案。 */
   emptyTitle?: string;
@@ -170,14 +172,17 @@ function durationOf(message: UIMessage): number | null {
 }
 
 /** 消息流里的系统事件行（居中细分隔线），与用户 / 助手消息区分开。 */
-function CompactNoticeRow() {
+function CompactNoticeRow({ pending = false }: { pending?: boolean }) {
   return (
     <div
       role="status"
       className="flex items-center justify-center gap-3 py-0.5 text-xs text-muted-foreground"
     >
       <span className="h-px w-10 bg-border" />
-      <span>上下文已压缩</span>
+      <span className="inline-flex items-center gap-1.5">
+        {pending && <LoaderCircle className="size-3 shrink-0 animate-spin" aria-hidden />}
+        {pending ? "压缩中" : "上下文已压缩"}
+      </span>
       <span className="h-px w-10 bg-border" />
     </div>
   );
@@ -365,6 +370,7 @@ export function ChatPanel({
   onSelectModel,
   onOpenModelSettings,
   onSetCompactionThreshold,
+  allowCompaction,
   aboveComposer,
   voice,
   voiceDraftRef,
@@ -385,6 +391,10 @@ export function ChatPanel({
   const busy = status === "submitted" || status === "streaming";
   /** 上传落点与缩略图按对话隔离；没有 key 的旧调用回落到默认对话 key。 */
   const uploadKey: ConversationKey = conversationKey ?? "agent";
+  /** 压缩只给主 Agent：模拟面试按场景按键判定关闭，也可以由调用方显式覆盖。 */
+  const compactionEnabled =
+    allowCompaction ??
+    (conversationKey !== undefined && interviewKeyTarget(conversationKey) === null);
 
   // 只有「本次挂载后新加的用户消息」才带 scrollAnchor：
   // 上游 message-scroller 在同级子节点数量不变的变更（比如等待占位和首条正文在
@@ -413,21 +423,52 @@ export function ChatPanel({
     }
   }
 
-  // 手动压缩成功后，在消息流里留一条界面级系统提示（不进会话、不进模型上下文）。
+  // 手动压缩在消息流里留一条界面级系统提示（不进会话、不进模型上下文）：
+  // 开始时先挂一条带 loading 的「压缩中」，完成后原地换成「上下文已压缩」；失败则撤掉。
   // at 记录压缩时的消息条数，后续新消息会排在提示之后。
-  const [compactNotices, setCompactNotices] = useState<Array<{ id: string; at: number }>>([]);
+  const [compactNotices, setCompactNotices] = useState<
+    Array<{ id: string; at: number; pending: boolean }>
+  >([]);
   const compactNoticeSeq = useRef(0);
-  const handleCompacted = useCallback(() => {
+  const pendingCompactNoticeId = useRef<string | null>(null);
+  const handleCompactStart = useCallback(() => {
     compactNoticeSeq.current += 1;
+    const id = `compact-${Date.now()}-${compactNoticeSeq.current}`;
+    pendingCompactNoticeId.current = id;
     setCompactNotices((prev) => [
-      ...prev,
-      { id: `compact-${Date.now()}-${compactNoticeSeq.current}`, at: messages.length },
+      ...prev.filter((notice) => !notice.pending),
+      { id, at: messages.length, pending: true },
     ]);
   }, [messages.length]);
+  const handleCompacted = useCallback(() => {
+    const pendingId = pendingCompactNoticeId.current;
+    pendingCompactNoticeId.current = null;
+    if (pendingId === null) {
+      compactNoticeSeq.current += 1;
+      setCompactNotices((prev) => [
+        ...prev,
+        {
+          id: `compact-${Date.now()}-${compactNoticeSeq.current}`,
+          at: messages.length,
+          pending: false,
+        },
+      ]);
+      return;
+    }
+    setCompactNotices((prev) =>
+      prev.map((notice) => (notice.id === pendingId ? { ...notice, pending: false } : notice)),
+    );
+  }, [messages.length]);
+  const handleCompactFailed = useCallback(() => {
+    const pendingId = pendingCompactNoticeId.current;
+    pendingCompactNoticeId.current = null;
+    if (pendingId === null) return;
+    setCompactNotices((prev) => prev.filter((notice) => notice.id !== pendingId));
+  }, []);
   const renderNotices = (at: number) =>
     compactNotices
       .filter((notice) => notice.at === at)
-      .map((notice) => <CompactNoticeRow key={notice.id} />);
+      .map((notice) => <CompactNoticeRow key={notice.id} pending={notice.pending} />);
 
   // 发出后到首段可见内容出现前的空窗：用和助手页脚同一套「生成中」状态条，
   // 思考 / 首字节之前的等待期也有明确提示，而不是只有一句「正在思考…」。
@@ -783,7 +824,10 @@ export function ChatPanel({
             onSelectModel={onSelectModel}
             onOpenModelSettings={onOpenModelSettings}
             onSetCompactionThreshold={onSetCompactionThreshold}
+            allowCompaction={compactionEnabled}
+            onCompactStart={handleCompactStart}
             onCompacted={handleCompacted}
+            onCompactFailed={handleCompactFailed}
             voice={voice}
             voiceDraftRef={voiceDraftRef}
             onOpenVoiceSettings={onOpenVoiceSettings}

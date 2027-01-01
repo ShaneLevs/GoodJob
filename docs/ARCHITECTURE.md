@@ -287,6 +287,13 @@ main       app/context.ts（store / service 装配）
   （`GOODJOB_WORKSPACE_DIR` / `GOODJOB_UPLOADS_DIR` / `GOODJOB_EXPORTS_DIR`）。
   `runtime.toolApproval` 对 `skill_run` 永远返回 `user-approval`（在自动通过开关之前，无永久允许）；
   审批卡片经 `skills:preview-run` 展示实际命令、参数数组、工作目录与源码预览。
+  Skill 脚本的产物可以写在任意位置（`/tmp`、脚本工作目录、用户目录…），主 Agent 用
+  `local_file_list({ path })` / `local_file_read({ path, offset?, maxChars? })` 只读读回：
+  绝对路径（支持 `~/`）、不限目录、文本按字符分段（默认 20000、上限 200000，返回
+  `totalChars` / `nextOffset`）、PDF / Word / PowerPoint / Excel 沿用上传的文本抽取、
+  图片与二进制只返回说明；只有主 Agent 挂载（子 Agent 没有 `toolApproval`），
+  `runtime.toolApproval` 对两者永远返回 `user-approval`（在自动通过开关之前，无永久允许），
+  审批卡片展示解析后的真实路径。不要再让模型用 `ego_run` 的 `node:fs` 读本机文件。
 - 浏览器工具面（脚本模式，2026-12-12）：主 Agent（`agent`）拿 `ego_skill`（读当前安装
   版本的官方指南）与 `ego_run`（执行模型写的 JS，整段审批）；与
   `skills/ego-browser` 的 `scenarios: ["agent"]` 一一对应。`interview:<id>` 与其它残留
@@ -308,9 +315,10 @@ main       app/context.ts（store / service 装配）
   仍用于读取已有最新报告（总分、七维分、评测时间、整页 HTML 提取的可读纯文本，保留标题、
   表格依据、追问风险与改写示例），无报告时返回 `available=false` 并引导先生成；
   两个工具都不暴露直接写报告文件的入口。
-- 审批分级：只读自动放行；工作空间内写文件自动放行但先快照到 `history/`；
-  邮件外发、浏览器脚本 `ego_run` 走 `toolApproval` 界面审批（每次弹，展示 purpose
-  与代码片段）；导出始终审批。
+- 审批分级：只读自动放行；本机文件任意路径只读（`local_file_read` / `local_file_list`）、
+  工作空间内写文件自动放行但先快照到 `history/`；邮件外发、浏览器脚本 `ego_run` 走
+  `toolApproval` 界面审批（每次弹，展示 purpose 与代码片段）；导出、`skill_run` 与
+  `local_file_*` 始终逐次审批（不受自动通过开关影响，无永久允许）。
 - 浏览器脚本模式不再有动作白名单与投递护栏拦截：脚本在 EGO 的 Node 运行时里执行，
   护栏只保留在受控动作入口（子 agent 只读），设置页有明确提示。这是已知的取舍。
 - 运行边界：主 / 子 Agent 都不设步数与总时长上限；唯一的硬限制是**单次 AI 接口调用

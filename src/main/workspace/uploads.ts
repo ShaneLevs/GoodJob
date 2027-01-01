@@ -335,8 +335,8 @@ function dedupeFileName(dir: string, fileName: string): string {
   }
 }
 
-/** 上传文件 → 纯文本。PDF 用 unpdf，DOCX 用 mammoth，PPTX 读 DrawingML，XLSX 用 exceljs，其余按 UTF-8 文本读。 */
-async function extractDocumentText(filePath: string): Promise<string> {
+/** 本地 / 上传文件 → 纯文本。PDF 用 unpdf，DOCX 用 mammoth，PPTX 读 DrawingML，XLSX 用 exceljs，其余按 UTF-8 文本读。 */
+export async function extractDocumentText(filePath: string): Promise<string> {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === ".pdf") {
     const { extractText, getDocumentProxy } = await import("unpdf");

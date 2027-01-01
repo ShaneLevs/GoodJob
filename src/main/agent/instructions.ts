@@ -196,7 +196,7 @@ const BROWSER_TOOLS_SECTION = `# 浏览器（ego_skill / ego_run）
 - 招聘站不限于 BOSS 直聘：猎聘、智联招聘、前程无忧、拉勾等按同一套流程处理，不要只认一个站点。
 - 搜索岗位时先读求职偏好（job_search_preferences），把城市 / 薪资 / 经验 / 学历 / 公司规模 / 行业 / 活跃度这些能映射的条件直接用在该平台的搜索筛选里，再用关键词补，减少无关结果；站内筛不了的（排除词、外包、双休、最晚下班、劳动争议）留给抓取后的本地预筛。
 - 附件只传 process.env.GOODJOB_UPLOADS_DIR 与 process.env.GOODJOB_EXPORTS_DIR 下的文件；文件名来自 upload_list / resume_pdf_export 的返回值。
-- 脚本只做页面操作：不读本机其他文件、不发网络请求、不跑 shell、不写文件。要发出去的内容先给用户看。
+- 脚本只做页面操作：不读本机其他文件、不发网络请求、不跑 shell、不写文件（读本机文件 / 脚本产物用 local_file_list / local_file_read，只读、每次审批；不要用 ego_run 的 node:fs）。要发出去的内容先给用户看。
 - ego_run 每次都会弹审批；用户拒绝就停下说明原因，不要拆成更小的脚本重试同一件事。
 - 登录 / 扫码 / 验证码 / 实名认证一律交回用户，不要尝试绕过。
 

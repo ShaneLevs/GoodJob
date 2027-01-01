@@ -17,6 +17,7 @@ import { egoTools } from "./ego";
 import { exportTools } from "./export";
 import { interviewReadTools, interviewSessionTools } from "./interview";
 import { jobWorkbenchTools } from "./job";
+import { localFileTools } from "./local-files";
 import { mainAgentTools } from "./orchestrator";
 import { panelTools } from "./panels";
 import { planTools } from "./plan";
@@ -91,6 +92,8 @@ export function toolsFor(
     ...skillLibraryTools(key, selectedSkills),
     ...skillManageTools(deps),
     ...skillRunTools(deps, key, selectedSkills),
+    // 本机文件只读（主 Agent 独享，每次强制审批）：读 Skill 脚本写在任意位置的产物
+    ...localFileTools(),
     // 模拟面试记录：主 Agent 只读查看全部面试的逐轮问答与复盘总评（不能改）
     ...interviewReadTools(deps),
     // 派发（workspace_overview + 后台 / 阻塞两种派发 + 状态 / 中止）

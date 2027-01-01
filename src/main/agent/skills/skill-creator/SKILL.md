@@ -57,7 +57,7 @@ description: 用户说「整理这周投递进展 / 生成周报」时使用
 
 - 可以把 Python / Shell / Node 或其它脚本放进 `files`（如 `scripts/fetch.py`、`scripts/run.sh`），在 SKILL.md 步骤里写清相对路径与参数含义。
 - 用户选中该 Skill 后，主 Agent 用 `skill_run({ name: "<skill名>", script: "scripts/fetch.py", args: [...] })` 执行（不限制脚本扩展名：优先按扩展名识别解释器，其次看首行 `#!` shebang，最后直接执行有可执行权限的文件）。
-- 每次 `skill_run` 都会向用户展示完整命令、参数和脚本源码并弹审批，SKILL.md 里要写清「用户批准后运行」。脚本需要输出结果给 Agent 看时，提醒脚本把结果 `print` 到标准输出。
+- 每次 `skill_run` 都会向用户展示完整命令、参数和脚本源码并弹审批，SKILL.md 里要写清「用户批准后运行」。脚本需要输出结果给 Agent 看时，优先提醒脚本把结果 `print` 到标准输出；脚本写到文件的产物（不管写在 /tmp、脚本工作目录还是别处）由主 Agent 用 `local_file_list` / `local_file_read` 只读读回（每次弹审批），所以 SKILL.md 要写清输出文件路径怎么给（参数或 stdout 里打印保存路径）。
 - 不要写「调用 bash 工具」——GoodJob 没有通用 shell 工具，只有针对选中用户 Skill 的 `skill_run`。
 
 ## 工具

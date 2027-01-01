@@ -97,8 +97,14 @@ interface ComposerProps {
   onOpenModelSettings: () => void;
   /** 全局自动压缩阈值（百分比）；不传时只展示默认值。 */
   onSetCompactionThreshold?: (value: number) => void;
-  /** 一次手动压缩成功落盘后通知外层，好在消息流里插入系统提示。 */
+  /** 是否允许压缩上下文：模拟面试等场景关闭（不显示压缩按钮与自动压缩提示）。 */
+  allowCompaction?: boolean;
+  /** 手动压缩刚开始：外层在消息流里挂一条「压缩中」提示。 */
+  onCompactStart?: () => void;
+  /** 一次手动压缩成功落盘后通知外层，把提示换成「上下文已压缩」。 */
   onCompacted: () => void;
+  /** 手动压缩失败：外层撤掉「压缩中」提示。 */
+  onCompactFailed?: () => void;
   /** 运行中的语音面试：状态 / 实时转写都住在这个输入卡片里。 */
   voice?: ReturnType<typeof useVoiceInterview>;
   /** 朗读结束后由 hook 读取：输入框是否已有手打草稿（草稿优先，不自动开麦）。 */
@@ -171,7 +177,10 @@ export function Composer({
   onSelectModel,
   onOpenModelSettings,
   onSetCompactionThreshold,
+  allowCompaction = true,
+  onCompactStart,
   onCompacted,
+  onCompactFailed,
   voice,
   voiceDraftRef,
   onOpenVoiceSettings,
@@ -470,13 +479,15 @@ export function Composer({
 
   // 手动压缩：main 的摘要调用是同步 IPC，压缩期间锁发送、按钮显示「压缩中」。
   const handleCompact = async (): Promise<void> => {
-    if (compacting || busy || usage.used === 0) return;
+    if (!allowCompaction || compacting || busy || usage.used === 0) return;
     setCompacting(true);
     setCompactError(null);
+    onCompactStart?.();
     try {
       await compact();
       onCompacted();
     } catch (cause: unknown) {
+      onCompactFailed?.();
       setCompactError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setCompacting(false);
@@ -758,21 +769,23 @@ export function Composer({
                     </div>
                   ))}
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2">
-                  <span className="text-xs text-muted-foreground">
-                    到 {thresholdPercent}% 自动压缩
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || compacting || usage.used === 0}
-                    onClick={() => void handleCompact()}
-                  >
-                    {compacting ? "压缩中" : "压缩"}
-                  </Button>
-                </div>
-                {compactError !== null && (
+                {allowCompaction && (
+                  <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2">
+                    <span className="text-xs text-muted-foreground">
+                      到 {thresholdPercent}% 自动压缩
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || compacting || usage.used === 0}
+                      onClick={() => void handleCompact()}
+                    >
+                      {compacting ? "压缩中" : "压缩"}
+                    </Button>
+                  </div>
+                )}
+                {allowCompaction && compactError !== null && (
                   <p className="text-xs text-destructive">{compactError}</p>
                 )}
               </HoverCardContent>

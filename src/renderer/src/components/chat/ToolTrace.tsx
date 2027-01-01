@@ -135,6 +135,8 @@ const TOOL_VERBS: Record<string, string> = {
 const TOOL_SPECIAL: Record<string, string> = {
   upload_list: "查看上传文件",
   upload_read: "读取上传文件",
+  local_file_list: "查看本机目录",
+  local_file_read: "读取本机文件",
   notify: "发送通知",
   request_confirmation: "请求确认",
   memory_read: "读取记忆",

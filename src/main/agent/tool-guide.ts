@@ -135,7 +135,8 @@ const CATEGORIES: readonly ToolCategory[] = [
       "上传只落当前对话自己的目录（工作空间 uploads/<对话 key>/，各对话互不可见；对话里只出现文件名）。长 JD / 简历原文让用户上传成文件，再 upload_list / upload_read；图片没有可抽取文字，支持视觉的模型会直接看到用户消息里的图片。",
       "技能分两类：内置方法论（系统提示「技能库」按场景列出）按需用 skill_read 读；用户 Skill 存在工作空间 skills/，**只有用户在输入框用 `/` 选中并随消息发送时才在当轮可用**（系统提示会出现「本次选中的 Skill」一节，先用 skill_read 读它的 SKILL.md 再照做）。用户没选就不要主动去读用户 Skill。",
       "用户 Skill 管理：用户要把一套重复操作整理成 Skill、或改 / 删已有 Skill 时用 skill_list / skill_get / skill_create / skill_update / skill_delete；创建前读 skill-creator 的方法论，写完整 SKILL.md（frontmatter 含 name / title / description），并把新 Skill 的名字与 `/名字` 用法告诉用户。删除前先和用户确认名字。",
-      "运行 Skill 自带脚本用 skill_run：只能跑**本轮 `/` 选中**的用户 Skill 目录里的脚本文件（不限扩展名，按扩展名 / #! shebang / 可执行权限决定解释器），先 skill_read 看 SKILL.md 里写的脚本路径与参数说明。每次调用都会强制弹审批卡片给用户看完整命令、参数与源码预览（不受自动通过浏览器开关影响），用户批准后才执行；用户没选中的 Skill 调 skill_run 会被拒绝，此时引导用户用 `/` 选中后再试。脚本输出看 stdout / stderr 与退出码，不编造结果。",
+      "运行 Skill 自带脚本用 skill_run：只能跑**本轮 `/` 选中**的用户 Skill 目录里的脚本文件（不限扩展名，按扩展名 / #! shebang / 可执行权限决定解释器），先 skill_read 看 SKILL.md 里写的脚本路径与参数说明。每次调用都会强制弹审批卡片给用户看完整命令、参数与源码预览（不受自动通过浏览器开关影响），用户批准后才执行；用户没选中的 Skill 调 skill_run 会被拒绝，此时引导用户用 `/` 选中后再试。脚本输出看 stdout / stderr 与退出码，不编造结果；脚本把产物写到文件时（不管写在 /tmp、脚本工作目录还是别处），用 local_file_list / local_file_read 读回（只读、每次审批）。",
+      "**本机文件只读**：local_file_list 看目录、local_file_read 读文本（JSON / Markdown / CSV / 文本 / 代码按原文，PDF / Word / PowerPoint / Excel 自动抽纯文本；path 传绝对路径，支持 ~/ 开头；大文件用 offset / maxChars 分段读，按返回的 nextOffset 继续）。两个工具只读（不能写 / 改 / 删），**每次调用都强制弹审批**（用户批准后才执行，不受自动通过开关影响）。Skill 脚本产出的文件优先用它读回，不要用 ego_run 的 Node 运行时去读本机文件或打印环境变量——ego_run 只做页面操作。",
     ],
     tools: [
       {
@@ -203,6 +204,18 @@ const CATEGORIES: readonly ToolCategory[] = [
         call: "upload_read({ fileName })",
         usage: "读取一份上传文件的文本（PDF / Word / PowerPoint / Excel 自动抽成纯文本，Markdown / 文本 / CSV 返回原文）；fileName 用 upload_list 里的名字。原文没有的信息不要编造。",
         scopes: ["agent", "interview", ...SUBAGENT_ROLES],
+      },
+      {
+        name: "local_file_list",
+        call: "local_file_list({ path })",
+        usage: "列出本机某个目录里的文件（只读；path 传绝对路径，支持 ~/ 开头；返回目录真实路径与 entries：name / kind / size / modifiedAt）。用来找 Skill 脚本产出到某处的文件；每次调用强制弹审批。",
+        scopes: ["agent"],
+      },
+      {
+        name: "local_file_read",
+        call: "local_file_read({ path, offset?, maxChars? })",
+        usage: "只读读取本机任意文件的文本（PDF / Word / PowerPoint / Excel 自动抽纯文本；JSON / Markdown / CSV / 文本 / 代码按原文；图片与二进制返回说明）。path 传绝对路径（支持 ~/ 开头）；offset 是字符偏移（默认 0），maxChars 默认 20000、最大 200000，返回 totalChars / truncated / nextOffset 供大文件分段读。Skill 脚本产物不管写在哪都用它读回，不要用 ego_run 读本机文件；每次调用强制弹审批。",
+        scopes: ["agent"],
       },
       {
         name: "skill_read",
@@ -739,7 +752,7 @@ const CATEGORIES: readonly ToolCategory[] = [
     title: "浏览器自动化与邮件（外部副作用）",
     notes: [
       "主 Agent 的浏览器只走 EGO LITE 原始脚本模式：ego_skill 读当前安装版本的官方指南，ego_run 执行模型写的 JS。开始任务先 skill_read 读 ego-browser 技能，再 ego_skill 拿版本指南，按指南写脚本调 ego_run。任务空间名以 process.env.GOODJOB_EGO_SPACE_PREFIX 开头；后续轮次用 useTaskSpace 恢复同一个空间。**任务收尾必须在最后一次 ego_run 里执行 task.finish({ keep: [] })**（成功 / 失败 / 放弃都要关，只有用户明确要留结果页看才 keep）。",
-      "脚本只做页面操作：不读本机其他文件、不发网络请求、不跑 shell、不写文件；招聘站不限于 BOSS 直聘（猎聘 / 智联 / 前程无忧 / 拉勾等按实际平台处理）。提交 / 投递这类对外副作用必须在本会话做：提交前先把「将要提交的内容摘要」给用户看，再执行，每次 ego_run 都会弹审批；用户拒绝就停下说明，登录 / 扫码 / 验证码 / 实名认证一律交回用户。",
+      "脚本只做页面操作：不读本机其他文件、不发网络请求、不跑 shell、不写文件（要读 Skill 脚本产物 / 本机文件用 local_file_list / local_file_read，只读且每次审批，别用 ego_run 的 node:fs）；招聘站不限于 BOSS 直聘（猎聘 / 智联 / 前程无忧 / 拉勾等按实际平台处理）。提交 / 投递这类对外副作用必须在本会话做：提交前先把「将要提交的内容摘要」给用户看，再执行，每次 ego_run 都会弹审批；用户拒绝就停下说明，登录 / 扫码 / 验证码 / 实名认证一律交回用户。",
       "**附件简历投递**：先用 resume_pdf_export（传岗位 id 取定制稿，不传就是最新定稿主简历，没有定稿时当前稿）生成 PDF，再用 process.env.GOODJOB_EXPORTS_DIR 拼绝对路径上传到平台的附件管理；用户传的文件在 process.env.GOODJOB_UPLOADS_DIR。只传这两个目录里的文件。",
       "子 Agent 只有只读的 browser_read / browser_tab：它们能抓 JD、查公开信息，写动作与提交由你在本会话带审批执行（它们没有 browser_act / browser_submit）。",
       "邮件工具要先在设置 → 邮箱配置里配好邮箱：notify 把一段摘要发到用户自己的邮箱（发出前弹界面审批）；用户不在场、明确说稍后再确认时用 request_confirmation 走邮件确认门——返回 \"approved\" 才继续，返回 \"timeout\" 就取消，不要重试或换别的方式执行。",

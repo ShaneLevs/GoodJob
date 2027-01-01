@@ -109,6 +109,9 @@ main startup
 - **审计**：每次脚本记一条 `ego.script`（长度、purpose、退出码、stderr 摘要），
   **不落完整脚本与页面正文**。
 - **子 agent 仍是受控只读**：没有脚本入口，写动作与提交进不来。
+- **本机文件读取不走 ego_run**：Skill 脚本的产物（`/tmp`、脚本工作目录、用户目录…）由主 Agent 的
+  `local_file_list` / `local_file_read` 只读读回（只读、每次强制 `user-approval`、不受自动通过开关影响）；
+  提示词仍禁止在 `ego_run` 里用 `node:fs` 读本机文件或打印环境变量。
 
 ### 缓解措施
 
