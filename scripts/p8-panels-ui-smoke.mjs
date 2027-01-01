@@ -8,7 +8,7 @@
  * 2. 右栏默认停着「简历」页签；顶栏按钮能收起 / 展开右栏。
  * 3. 「+」菜单能开岗位列表 / 公司列表页签；点岗位行新开 `job:<id>` 页签（不跳页）。
  * 4. 页签幂等：同一个岗位再点一次只切过去，不会出现第二个同名页签。
- * 5. 关页签不会关掉当前激活之外的那个；关掉激活页签会落到剩下第一个。
+ * 5. 关页签不会关掉当前激活之外的那个；关掉激活页签会落回上一个页签（左边没有才用右边）。
  * 5-b. 鼠标中键点页签 = 关掉它；右键菜单能「关掉其他标签」/「关掉所有标签」。
  * 6. 拖宽手柄能改宽度、双击复位到默认 40/60；宽度与页签写进 `ui.json`，重启后恢复。
  * 7. `⤢` 放大时右栏占满主区、对话卡仍在 DOM（invisible 不卸载），缩回来还在。
@@ -706,6 +706,12 @@ try {
 
   // ———————————————— ⑤ 关页签 ————————————————
   console.log("⑤ 关页签");
+  layout = await evaluate(LAYOUT_EXPR);
+  const tabIndexBeforeClose = layout.tabs.findIndex((tab) => tab.text === jobTitles[0]);
+  const previousTab =
+    tabIndexBeforeClose > 0
+      ? layout.tabs[tabIndexBeforeClose - 1].text
+      : layout.tabs[tabIndexBeforeClose + 1]?.text ?? null;
   const closed = await evaluate(`(() => {
     const tab = [...document.querySelectorAll('section[aria-label="数据面板"] [data-tab-id]')].find(
       (node) => (node.textContent ?? "").includes(${JSON.stringify(jobTitles[0])}),
@@ -720,6 +726,7 @@ try {
   layout = await evaluate(LAYOUT_EXPR);
   assert(!layout.tabs.some((tab) => tab.text === jobTitles[0]), "关掉后页签消失");
   assert(layout.activeTab !== jobTitles[0], "关闭激活页签后落到剩下的页签");
+  assertEqual(layout.activeTab, previousTab, "关闭激活页签后回到上一个页签（不是第一个）");
 
   // ———————————————— ⑤-b 页签的鼠标手势：中键关闭 + 右键菜单 ————————————————
   console.log("⑤-b 页签鼠标手势");

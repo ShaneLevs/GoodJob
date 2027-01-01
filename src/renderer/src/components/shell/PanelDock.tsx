@@ -569,12 +569,15 @@ export function PanelDock({
 
   const closePanel = useCallback(
     (id: string): void => {
+      const index = state.panels.findIndex((item) => item.id === id);
       const rest = state.panels.filter((item) => item.id !== id);
+      // 关掉当前页签时回到上一个（左边那个）；左边没有了才用右边那个。
+      const neighbor = index > 0 ? state.panels[index - 1] : state.panels[index + 1];
       onChange({
         ...state,
         panels: rest,
         activePanelId:
-          state.activePanelId === id ? (rest[0]?.id ?? null) : state.activePanelId,
+          state.activePanelId === id ? (neighbor?.id ?? null) : state.activePanelId,
       });
     },
     [onChange, state],
