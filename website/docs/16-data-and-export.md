@@ -10,84 +10,84 @@ title: 数据、持久化与导出
 
 ```
 ~/.goodjob/                          0700
-  workspaces.json                    工作区索引（id / 名称 / 创建时间 / 当前工作区）
-  preferences.json                   基础设置：主题 / 字号 / 简历主题 / 自动检查更新
-  models.json                        模型供应商 + 模型（API Key 为加密密文）
+  workspaces.json                    工作空间索引（id / 名称 / 创建时间 / 活动空间）
+  preferences.json                   基础设置：主题 / 字号 / 简历主题 / 自动检查更新 / 新手引导标记
+  models.json                        模型供应商 + 模型（API Key 为 safeStorage 密文）
   voice.json                         语音 TTS / ASR 配置（Key 为密文）
   notifications.json                 SMTP / IMAP + 日报周报调度（密码为密文）
-  agent-browser.json                 浏览器自动化 + 投递护栏规则 / 用量 / 熔断锁
-  browser-playbooks.md               投递平台适配模板
+  map.json                           高德 Web 服务 Key（地图与通勤偏好用）
+  agent-browser.json                 浏览器自动化开关与投递护栏参考配置
+  browser-playbooks.md               投递平台适配指令模板（用户可编辑）
+  exports.json                       用户授权的导出目录（Agent 只能往这些目录写）
+  logs/                              全局运行日志（按天分目录，只保留最近 7 天）
+  cache/                             根级可再生缓存（模型库、站点图标）
   workspaces/                        0700
-    <workspaceId>/                   0700（目录名是 ID，给人看的名字只存在索引里）
-      conversations/                 一条对话一个文件，另有对话列表索引
-      resumes/                       主简历们：一份一个文件夹
-        index.json                   简历索引（名字等元数据）
-        <resumeId>/
-          resume.md                  主简历正文（唯一源）
-          history/                   每次覆盖前的快照（最多 50 份）
-          tailored/<jobId>.md        岗位定制稿
-          tailored/history/          定制稿快照
-          scripts/<jobId>.md         岗位话术（定稿状态记在同名附属文件里）
-          scripts/history/           话术版本快照
-          reports/                   完整性报告（每次一份，保留历史）
-          upload/                    上传的参考文件
-      companies/                     一个公司一个 <id>.json
-        upload/                      公司会话的上传
-      jobs/                          一个岗位一个 <id>.json（含投递时间线 / Offer / 招呼语 / 自我介绍）
-        upload/                      岗位会话的上传
-        upload/<jobId>/              岗位页签的上传
+    <workspaceId>/                   0700（目录名是 ws_ 开头的 ID，人类可读名字只存在索引里）
+      ui.json                        右栏页签 / 宽度 / 开合状态
+      resume-pdf.json                简历 PDF 导出排版参数
+      activity.json                  最近有改动的日期（决定是否生成每日工作日志）
+      usage.json                     Token 用量统计
+      conversations/                 一条对话一个 <key>.json，另有 threads.json 索引
+      resumes/<resumeId>/
+        resume.md                    唯一主简历（当前工作稿）
+        history/                     每次覆盖前的快照（最多保留 50 份）
+        versions/                    定稿的不可变版本
+        tailored/<jobId>.md          岗位定制稿
+        tailored/history/            定制稿历史快照
+        scripts/<jobId>.md           岗位面试话术（含定稿状态与历史）
+        reports/                     完整性报告
+        upload/                      简历参考文件
+      companies/                     一个公司一个 <id>.json（含调研快照）
+      jobs/                          一个岗位一个 <id>.json（含 JD、投递时间线、Offer、招呼语等）
       pipeline.json                  投递状态流水线
       job-search.json                求职偏好（Agent 可直接编辑）
-      corpus.json                    面试语料库：问答卡片 + importedInterviews（整理过的面试记录）
-      interviews/                    一场面试一个 <id>.json
-        upload/<interviewId>/        该场面试的上传
-      workflows/                     一条 GoodJob 对话一个工作流快照
-      uploads/                       GoodJob 会话的上传
-      memory.md                      工作区级长期记忆
-      cache/                         可再生数据（含 Agent 截图）
-      logs/                          浏览器审计日志、对话事件日志
+      commute.json                   通勤偏好与居住地址
+      corpus.json                    面试语料库：问答卡片 + 已整理面试记录
+      todos.json                     待办事项与提醒
+      interviews/                    一场面试一个 <id>.json（逐轮对话本体在 conversations/）
+      workflows/                     一条主对话一个 GoodJob 工作流快照
+      skills/<name>/                 用户 Skill（SKILL.md 及参考文件）
+      uploads/<对话 key>/            上传参考文件（按对话隔离，互不可见）
+      Memory/
+        Memory.md                    长期记忆（只有你明确要求「记住」才会写入）
+        worklog/                     每日工作日志 <YYYY-MM-DD>.md（有真实改动才生成）
+      cache/                         可再生缓存
+      logs/                          agent.log 审计摘要、chat.log 运行元数据
 ```
 
 `logs/` 里的两份日志都不含模型的提示词正文：
 
-- `agent.log`：每一步浏览器动作的审计记录，一行一条，含动作名、完整命令、结果摘要、耗时。命令参数里会带上你在表单中填写或输入的文字（页面正文不入日志）。
+- `agent.log`：浏览器审计摘要。主 Agent 的脚本模式记录 `ego.script`（用途、脚本长度、退出码与错误摘要），**不记录完整脚本与整页正文**；子 Agent 的只读浏览动作记录动作名与结果摘要。
 - `chat.log`：每次对话运行的收发痕迹（事件、耗时、返回内容类型统计、错误摘要）。
 
 截图落在 `cache/agent-screenshots/`，属于可再生数据，删除不影响业务记录。
 
-## 工作区
+## 工作空间
 
-### 一个工作区是什么
+### 一个工作空间是什么
 
-一个工作区 = 配置目录下的一个文件夹 + 索引里的一条记录。工作区是数据的隔离单位：
+一个工作空间 = 配置目录 `workspaces/` 下的一个 ID 文件夹 + 索引里的一条记录。工作空间是数据的隔离单位：
 
-- 简历、公司、岗位、投递、面试、面试语料库、对话、长期记忆、求职偏好、流水线都跟着工作区走。
-- 设置（模型、语音、通知、浏览器、外观）是全局的，所有工作区共用。
-- 不同求职方向（后端 / 产品、北京 / 上海）建议各有一套数据，因为求职偏好和流水线都是工作区级的。当前界面只能切换已有工作区；需要另一套环境时用隔离实例配独立数据目录。
+- 简历、公司、岗位、投递、面试、面试语料库、对话、长期记忆、求职偏好、流水线都跟着工作空间走。
+- 设置（外观、模型、语音、通知、浏览器）是全局的，所有工作空间共用一份。
+- 不同求职方向（例如后端 / 产品、北京 / 上海）建议各建一个工作空间，因为求职偏好、简历与岗位库都互相隔离。
 
-### 切换
+### 新建、切换、重命名与删除
 
-左栏底部的工作区下拉切换。切换时会：
+管理入口在**左下角的菜单**（点击当前工作空间名 / 工作区下拉区域打开）：
 
-1. 停止所有正在跑的对话、后台任务、浏览器任务与邮件调度；
-2. 重读新工作区的全部数据；
-3. 关闭已打开的岗位页签、清空面试定位；
-4. 各页面按新工作区重新加载。
-
-浏览器任务的中止与审计缓冲会被清掉，已写入的日志文件留在原工作区。
+- **新建工作空间**：点「新建工作空间」输入名字，创建后会立即切到新空间。
+- **切换**：点击列表里的目标空间，列表会实时显示「工作中」标记（表示该空间还有后台 Agent / 工作流 / 任务在跑）。
+  - **切换不打断正在运行的任务**：每个工作空间有独立的运行会话（`WorkspaceSession`），后台 Agent、工作流和任务继续跑；完成后的结果会正常写回它所属的工作空间，不会写到当前空间。
+- **重命名**：点列表项右侧的重命名图标，只改索引里的显示名字，不改磁盘目录名（目录名始终是 ID）。
+- **删除**：点删除图标会弹出确认框，要求你**手动输入完整的（空间名）**才能永久删除。删除会永久清掉该空间的全部数据且不可恢复；为防止误删，**应用至少保留一个工作空间**（只剩一个时删除按钮禁用）。如果该空间有正在跑的任务，会先停掉再删。
 
 ### 首次启动与迁移
 
 - 索引为空时自动创建「默认工作区」，并建好目录骨架。
-- 旧版本放在根目录的 `conversations/`、`cache/`、`logs/` 会搬进默认工作区。
-- 旧版本放在工作区里的设置文件会搬回根目录，不覆盖已有设置。
-- 旧版的独立投递数据（`applications/`）会合并进岗位记录与流水线，旧目录改名 `applications.migrated` 留档。
-
-### 界面不提供新建工作区
-
-当前版本没有「新建工作区」与「重命名工作区」的按钮。应用启动时会在索引为空的情况下自动建一个「默认工作区」，左栏下拉只能切换已有工作区。
-
-需要另一套互不干扰的数据时，最安全的做法是先把整个 `~/.goodjob/` 备份一份，再在独立的数据目录里启动隔离实例（`./start-test.command --isolated`，数据在仓库内 `.tmp/test-home`）。直接在 `workspaces.json` 里手写条目属于未受支持的用法，索引与目录不一致时应用会按默认值兜底，可能丢记录；不建议普通用户这样做。
+- 旧版本放在根目录的 `conversations/`、`cache/`、`logs/` 会搬进默认工作空间。
+- 旧版本放在工作空间里的设置文件会搬回根目录，不覆盖已有设置。
+- 旧版的独立投递数据（`applications/`）会合并进岗位记录与流水线。
 
 ## 安全模型
 

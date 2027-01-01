@@ -1,42 +1,64 @@
 /**
- * GoodJob 用户手册主题。
- *
- * 与落地页同一套配色：暖纸底、墨色正文、蜂蜜金强调。这里只覆盖 VitePress
- * 的变量与正文排版，不改组件结构。
+ * GoodJob 统一主题：暖纸底、墨色正文、蜂蜜金强调。
+ * 落地页样式在 theme/landing.css（作用域 .lp，仅首页 layout: false 渲染）。
  */
 
 :root {
-  --vp-c-brand-1: #b8860b;
-  --vp-c-brand-2: #9a6f08;
+  --vp-c-brand-1: #8a5f12;
+  --vp-c-brand-2: #b8860b;
   --vp-c-brand-3: #d8b45a;
-  --vp-c-brand-soft: rgba(184, 134, 11, 0.12);
+  --vp-c-brand-soft: rgba(184, 134, 11, 0.11);
 
-  --vp-c-bg: #fbf9f3;
-  --vp-c-bg-alt: #f4f0e6;
-  --vp-c-bg-soft: #f7f4ec;
-  --vp-c-text-1: #17150f;
-  --vp-c-text-2: #4a473f;
-  --vp-c-text-3: #7a766c;
-  --vp-c-divider: #e2dccd;
+  --vp-c-bg: #faf7f0;
+  --vp-c-bg-alt: #f1ece1;
+  --vp-c-bg-soft: #f4f0e6;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-text-1: #17140e;
+  --vp-c-text-2: #4f4a40;
+  --vp-c-text-3: #7d776b;
+  --vp-c-divider: #e3dccd;
+  --vp-c-gutter: #e3dccd;
 
-  --vp-font-family-base: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue',
-    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
-  --vp-font-family-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  --vp-button-brand-bg: #17140e;
+  --vp-button-brand-border: #17140e;
+  --vp-button-brand-hover-bg: #8a5f12;
+  --vp-button-brand-hover-border: #8a5f12;
+  --vp-button-brand-hover-text: #ffffff;
+  --vp-button-brand-text: #ffffff;
+
+  --vp-font-family-base:
+    'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --vp-font-family-mono: 'Geist Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: -webkit-linear-gradient(120deg, #8a5f12 30%, #d8b45a);
+  --vp-home-hero-image-background-image: linear-gradient(-45deg, #e6c87380, #b8860b40);
+  --vp-home-hero-image-filter: blur(44px);
 }
 
 .dark {
-  --vp-c-brand-1: #f2c14e;
-  --vp-c-brand-2: #e0ad35;
-  --vp-c-brand-3: #f6d485;
-  --vp-c-brand-soft: rgba(242, 193, 78, 0.12);
+  --vp-c-brand-1: #e8b949;
+  --vp-c-brand-2: #d9a94c;
+  --vp-c-brand-3: #b8860b;
+  --vp-c-brand-soft: rgba(232, 185, 73, 0.14);
 
-  --vp-c-bg: #0b0b0c;
-  --vp-c-bg-alt: #101012;
-  --vp-c-bg-soft: #16161a;
-  --vp-c-text-1: #f4f1e8;
-  --vp-c-text-2: #b9b5a8;
-  --vp-c-text-3: #807c72;
-  --vp-c-divider: #2a2a2f;
+  --vp-c-bg: #0d0b09;
+  --vp-c-bg-alt: #14110e;
+  --vp-c-bg-soft: #191511;
+  --vp-c-bg-elv: #1e1914;
+  --vp-c-text-1: #f5f0e5;
+  --vp-c-text-2: #c7bfb0;
+  --vp-c-text-3: #928a7b;
+  --vp-c-divider: #29231c;
+  --vp-c-gutter: #29231c;
+
+  --vp-button-brand-bg: #e0ad35;
+  --vp-button-brand-border: #e0ad35;
+  --vp-button-brand-text: #1b1404;
+  --vp-button-brand-hover-bg: #ebb83d;
+  --vp-button-brand-hover-border: #ebb83d;
+  --vp-button-brand-hover-text: #1b1404;
 }
 
 .vp-doc h1,

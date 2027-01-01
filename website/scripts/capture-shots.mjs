@@ -3,8 +3,9 @@
  *
  *   pnpm build && node website/scripts/capture-shots.mjs
  *
- * 输出到 website/home/public/assets/captures/（全图 1100 宽 JPG，卡片裁切 840 宽 JPG）
- * 以及手册用的 website/docs/public/shots/*.png（2x PNG）。
+ * 输出到 website/public/assets/captures/（全图 1100 宽 JPG，卡片裁切 840 宽 JPG）
+ * 以及手册用的 website/public/docs/shots/*.png（2x PNG）。
+ * 首页组件直接引用 OUT 下的 JPG，改完跑 npm run build 即自动打包。
  * 每次运行都会重建 .tmp/site-shots 下的数据目录，不碰 ~/.goodjob。
  */
 import { spawn, execFileSync } from "node:child_process";
@@ -14,8 +15,8 @@ import path from "node:path";
 
 const REPO = path.resolve(new URL("../..", import.meta.url).pathname);
 const HOME = path.join(REPO, ".tmp", "site-shots");
-const OUT = path.join(REPO, "website", "home", "public", "assets", "captures");
-const DOCS_SHOTS = path.join(REPO, "website", "docs", "public", "shots");
+const OUT = path.join(REPO, "website", "public", "assets", "captures");
+const DOCS_SHOTS = path.join(REPO, "website", "public", "docs", "shots");
 const THEMES = ["light", "dark"];
 const KEEP_PANELS = ["简历", "岗位", "高级后端工程师 · 数据平台", "任务流"];
 
