@@ -830,17 +830,19 @@ export function Composer({
                    * 于是弹层刚出现就会自己弹出一个「模型设置」气泡。
                    */}
                   <div className="flex items-center gap-0.5">
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant={compactionOpen ? "secondary" : "ghost"}
-                      className="text-muted-foreground"
-                      aria-label="自动压缩设置"
-                      title={`自动压缩 ${compactionDraft}%`}
-                      onClick={() => setCompactionOpen((open) => !open)}
-                    >
-                      <Package />
-                    </Button>
+                    {allowCompaction && (
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant={compactionOpen ? "secondary" : "ghost"}
+                        className="text-muted-foreground"
+                        aria-label="自动压缩设置"
+                        title={`自动压缩 ${compactionDraft}%`}
+                        onClick={() => setCompactionOpen((open) => !open)}
+                      >
+                        <Package />
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       size="icon-xs"
@@ -926,7 +928,7 @@ export function Composer({
                 </div>
 
                 {/* 右上角滑杆展开的全局设置：所有模型共用同一个压缩阈值。 */}
-                {compactionOpen && (
+                {allowCompaction && compactionOpen && (
                   <div className="border-t border-border/60 px-3 pt-2 pb-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-muted-foreground">

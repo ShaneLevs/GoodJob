@@ -8,6 +8,7 @@
  * 3. 工具挂载：只在主 Agent 工具面（子 Agent / 面试官没有，避免绕过审批门）。
  * 4. 强制审批：localFileApproval 对两个工具永远返回 user-approval（含解析后的真实路径），
  *    其它工具不误命中；approved 工具执行不修改原文件。
+ * 5. 审批卡片展示：卡片 detail 用 main 给的 requestReason（解析后的真实路径），不是模型传的原始 path。
  *
  * 运行：node scripts/p49-local-file-smoke.mjs
  */
@@ -40,6 +41,7 @@ const { readLocalFile, listLocalDirectory, describeLocalPath, LOCAL_READ_MAX_CHA
 );
 const { localFileApproval } = await jiti.import("../src/main/agent/tools/local-files.ts");
 const { toolsFor, subagentToolsFor } = await jiti.import("../src/main/agent/tools/index.ts");
+const { viewOf } = await jiti.import("../src/renderer/src/components/chat/approval-view.ts");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "goodjob-local-file-smoke-"));
 let passed = 0;
@@ -177,6 +179,22 @@ try {
   const listOut = await mainTools.local_file_list.execute({ path: dir }, call);
   ok(Array.isArray(listOut?.entries) && listOut.entries.length === 3, "local_file_list 工具返回目录条目");
   ok(fs.readFileSync(txt, "utf8") === before, "读取后原文件未变");
+
+  console.log("⑥ 审批卡片展示解析后的真实路径");
+  const label = (name) => name;
+  const cardRead = viewOf("local_file_read", { path: sym }, readApproval.reason, label);
+  ok(
+    cardRead.detail === readApproval.reason && cardRead.detail.includes(fs.realpathSync(txt)),
+    "local_file_read 卡片 detail 是解析后的真实路径（不是符号链接本身）",
+  );
+  ok(cardRead.detail !== sym && cardRead.title.includes("读取"), "卡片不再展示模型传入的符号链接路径");
+  const cardList = viewOf("local_file_list", { path: dir }, listApproval.reason, label);
+  ok(
+    cardList.detail === listApproval.reason && cardList.detail.includes(fs.realpathSync(dir)),
+    "local_file_list 卡片 detail 是解析后的目录路径",
+  );
+  const cardFallback = viewOf("local_file_read", { path: sym }, undefined, label);
+  ok(cardFallback.detail === sym, "没有 requestReason 时退回原始 path（离线预览 / 旧消息）");
 
   console.log(`\np49-local-file-smoke: ok（${passed} 项检查）`);
 } finally {

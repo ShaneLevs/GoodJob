@@ -98,7 +98,7 @@ export default defineConfig({
   lastUpdated: true,
   appearance: true,
   // 生成文件与脚本目录不当作页面；dev 文档在 buildStart 同步进 docs/dev/
-  srcExclude: ['node_modules/**', 'dist/**', '.temp/**', 'scripts/**', '.vitepress/**', 'home/**'],
+  srcExclude: ['node_modules/**', 'dist/**', '.temp/**', 'scripts/**', '.vitepress/**'],
   ignoreDeadLinks: [/^\/assets\//],
   vite: {
     resolve: {
@@ -115,13 +115,6 @@ export default defineConfig({
           win: dl(`GoodJob-${VERSION}-x64-setup.exe`),
         },
       }),
-    },
-    build: {
-      rollupOptions: {
-        input: {
-          // 只让 VitePress 打包入口和 Markdown 页面；public 静态文件走原样复制
-        },
-      },
     },
   },
   head: [

@@ -102,8 +102,11 @@ export function listLocalDirectory(rawPath: string): LocalDirListing {
   }
   const real = fs.realpathSync(resolved);
   const dirents = fs.readdirSync(real, { withFileTypes: true });
-  const entries: LocalDirEntry[] = dirents.map((entry) => {
-    const full = path.join(real, entry.name);
+  // 先按名字排序并截断，再对保留的条目 stat：超大目录（/ 、~/Library…）不会逐个同步 stat
+  // 把主进程卡住；total 仍是完整条目数，truncated 说明有截断。
+  const names = dirents.map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
+  const entries: LocalDirEntry[] = names.slice(0, MAX_LIST_ENTRIES).map((name) => {
+    const full = path.join(real, name);
     let kind: LocalDirEntry["kind"] = "other";
     let size: number | null = null;
     let modifiedAt: string | null = null;
@@ -115,14 +118,13 @@ export function listLocalDirectory(rawPath: string): LocalDirListing {
     } catch {
       // 悬空软链接 / 权限不足：保留条目名，其它字段留空。
     }
-    return { name: entry.name, kind, size, modifiedAt };
+    return { name, kind, size, modifiedAt };
   });
-  entries.sort((a, b) => a.name.localeCompare(b.name));
   return {
     path: real,
-    entries: entries.slice(0, MAX_LIST_ENTRIES),
-    total: entries.length,
-    truncated: entries.length > MAX_LIST_ENTRIES,
+    entries,
+    total: names.length,
+    truncated: names.length > MAX_LIST_ENTRIES,
   };
 }
 

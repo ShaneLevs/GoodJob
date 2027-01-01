@@ -924,6 +924,50 @@ assert.match(freeFinishedInstructions, /已保存的复盘/);
 const missingInstructions = runtime.buildInstructions("interview:iv_gone00000000", null, "记忆");
 assert.match(missingInstructions, /记录已经不存在/);
 
+// —— 模拟面试上下文保护：不写摘要，超阈值时直接裁掉更早消息（trimHistory），原文保留 ——
+const trimKey = `interview:${freeInterview.id}`;
+const longParts = (n) => [
+  { id: `trim_assistant_${n}`, role: "assistant", parts: [{ type: "text", text: `问题 ${n} ` + "x".repeat(400) }] },
+  { id: `trim_user_${n}`, role: "user", parts: [{ type: "text", text: `回答 ${n} ` + "y".repeat(400) }] },
+];
+const trimMessages = [];
+for (let i = 0; i < 30; i += 1) trimMessages.push(...longParts(i));
+conversations.updateMessages(trimKey, trimMessages);
+const beforeTrim = conversations.get(trimKey);
+assert.equal(beforeTrim.summarizedFrom, 0, "裁尾前从第 0 条开始");
+assert.equal(beforeTrim.summary, null, "面试会话没有摘要");
+const trimTarget = {
+  providerId: "p",
+  providerName: "P",
+  protocol: "openai-compatible",
+  baseURL: "https://example.test",
+  apiKey: "k",
+  missingApiKey: false,
+  modelId: "m",
+  modelName: "M",
+  contextWindow: 4000,
+  maxOutputTokens: 500,
+  reasoning: false,
+  vision: false,
+  compactionThreshold: 50,
+};
+await runtime.maybeCompact(trimKey, trimTarget, undefined, false);
+const afterTrim = conversations.get(trimKey);
+assert.ok(afterTrim.summarizedFrom > 0, "超过阈值后裁掉更早消息（summarizedFrom 前进）");
+assert.equal(afterTrim.summary, null, "面试裁尾不生成摘要（不调模型）");
+assert.equal(afterTrim.messages.length, trimMessages.length, "原文仍完整保留在 messages 里");
+assert.equal(
+  afterTrim.messages[afterTrim.summarizedFrom]?.role,
+  "user",
+  "裁尾切点对齐到 user 消息（不是从一轮问答中间切开）",
+);
+await runtime.maybeCompact(trimKey, trimTarget, undefined, false);
+assert.equal(
+  conversations.get(trimKey).summarizedFrom,
+  afterTrim.summarizedFrom,
+  "裁尾后再跑一次不再继续裁（剩下的已低于阈值）",
+);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(
   "interviews-store smoke OK（主简历基准 / 侧重点 / 旧记录兼容 / 题目幂等 / 24 题上限 / interview_finish 只结束 / 复盘四态与重试 / 结构化总评落库与复活 / 中断恢复 / 0600 / 会话连带删除 / 只读工具面与自由提问指令）",

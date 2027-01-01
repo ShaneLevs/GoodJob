@@ -461,7 +461,7 @@ function FunnelCard({ stats, totalJobs }: { stats: DashboardStats; totalJobs: nu
   return (
     <Panel
       title="求职漏斗"
-      description="按流水线阶段分组与顺序累计（已建档 → 各阶段 → 终态）；阶段名可改，按时间线位置派生，不加持久化字段。"
+      description="按流水线阶段分组与顺序累计（已建档 → 各阶段 → 终态）；终态只计到达数、不算转化率；阶段名可改，按时间线位置派生，不加持久化字段。"
     >
       {totalJobs === 0 ? (
         <EmptyHint text="还没有岗位，先在对话里或岗位面板里建档。" />

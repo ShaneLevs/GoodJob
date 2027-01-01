@@ -35,6 +35,7 @@ import {
 } from "@shared/types";
 
 import { readUploadImageDataUrl } from "../workspace/uploads";
+import { describeLocalPath } from "../services/local-files";
 
 import { createLanguageModel, createLanguageModelChain, requireModelChain } from "./model-provider";
 import type { ResolvedModel } from "../stores/models";
@@ -428,9 +429,10 @@ export class AgentRuntime {
           if (fileApproval !== undefined) {
             const input = toolCall.input as { path?: unknown };
             const what = toolCall.toolName === "local_file_list" ? "查看本机目录" : "读取本机文件";
+            const rawPath = typeof input.path === "string" ? input.path.trim() : "";
             notifyApproval(
               toolCall.toolCallId,
-              `Agent 想${what}「${String(input.path ?? "")}」，等你确认。`,
+              `Agent 想${what}「${rawPath === "" ? "（未指定路径）" : describeLocalPath(rawPath)}」，等你确认。`,
             );
             return fileApproval;
           }
@@ -911,8 +913,12 @@ export class AgentRuntime {
     signal?: AbortSignal,
     force = false,
   ): Promise<void> {
-    // 模拟面试不压缩上下文：面试只保留当前问答需要的最近对话。
-    if (interviewKeyTarget(key) !== null) return;
+    // 模拟面试不做摘要压缩：超阈值时直接裁掉更早的消息，只保留最近问答
+    // （面试不需要跨轮摘要，题目进度由系统提示里的轮次记录承担）。
+    if (interviewKeyTarget(key) !== null) {
+      this.trimInterviewHistory(key, target);
+      return;
+    }
     const doc = this.deps.conversations.get(key);
     const budget = contextBudget(target);
     const tail = doc.messages.slice(doc.summarizedFrom);
@@ -956,6 +962,28 @@ export class AgentRuntime {
     } catch {
       // 摘要失败：保持原状，下次再试。
     }
+  }
+
+  /**
+   * 模拟面试的上下文保护：超过阈值时把更早的消息移出模型输入（不调模型、不写摘要），
+   * 原文仍保留在 `messages` 里，需要时可用 conversation_read / conversation_search 回查。
+   */
+  private trimInterviewHistory(key: ConversationKey, target: ResolvedModel): void {
+    const doc = this.deps.conversations.get(key);
+    const budget = contextBudget(target);
+    const tail = doc.messages.slice(doc.summarizedFrom);
+    const instructionsText = buildSessionInstructions(
+      this.deps,
+      key,
+      doc.summary,
+      this.deps.memory.read(),
+      this.selectedSkillsFor(key, tail),
+    );
+    const used = estimateTokens(instructionsText) + measureMessages(tail).total;
+    if (used < budget.threshold) return;
+    const cutoff = doc.summarizedFrom + chooseCutoff(tail, budget.keep);
+    if (cutoff <= doc.summarizedFrom) return;
+    this.deps.conversations.trimHistory(key, cutoff);
   }
 
   /**

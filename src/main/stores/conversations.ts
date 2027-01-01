@@ -28,7 +28,8 @@ const TITLE_LIMIT = 30;
  * key 是 `<scope>`（旧版单会话 / 默认对话）或 `<scope>#<threadId>`（新建对话）。
  * 文件名对 key 做 encodeURIComponent，`:` / `#` 等不安全字符编码掉。
  * 完整历史始终保留（UI 展示用）；模型输入只取 `summarizedFrom` 之后的尾部，
- * 之前的部分由 AgentRuntime 压缩成 `summary`。
+ * 之前的部分由 AgentRuntime 压缩成 `summary`（模拟面试不写摘要，只用 `trimHistory`
+ * 把 `summarizedFrom` 往前推）。
  */
 export interface ConversationDoc {
   key: ConversationKey;
@@ -225,6 +226,22 @@ export class ConversationsStore {
     const doc = this.get(key);
     doc.summary = summary;
     doc.summarizedFrom = Math.max(0, Math.min(nextFrom, doc.messages.length));
+    doc.updatedAt = new Date().toISOString();
+    this.persist(doc);
+    this.upsertMeta(doc);
+    this.notifyChanged();
+  }
+
+  /**
+   * 不写摘要的截尾（模拟面试用）：只把 `summarizedFrom` 推到 nextFrom，
+   * 摘要保持不变。原文仍在 `messages` 里，需要时可用 conversation_read / conversation_search 回查。
+   */
+  trimHistory(key: ConversationKey, nextFrom: number): void {
+    if (this.deleted.has(key)) return;
+    const doc = this.get(key);
+    const clamped = Math.max(doc.summarizedFrom, Math.min(nextFrom, doc.messages.length));
+    if (clamped === doc.summarizedFrom) return;
+    doc.summarizedFrom = clamped;
     doc.updatedAt = new Date().toISOString();
     this.persist(doc);
     this.upsertMeta(doc);

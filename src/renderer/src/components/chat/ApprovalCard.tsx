@@ -16,6 +16,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { toolLabel } from "./ToolTrace";
+import { rec, str, viewOf, type ApprovalView } from "./approval-view";
 
 /**
  * 工具审批卡片（AI Elements 的 confirmation）：等待批准的工具调用**不进思维链**，
@@ -24,67 +25,6 @@ import { toolLabel } from "./ToolTrace";
  *
  * 批准之后这里就消失（part 变成 approval-responded，重新变成一条工具行）。
  */
-
-function clamp(text: string, max = 140): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-}
-
-function rec(input: unknown): Record<string, unknown> {
-  return typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
-}
-
-function str(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function values(value: unknown): string {
-  return Array.isArray(value) ? value.filter((item) => typeof item === "string").join(" / ") : "";
-}
-
-/** 浏览器写动作 → 一句人话（“点击 @e12”比一段 JSON 有用得多）。 */
-function describeAct(input: unknown): string {
-  const action = rec(input);
-  const ref = str(action.ref);
-  switch (str(action.kind)) {
-    case "click":
-      return `点击元素 ${ref}${action.newTab === true ? "（在新标签打开链接）" : ""}`;
-    case "dblclick":
-      return `双击元素 ${ref}`;
-    case "fill":
-      return `把「${clamp(str(action.text), 60)}」填进 ${ref}`;
-    case "type":
-      return `在 ${ref} 里输入「${clamp(str(action.text), 60)}」`;
-    case "press":
-      return `按键 ${str(action.key)}`;
-    case "hover":
-      return `把鼠标移到 ${ref} 上`;
-    case "focus":
-      return `聚焦到 ${ref}`;
-    case "check":
-      return `勾选 ${ref}`;
-    case "uncheck":
-      return `取消勾选 ${ref}`;
-    case "select":
-      return `在 ${ref} 里选择「${values(action.values)}」`;
-    case "keyboard":
-      return `键盘动作 ${str(action.op)}${str(action.text) === "" ? "" : `「${clamp(str(action.text), 40)}」`}`;
-    case "mouse":
-      return `鼠标动作 ${str(action.op)}`;
-    case "find":
-      return `按 ${str(action.strategy)} 定位「${str(action.value)}」并 ${str(action.action)}`;
-    default:
-      return "在页面上执行一个操作";
-  }
-}
-
-interface ApprovalView {
-  title: string;
-  detail: string;
-  reason: string;
-  browser: boolean;
-  skillRun?: boolean;
-}
 
 function SkillRunPreviewBody({ input }: { input: unknown }) {
   const [preview, setPreview] = useState<SkillRunPreview | null>(null);
@@ -174,82 +114,6 @@ function SkillRunPreviewBody({ input }: { input: unknown }) {
   );
 }
 
-function viewOf(toolName: string, input: unknown, requestReason: string | undefined): ApprovalView {
-  const data = rec(input);
-  const fallbackReason = requestReason ?? "这个动作在等你批准后才会执行。";
-
-  switch (toolName) {
-    case "browser_act":
-      return {
-        title: "要操作这个页面吗？",
-        detail: describeAct(input),
-        reason: "批准后对应浏览器窗口会显示操作页面，你能看见它点的位置。",
-        browser: true,
-      };
-    case "browser_submit": {
-      const summary = str(data.summary);
-      return {
-        title: "要提交这个表单吗？",
-        detail: summary === "" ? "提交当前页面" : clamp(summary, 200),
-        reason: "提交是对外动作（可能已投出简历 / 发出消息），批准后能看到对应浏览器页面。",
-        browser: true,
-      };
-    }
-    case "ego_run": {
-      const purpose = str(data.purpose);
-      const code = str(data.code);
-      return {
-        title: "要在 EGO LITE 里执行这段脚本吗？",
-        detail: [purpose === "" ? "" : clamp(purpose, 120), clamp(code, 360)]
-          .filter((part) => part !== "")
-          .join("\n"),
-        reason:
-          "脚本会在 EGO LITE 的 Node 运行时里执行，可以打开页面、点击、填写与提交；确认它只做你要求的事。",
-        browser: true,
-      };
-    }
-    case "notify":
-      return {
-        title: "要发送这封邮件吗？",
-        detail: clamp(str(data.summary), 200),
-        reason: "会发到你配置的邮箱，发出后不可撤回。",
-        browser: false,
-      };
-    case "skill_run":
-      return {
-        title: `要在本机运行 Skill「${str(data.name) || "未知"}」的脚本吗？`,
-        detail: "",
-        reason:
-          "脚本会在你的电脑上以当前用户身份运行，能读写本地文件、访问网络，且每次都需要你亲自批准（自动通过开关对它无效）。请核对上面的命令、参数与源码。",
-        browser: false,
-        skillRun: true,
-      };
-    case "local_file_read":
-      return {
-        title: "要读取这个本机文件吗？",
-        detail: str(data.path),
-        reason:
-          "只读取文件内容（不会修改 / 删除文件），内容会交给当前模型；每次读取都需要你亲自批准（自动通过开关对它无效）。确认文件路径不是敏感文件。",
-        browser: false,
-      };
-    case "local_file_list":
-      return {
-        title: "要查看这个本机目录吗？",
-        detail: str(data.path),
-        reason:
-          "只列出目录里的文件名与大小（不会修改文件）；每次查看都需要你亲自批准（自动通过开关对它无效）。",
-        browser: false,
-      };
-    default:
-      return {
-        title: `要运行「${toolLabel(toolName)}」吗？`,
-        detail: "",
-        reason: fallbackReason,
-        browser: false,
-      };
-  }
-}
-
 function iconOf(toolName: string) {
   if (toolName === "ego_run" || toolName === "skill_run") return <Code2 />;
   if (toolName === "local_file_read" || toolName === "local_file_list") return <FileText />;
@@ -316,7 +180,7 @@ export function ApprovalCard({
   onAlwaysAllow?: () => void;
   className?: string;
 }) {
-  const view = viewOf(toolName, input, requestReason);
+  const view: ApprovalView = viewOf(toolName, input, requestReason, toolLabel);
   // 提交类审批显示今日额度：用户批准前就知道这是这个站的第几单（P6-A）。
   const quota = useSubmitQuota(toolName === "browser_submit");
 

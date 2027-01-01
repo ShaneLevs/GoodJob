@@ -559,9 +559,58 @@ assert.deepEqual(
     ["已建档", 4, null],
     ["已投递", 2, 50],
     ["面试中", 1, 50],
-    ["发放 Offer", 1, 100],
+    // 终态是分流终点，不按上一段算转化率（否则「未通过」会算成 > 100%）。
+    ["发放 Offer", 1, null],
   ],
 );
+
+console.log("⑨ 漏斗边界：旧阶段名不丢人、终态不算转化率");
+{
+  const renamedPipeline = {
+    stages: [
+      { name: "待投递", final: false },
+      { name: "简历通过", final: false },
+      { name: "Offer", final: true },
+      { name: "未通过", final: true },
+    ],
+  };
+  const renamedJobs = [
+    // 时间线里的阶段名已不在流水线里（用户改过名）：按进入第一个非终态阶段算。
+    { ...jobBase, id: "job_old_stage", timeline: [{ stage: "已投递", at: "2026-12-01", note: "" }] },
+    // 只到达终态：不把前面的阶段凭空算上。
+    { ...jobBase, id: "job_only_final", timeline: [{ stage: "Offer", at: "2026-12-01", note: "" }] },
+    // 到达终态「未通过」：转化率为 null，不能算出 100% 以上。
+    { ...jobBase, id: "job_rejected", timeline: [{ stage: "待投递", at: "2026-12-01", note: "" }, { stage: "未通过", at: "2026-12-02", note: "" }] },
+    { ...jobBase, id: "job_rejected2", timeline: [{ stage: "待投递", at: "2026-12-01", note: "" }, { stage: "未通过", at: "2026-12-02", note: "" }] },
+  ];
+  const edge = buildDashboardStats(
+    {
+      jobs: renamedJobs,
+      companies: [],
+      interviews: [],
+      corpus: { items: [], importedInterviews: {} },
+      pipeline: renamedPipeline,
+      tailoredCount: 0,
+      integrityScore: null,
+      integrityDimensions: null,
+    },
+    "all",
+    today,
+    cityOf,
+  );
+  assert.deepEqual(
+    edge.funnel.funnel.stages.map((stage) => [stage.label, stage.count, stage.rate]),
+    [
+      ["已建档", 4, null],
+      ["待投递", 3, 75],
+      ["简历通过", 0, 0],
+      ["Offer", 1, null],
+      ["未通过", 2, null],
+    ],
+    "旧阶段名按进入流水线算、只到终态不虚增前段、终态 rate 为 null（不会 > 100%）",
+  );
+  assert.equal(edge.funnel.startedRate, 100, "四条时间线非空 → 全部已入流水线");
+}
 assert.deepEqual(stats.newInRange, { jobs: 1, companies: 1, interviews: 1 });
 assert.deepEqual(stats.resumes, {
   tailoredCount: 2,

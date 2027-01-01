@@ -33,7 +33,7 @@ main       app/context.ts（store / service 装配）
 | 7 | 通知整条流程封装为独立工具 | 模型只见 `notify` / `requestConfirmation` 两个工具与 approved / timeout 结果；SMTP/IMAP 凭据 safeStorage 加密，不进渲染层、不进日志 |
 | 8 | 语音后置（P5） | 文本先行；届时用 AI SDK `transcribe`（ASR）+ `generateSpeech`（TTS） |
 | 9 | 门控分级 | 在场：`toolApproval` 界面审批；离场：邮件确认工具。副作用动作必过其一 |
-| 10 | 多对话 + 滚动摘要 | 每个场景（模块 / 岗位工作台）可以有多条对话（`conversations/<key>.json`，key = `scope` 或 `scope#threadId`），对话列表从 `threads.json` 索引读；预算按模型配置的 `contextWindow`（默认 200K）算，用到约 90%（并为 `maxOutputTokens` 预留空间）就把更早消息压缩进摘要，切点对齐到 user 消息；完整历史始终保留，Agent 可用 `conversation_search` / `conversation_read` 回查被压缩的原文；跨对话用 `history_list` / `history_read` / `history_search`（一次回执不超过 10000 字符）。渲染层有上下文用量气泡（可手动压缩） |
+| 10 | 多对话 + 滚动摘要 | 每个场景（模块 / 岗位工作台）可以有多条对话（`conversations/<key>.json`，key = `scope` 或 `scope#threadId`），对话列表从 `threads.json` 索引读；预算按模型配置的 `contextWindow`（默认 200K）与全局压缩阈值（默认 50%）算（并为 `maxOutputTokens` 预留空间），超阈值就把更早消息压缩进摘要，切点对齐到 user 消息；模拟面试不生成摘要，超阈值时直接裁掉更早消息（`ConversationsStore.trimHistory`，原文保留）；完整历史始终保留，Agent 可用 `conversation_search` / `conversation_read` 回查被压缩的原文；跨对话用 `history_list` / `history_read` / `history_search`（一次回执不超过 10000 字符）。渲染层有上下文用量气泡（可手动压缩） |
 
 ## 3. 目录布局
 
@@ -293,7 +293,8 @@ main       app/context.ts（store / service 装配）
   `totalChars` / `nextOffset`）、PDF / Word / PowerPoint / Excel 沿用上传的文本抽取、
   图片与二进制只返回说明；只有主 Agent 挂载（子 Agent 没有 `toolApproval`），
   `runtime.toolApproval` 对两者永远返回 `user-approval`（在自动通过开关之前，无永久允许），
-  审批卡片展示解析后的真实路径。不要再让模型用 `ego_run` 的 `node:fs` 读本机文件。
+  审批卡片的 `detail` 直接用 main 生成的 `requestReason`（含解析软链接后的真实路径），
+  系统通知也展示真实路径。不要再让模型用 `ego_run` 的 `node:fs` 读本机文件。
 - 浏览器工具面（脚本模式，2026-12-12）：主 Agent（`agent`）拿 `ego_skill`（读当前安装
   版本的官方指南）与 `ego_run`（执行模型写的 JS，整段审批）；与
   `skills/ego-browser` 的 `scenarios: ["agent"]` 一一对应。`interview:<id>` 与其它残留

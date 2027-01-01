@@ -77,7 +77,7 @@ interface ChatPanelProps {
   onSetCompactionThreshold?: (value: number) => void;
   /** 是否允许压缩上下文：主 Agent 开放，模拟面试等场景关闭（不显示压缩按钮）。 */
   allowCompaction?: boolean;
-  
+
   /** 各模块的空状态文案。 */
   emptyTitle?: string;
   emptyDescription?: string;
