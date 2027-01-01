@@ -322,7 +322,7 @@ await ensurePanelTab(TABS.companies);
 await openCompanyRow("字节跳动");
 await shot("3-company-detail");
 
-// 3. 岗位列表（右栏，有数据 + 排序）：chip 只有「最近更新 / 匹配度 / 投递」
+// 3. 岗位列表（右栏，有数据 + 排序）：chip 只有「最近更新 / 匹配度 / 状态」
 await ensurePanelTab(TABS.jobs);
 const jobRows = await evaluate(`window.__panel.root().querySelectorAll("li button").length`);
 if (jobRows < 2) throw new Error(`岗位列表应有 ≥ 2 行，实际 ${jobRows}`);

@@ -1,6 +1,16 @@
 import { useMemo, useState } from "react";
 
-import { CircleAlert, Download, FileText, History, LoaderCircle, Plus, Settings2, Star, TrendingUp } from "lucide-react";
+import {
+  CircleAlert,
+  Download,
+  FileText,
+  History,
+  LoaderCircle,
+  Plus,
+  Settings2,
+  Star,
+  TrendingUp,
+} from "lucide-react";
 
 import { JOB_SOURCE_OPTIONS, jobSourceLabel, normalizeJobSource } from "@shared/job-source";
 import {
@@ -40,7 +50,7 @@ import { PipelineDialog } from "./PipelineDialog";
 import { ScriptStatusBadge } from "./ScriptDialog";
 import { StatusHistoryDialog } from "./StatusHistoryDialog";
 import { useJobsView } from "./use-jobs-view";
-import { cmpNumber, cmpText, cmpTime, stageDotClass, useTableSort } from "../shared/table-bits";
+import { cmpNumber, cmpText, cmpTime, FinalStageTag, stageDotClass, useTableSort } from "../shared/table-bits";
 
 type JobField =
   | "title"
@@ -271,8 +281,13 @@ export function JobsPanel({
             ? rank(scriptOf(a.id)) - rank(scriptOf(b.id))
             : rank(scriptOf(b.id)) - rank(scriptOf(a.id));
         case "stage": {
+          // 空时间线 / 不在流水线里的阶段没有序号（-1）：升序降序都排到最后。
           const left = stageOf(a).index;
           const right = stageOf(b).index;
+          const leftUnset = left < 0;
+          const rightUnset = right < 0;
+          if (leftUnset !== rightUnset) return leftUnset ? 1 : -1;
+          if (leftUnset) return 0;
           return asc ? left - right : right - left;
         }
         default:
@@ -359,7 +374,7 @@ export function JobsPanel({
       <div className="flex shrink-0 items-center gap-1 border-b border-border/40 px-3 py-1 text-[11px] text-muted-foreground">
         {sortChip("updatedAt", "最近更新")}
         {sortChip("match", "匹配度")}
-        {sortChip("stage", "投递")}
+        {sortChip("stage", "状态")}
         <span className="ml-auto">{selectedJobs.length > 0 ? `已勾 ${selectedJobs.length}` : ""}</span>
       </div>
 
@@ -567,15 +582,13 @@ export function JobsPanel({
                         setHistoryJobId(job.id);
                       }}
                     >
-                      {job.timeline.length === 0 ? (
-                        <span>未投递</span>
-                      ) : (
+                      {job.timeline.length > 0 && (
                         <>
                           <span
                             className={cn("size-1.5 rounded-full", stageDotClass(stage.index))}
                           />
                           <span>{stage.name}</span>
-                          {stage.final && <span title="终态">∎</span>}
+                          {stage.final && <FinalStageTag />}
                         </>
                       )}
                       <History className="size-3" />

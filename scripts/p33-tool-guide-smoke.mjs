@@ -121,6 +121,10 @@ try {
       mainInstructions.includes("当前工作空间：《冒烟工作空间》（ws_smoke0000）"),
     "主 Agent 系统提示带当前环境（本地日期 / 平台 / 版本 / 工作空间）",
   );
+  ok(
+    mainInstructions.includes("# 回答风格（硬性）") && mainInstructions.includes("总分结构"),
+    "主 Agent 系统提示带回答风格（总分结构 / 精简）",
+  );
 
   console.log("② 面试官：只拿到面试会话手册，不混入主 Agent 工具");
   const interviewKey = "interview:iv_aaaaaaaaaaaa";
@@ -128,6 +132,7 @@ try {
   sameSet(guideToolNames("interview"), Object.keys(interviewTools), "面试官工具");
   const interviewInstructions = buildInstructions(deps, interviewKey, null, "");
   ok(!interviewInstructions.includes("# 当前环境"), "面试官系统提示不注入当前环境");
+  ok(!interviewInstructions.includes("# 回答风格"), "面试官系统提示不注入回答风格（角色发言有自己的输出规则）");
   ok(
     (interviewInstructions.match(/# 工具调用手册（按类别）/g) ?? []).length === 1,
     "面试官系统提示只出现一份工具手册",
@@ -150,6 +155,11 @@ try {
   ok(
     !buildInstructions(deps, "resume", null, "").includes("ego-browser"),
     "简历作用域仍不挂 ego-browser 技能",
+  );
+  ok(
+    buildInstructions(deps, "resume", null, "").includes("# 回答风格（硬性）") &&
+      buildInstructions(deps, "job:job_aaaaaaaaaaaa", null, "").includes("# 回答风格（硬性）"),
+    "子 Agent（含岗位工作台）系统提示都带回答风格",
   );
 
   console.log("④ 浏览器停用：子 Agent 手册同步去掉只读浏览器");

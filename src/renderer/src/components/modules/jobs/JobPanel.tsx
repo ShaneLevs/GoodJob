@@ -38,7 +38,7 @@ import { MatchBadge } from "./MatchBadge";
 import { ScriptDialog } from "./ScriptDialog";
 import { StatusHistoryDialog } from "./StatusHistoryDialog";
 import { useJobsView } from "./use-jobs-view";
-import { stageDotClass } from "../shared/table-bits";
+import { FinalStageTag, stageDotClass } from "../shared/table-bits";
 import { ModelGateDialog } from "../shared/ModelGateDialog";
 import { DeleteDialog } from "../shared/DeleteDialog";
 import { ScorecardDialog } from "../shared/ScorecardDialog";
@@ -364,12 +364,12 @@ export function JobPanel({
                   onClick={() => setHistoryOpen(true)}
                 >
                   {job.timeline.length === 0 ? (
-                    <span className="text-muted-foreground">未投递</span>
+                    <span className="text-muted-foreground">—</span>
                   ) : (
                     <>
                       <span className={cn("size-1.5 shrink-0 rounded-full", stageDotClass(stage.index))} />
                       <span>{stage.name}</span>
-                      {stage.final && <span title="终态">∎</span>}
+                      {stage.final && <FinalStageTag />}
                       <span className="text-xs text-muted-foreground tabular-nums">
                         {formatTime(stage.at)}
                       </span>

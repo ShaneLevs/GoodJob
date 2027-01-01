@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 
 import { TableHead, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
@@ -167,4 +167,17 @@ const STAGE_DOT_CLASSES = [
 export function stageDotClass(stageIndex: number): string {
   if (stageIndex < 0) return "bg-muted-foreground/40";
   return STAGE_DOT_CLASSES[stageIndex % STAGE_DOT_CLASSES.length] ?? "bg-muted-foreground/40";
+}
+
+/** 终态标记（Offer / 未通过等 final 阶段）：小三角 + 「终态」文字，比单发一个符号好认。 */
+export function FinalStageTag() {
+  return (
+    <span
+      className="inline-flex items-center gap-0.5 text-[10px] text-warning"
+      title="终态：到达后不再顺流推进"
+    >
+      <TriangleAlert className="size-3" />
+      终态
+    </span>
+  );
 }
