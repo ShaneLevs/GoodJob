@@ -41,7 +41,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
 import { formatContext, formatTokens } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -122,13 +121,32 @@ function effortLabel(effort: ReasoningEffort): string {
   return EFFORT_OPTIONS.find((option) => option.value === effort)?.label ?? "中";
 }
 
-/** 用量拆行：和 main 侧 measureMessages 的分类一一对应。 */
-function usageRows(usage: ContextUsage): Array<{ label: string; value: number }> {
+type UsageKey = "instructions" | "input" | "output" | "reasoning";
+
+interface UsageRow {
+  key: UsageKey;
+  label: string;
+  value: number;
+  colorClass: string;
+}
+
+/** 用量拆行：和 main 侧 measureMessages 的分类一一对应，色块在分段条和明细里共用。 */
+function usageRows(usage: ContextUsage): UsageRow[] {
   return [
-    { label: "指令", value: usage.instructions },
-    { label: "输入", value: usage.input },
-    { label: "输出", value: usage.output },
-    { label: "思考", value: usage.reasoning },
+    {
+      key: "instructions",
+      label: "指令",
+      value: usage.instructions,
+      colorClass: "bg-context-instructions",
+    },
+    { key: "input", label: "输入", value: usage.input, colorClass: "bg-context-input" },
+    { key: "output", label: "输出", value: usage.output, colorClass: "bg-context-output" },
+    {
+      key: "reasoning",
+      label: "思考",
+      value: usage.reasoning,
+      colorClass: "bg-context-reasoning",
+    },
   ];
 }
 
@@ -307,6 +325,12 @@ export function Composer({
   const { usage, compact } = useContextUsage(conversationKey ?? null, busy);
   const usagePercent =
     usage.limit > 0 ? Math.min(100, Math.round((usage.used / usage.limit) * 100)) : 0;
+  const rows = usageRows(usage);
+  const breakdownTotal = rows.reduce((total, row) => total + row.value, 0);
+  const breakdownPercent =
+    usage.limit > 0 && breakdownTotal > 0
+      ? Math.min(100, (breakdownTotal / usage.limit) * 100)
+      : 0;
   const thresholdPercent =
     usage.limit > 0 ? Math.round((usage.threshold / usage.limit) * 100) : 0;
   const canSend =
@@ -760,12 +784,50 @@ export function Composer({
                     {formatTokens(usage.used)} / {formatTokens(usage.limit)}
                   </span>
                 </div>
-                <Progress value={usagePercent} aria-label="上下文用量" />
+                <div
+                  role="progressbar"
+                  aria-label="上下文用量"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={usagePercent}
+                  aria-valuetext={rows
+                    .map((row) => `${row.label} ${formatTokens(row.value)}`)
+                    .join("，")}
+                  data-slot="context-usage-bar"
+                  className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                >
+                  <div
+                    data-slot="context-usage-fill"
+                    className="flex h-full overflow-hidden rounded-full"
+                    style={{ width: `${breakdownPercent}%` }}
+                  >
+                    {rows.map((row) =>
+                      row.value > 0 ? (
+                        <span
+                          key={row.key}
+                          data-slot="context-usage-segment"
+                          data-key={row.key}
+                          aria-hidden="true"
+                          className={cn("h-full shrink-0", row.colorClass)}
+                          style={{ width: `${(row.value / breakdownTotal) * 100}%` }}
+                        />
+                      ) : null,
+                    )}
+                  </div>
+                </div>
                 <div className="flex flex-col gap-1">
-                  {usageRows(usage).map((row) => (
-                    <div key={row.label} className="flex justify-between gap-3">
-                      <span className="text-muted-foreground">{row.label}</span>
-                      <span>{formatTokens(row.value)}</span>
+                  {rows.map((row) => (
+                    <div key={row.key} className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 text-muted-foreground">
+                        <span
+                          data-slot="context-usage-swatch"
+                          data-key={row.key}
+                          aria-hidden="true"
+                          className={cn("size-2.5 shrink-0 rounded-[3px]", row.colorClass)}
+                        />
+                        {row.label}
+                      </span>
+                      <span className="tabular-nums">{formatTokens(row.value)}</span>
                     </div>
                   ))}
                 </div>

@@ -113,6 +113,7 @@ UI 脚本要接 `scripts/lib/test-home.mjs`：启动前用 `markOnboardingDone(d
 | `p46-skill-run-ui-smoke.mjs` | `light|dark` | Skill 脚本审批卡片：`/` 选中用户 Skill、假模型调 `skill_run`、审批卡片展示实际命令 / 参数 / 源码预览、无「永久允许」按钮、批准后脚本真实执行并回传结果、浅深色截图到 `logs/p46-skill-run-<theme>.png` |
 | `p47-reasoning-effort-slider-ui-smoke.mjs` | `light|dark` | 思考强度滑块：模型弹层里出现三档滑块（低 / 中 / 高）、星空画布实际绘制、点击档位与色相 / 填充推进、键盘 End / ArrowLeft 切档、鼠标拖拽带 `data-dragging` 与果冻形变、松手吸附、浅深色截图到 `logs/p47-reasoning-effort-slider-<theme>.png` |
 | `p48-record-id-ui-smoke.mjs` | `light|dark` | 对话里的记录 ID 可点击跳转：回复正文里的 5 类 ID（语料 / 面试 / 待办 / 岗位 / 公司）渲染成可点击按钮、行内代码与代码块里的 ID 不变；点击语料卡片打开详情弹窗、模拟面试选中该场、待办打开编辑浮窗、岗位在右栏打开面板；浅深色截图到 `.tmp/p48-record-id-ui-shots/` |
+| `p50-context-usage-ui-smoke.mjs` | `light|dark` | 上下文用量气泡：分段色条按指令 / 输入 / 输出 / 思考的估算 token 占比着色、四段颜色互不相同且与明细色块一致、已用 / 未用比例与读屏数值正确、保留自动压缩提示与压缩按钮；浅深色截图到 `logs/p50-context-usage-<theme>.png` |
 
 ## 打包实例 / 特殊环境 / 真实 EGO E2E
 

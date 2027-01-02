@@ -91,6 +91,11 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
+  /* 上下文用量分项色：指令 / 输入 / 输出 / 思考，固定含义，不跟随主题强调色。 */
+  --context-instructions: oklch(0.69 0.016 286);
+  --context-input: oklch(0.68 0.17 292);
+  --context-output: oklch(0.64 0.18 254);
+  --context-reasoning: oklch(0.76 0.15 68);
 
   /* 窗口底色：比卡片略深一档，三张卡片才"浮"得起来。 */
   --shell: oklch(0.962 0 0);
@@ -124,6 +129,10 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
+  --context-instructions: oklch(0.58 0.016 286);
+  --context-input: oklch(0.72 0.16 292);
+  --context-output: oklch(0.7 0.16 254);
+  --context-reasoning: oklch(0.78 0.14 68);
 
   --shell: oklch(0.115 0 0);
   --sidebar: oklch(0.205 0 0);
@@ -405,6 +414,10 @@ html.dark[data-color="lime"] {
   --color-warning: var(--status-warn);
   /* 完成态（工作流节点 / 状态汇总）；与 --status-on 同一份绿。 */
   --color-success: var(--status-on);
+  --color-context-instructions: var(--context-instructions);
+  --color-context-input: var(--context-input);
+  --color-context-output: var(--context-output);
+  --color-context-reasoning: var(--context-reasoning);
   --color-shell: var(--shell);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
