@@ -2,7 +2,7 @@
 export const SITE_META = typeof __GOODJOB_SITE__ !== 'undefined'
   ? __GOODJOB_SITE__
   : {
-      version: '0.4.6',
+      version: '0.4.7',
       releaseUrl: 'https://github.com/ShaneLevs/GoodJob/releases',
       download: {
         arm64: 'https://github.com/ShaneLevs/GoodJob/releases/latest',
